@@ -130,6 +130,28 @@ bool scanDirective(const std::string& text, const std::string& name,
     return false;
 }
 
+std::string valueToHay(const PortValue& value) {
+    if (!value.hasValue) return "0";
+    switch (value.kind) {
+    case PortKind::Number:
+        return QString::number(value.number, 'g', 17).toStdString();
+    case PortKind::Text:
+        return quoteHay(value.text.toStdString());
+    case PortKind::List: {
+        if (!value.vec) return "[]";
+        std::string text = "[";
+        for (size_t i = 0; i < value.vec->size(); ++i) {
+            if (i) text += ", ";
+            text += QString::number((*value.vec)[i], 'g', 17).toStdString();
+        }
+        return text + "]";
+    }
+    case PortKind::Matrix:
+        return "0";
+    }
+    return "0";
+}
+
 std::string stripDirectives(std::string text, const std::string& name) {
     DirectiveCall call;
     size_t from = 0;
@@ -169,9 +191,17 @@ QString portValueText(const PortValue& value) {
         if (text.size() > 32) text = text.left(29) + QStringLiteral("...");
         return QLatin1Char('"') + text + QLatin1Char('"');
     }
-    case PortKind::List:
-        return value.vec ? QStringLiteral("list(%1)").arg(value.vec->size())
-                         : QStringLiteral("list");
+    case PortKind::List: {
+        if (!value.vec) return QStringLiteral("[]");
+        QString text = QStringLiteral("[");
+        const int count = (int)value.vec->size();
+        for (int i = 0; i < count && i < 6; ++i) {
+            if (i) text += QStringLiteral(", ");
+            text += QString::number((*value.vec)[i], 'g', 6);
+        }
+        if (count > 6) text += QStringLiteral(", ...");
+        return text + QLatin1Char(']');
+    }
     case PortKind::Matrix:
         return QStringLiteral("%1x%2").arg(value.rows).arg(value.cols);
     }
@@ -238,10 +268,6 @@ bool Graph::connect(int from, int fromPort, int to, int toPort) {
     for (const auto& e : edges)
         if (e.from == from && e.fromPort == fromPort && e.to == to && e.toPort == toPort)
             return false;
-    // An input port accepts one source; rewiring replaces the old edge.
-    edges.erase(std::remove_if(edges.begin(), edges.end(),
-        [to, toPort](const Edge& e) { return e.to == to && e.toPort == toPort; }),
-        edges.end());
     // Closing a cycle makes this a unit-delay feedback edge, so the forward
     // evaluation order stays acyclic.
     const bool feedback = (from == to) || reachesForward(edges, to, from);
@@ -277,9 +303,6 @@ void Graph::pruneInvalidEdges() {
             if (k.from == e.from && k.fromPort == e.fromPort &&
                 k.to == e.to && k.toPort == e.toPort) { seen = true; break; }
         }
-        if (seen) continue;
-        for (const auto& k : kept)
-            if (k.to == e.to && k.toPort == e.toPort) { seen = true; break; }
         if (seen) continue;
         Edge candidate = e;
         if (candidate.from == candidate.to) {
@@ -398,7 +421,7 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
     node.inputs.resize(node.nIn);
     for (int i = 0; i < node.nIn; ++i) {
         node.inputs[i] = PortValue{};
-        bool connected = false;
+        std::vector<PortValue> values;
         for (const auto& e : edges) {
             if (e.to != node.id || e.toPort != i) continue;
             const std::vector<PortValue>* outputs = nullptr;
@@ -409,14 +432,41 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
                 Node* src = find(e.from);
                 if (src) outputs = &src->outputs;
             }
-            if (outputs && e.fromPort >= 0 && e.fromPort < (int)outputs->size()) {
-                node.inputs[i] = (*outputs)[e.fromPort];
-                // An upstream port that has not produced a value yet must not
-                // shadow the declared default with a fake zero.
-                connected = node.inputs[i].hasValue;
-            }
+            if (!outputs || e.fromPort < 0 || e.fromPort >= (int)outputs->size())
+                continue;
+            const PortValue& value = (*outputs)[e.fromPort];
+            // An upstream port without a value must not shadow a default.
+            if (value.hasValue) values.push_back(value);
         }
-        if (!connected && i < (int)node.inDefaults.size()) {
+
+        if (values.size() == 1) {
+            node.inputs[i] = values.front();
+        } else if (values.size() > 1) {
+            // Multiple sources on one input: numeric fan-in becomes a list.
+            bool allNumbers = true;
+            for (const auto& value : values)
+                if (value.kind != PortKind::Number) { allNumbers = false; break; }
+            if (allNumbers) {
+                auto numbers = std::make_shared<std::vector<double>>();
+                numbers->reserve(values.size());
+                for (const auto& value : values) numbers->push_back(value.number);
+                node.inputs[i].kind = PortKind::List;
+                node.inputs[i].vec = std::move(numbers);
+                node.inputs[i].rows = 0;
+                node.inputs[i].cols = 0;
+                node.inputs[i].hasValue = true;
+            } else {
+                QString text = QStringLiteral("[");
+                for (size_t k = 0; k < values.size(); ++k) {
+                    if (k) text += QStringLiteral(", ");
+                    text += portValueText(values[k]);
+                }
+                text += QLatin1Char(']');
+                node.inputs[i].kind = PortKind::Text;
+                node.inputs[i].text = text;
+                node.inputs[i].hasValue = true;
+            }
+        } else if (i < (int)node.inDefaults.size()) {
             node.inputs[i].number = node.inDefaults[i];
             node.inputs[i].kind = PortKind::Number;
             node.inputs[i].hasValue = true;
@@ -582,10 +632,12 @@ bool Graph::loadFromFile(const QString& path) {
 void Graph::setupHayScriptNode(Node& node) {
     // Parse @IN[n] and @OU[n] from script to determine port counts
     int maxIn = 0, maxOut = 0;
-    // Find all @IN[...] (supports @IN[n] and @IN[label,n])
+    // Find all @IN/@INLIST[...] (supports [n], [label,n], [label,n,default])
     size_t pos = 0;
-    while ((pos = node.script.find("@IN[", pos)) != std::string::npos) {
-        pos += 4;
+    for (const char* tag : {"@INLIST[", "@IN["}) {
+    pos = 0;
+    while ((pos = node.script.find(tag, pos)) != std::string::npos) {
+        pos += strlen(tag);
         size_t end = node.script.find(']', pos);
         if (end == std::string::npos) break;
         std::string content = node.script.substr(pos, end - pos);
@@ -629,6 +681,7 @@ void Graph::setupHayScriptNode(Node& node) {
             if (hasDefault) node.inDefaults[idx - 1] = defaultVal;
         }
         pos = end + 1;
+    }
     }
     // Find all @OU[...] and @OUT[...] (supports @OU[n], @OUT[n], @OU[label,n], @OUT[label,n])
     // First @OUT
@@ -733,8 +786,31 @@ std::string Graph::scriptProgram(const Node& node) const {
     processed = stripDirectives(processed, "@TRACE");
     processed = stripDirectives(processed, "@SEED");
 
-    // @IN[label,index[,default]] -> current input value.
+    // @INLIST[label,index[,default]] -> always a Hay list.
     size_t pos = 0;
+    while ((pos = processed.find("@INLIST[", pos)) != std::string::npos) {
+        size_t end = processed.find(']', pos);
+        if (end == std::string::npos) break;
+        std::string content = processed.substr(pos + 8, end - pos - 8);
+        size_t comma = content.find(',');
+        int idx = 0;
+        if (comma != std::string::npos) {
+            try { idx = std::stoi(content.substr(comma + 1)); } catch (...) { idx = 0; }
+        } else {
+            try { idx = std::stoi(content); } catch (...) { idx = 0; }
+        }
+        PortValue value;
+        if (idx >= 1 && idx <= node.nIn && idx <= (int)node.inputs.size())
+            value = node.inputs[idx - 1];
+        std::string replacement = valueToHay(value);
+        if (replacement.empty() || replacement.front() != '[')
+            replacement = "[" + replacement + "]";
+        processed.replace(pos, end - pos + 1, replacement);
+        pos += replacement.size();
+    }
+
+    // @IN[label,index[,default]] -> current input value (list for fan-in).
+    pos = 0;
     while ((pos = processed.find("@IN[", pos)) != std::string::npos) {
         size_t end = processed.find(']', pos);
         if (end == std::string::npos) break;
@@ -746,10 +822,10 @@ std::string Graph::scriptProgram(const Node& node) const {
         } else {
             try { idx = std::stoi(content); } catch (...) { idx = 0; }
         }
-        double val = 0.0;
+        PortValue value;
         if (idx >= 1 && idx <= node.nIn && idx <= (int)node.inputs.size())
-            val = node.inputs[idx - 1].number;
-        std::string replacement = std::to_string(val);
+            value = node.inputs[idx - 1];
+        const std::string replacement = valueToHay(value);
         processed.replace(pos, end - pos + 1, replacement);
         pos += replacement.size();
     }
@@ -893,13 +969,32 @@ void Graph::applyScriptOutput(Node& node, const QString& stdoutText,
         bool ok = false;
         int idx = parts[0].mid(4).toInt(&ok);
         if (!ok || idx < 1 || idx > node.nOut || idx > (int)node.outputs.size()) continue;
+        const QString rest = parts.mid(1).join(' ');
         bool numOk = false;
-        double val = parts[1].toDouble(&numOk);
+        const double val = rest.toDouble(&numOk);
         if (numOk) {
             node.outputs[idx - 1].number = val;
             node.outputs[idx - 1].kind = PortKind::Number;
+        } else if (rest.startsWith('[') && rest.endsWith(']')) {
+            const QString inner = rest.mid(1, rest.size() - 2);
+            auto numbers = std::make_shared<std::vector<double>>();
+            bool allNumbers = true;
+            for (const QString& token : inner.split(',', Qt::SkipEmptyParts)) {
+                bool okPart = false;
+                const double number = token.trimmed().toDouble(&okPart);
+                if (!okPart) { allNumbers = false; break; }
+                numbers->push_back(number);
+            }
+            if (allNumbers) {
+                node.outputs[idx - 1].kind = PortKind::List;
+                node.outputs[idx - 1].vec = std::move(numbers);
+                node.outputs[idx - 1].hasValue = true;
+            } else {
+                node.outputs[idx - 1].text = rest;
+                node.outputs[idx - 1].kind = PortKind::Text;
+            }
         } else {
-            node.outputs[idx - 1].text = parts.mid(1).join(' ');
+            node.outputs[idx - 1].text = rest;
             node.outputs[idx - 1].kind = PortKind::Text;
         }
         node.outputs[idx - 1].hasValue = true;
