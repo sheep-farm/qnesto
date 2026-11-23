@@ -1,0 +1,369 @@
+#include <QCoreApplication>
+#include <QDebug>
+#include <cstdio>
+
+#include "sdk/qnesto_contract.h"
+#include "sdk/qnesto_plugin.h"
+#include "econograph_engine.h"
+#include "econograph_hayserver.h"
+#include "econograph_canvas.h"
+
+#include <QEventLoop>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QTimer>
+
+using qnesto::sdk::HostContext;
+using qnesto::sdk::PluginInterface;
+
+namespace {
+
+int failures = 0;
+
+void check(bool condition, const char* name) {
+    if (condition) {
+        std::fprintf(stderr, "[PASS] %s\n", name);
+    } else {
+        ++failures;
+        std::fprintf(stderr, "[FAIL] %s\n", name);
+    }
+}
+
+econograph::Node scriptNode(const char* source) {
+    econograph::Node node;
+    node.id = 1;
+    node.type = econograph::NodeType::Script;
+    node.script = source;
+    return node;
+}
+
+void runTests() {
+    using namespace econograph;
+
+    // scriptProgram: @IN substitution and @OUT rewrite.
+    {
+        Graph graph;
+        Node node = scriptNode("@IN[x,1]\n@OUT[y,1] = @IN[x,1] * 2");
+        node.nIn = 1;
+        node.inputs.resize(1);
+        node.inputs[0].kind = PortKind::Number;
+        node.inputs[0].number = 3.5;
+        node.inputs[0].hasValue = true;
+        const std::string program = graph.scriptProgram(node);
+        check(program.find("print(\"OUT_1\", 3.5 * 2)") != std::string::npos,
+              "scriptProgram substitutes inputs and rewrites outputs");
+    }
+
+    // applyScriptOutput parses the declared port.
+    {
+        Graph graph;
+        Node node = scriptNode("");
+        node.nOut = 1;
+        node.outputs.resize(1);
+        graph.applyScriptOutput(node, "OUT_1 7.25\n");
+        check(node.outputs[0].hasValue &&
+                  std::abs(node.outputs[0].number - 7.25) < 1e-12,
+              "applyScriptOutput parses the declared port");
+    }
+
+    // scriptProgramBound binds inputs and outputs to session variables.
+    {
+        Graph graph;
+        Node node = scriptNode("@IN[x,1]\n@OUT[y,1] = @IN[x,1] * 2");
+        const std::string program =
+            graph.scriptProgramBound(node, "__in_", "__inlist_", "__out_");
+        check(program.find("__in_1") != std::string::npos &&
+                  program.find("__out_1 = __in_1 * 2") != std::string::npos,
+              "scriptProgramBound names session variables");
+    }
+
+    // parseScriptEvents collects macro signals.
+    {
+        Graph graph;
+        ScriptEvents events;
+        graph.parseScriptEvents(
+            "ECONO_ASSERT false \"must be positive\"\n"
+            "ECONO_STOP true \"limit reached\"\n"
+            "ECONO_LOG \"alpha\" 0.05\n"
+            "ECONO_PAUSE true\n",
+            &events);
+        check(events.assertFailed && events.stopRequested &&
+                  events.pauseRequested && events.logs.size() == 1 &&
+                  events.logs[0].first == QStringLiteral("alpha"),
+              "parseScriptEvents collects macro signals");
+    }
+
+    // Feedback edges read the previous snapshot and preserve the delay flag.
+    {
+        Graph graph;
+        graph.nodes.resize(2);
+        Node& source = graph.nodes[0];
+        source.id = 1;
+        source.nOut = 1;
+        source.outputs.resize(1);
+        source.outputs[0].number = 10;
+        source.outputs[0].hasValue = true;
+
+        Node& sink = graph.nodes[1];
+        sink.id = 2;
+        sink.nIn = 1;
+        sink.inputs.resize(1);
+
+        Edge edge;
+        edge.from = 1;
+        edge.to = 2;
+        edge.feedback = true;
+        graph.edges.push_back(edge);
+
+        Graph::OutputSnapshot previous;
+        std::vector<PortValue> previousOutputs(1);
+        previousOutputs[0].kind = PortKind::Number;
+        previousOutputs[0].number = 1;
+        previousOutputs[0].hasValue = true;
+        previous[1] = previousOutputs;
+
+        Node& target = graph.nodes[1];
+        graph.collectInputs(target, &previous);
+        check(target.inputs[0].hasValue &&
+                  std::abs(target.inputs[0].number - 1.0) < 1e-12 &&
+                  target.inputs[0].delayed,
+              "feedback inputs read the previous snapshot");
+    }
+
+    // Rich values keep their envelope and summary.
+    {
+        PortValue model;
+        model.kind = PortKind::Model;
+        model.rich = QJsonObject{{"kind", "model"}, {"modelType", "OlsResult"}};
+        model.summary = QStringLiteral("OLS(k=2, n=4)");
+        model.hasValue = true;
+        check(portValueText(model) == QStringLiteral("OLS(k=2, n=4)"),
+              "portValueText renders rich values by summary");
+    }
+}
+
+void runServerTests() {
+    econograph::HayServerClient client;
+    if (!client.start()) {
+        std::fprintf(stderr, "SKIP hay-server not available\n");
+        return;
+    }
+
+    QJsonObject df;
+    df["kind"] = "dataframe";
+    df["n"] = 4;
+    QJsonArray columns;
+    columns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                               {"values", QJsonArray{1, 2, 3, 4}}});
+    columns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                               {"values", QJsonArray{3, 5, 7, 9}}});
+    df["columns"] = columns;
+
+    QJsonObject inputs;
+    inputs["df"] = QJsonObject{{"value", df}};
+
+    QJsonObject first;
+    QString firstError;
+    {
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        guard.start(8000);
+        client.execute("let m = ols(y ~ x, df)\n__out_1 = m",
+                       inputs, {"__out_1"},
+                       [&](const QJsonObject& result, const QString& error) {
+                           first = result;
+                           firstError = error;
+                           loop.quit();
+                       });
+        loop.exec();
+    }
+    const QJsonObject model = first.value("outputs").toObject()
+                                  .value("__out_1").toObject();
+    check(firstError.isEmpty() && model.value("kind").toString() == "model" &&
+              model.value("modelType").toString() == "OlsResult",
+          "hay-server executes OLS and returns a model envelope");
+
+    // A second run that produces no output must not resurrect the old value.
+    QJsonObject second;
+    QString secondError;
+    {
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        guard.start(8000);
+        client.execute("let z = 1", inputs, {"__out_1"},
+                       [&](const QJsonObject& result, const QString& error) {
+                           second = result;
+                           secondError = error;
+                           loop.quit();
+                       });
+        loop.exec();
+    }
+    check(secondError.isEmpty() &&
+              !second.value("outputs").toObject().contains("__out_1"),
+          "hay-server clears outputs missing from the new run");
+
+    client.stop();
+}
+
+void runCanvasTests() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    Node* na = graph->find(a);
+    na->title = "A";
+    na->script = "@OUT[y,1] = 42";
+    graph->setupHayScriptNode(*na);
+
+    const int b = graph->addNode(0, 160, NodeType::Script);
+    Node* nb = graph->find(b);
+    nb->title = "B";
+    nb->script = "@IN[x,1]\n@OUT[y,1] = @IN[x,1] + 1";
+    graph->setupHayScriptNode(*nb);
+    graph->connect(a, 0, b, 0);
+
+    GraphCanvas canvas(graph);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(20000);
+    canvas.startRun();
+    loop.exec();
+    const bool finished = !canvas.isRunning() && !canvas.hasSession();
+    const Node* finishedB = graph->find(b);
+    check(finished && finishedB &&
+              finishedB->outputs[0].hasValue &&
+              std::abs(finishedB->outputs[0].number - 43.0) < 1e-9,
+          "canvas runs a wired graph through the data plane");
+}
+
+void runCanvasChainTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    Node* na = graph->find(a);
+    na->script = "@OUT[y,1] = 10";
+    graph->setupHayScriptNode(*na);
+    const int b = graph->addNode(0, 160, NodeType::Script);
+    Node* nb = graph->find(b);
+    nb->script = "@IN[x,1]\n@OUT[y,1] = @IN[x,1] + 5";
+    graph->setupHayScriptNode(*nb);
+    const int c = graph->addNode(0, 320, NodeType::Script);
+    Node* nc = graph->find(c);
+    nc->script = "@IN[x,1]\n@OUT[y,1] = @IN[x,1] * 2";
+    graph->setupHayScriptNode(*nc);
+    graph->connect(a, 0, b, 0);
+    graph->connect(b, 0, c, 0);
+
+    GraphCanvas canvas(graph);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(20000);
+    canvas.startRun();
+    loop.exec();
+    const Node* result = graph->find(c);
+    check(result && result->outputs[0].hasValue &&
+              std::abs(result->outputs[0].number - 30.0) < 1e-9,
+          "canvas chains three session runs");
+}
+
+void runCanvasFanInTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    Node* na = graph->find(a);
+    na->script = "@OUT[y,1] = 1";
+    graph->setupHayScriptNode(*na);
+    const int b = graph->addNode(0, 0, NodeType::Script);
+    Node* nb = graph->find(b);
+    nb->script = "@OUT[y,1] = 2";
+    graph->setupHayScriptNode(*nb);
+    const int c = graph->addNode(0, 160, NodeType::Script);
+    Node* nc = graph->find(c);
+    nc->script = "@INLIST[x,1]\n@OUT[y,1] = @INLIST[x,1]";
+    graph->setupHayScriptNode(*nc);
+    graph->connect(a, 0, c, 0);
+    graph->connect(b, 0, c, 0);
+
+    GraphCanvas canvas(graph);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(20000);
+    canvas.startRun();
+    loop.exec();
+    const Node* result = graph->find(c);
+    check(result && result->outputs[0].hasValue &&
+              result->outputs[0].kind == PortKind::List &&
+              result->outputs[0].vec && result->outputs[0].vec->size() == 2 &&
+              std::abs((*result->outputs[0].vec)[0] - 1.0) < 1e-9 &&
+              std::abs((*result->outputs[0].vec)[1] - 2.0) < 1e-9,
+          "canvas fans two sources into one list input");
+}
+
+void runCanvasDiamondTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    Node* na = graph->find(a);
+    na->script = "@OUT[y,1] = 10";
+    graph->setupHayScriptNode(*na);
+    const int b = graph->addNode(0, 0, NodeType::Script);
+    Node* nb = graph->find(b);
+    nb->script = "@OUT[y,1] = 100";
+    graph->setupHayScriptNode(*nb);
+    const int c = graph->addNode(0, 160, NodeType::Script);
+    Node* nc = graph->find(c);
+    nc->script = "@IN[a,1]\n@IN[b,2]\n@OUT[y,1] = @IN[a,1] + @IN[b,2]";
+    graph->setupHayScriptNode(*nc);
+    graph->connect(a, 0, c, 0);
+    graph->connect(b, 0, c, 1);
+
+    GraphCanvas canvas(graph);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(20000);
+    canvas.startRun();
+    loop.exec();
+    const Node* result = graph->find(c);
+    check(result && result->outputs[0].hasValue &&
+              std::abs(result->outputs[0].number - 110.0) < 1e-9,
+          "canvas keeps one session variable per source node");
+}
+
+class ProbePlugin : public QObject, public PluginInterface {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "probe.json")
+    Q_INTERFACES(qnesto::sdk::PluginInterface)
+public:
+    void initialize(HostContext*) override {
+        runTests();
+        runServerTests();
+        runCanvasTests();
+        runCanvasChainTest();
+        runCanvasFanInTest();
+        runCanvasDiamondTest();
+        std::fprintf(stderr, "PROBE_FAILURES=%d\n", failures);
+        const int code = failures == 0 ? 0 : 1;
+        // initialize() runs before the application event loop starts.
+        QTimer::singleShot(0, qApp, [code]() { QCoreApplication::exit(code); });
+    }
+    QList<QObject*> extensions() override { return {}; }
+};
+
+} // namespace
+
+#include "probe.moc"
