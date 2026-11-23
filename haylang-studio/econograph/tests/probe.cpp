@@ -344,6 +344,90 @@ void runCanvasDiamondTest() {
           "canvas keeps one session variable per source node");
 }
 
+void runCanvasRichValueTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    Node* na = graph->find(a);
+    na->title = "Data";
+    na->script =
+        "input df x y\n"
+        "  1 3\n"
+        "  2 5\n"
+        "  3 7\n"
+        "  4 9\n"
+        "end\n"
+        "@OUT[data,1] = df";
+    graph->setupHayScriptNode(*na);
+
+    const int b = graph->addNode(0, 160, NodeType::Script);
+    Node* nb = graph->find(b);
+    nb->title = "OLS";
+    nb->script = "@IN[data,1]\n@OUT[model,1] = ols(y ~ x, df)";
+    graph->setupHayScriptNode(*nb);
+    graph->connect(a, 0, b, 0);
+
+    GraphCanvas canvas(graph);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(25000);
+    canvas.startRun();
+    loop.exec();
+
+    const Node* data = graph->find(a);
+    const Node* model = graph->find(b);
+    check(data && data->outputs[0].hasValue &&
+              data->outputs[0].kind == PortKind::DataFrame &&
+              data->outputs[0].rich.value("n").toInt() == 4 &&
+              !data->outputs[0].sessionRef.isEmpty(),
+          "canvas exports a DataFrame with a session reference");
+    check(model && model->outputs[0].hasValue &&
+              model->outputs[0].kind == PortKind::Model &&
+              model->outputs[0].rich.value("modelType").toString() == "OlsResult" &&
+              model->outputs[0].rich.value("estimate").toArray().size() == 2,
+          "canvas passes a DataFrame by reference into OLS");
+}
+
+void runLoadedProjectTest() {
+    const QByteArray path = qgetenv("ECONOGRAPH_PROJECT");
+    if (path.isEmpty()) return;
+    using namespace econograph;
+    auto* graph = new Graph;
+    if (!graph->loadFromFile(QString::fromLocal8Bit(path))) {
+        std::fprintf(stderr, "[FAIL] load project %s\n", path.constData());
+        delete graph;
+        ++failures;
+        return;
+    }
+    GraphCanvas canvas(graph);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(30000);
+    canvas.startRun();
+    loop.exec();
+    bool clean = true;
+    for (const Node& node : graph->nodes) {
+        if (!node.scriptError.empty()) {
+            clean = false;
+            std::fprintf(stderr, "[PROJECT] %s error: %s\n", node.title.c_str(),
+                         node.scriptError.c_str());
+        }
+        for (int i = 0; i < node.nOut; ++i) {
+            if (i >= (int)node.outputs.size()) continue;
+            std::fprintf(stderr, "[PROJECT] %s / output %d = %s\n",
+                         node.title.c_str(), i + 1,
+                         portValueText(node.outputs[i]).toUtf8().constData());
+        }
+    }
+    check(clean, "loaded project runs without errors");
+}
+
 class ProbePlugin : public QObject, public PluginInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "probe.json")
@@ -356,6 +440,8 @@ public:
         runCanvasChainTest();
         runCanvasFanInTest();
         runCanvasDiamondTest();
+        runCanvasRichValueTest();
+        runLoadedProjectTest();
         std::fprintf(stderr, "PROBE_FAILURES=%d\n", failures);
         const int code = failures == 0 ? 0 : 1;
         // initialize() runs before the application event loop starts.

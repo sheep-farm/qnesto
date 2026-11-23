@@ -1,0 +1,38 @@
+{
+  "edges": [
+    {"feedback": false, "from": 1, "fromPort": 0, "to": 2, "toPort": 0}
+  ],
+  "maxIterations": 64,
+  "nextId": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Data",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": ["data"],
+      "script": "input df x y\n1 3\n2 5\n3 7\n4 9\nend\n@OUT[data,1] = df"
+    },
+    {
+      "id": 2,
+      "x": 60,
+      "y": 280,
+      "type": 1,
+      "title": "OLS",
+      "pluginType": "",
+      "nIn": 1,
+      "nOut": 1,
+      "inDefaults": [0],
+      "inLabels": ["data"],
+      "outLabels": ["model"],
+      "script": "@IN[data,1]\n@OUT[model,1] = ols(y ~ x, df)"
+    }
+  ],
+  "tolerance": 1e-06
+}
