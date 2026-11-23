@@ -288,12 +288,15 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
             }
             if (outputs && e.fromPort >= 0 && e.fromPort < (int)outputs->size()) {
                 node.inputs[i] = (*outputs)[e.fromPort];
-                connected = true;
+                // An upstream port that has not produced a value yet must not
+                // shadow the declared default with a fake zero.
+                connected = node.inputs[i].hasValue;
             }
         }
         if (!connected && i < (int)node.inDefaults.size()) {
             node.inputs[i].number = node.inDefaults[i];
             node.inputs[i].kind = PortKind::Number;
+            node.inputs[i].hasValue = true;
         }
     }
     node.outputs.resize(node.nOut);
