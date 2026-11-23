@@ -135,6 +135,8 @@ std::string valueToHay(const PortValue& value) {
     switch (value.kind) {
     case PortKind::Number:
         return QString::number(value.number, 'g', 17).toStdString();
+    case PortKind::Bool:
+        return value.boolean ? "true" : "false";
     case PortKind::Text:
         return quoteHay(value.text.toStdString());
     case PortKind::List: {
@@ -147,6 +149,10 @@ std::string valueToHay(const PortValue& value) {
         return text + "]";
     }
     case PortKind::Matrix:
+    case PortKind::Series:
+    case PortKind::DataFrame:
+    case PortKind::Model:
+    case PortKind::Json:
         return "0";
     }
     return "0";
@@ -185,6 +191,13 @@ QString portValueText(const PortValue& value) {
     switch (value.kind) {
     case PortKind::Number:
         return QString::number(value.number, 'g', 6);
+    case PortKind::Bool:
+        return value.boolean ? QStringLiteral("true") : QStringLiteral("false");
+    case PortKind::Series:
+    case PortKind::DataFrame:
+    case PortKind::Model:
+    case PortKind::Json:
+        return value.summary.isEmpty() ? QStringLiteral("object") : value.summary;
     case PortKind::Text: {
         QString text = value.text;
         text.replace('\n', ' ');
@@ -396,8 +409,19 @@ double Graph::outputDelta(const OutputSnapshot& previous) const {
                 if (delta > maximum) maximum = delta;
                 break;
             }
+            case PortKind::Bool:
+                if (current.boolean != old->boolean)
+                    return std::numeric_limits<double>::infinity();
+                break;
             case PortKind::Text:
                 if (current.text != old->text)
+                    return std::numeric_limits<double>::infinity();
+                break;
+            case PortKind::Series:
+            case PortKind::DataFrame:
+            case PortKind::Model:
+            case PortKind::Json:
+                if (current.rich != old->rich)
                     return std::numeric_limits<double>::infinity();
                 break;
             case PortKind::List:
@@ -434,11 +458,14 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
             }
             if (!outputs || e.fromPort < 0 || e.fromPort >= (int)outputs->size())
                 continue;
-            const PortValue& value = (*outputs)[e.fromPort];
+            PortValue value = (*outputs)[e.fromPort];
+            value.delayed = e.feedback;
             // An upstream port without a value must not shadow a default.
             if (value.hasValue) values.push_back(value);
         }
 
+        bool anyDelayed = false;
+        for (const auto& value : values) anyDelayed = anyDelayed || value.delayed;
         if (values.size() == 1) {
             node.inputs[i] = values.front();
         } else if (values.size() > 1) {
@@ -455,6 +482,7 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
                 node.inputs[i].rows = 0;
                 node.inputs[i].cols = 0;
                 node.inputs[i].hasValue = true;
+                node.inputs[i].delayed = anyDelayed;
             } else {
                 QString text = QStringLiteral("[");
                 for (size_t k = 0; k < values.size(); ++k) {
@@ -465,6 +493,7 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
                 node.inputs[i].kind = PortKind::Text;
                 node.inputs[i].text = text;
                 node.inputs[i].hasValue = true;
+                node.inputs[i].delayed = anyDelayed;
             }
         } else if (i < (int)node.inDefaults.size()) {
             node.inputs[i].number = node.inDefaults[i];
@@ -893,6 +922,171 @@ std::string Graph::scriptProgram(const Node& node) const {
             while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\t' || expr.back() == '\r')) expr.pop_back();
             if (expr.empty()) { pos = lineEnd; continue; }
             std::string replacement = "print(\"OUT_" + std::to_string(idx) + "\", " + expr + ")";
+            processed.replace(pos, lineEnd - pos, replacement);
+            pos += replacement.size();
+        }
+    }
+    return processed;
+}
+
+void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) const {
+    if (!events) return;
+    const QStringList lines = stdoutText.split('\n');
+    for (const QString& line : lines) {
+        const QString trimmed = line.trimmed();
+        const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
+        if (parts.isEmpty()) continue;
+        auto truthy = [](const QString& token, bool& recognized) {
+            const QString lowered = token.toLower();
+            if (lowered == QLatin1String("true")) { recognized = true; return true; }
+            if (lowered == QLatin1String("false")) { recognized = true; return false; }
+            bool numeric = false;
+            const double value = token.toDouble(&numeric);
+            if (numeric) { recognized = true; return std::abs(value) > 1e-12; }
+            recognized = false;
+            return false;
+        };
+        auto cleanMessage = [](QString text) {
+            if (text.startsWith('"') && text.endsWith('"') && text.size() >= 2)
+                text = text.mid(1, text.size() - 2);
+            return text;
+        };
+        if (parts[0] == QStringLiteral("ECONO_STOP")) {
+            bool recognized = false;
+            const bool fire = parts.size() > 1 ? truthy(parts[1], recognized) : true;
+            if (fire) {
+                events->stopRequested = true;
+                events->stopReason = cleanMessage(parts.mid(2).join(' '));
+            }
+        } else if (parts[0] == QStringLiteral("ECONO_PAUSE")) {
+            bool recognized = false;
+            if (parts.size() > 1 ? truthy(parts[1], recognized) : true)
+                events->pauseRequested = true;
+        } else if (parts[0] == QStringLiteral("ECONO_ASSERT")) {
+            bool recognized = false;
+            const bool passed = parts.size() > 1 ? truthy(parts[1], recognized) : false;
+            if (!passed) {
+                events->assertFailed = true;
+                events->assertMessage = cleanMessage(parts.mid(2).join(' '));
+            }
+        } else if (parts[0] == QStringLiteral("ECONO_LOG") && parts.size() >= 2) {
+            QString label = parts[1];
+            if (label.startsWith('"') && label.endsWith('"') && label.size() >= 2)
+                label = label.mid(1, label.size() - 2);
+            QString value = parts.mid(2).join(' ');
+            if (value.startsWith('"') && value.endsWith('"') && value.size() >= 2)
+                value = value.mid(1, value.size() - 2);
+            events->logs.emplace_back(label, value);
+        }
+    }
+}
+
+std::string Graph::scriptProgramBound(const Node& node,
+                                      const std::string& inputPrefix,
+                                      const std::string& inputListPrefix,
+                                      const std::string& outputPrefix) const {
+    std::string processed = node.script;
+    processed = stripDirectives(processed, "@INIT");
+    processed = stripDirectives(processed, "@TRACE");
+    processed = stripDirectives(processed, "@SEED");
+
+    // @INLIST -> session variable holding a list.
+    size_t pos = 0;
+    while ((pos = processed.find("@INLIST[", pos)) != std::string::npos) {
+        size_t end = processed.find(']', pos);
+        if (end == std::string::npos) break;
+        std::string content = processed.substr(pos + 8, end - pos - 8);
+        size_t comma = content.find(',');
+        int idx = 0;
+        if (comma != std::string::npos) {
+            try { idx = std::stoi(content.substr(comma + 1)); } catch (...) { idx = 0; }
+        } else {
+            try { idx = std::stoi(content); } catch (...) { idx = 0; }
+        }
+        std::string replacement = inputListPrefix + std::to_string(idx);
+        processed.replace(pos, end - pos + 1, replacement);
+        pos += replacement.size();
+    }
+
+    // @IN -> session variable.
+    pos = 0;
+    while ((pos = processed.find("@IN[", pos)) != std::string::npos) {
+        size_t end = processed.find(']', pos);
+        if (end == std::string::npos) break;
+        std::string content = processed.substr(pos + 4, end - pos - 4);
+        size_t comma = content.find(',');
+        int idx = 0;
+        if (comma != std::string::npos) {
+            try { idx = std::stoi(content.substr(comma + 1)); } catch (...) { idx = 0; }
+        } else {
+            try { idx = std::stoi(content); } catch (...) { idx = 0; }
+        }
+        std::string replacement = inputPrefix + std::to_string(idx);
+        processed.replace(pos, end - pos + 1, replacement);
+        pos += replacement.size();
+    }
+
+    // Runtime macros (same as scriptProgram).
+    auto rewriteMacro = [&processed](const char* name, auto makeReplacement) {
+        size_t from = 0;
+        DirectiveCall call;
+        while (scanDirective(processed, name, from, call)) {
+            const std::string replacement = makeReplacement(call.args);
+            processed.replace(call.begin, call.end - call.begin, replacement);
+            from = call.begin + replacement.size();
+        }
+    };
+    rewriteMacro("@STOP", [](const std::vector<std::string>& args) {
+        const std::string condition = args.empty() ? std::string("1") : args[0];
+        std::string out = "print(\"ECONO_STOP\", (" + condition + ")";
+        if (args.size() > 1) out += ", " + quoteHay(unquoteCopy(args[1]));
+        return out + ")";
+    });
+    rewriteMacro("@PAUSE", [](const std::vector<std::string>& args) {
+        const std::string condition = args.empty() ? std::string("1") : args[0];
+        return std::string("print(\"ECONO_PAUSE\", (") + condition + "))";
+    });
+    rewriteMacro("@ASSERT", [](const std::vector<std::string>& args) {
+        const std::string condition = args.empty() ? std::string("0") : args[0];
+        const std::string message = args.size() > 1
+            ? unquoteCopy(args[1]) : std::string("assertion failed");
+        return std::string("print(\"ECONO_ASSERT\", (") + condition +
+               "), " + quoteHay(message) + ")";
+    });
+    rewriteMacro("@LOG", [](const std::vector<std::string>& args) {
+        const std::string label = args.empty() ? std::string("log")
+                                               : unquoteCopy(args[0]);
+        const std::string value = args.size() > 1 ? args[1] : std::string("0");
+        return std::string("print(\"ECONO_LOG\", ") + quoteHay(label) +
+               ", (" + value + "))";
+    });
+
+    if (node.hasSeed)
+        processed = "set_seed(" + std::to_string(node.seed) + ")\n" + processed;
+
+    // @OUT -> assignment to a session variable.
+    for (const char* tag : {"@OUT[", "@OU["}) {
+        pos = 0;
+        while ((pos = processed.find(tag, pos)) != std::string::npos) {
+            size_t bracketEnd = processed.find(']', pos);
+            if (bracketEnd == std::string::npos) break;
+            std::string content = processed.substr(pos + strlen(tag), bracketEnd - pos - strlen(tag));
+            size_t comma = content.find(',');
+            int idx = 0;
+            if (comma != std::string::npos) {
+                try { idx = std::stoi(content.substr(comma + 1)); } catch (...) { idx = 0; }
+            } else {
+                try { idx = std::stoi(content); } catch (...) { idx = 0; }
+            }
+            size_t lineEnd = processed.find('\n', bracketEnd);
+            if (lineEnd == std::string::npos) lineEnd = processed.size();
+            size_t eqPos = processed.find('=', bracketEnd);
+            if (eqPos == std::string::npos || eqPos > lineEnd) { pos = bracketEnd + 1; continue; }
+            std::string expr = processed.substr(eqPos + 1, lineEnd - eqPos - 1);
+            while (!expr.empty() && (expr.front() == ' ' || expr.front() == '\t')) expr.erase(expr.begin());
+            while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\t' || expr.back() == '\r')) expr.pop_back();
+            if (expr.empty()) { pos = lineEnd; continue; }
+            std::string replacement = outputPrefix + std::to_string(idx) + " = " + expr;
             processed.replace(pos, lineEnd - pos, replacement);
             pos += replacement.size();
         }

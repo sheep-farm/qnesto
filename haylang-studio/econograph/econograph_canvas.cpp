@@ -1,6 +1,9 @@
 #include "econograph_canvas.h"
+#include "econograph_hayserver.h"
 
 #include <QGraphicsSceneMouseEvent>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QWheelEvent>
 #include <QPainter>
 #include <QPen>
@@ -24,6 +27,118 @@
 #include <cmath>
 
 namespace econograph {
+
+namespace {
+
+QJsonObject portEnvelope(const PortValue& value) {
+    if (!value.hasValue) return QJsonObject{{"kind", "nil"}};
+    switch (value.kind) {
+    case PortKind::Number:
+        return QJsonObject{{"kind", "number"}, {"value", value.number}};
+    case PortKind::Bool:
+        return QJsonObject{{"kind", "bool"}, {"value", value.boolean}};
+    case PortKind::Text:
+        return QJsonObject{{"kind", "text"}, {"value", value.text}};
+    case PortKind::List: {
+        QJsonArray items;
+        if (value.vec)
+            for (double number : *value.vec)
+                items.append(QJsonObject{{"kind", "number"}, {"value", number}});
+        return QJsonObject{{"kind", "list"}, {"items", items}};
+    }
+    case PortKind::Series:
+    case PortKind::DataFrame:
+    case PortKind::Model:
+    case PortKind::Json:
+        return value.rich.isEmpty()
+            ? QJsonObject{{"kind", "text"}, {"value", value.summary}}
+            : value.rich;
+    case PortKind::Matrix: {
+        QJsonArray items;
+        if (value.vec)
+            for (double number : *value.vec)
+                items.append(QJsonObject{{"kind", "number"}, {"value", number}});
+        return QJsonObject{{"kind", "list"}, {"items", items}};
+    }
+    }
+    return QJsonObject{{"kind", "nil"}};
+}
+
+PortValue portFromEnvelope(const QJsonObject& envelope) {
+    PortValue value;
+    const QString kind = envelope.value("kind").toString();
+    if (kind == "number" || kind == "int") {
+        value.kind = PortKind::Number;
+        value.number = envelope.value("value").toDouble();
+        value.hasValue = true;
+    } else if (kind == "bool") {
+        value.kind = PortKind::Bool;
+        value.boolean = envelope.value("value").toBool();
+        value.hasValue = true;
+    } else if (kind == "text") {
+        value.kind = PortKind::Text;
+        value.text = envelope.value("value").toString();
+        value.hasValue = true;
+    } else if (kind == "list") {
+        const QJsonArray items = envelope.value("items").toArray();
+        auto numbers = std::make_shared<std::vector<double>>();
+        bool allNumbers = true;
+        for (const auto& item : items) {
+            const QJsonObject object = item.toObject();
+            const QString itemKind = object.value("kind").toString();
+            if (itemKind != "number" && itemKind != "int") { allNumbers = false; break; }
+            numbers->push_back(object.value("value").toDouble());
+        }
+        value.hasValue = true;
+        if (allNumbers) {
+            value.kind = PortKind::List;
+            value.vec = std::move(numbers);
+            value.summary = QStringLiteral("list(%1)").arg(items.size());
+        } else {
+            value.kind = PortKind::List;
+            value.rich = envelope;
+            value.summary = QStringLiteral("list(%1)").arg(items.size());
+        }
+    } else if (kind == "dataframe") {
+        value.kind = PortKind::DataFrame;
+        value.rich = envelope;
+        value.summary = envelope.value("summary").toString();
+        if (value.summary.isEmpty()) {
+            const int n = envelope.value("n").toInt();
+            const int columns = envelope.value("columns").toArray().size();
+            value.summary = QStringLiteral("DataFrame %1x%2").arg(n).arg(columns);
+        }
+        value.hasValue = true;
+    } else if (kind == "model") {
+        value.kind = PortKind::Model;
+        value.rich = envelope;
+        value.summary = envelope.value("summary").toString();
+        if (value.summary.isEmpty())
+            value.summary = envelope.value("modelType").toString();
+        value.hasValue = true;
+    } else if (kind == "series") {
+        value.kind = PortKind::Series;
+        value.rich = envelope;
+        value.summary = envelope.value("name").toString();
+        value.hasValue = true;
+    } else if (kind == "dict" || kind == "plot" || kind == "geometry" ||
+               kind == "opaque") {
+        value.kind = PortKind::Json;
+        value.rich = envelope;
+        value.summary = envelope.value("summary").toString();
+        value.hasValue = true;
+    }
+    return value;
+}
+
+QJsonObject listEnvelope(const PortValue& value) {
+    if (value.kind == PortKind::List) return portEnvelope(value);
+    QJsonArray items;
+    items.append(portEnvelope(value));
+    return QJsonObject{{"kind", "list"}, {"items", items}};
+}
+
+} // namespace
 
 // ---------- PortItem ----------
 PortItem::PortItem(bool isOutput, int index, NodeItem* parent, const QString& label)
@@ -464,6 +579,13 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
 }
 
 GraphCanvas::~GraphCanvas() {
+    if (server_) {
+        // In-flight callbacks must not touch a canvas that is going away.
+        ++serverToken_;
+        sessionActive_ = false;
+        server_->stop();
+        server_ = nullptr;
+    }
     if (process_) {
         process_->setProperty("cancelled", true);
         if (process_->state() != QProcess::NotRunning) {
@@ -740,6 +862,8 @@ void GraphCanvas::finishSession() {
 }
 
 void GraphCanvas::stopRun() {
+    ++serverToken_;
+    serverRunning_ = false;
     const bool active = running_ || sessionActive_;
     running_ = false;
     runAll_ = false;
@@ -764,6 +888,7 @@ void GraphCanvas::stopRun() {
 
 void GraphCanvas::resetRun() {
     stopRun();
+    if (server_) server_->resetSession();
     if (!graph_) return;
     for (auto& n : graph_->nodes) {
         n.inputs.assign(n.nIn, PortValue{});
@@ -881,11 +1006,165 @@ void GraphCanvas::finishByMacro() {
     emit runStateChanged(false);
 }
 
+void GraphCanvas::launchScriptWithServer(Node& node, const QString& title) {
+    const int nodeId = node.id;
+    // Session variables are namespaced per node: every output must stay
+    // addressable after later nodes run, and inputs must not collide either.
+    const std::string prefix = "__n" + std::to_string(nodeId) + "_";
+    const std::string scalarPrefix = prefix + "in_";
+    const std::string listPrefix = prefix + "inlist_";
+    const std::string outputPrefix = prefix + "out_";
+    const std::string program = graph_->scriptProgramBound(
+        node, scalarPrefix, listPrefix, outputPrefix);
+
+    // Only bind the variables the script really reads. Sending a model as a
+    // list, for example, is invalid in the runtime and must not happen for
+    // scripts that never use @INLIST.
+    QJsonObject inputs;
+    for (int i = 0; i < node.nIn; ++i) {
+        const PortValue& value = i < (int)node.inputs.size()
+            ? node.inputs[i] : PortValue{};
+        const bool wantsScalar = program.find(scalarPrefix + std::to_string(i + 1)) !=
+                                 std::string::npos;
+        const bool wantsList = program.find(listPrefix + std::to_string(i + 1)) !=
+                               std::string::npos;
+        if (!wantsScalar && !wantsList) continue;
+
+        const QString name = QString::fromStdString(scalarPrefix) +
+                             QString::number(i + 1);
+        const QString listName = QString::fromStdString(listPrefix) +
+                                 QString::number(i + 1);
+        const bool byRef = !value.sessionRef.isEmpty() && !value.delayed;
+        // Match the legacy substitution: an unconnected input reads as zero
+        // unless a default was declared.
+        PortValue bound = value;
+        if (!bound.hasValue) {
+            bound = PortValue{};
+            bound.number = 0.0;
+            bound.hasValue = true;
+        }
+
+        if (wantsScalar) {
+            if (byRef) {
+                inputs[name] = QJsonObject{{"ref", value.sessionRef}};
+            } else if (value.kind == PortKind::Model && value.hasValue) {
+                node.scriptError = "a model fed through a feedback edge cannot be "
+                                   "serialized; remove the feedback edge";
+                emit logMessage(QStringLiteral("[%1] %2")
+                                    .arg(title, QString::fromStdString(node.scriptError)));
+                finishNodeRun(nodeId, title);
+                return;
+            } else {
+                inputs[name] = QJsonObject{{"value", portEnvelope(bound)}};
+            }
+        }
+        if (wantsList)
+            inputs[listName] = QJsonObject{{"value", listEnvelope(bound)}};
+    }
+
+    QStringList outputs;
+    for (int i = 0; i < node.nOut; ++i)
+        outputs << QString::fromStdString(outputPrefix) + QString::number(i + 1);
+
+    const quint64 token = ++serverToken_;
+    serverRunning_ = true;
+    emit logMessage(QStringLiteral("debug: running %1").arg(title));
+
+    server_->execute(QString::fromStdString(program), inputs, outputs,
+                     [this, nodeId, title, token](const QJsonObject& result,
+                                                  const QString& error) {
+        if (token != serverToken_ || !sessionActive_) return;
+        serverRunning_ = false;
+        finishServerScript(nodeId, title, result, error);
+    });
+}
+
+void GraphCanvas::finishServerScript(int nodeId, const QString& title,
+                                     const QJsonObject& result,
+                                     const QString& error) {
+    Node* node = graph_ ? graph_->find(nodeId) : nullptr;
+    if (!node) return;
+    if (!error.isEmpty() || !result.value("error").toString().isEmpty()) {
+        const QString message = !error.isEmpty()
+            ? error : result.value("error").toString();
+        node->scriptError = message.toStdString();
+        for (int i = 0; i < node->nOut; ++i)
+            node->outputs[i] = PortValue{};
+        emit logMessage(QStringLiteral("[%1] error: %2").arg(title, message));
+        finishNodeRun(nodeId, title);
+        return;
+    }
+
+    const QJsonObject outputs = result.value("outputs").toObject();
+    const QString prefix = QStringLiteral("__n%1_out_").arg(nodeId);
+    for (int i = 0; i < node->nOut; ++i) {
+        const QString name = prefix + QString::number(i + 1);
+        if (outputs.contains(name)) {
+            PortValue value = portFromEnvelope(outputs.value(name).toObject());
+            value.sessionRef = name;
+            node->outputs[i] = value;
+        } else {
+            node->outputs[i] = PortValue{};
+        }
+    }
+
+    ScriptEvents events;
+    graph_->parseScriptEvents(result.value("output").toString(), &events);
+    node->scriptError.clear();
+    traceNode(*node, true);
+    emit logMessage(QStringLiteral("[%1] ok").arg(title));
+    const QString stderrText = result.value("stderr").toString().trimmed();
+    if (!stderrText.isEmpty())
+        emit logMessage(QStringLiteral("[%1] %2").arg(title, stderrText));
+    for (const auto& entry : events.logs)
+        emit logMessage(QStringLiteral("[%1] %2 = %3")
+                            .arg(title, entry.first, entry.second));
+    if (events.assertFailed) {
+        macroAssert_ = true;
+        macroStop_ = true;
+        macroStopNode_ = nodeId;
+        macroStopTitle_ = title;
+        macroStopReason_ = QStringLiteral("assert: %1").arg(events.assertMessage);
+        node->scriptError = macroStopReason_.toStdString();
+        emit logMessage(QStringLiteral("[%1] %2").arg(title, macroStopReason_));
+    } else if (events.stopRequested) {
+        macroStop_ = true;
+        macroStopNode_ = nodeId;
+        macroStopTitle_ = title;
+        macroStopReason_ = events.stopReason;
+    }
+    if (events.pauseRequested && stopAtBreakpoints_) {
+        pauseAfterNode_ = true;
+    } else if (events.pauseRequested) {
+        emit logMessage(QStringLiteral("[%1] @PAUSE ignored outside debug").arg(title));
+    }
+
+    for (QGraphicsItem* item : scene_->items()) {
+        if (auto* ni = dynamic_cast<NodeItem*>(item))
+            if (ni->nodeId() == nodeId) {
+                ni->setToolTip(QString::fromStdString(node->scriptError));
+                ni->update();
+            }
+    }
+    finishNodeRun(nodeId, title);
+}
+
 void GraphCanvas::launchScript(Node& node) {
     const int nodeId = node.id;
     const QString title = node.title.empty()
         ? QStringLiteral("script")
         : QString::fromStdString(node.title);
+    if (!serverTried_) {
+        serverTried_ = true;
+        auto* candidate = new HayServerClient(this);
+        if (candidate->start()) server_ = candidate;
+        else candidate->deleteLater();
+    }
+    if (server_ && server_->isReady()) {
+        launchScriptWithServer(node, title);
+        return;
+    }
+
     if (hayPath_.isEmpty()) hayPath_ = QStandardPaths::findExecutable("hay");
     if (hayPath_.isEmpty()) {
         node.scriptError = "hay executable not found in PATH";

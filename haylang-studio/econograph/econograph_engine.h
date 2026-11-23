@@ -22,15 +22,22 @@ namespace econograph {
 // unbounded number of ports.
 inline constexpr int kMaxPorts = 64;
 
-enum class PortKind { Number, Text, List, Matrix };
+enum class PortKind {
+    Number, Text, List, Matrix, Bool, Series, DataFrame, Model, Json
+};
 
 struct PortValue {
     PortKind kind = PortKind::Number;
     double number = 0.0;
+    bool boolean = false;
     QString text;
     std::shared_ptr<const std::vector<double>> vec;
     int rows = 0, cols = 0;
     bool hasValue = false;   // false until a run actually produces/copies a value
+    QJsonObject rich;        // DataFrame/Model/Series envelope from the runtime
+    QString summary;         // display text for rich values
+    QString sessionRef;      // variable holding the object in the Hay session
+    bool delayed = false;    // value came from a feedback edge (snapshot only)
 };
 
 // Human-readable rendering of a port value (empty when it has no value).
@@ -129,6 +136,13 @@ struct Graph {
     void setupHayScriptNode(Node& node);
     // Turns a script node into the Hay program for its current inputs.
     std::string scriptProgram(const Node& node) const;
+    // Same, but binds inputs/outputs to session variables (hay-server).
+    std::string scriptProgramBound(const Node& node,
+                                   const std::string& inputPrefix,
+                                   const std::string& inputListPrefix,
+                                   const std::string& outputPrefix) const;
+    // Collects ECONO_* macro events without touching the outputs.
+    void parseScriptEvents(const QString& stdoutText, ScriptEvents* events) const;
     // Applies "OUT_n value" lines from a finished run to the node outputs and
     // collects any ECONO_* macro signals.
     void applyScriptOutput(Node& node, const QString& stdoutText,

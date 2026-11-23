@@ -21,6 +21,7 @@ namespace econograph {
 class NodeItem;
 class PortItem;
 class WireItem;
+class HayServerClient;
 
 class PortItem : public QGraphicsEllipseItem {
 public:
@@ -163,6 +164,9 @@ private:
     bool traceWanted(const Node& node, bool output, int index);
     void refreshExecutionHighlight();
     void launchScript(Node& node);
+    void launchScriptWithServer(Node& node, const QString& title);
+    void finishServerScript(int nodeId, const QString& title,
+                            const QJsonObject& result, const QString& error);
 
     Graph* graph_;
     QGraphicsScene* scene_;
@@ -202,6 +206,10 @@ private:
     QProcess* process_ = nullptr;
     int processNodeId_ = -1;
     QString hayPath_;
+    HayServerClient* server_ = nullptr;
+    bool serverTried_ = false;
+    bool serverRunning_ = false;
+    quint64 serverToken_ = 0;
     NodeItem* draggingNode_ = nullptr;
 };
 

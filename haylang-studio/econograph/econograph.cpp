@@ -5,6 +5,7 @@
 #include <QScrollBar>
 #include <map>
 #include <cstring>
+#include <cmath>
 #include <cctype>
 #include <algorithm>
 #include "econograph_codeeditor.h"
@@ -18,6 +19,8 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QTreeWidget>
+#include <QHeaderView>
+#include <QDialogButtonBox>
 #include <QLabel>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -44,6 +47,203 @@ using qnesto::sdk::TopComponent;
 using qnesto::sdk::register_top_components;
 
 namespace {
+
+// ---------- Value inspector ----------
+
+QString jsonScalarText(const QJsonValue& value) {
+    if (value.isNull() || value.isUndefined()) return QStringLiteral("null");
+    if (value.isBool()) return value.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    if (value.isDouble()) {
+        const double number = value.toDouble();
+        if (std::abs(number) < 1e-4 && number != 0.0)
+            return QString::number(number, 'g', 6);
+        return QString::number(number, 'g', 10);
+    }
+    return value.toString();
+}
+
+void addJsonNode(QTreeWidgetItem* parent, const QString& label,
+                 const QJsonValue& value, int depth) {
+    if (depth > 8) return;
+    if (value.isObject()) {
+        auto* item = new QTreeWidgetItem(parent);
+        item->setText(0, label);
+        const QJsonObject object = value.toObject();
+        for (auto it = object.begin(); it != object.end(); ++it)
+            addJsonNode(item, it.key(), it.value(), depth + 1);
+        if (object.isEmpty()) item->setText(1, QStringLiteral("{}"));
+    } else if (value.isArray()) {
+        const QJsonArray array = value.toArray();
+        auto* item = new QTreeWidgetItem(parent);
+        item->setText(0, label);
+        item->setText(1, QStringLiteral("[%1]").arg(array.size()));
+        const int limit = qMin(array.size(), 200);
+        for (int i = 0; i < limit; ++i)
+            addJsonNode(item, QString::number(i), array.at(i), depth + 1);
+        if (array.size() > limit) {
+            auto* more = new QTreeWidgetItem(item);
+            more->setText(0, QStringLiteral("\u2026 %1 more").arg(array.size() - limit));
+        }
+    } else {
+        auto* item = new QTreeWidgetItem(parent);
+        item->setText(0, label);
+        item->setText(1, jsonScalarText(value));
+    }
+}
+
+QTreeWidgetItem* addSection(QTreeWidgetItem* parent, const QString& title,
+                            const QString& detail = QString()) {
+    auto* item = new QTreeWidgetItem(parent);
+    item->setText(0, title);
+    if (!detail.isEmpty()) item->setText(1, detail);
+    QFont font = item->font(0);
+    font.setBold(true);
+    item->setFont(0, font);
+    return item;
+}
+
+void populateDataFrame(QTreeWidgetItem* root, const QJsonObject& frame) {
+    const QJsonArray columns = frame.value("columns").toArray();
+    addSection(root, QStringLiteral("DataFrame"),
+               QStringLiteral("%1 rows \u00d7 %2 columns")
+                   .arg(frame.value("n").toInt())
+                   .arg(columns.size()));
+    for (const auto& entry : columns) {
+        const QJsonObject column = entry.toObject();
+        const QJsonArray values = column.value("values").toArray();
+        auto* item = new QTreeWidgetItem(root);
+        item->setText(0, column.value("name").toString());
+        item->setText(1, column.value("type").toString());
+        int shown = 0;
+        for (const auto& value : values) {
+            if (shown >= 200) break;
+            auto* row = new QTreeWidgetItem(item);
+            row->setText(0, QString::number(shown + 1));
+            row->setText(1, jsonScalarText(value));
+            ++shown;
+        }
+        if (values.size() > shown) {
+            auto* more = new QTreeWidgetItem(item);
+            more->setText(0, QStringLiteral("\u2026 %1 more").arg(values.size() - shown));
+        }
+    }
+}
+
+void populateModel(QTreeWidgetItem* root, const QJsonObject& model) {
+    addSection(root, QStringLiteral("Model"),
+               model.value("modelType").toString());
+    const QString summary = model.value("summary").toString();
+    if (!summary.isEmpty()) {
+        auto* item = new QTreeWidgetItem(root);
+        item->setText(0, QStringLiteral("Summary"));
+        item->setText(1, summary);
+    }
+    const QJsonArray terms = model.value("terms").toArray();
+    const QJsonArray estimate = model.value("estimate").toArray();
+    const QJsonArray stdError = model.value("stdError").toArray();
+    const QJsonArray statistic = model.value("statistic").toArray();
+    const QJsonArray pValue = model.value("pValue").toArray();
+    if (!estimate.isEmpty()) {
+        auto* coefficients = addSection(
+            root, QStringLiteral("Coefficients"),
+            QStringLiteral("%1 terms").arg(estimate.size()));
+        for (int i = 0; i < estimate.size(); ++i) {
+            const QString name = i < terms.size()
+                ? terms.at(i).toString() : QStringLiteral("[%1]").arg(i);
+            auto* item = new QTreeWidgetItem(coefficients);
+            item->setText(0, name);
+            item->setText(1, jsonScalarText(estimate.at(i)));
+            QStringList details;
+            if (i < stdError.size())
+                details << QStringLiteral("se=%1").arg(jsonScalarText(stdError.at(i)));
+            if (i < statistic.size())
+                details << QStringLiteral("t=%1").arg(jsonScalarText(statistic.at(i)));
+            if (i < pValue.size())
+                details << QStringLiteral("p=%1").arg(jsonScalarText(pValue.at(i)));
+            item->setText(2, details.join(QStringLiteral(", ")));
+        }
+    }
+    const QJsonObject stats = model.value("stats").toObject();
+    if (!stats.isEmpty()) {
+        auto* node = addSection(root, QStringLiteral("Fit statistics"));
+        for (auto it = stats.begin(); it != stats.end(); ++it)
+            addJsonNode(node, it.key(), it.value(), 0);
+    }
+    for (const char* key : {"residuals", "fitted", "confLow", "confHigh"}) {
+        if (!model.contains(key)) continue;
+        addJsonNode(root, QString::fromLatin1(key), model.value(key), 0);
+    }
+}
+
+void populateSeries(QTreeWidgetItem* root, const QJsonObject& series) {
+    addSection(root, QStringLiteral("Series"),
+               series.value("name").toString());
+    if (series.contains("values"))
+        addJsonNode(root, QStringLiteral("values"), series.value("values"), 0);
+    for (auto it = series.begin(); it != series.end(); ++it) {
+        if (it.key() == "values") continue;
+        addJsonNode(root, it.key(), it.value(), 0);
+    }
+}
+
+void populateValueTree(QTreeWidgetItem* root, const econograph::PortValue& value) {
+    using econograph::PortKind;
+    switch (value.kind) {
+    case PortKind::Number: {
+        auto* item = new QTreeWidgetItem(root);
+        item->setText(0, QStringLiteral("Number"));
+        item->setText(1, QString::number(value.number, 'g', 15));
+        break;
+    }
+    case PortKind::Bool: {
+        auto* item = new QTreeWidgetItem(root);
+        item->setText(0, QStringLiteral("Boolean"));
+        item->setText(1, value.boolean ? QStringLiteral("true") : QStringLiteral("false"));
+        break;
+    }
+    case PortKind::Text: {
+        auto* item = new QTreeWidgetItem(root);
+        item->setText(0, QStringLiteral("Text"));
+        item->setText(1, value.text);
+        break;
+    }
+    case PortKind::List:
+    case PortKind::Matrix: {
+        auto* item = addSection(
+            root, value.kind == PortKind::List ? QStringLiteral("List")
+                                               : QStringLiteral("Matrix"),
+            QStringLiteral("%1 values").arg(value.vec ? (int)value.vec->size() : 0));
+        if (value.vec) {
+            int shown = 0;
+            for (double number : *value.vec) {
+                if (shown >= 200) break;
+                auto* row = new QTreeWidgetItem(item);
+                row->setText(0, QString::number(shown + 1));
+                row->setText(1, QString::number(number, 'g', 10));
+                ++shown;
+            }
+            if ((int)value.vec->size() > shown) {
+                auto* more = new QTreeWidgetItem(item);
+                more->setText(0, QStringLiteral("\u2026 %1 more")
+                                     .arg((int)value.vec->size() - shown));
+            }
+        }
+        break;
+    }
+    case PortKind::DataFrame:
+        populateDataFrame(root, value.rich);
+        break;
+    case PortKind::Model:
+        populateModel(root, value.rich);
+        break;
+    case PortKind::Series:
+        populateSeries(root, value.rich);
+        break;
+    case PortKind::Json:
+        addJsonNode(root, QStringLiteral("Object"), value.rich, 0);
+        break;
+    }
+}
 
 struct EconographController {
     HostContext* host = nullptr;
@@ -134,7 +334,61 @@ struct EconographController {
         debugPanel = panel;
         debugTree = tree;
         debugHeader = header;
+        QObject::connect(tree, &QTreeWidget::itemDoubleClicked, tree,
+                         [this](QTreeWidgetItem* item, int) {
+            inspectOutput(item);
+        });
         host->shell()->addRightWidget(panel, "Graph Debug", 1 | 2);
+    }
+
+    void inspectOutput(QTreeWidgetItem* item) {
+        if (!item || !debugSource) return;
+        const QVariant nodeId = item->data(0, Qt::UserRole);
+        const QVariant port = item->data(0, Qt::UserRole + 1);
+        if (!nodeId.isValid() || !port.isValid()) return;
+        auto* graph = debugSource->graph();
+        if (!graph) return;
+        econograph::Node* node = graph->find(nodeId.toInt());
+        if (!node) return;
+        const int index = port.toInt();
+        if (index < 0 || index >= (int)node->outputs.size()) return;
+        const econograph::PortValue& value = node->outputs[index];
+        if (!value.hasValue) return;
+
+        QString title = node->title.empty() ? QStringLiteral("node")
+                                            : QString::fromStdString(node->title);
+        if (index < (int)node->outLabels.size() && !node->outLabels[index].empty())
+            title += QStringLiteral(" / %1").arg(QString::fromStdString(node->outLabels[index]));
+
+        QDialog dialog(host && host->shell() ? host->shell()->window() : nullptr);
+        dialog.setWindowTitle(QStringLiteral("Inspect value"));
+        dialog.resize(640, 520);
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* label = new QLabel(title + QStringLiteral(" \u2014 ") +
+                                     econograph::portValueText(value),
+                                 &dialog);
+        QFont font = label->font();
+        font.setBold(true);
+        label->setFont(font);
+        label->setWordWrap(true);
+        layout->addWidget(label);
+        auto* tree = new QTreeWidget(&dialog);
+        tree->setColumnCount(3);
+        tree->setHeaderLabels({QStringLiteral("Field"), QStringLiteral("Value"),
+                               QStringLiteral("Details")});
+        tree->setRootIsDecorated(true);
+        tree->setUniformRowHeights(true);
+        tree->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+        tree->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+        tree->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        populateValueTree(tree->invisibleRootItem(), value);
+        tree->expandToDepth(1);
+        layout->addWidget(tree, 1);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+        QObject::connect(buttons, &QDialogButtonBox::rejected,
+                         &dialog, &QDialog::reject);
+        layout->addWidget(buttons);
+        dialog.exec();
     }
 
     // Mirrors the active project's outputs. Runs on every pass and whenever
@@ -196,6 +450,17 @@ struct EconographController {
                 QTreeWidgetItem* child = item->child(i);
                 if (!child) child = new QTreeWidgetItem(item);
                 child->setText(0, label + QStringLiteral(" - ") + value);
+                child->setData(0, Qt::UserRole, node.id);
+                child->setData(0, Qt::UserRole + 1, i);
+                const bool rich = i < (int)node.outputs.size() &&
+                    (node.outputs[i].kind == econograph::PortKind::DataFrame ||
+                     node.outputs[i].kind == econograph::PortKind::Model ||
+                     node.outputs[i].kind == econograph::PortKind::Series ||
+                     node.outputs[i].kind == econograph::PortKind::Json ||
+                     node.outputs[i].kind == econograph::PortKind::List);
+                child->setToolTip(0, !hasValue ? QString()
+                                               : rich ? QStringLiteral("Double-click to inspect")
+                                                      : QString());
                 child->setForeground(0, QBrush(hasValue ? QColor("#5eead4")
                                                         : QColor("#6b7280")));
             }
