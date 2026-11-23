@@ -299,7 +299,8 @@ struct EconographController {
             "GRAPH/SELECT_ALL",
             "GRAPH/ALIGN_BOTTOM", "GRAPH/ALIGN_CENTER_H", "GRAPH/ALIGN_CENTER_V",
             "GRAPH/ALIGN_LEFT", "GRAPH/ALIGN_RIGHT", "GRAPH/ALIGN_TOP",
-            "GRAPH/DISTRIBUTE_H", "GRAPH/DISTRIBUTE_V", "GRAPH/DEBUG_VALUES"
+            "GRAPH/DISTRIBUTE_H", "GRAPH/DISTRIBUTE_V", "GRAPH/RESET",
+            "GRAPH/DEBUG_VALUES"
         };
         for (const char* id : graphItems)
             if (auto* a = reg->action(id)) a->setEnabled(onCanvas);
@@ -607,7 +608,16 @@ public:
         if (auto* canvas = activeCanvas()) canvas->stopRun();
     }
 
-    [[=MenuAction{"GRAPH/BREAKPOINT", "Toggle &Breakpoint", "F9", 24, true}]]
+    [[=MenuAction{"GRAPH/RESET", "&Reset Graph", "Ctrl+Shift+F5", 24}]]
+    void resetGraph() {
+        ensureDebugPanel();
+        if (auto* canvas = activeCanvas()) canvas->resetRun();
+        setDebugHeader(QStringLiteral("Reset \u00b7 ready"));
+        refreshDebugPanel();
+        updateMenuState();
+    }
+
+    [[=MenuAction{"GRAPH/BREAKPOINT", "Toggle &Breakpoint", "F9", 25, true}]]
     void toggleBreakpoint() {
         auto* canvas = activeCanvas();
         if (!canvas) return;
@@ -619,7 +629,7 @@ public:
         updateMenuState();
     }
 
-    [[=MenuAction{"GRAPH/DEBUG_VALUES", "Show Debug &Values", "", 25, true}]]
+    [[=MenuAction{"GRAPH/DEBUG_VALUES", "Show Debug &Values", "", 26, true}]]
     void showDebugValues() {
         ensureDebugPanel();
         if (debugHeader) {
