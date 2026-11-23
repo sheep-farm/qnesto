@@ -8,7 +8,9 @@
 #include "econograph_hayserver.h"
 #include "econograph_canvas.h"
 
+#include <QJsonDocument>
 #include <QEventLoop>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QTimer>
@@ -426,6 +428,54 @@ void runLoadedProjectTest() {
         }
     }
     check(clean, "loaded project runs without errors");
+
+    // Sidecar <project>.expected.json maps node title -> list of output
+    // summaries. The same file becomes the golden baseline for the wasm
+    // backend, which must produce identical results.
+    const QString expectedPath =
+        QString::fromLocal8Bit(path).replace(QStringLiteral(".json"),
+                                             QStringLiteral(".expected.json"));
+    QFile expectedFile(expectedPath);
+    if (!expectedFile.exists())
+        return;
+    if (!expectedFile.open(QIODevice::ReadOnly)) {
+        std::fprintf(stderr, "[FAIL] cannot read %s\n",
+                     expectedPath.toUtf8().constData());
+        ++failures;
+        return;
+    }
+    const QJsonObject expected =
+        QJsonDocument::fromJson(expectedFile.readAll()).object();
+    bool matches = true;
+    for (auto it = expected.begin(); it != expected.end(); ++it) {
+        const Node* node = nullptr;
+        for (const Node& candidate : graph->nodes)
+            if (QString::fromStdString(candidate.title) == it.key()) {
+                node = &candidate;
+                break;
+            }
+        if (!node) {
+            std::fprintf(stderr, "[FAIL] expected node '%s' is missing\n",
+                         it.key().toUtf8().constData());
+            matches = false;
+            continue;
+        }
+        const QJsonArray values = it.value().toArray();
+        for (int i = 0; i < values.size(); ++i) {
+            const QString actual = i < (int)node->outputs.size()
+                ? portValueText(node->outputs[i]) : QString();
+            const QString wanted = values.at(i).toString();
+            if (actual != wanted) {
+                std::fprintf(stderr,
+                             "[FAIL] %s / output %d: expected '%s', got '%s'\n",
+                             it.key().toUtf8().constData(), i + 1,
+                             wanted.toUtf8().constData(),
+                             actual.toUtf8().constData());
+                matches = false;
+            }
+        }
+    }
+    check(matches, "loaded project matches its expected outputs");
 }
 
 class ProbePlugin : public QObject, public PluginInterface {
