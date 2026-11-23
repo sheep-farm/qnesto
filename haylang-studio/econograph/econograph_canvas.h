@@ -208,7 +208,6 @@ private:
     QString hayPath_;
     HayServerClient* server_ = nullptr;
     bool serverTried_ = false;
-    bool serverRunning_ = false;
     quint64 serverToken_ = 0;
     NodeItem* draggingNode_ = nullptr;
 };

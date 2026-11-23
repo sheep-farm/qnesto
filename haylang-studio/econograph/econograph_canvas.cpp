@@ -863,7 +863,6 @@ void GraphCanvas::finishSession() {
 
 void GraphCanvas::stopRun() {
     ++serverToken_;
-    serverRunning_ = false;
     const bool active = running_ || sessionActive_;
     running_ = false;
     runAll_ = false;
@@ -1067,14 +1066,12 @@ void GraphCanvas::launchScriptWithServer(Node& node, const QString& title) {
         outputs << QString::fromStdString(outputPrefix) + QString::number(i + 1);
 
     const quint64 token = ++serverToken_;
-    serverRunning_ = true;
     emit logMessage(QStringLiteral("debug: running %1").arg(title));
 
     server_->execute(QString::fromStdString(program), inputs, outputs,
                      [this, nodeId, title, token](const QJsonObject& result,
                                                   const QString& error) {
         if (token != serverToken_ || !sessionActive_) return;
-        serverRunning_ = false;
         finishServerScript(nodeId, title, result, error);
     });
 }
