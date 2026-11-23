@@ -19,6 +19,11 @@
 #include <QPointer>
 #include <QTreeWidget>
 #include <QLabel>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QSpinBox>
 #include <set>
 #include <QVariant>
 #include <any>
@@ -300,7 +305,7 @@ struct EconographController {
             "GRAPH/ALIGN_BOTTOM", "GRAPH/ALIGN_CENTER_H", "GRAPH/ALIGN_CENTER_V",
             "GRAPH/ALIGN_LEFT", "GRAPH/ALIGN_RIGHT", "GRAPH/ALIGN_TOP",
             "GRAPH/DISTRIBUTE_H", "GRAPH/DISTRIBUTE_V", "GRAPH/RESET",
-            "GRAPH/DEBUG_VALUES"
+            "GRAPH/DEBUG_VALUES", "GRAPH/SETTINGS"
         };
         for (const char* id : graphItems)
             if (auto* a = reg->action(id)) a->setEnabled(onCanvas);
@@ -640,6 +645,33 @@ public:
         refreshDebugPanel();
     }
 
+    [[=MenuAction{"GRAPH/SETTINGS", "Si&mulation Settings...", "", 27, true}]]
+    void simulationSettings() {
+        auto* canvas = activeCanvas();
+        if (!canvas || !canvas->graph() || !host || !host->shell()) return;
+        QDialog dialog(host->shell()->window());
+        dialog.setWindowTitle(QStringLiteral("Simulation Settings"));
+        auto* form = new QFormLayout(&dialog);
+        auto* iterations = new QSpinBox(&dialog);
+        iterations->setRange(1, 1000000);
+        iterations->setValue(canvas->graph()->maxIterations);
+        auto* tolerance = new QDoubleSpinBox(&dialog);
+        tolerance->setDecimals(12);
+        tolerance->setRange(1e-12, 1.0);
+        tolerance->setSingleStep(1e-6);
+        tolerance->setValue(canvas->graph()->tolerance);
+        form->addRow(QStringLiteral("Max iterations:"), iterations);
+        form->addRow(QStringLiteral("Tolerance:"), tolerance);
+        auto* buttons = new QDialogButtonBox(
+            QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+        form->addRow(buttons);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        if (dialog.exec() != QDialog::Accepted) return;
+        canvas->graph()->maxIterations = iterations->value();
+        canvas->graph()->tolerance = tolerance->value();
+    }
+
     void alignNodes(int mode) {
         if (!host || !host->shell()) return;
         auto* canvas = activeCanvas();
@@ -769,6 +801,34 @@ public:
                          [this, canvas](int iteration) {
             if (canvas->graphHasFeedback())
                 setDebugHeader(QStringLiteral("Iteration %1 \u00b7 ready").arg(iteration));
+        });
+        QObject::connect(canvas, &econograph::GraphCanvas::debugPausedAfter,
+                         [this, canvas](int, int iteration, int step, const QString& title) {
+            ensureDebugPanel();
+            if (canvas->graphHasFeedback())
+                setDebugHeader(QStringLiteral("Paused after %1 \u00b7 Iteration %2 \u00b7 Step %3")
+                                   .arg(title).arg(iteration).arg(step));
+            else
+                setDebugHeader(QStringLiteral("Paused after %1 \u00b7 %2 steps")
+                                   .arg(title).arg(step));
+            refreshDebugPanel();
+        });
+        QObject::connect(canvas, &econograph::GraphCanvas::debugStoppedByMacro,
+                         [this, canvas](int, int iteration, int step, const QString& title,
+                                        const QString& reason, bool assertFailure) {
+            ensureDebugPanel();
+            QString head;
+            if (assertFailure)
+                head = QStringLiteral("Assert failed \u00b7 %1").arg(title);
+            else
+                head = QStringLiteral("Stopped by @STOP \u00b7 %1").arg(title);
+            if (canvas->graphHasFeedback())
+                head += QStringLiteral(" \u00b7 Iteration %1 \u00b7 Step %2")
+                            .arg(iteration).arg(step);
+            if (!reason.isEmpty()) head += QStringLiteral(" \u2014 ") + reason;
+            setDebugHeader(head);
+            refreshDebugPanel();
+            updateMenuState();
         });
         QObject::connect(canvas, &econograph::GraphCanvas::debugPaused,
                          [this, canvas](int, int iteration, int step, const QString& title) {

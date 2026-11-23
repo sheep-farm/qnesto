@@ -17,6 +17,129 @@ namespace econograph {
 
 namespace {
 
+std::string trimCopy(std::string text) {
+    while (!text.empty() && std::isspace((unsigned char)text.front())) text.erase(text.begin());
+    while (!text.empty() && std::isspace((unsigned char)text.back())) text.pop_back();
+    return text;
+}
+
+std::string unquoteCopy(std::string text) {
+    text = trimCopy(text);
+    if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+        text = text.substr(1, text.size() - 2);
+        std::string unescaped;
+        for (size_t i = 0; i < text.size(); ++i) {
+            if (text[i] == '\\' && i + 1 < text.size()) unescaped += text[++i];
+            else unescaped += text[i];
+        }
+        return unescaped;
+    }
+    return text;
+}
+
+std::string quoteHay(const std::string& text) {
+    std::string out = "\"";
+    for (char c : text) {
+        if (c == '\\' || c == '"') out += '\\';
+        out += c;
+    }
+    out += '"';
+    return out;
+}
+
+size_t findClosing(const std::string& text, size_t openIndex) {
+    if (openIndex >= text.size()) return std::string::npos;
+    const char open = text[openIndex];
+    const char close = open == '(' ? ')' : ']';
+    int depth = 0;
+    bool quoted = false;
+    for (size_t i = openIndex; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\') { ++i; continue; }
+            if (c == '"') quoted = false;
+            continue;
+        }
+        if (c == '"') { quoted = true; continue; }
+        if (c == open) ++depth;
+        else if (c == close && --depth == 0) return i;
+    }
+    return std::string::npos;
+}
+
+std::vector<std::string> splitArguments(const std::string& text) {
+    std::vector<std::string> args;
+    std::string current;
+    int paren = 0, bracket = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            current += c;
+            if (c == '\\' && i + 1 < text.size()) current += text[++i];
+            else if (c == '"') quoted = false;
+            continue;
+        }
+        if (c == '"') { quoted = true; current += c; continue; }
+        if (c == '(') ++paren;
+        if (c == ')') --paren;
+        if (c == '[') ++bracket;
+        if (c == ']') --bracket;
+        if (c == ',' && paren == 0 && bracket == 0) {
+            args.push_back(trimCopy(current));
+            current.clear();
+            continue;
+        }
+        current += c;
+    }
+    if (!trimCopy(current).empty() || !args.empty()) args.push_back(trimCopy(current));
+    return args;
+}
+
+struct DirectiveCall {
+    size_t begin = std::string::npos;
+    size_t end = std::string::npos;
+    bool hasArgs = false;
+    std::vector<std::string> args;
+};
+
+bool scanDirective(const std::string& text, const std::string& name,
+                   size_t from, DirectiveCall& call) {
+    size_t pos = text.find(name, from);
+    while (pos != std::string::npos) {
+        const size_t after = pos + name.size();
+        if (after >= text.size() ||
+            (!std::isalnum((unsigned char)text[after]) && text[after] != '_')) {
+            call.begin = pos;
+            if (after < text.size() && (text[after] == '(' || text[after] == '[')) {
+                const size_t close = findClosing(text, after);
+                if (close != std::string::npos) {
+                    call.hasArgs = true;
+                    call.args = splitArguments(text.substr(after + 1, close - after - 1));
+                    call.end = close + 1;
+                    return true;
+                }
+            }
+            call.hasArgs = false;
+            call.args.clear();
+            call.end = after;
+            return true;
+        }
+        pos = text.find(name, after);
+    }
+    return false;
+}
+
+std::string stripDirectives(std::string text, const std::string& name) {
+    DirectiveCall call;
+    size_t from = 0;
+    while (scanDirective(text, name, from, call)) {
+        text.erase(call.begin, call.end - call.begin);
+        from = call.begin;
+    }
+    return text;
+}
+
 bool reachesForward(const std::vector<Edge>& edges, int start, int goal) {
     if (start == goal) return true;
     std::vector<int> stack{start};
@@ -378,6 +501,8 @@ QJsonObject Graph::toJson() const {
     }
     obj["edges"] = edgesArr;
     obj["nextId"] = nextId;
+    obj["maxIterations"] = maxIterations;
+    obj["tolerance"] = tolerance;
     return obj;
 }
 
@@ -423,6 +548,9 @@ bool Graph::fromJson(const QJsonObject& obj) {
         edges.push_back(e);
     }
     nextId = obj["nextId"].toInt(nodes.size());
+    maxIterations = std::clamp(obj["maxIterations"].toInt(64), 1, 1000000);
+    const double toleranceValue = obj["tolerance"].toDouble(1e-6);
+    tolerance = toleranceValue > 0.0 ? toleranceValue : 1e-6;
     // Setup script nodes
     for (auto& n : nodes) {
         if (n.type == NodeType::Script) {
@@ -546,12 +674,64 @@ void Graph::setupHayScriptNode(Node& node) {
     node.inputs.resize(node.nIn);
     node.outputs.resize(node.nOut);
 
+    // @INIT[outIndex, value] seeds feedback/initial outputs.
+    node.initialOutputs.assign(node.nOut, PortValue{});
+    DirectiveCall call;
+    size_t from = 0;
+    while (scanDirective(node.script, "@INIT", from, call)) {
+        if (call.hasArgs && call.args.size() >= 2) {
+            try {
+                const int idx = std::stoi(call.args[0]);
+                const double value = std::stod(call.args[1]);
+                if (idx >= 1 && idx <= node.nOut) {
+                    node.initialOutputs[idx - 1].number = value;
+                    node.initialOutputs[idx - 1].kind = PortKind::Number;
+                    node.initialOutputs[idx - 1].hasValue = true;
+                }
+            } catch (...) {}
+        }
+        from = call.end;
+    }
+
+    // @TRACE / @TRACE(in1, out2, ...)
+    node.traceAll = false;
+    node.traceTokens.clear();
+    from = 0;
+    while (scanDirective(node.script, "@TRACE", from, call)) {
+        if (!call.hasArgs || call.args.empty()) {
+            node.traceAll = true;
+        } else {
+            for (std::string token : call.args) {
+                token = unquoteCopy(token);
+                if (!token.empty()) node.traceTokens.push_back(token);
+            }
+        }
+        from = call.end;
+    }
+
+    // @SEED(n)
+    node.hasSeed = false;
+    node.seed = 0;
+    from = 0;
+    while (scanDirective(node.script, "@SEED", from, call)) {
+        if (call.hasArgs && !call.args.empty()) {
+            try {
+                node.seed = std::stoi(call.args[0]);
+                node.hasSeed = true;
+            } catch (...) {}
+        }
+        from = call.end;
+    }
+
     // Scripts are executed asynchronously by the canvas, never inside step().
     node.execute = nullptr;
 }
 
 std::string Graph::scriptProgram(const Node& node) const {
     std::string processed = node.script;
+    processed = stripDirectives(processed, "@INIT");
+    processed = stripDirectives(processed, "@TRACE");
+    processed = stripDirectives(processed, "@SEED");
 
     // @IN[label,index[,default]] -> current input value.
     size_t pos = 0;
@@ -573,6 +753,45 @@ std::string Graph::scriptProgram(const Node& node) const {
         processed.replace(pos, end - pos + 1, replacement);
         pos += replacement.size();
     }
+
+    // Runtime graph macros become ordinary prints consumed by the canvas.
+    auto rewriteMacro = [&processed](const char* name, auto makeReplacement) {
+        size_t from = 0;
+        DirectiveCall call;
+        while (scanDirective(processed, name, from, call)) {
+            const std::string replacement = makeReplacement(call.args);
+            processed.replace(call.begin, call.end - call.begin, replacement);
+            from = call.begin + replacement.size();
+        }
+    };
+
+    rewriteMacro("@STOP", [](const std::vector<std::string>& args) {
+        const std::string condition = args.empty() ? std::string("1") : args[0];
+        std::string out = "print(\"ECONO_STOP\", (" + condition + ")";
+        if (args.size() > 1) out += ", " + quoteHay(unquoteCopy(args[1]));
+        return out + ")";
+    });
+    rewriteMacro("@PAUSE", [](const std::vector<std::string>& args) {
+        const std::string condition = args.empty() ? std::string("1") : args[0];
+        return std::string("print(\"ECONO_PAUSE\", (") + condition + "))";
+    });
+    rewriteMacro("@ASSERT", [](const std::vector<std::string>& args) {
+        const std::string condition = args.empty() ? std::string("0") : args[0];
+        const std::string message = args.size() > 1
+            ? unquoteCopy(args[1]) : std::string("assertion failed");
+        return std::string("print(\"ECONO_ASSERT\", (") + condition +
+               "), " + quoteHay(message) + ")";
+    });
+    rewriteMacro("@LOG", [](const std::vector<std::string>& args) {
+        const std::string label = args.empty() ? std::string("log")
+                                               : unquoteCopy(args[0]);
+        const std::string value = args.size() > 1 ? args[1] : std::string("0");
+        return std::string("print(\"ECONO_LOG\", ") + quoteHay(label) +
+               ", (" + value + "))";
+    });
+
+    if (node.hasSeed)
+        processed = "set_seed(" + std::to_string(node.seed) + ")\n" + processed;
 
     // @OUT[label,index] = expr -> print("OUT_index", expr)
     for (const char* tag : {"@OUT[", "@OU["}) {
@@ -605,13 +824,71 @@ std::string Graph::scriptProgram(const Node& node) const {
     return processed;
 }
 
-void Graph::applyScriptOutput(Node& node, const QString& stdoutText) {
+void Graph::applyScriptOutput(Node& node, const QString& stdoutText,
+                              ScriptEvents* events) {
     for (auto& v : node.outputs) v = PortValue{};
     const QStringList lines = stdoutText.split('\n');
     for (const QString& line : lines) {
-        QString trimmed = line.trimmed();
-        if (!trimmed.startsWith("OUT_")) continue;
+        const QString trimmed = line.trimmed();
         const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
+        if (parts.isEmpty()) continue;
+
+        if (events) {
+            auto truthy = [](const QString& token, bool& recognized) {
+                const QString lowered = token.toLower();
+                if (lowered == QLatin1String("true")) { recognized = true; return true; }
+                if (lowered == QLatin1String("false")) { recognized = true; return false; }
+                bool numeric = false;
+                const double value = token.toDouble(&numeric);
+                if (numeric) { recognized = true; return std::abs(value) > 1e-12; }
+                recognized = false;
+                return false;
+            };
+            auto cleanMessage = [](QString text) {
+                if (text.startsWith('"') && text.endsWith('"') && text.size() >= 2)
+                    text = text.mid(1, text.size() - 2);
+                return text;
+            };
+
+            if (parts[0] == QStringLiteral("ECONO_STOP")) {
+                bool recognized = false;
+                const bool fire = parts.size() > 1 ? truthy(parts[1], recognized) : true;
+                if (fire) {
+                    events->stopRequested = true;
+                    events->stopReason = cleanMessage(parts.mid(2).join(' '));
+                }
+                continue;
+            }
+            if (parts[0] == QStringLiteral("ECONO_PAUSE")) {
+                bool recognized = false;
+                if (parts.size() > 1 ? truthy(parts[1], recognized) : true)
+                    events->pauseRequested = true;
+                continue;
+            }
+            if (parts[0] == QStringLiteral("ECONO_ASSERT")) {
+                bool recognized = false;
+                const bool passed = parts.size() > 1 ? truthy(parts[1], recognized) : false;
+                if (!passed) {
+                    events->assertFailed = true;
+                    events->assertMessage = cleanMessage(parts.mid(2).join(' '));
+                }
+                continue;
+            }
+            if (parts[0] == QStringLiteral("ECONO_LOG")) {
+                if (parts.size() >= 2) {
+                    QString label = parts[1];
+                    if (label.startsWith('"') && label.endsWith('"') && label.size() >= 2)
+                        label = label.mid(1, label.size() - 2);
+                    QString value = parts.mid(2).join(' ');
+                    if (value.startsWith('"') && value.endsWith('"') && value.size() >= 2)
+                        value = value.mid(1, value.size() - 2);
+                    events->logs.emplace_back(label, value);
+                }
+                continue;
+            }
+        }
+
+        if (!trimmed.startsWith("OUT_")) continue;
         if (parts.size() < 2) continue;
         bool ok = false;
         int idx = parts[0].mid(4).toInt(&ok);

@@ -489,6 +489,8 @@ void GraphCanvas::beginSession() {
     for (auto& n : graph_->nodes) {
         n.inputs.assign(n.nIn, PortValue{});
         n.outputs.assign(n.nOut, PortValue{});
+        for (size_t i = 0; i < n.initialOutputs.size() && i < n.outputs.size(); ++i)
+            n.outputs[i] = n.initialOutputs[i];
         n.scriptError.clear();
         n.executed = false;
     }
@@ -587,14 +589,16 @@ bool GraphCanvas::finishIteration() {
         return false;
     }
     lastDelta_ = graph_->outputDelta(previousOutputs_);
-    if (lastDelta_ <= kTolerance) {
+    const double tolerance = graph_->tolerance > 0.0 ? graph_->tolerance : 1e-6;
+    const int limit = graph_->maxIterations > 0 ? graph_->maxIterations : 64;
+    if (lastDelta_ <= tolerance) {
         converged_ = true;
         emit logMessage(QStringLiteral("debug: converged after %1 iterations (delta %2)")
                             .arg(iteration_).arg(lastDelta_));
         finishSession();
         return false;
     }
-    if (iteration_ >= kIterationLimit) {
+    if (iteration_ >= limit) {
         emit logMessage(QStringLiteral("debug: iteration limit reached (%1), delta %2")
                             .arg(iteration_).arg(lastDelta_));
         finishSession();
@@ -649,6 +653,7 @@ void GraphCanvas::advance() {
         refreshExecutionHighlight();
         graph_->collectInputs(*node, feedbackGraph_ ? &previousOutputs_ : nullptr);
         if (node->type == NodeType::Script && !node->script.empty()) {
+            traceNode(*node, false);
             launchScript(*node);   // runs asynchronously; finishNodeRun continues
             return;
         }
@@ -684,6 +689,22 @@ void GraphCanvas::completeStep(int nodeId, const QString& title) {
 void GraphCanvas::finishNodeRun(int nodeId, const QString& title) {
     if (!sessionActive_) return;
     completeStep(nodeId, title);
+    if (macroStop_) {
+        finishByMacro();
+        return;
+    }
+    if (pauseAfterNode_) {
+        pauseAfterNode_ = false;
+        if (stopAtBreakpoints_ && runAll_) {
+            running_ = false;
+            executing_ = -1;
+            refreshExecutionHighlight();
+            emit logMessage(QStringLiteral("debug: paused after %1").arg(title));
+            emit debugPausedAfter(nodeId, iteration_, iterationStep_, title);
+            emit runStateChanged(false);
+            return;
+        }
+    }
     if (!runAll_) {
         if (orderIndex_ >= order_.size()) {
             if (!finishIteration()) return;
@@ -703,6 +724,9 @@ void GraphCanvas::finishSession() {
     running_ = false;
     executing_ = -1;
     pausedNode_ = -1;
+    pauseAfterNode_ = false;
+    macroStop_ = false;
+    macroAssert_ = false;
     refreshExecutionHighlight();
     if (hadSession) {
         if (feedbackGraph_)
@@ -723,6 +747,9 @@ void GraphCanvas::stopRun() {
     sessionActive_ = false;
     executing_ = -1;
     pausedNode_ = -1;
+    pauseAfterNode_ = false;
+    macroStop_ = false;
+    macroAssert_ = false;
     if (process_) {
         process_->setProperty("cancelled", true);
         if (process_->state() != QProcess::NotRunning) process_->kill();
@@ -741,9 +768,17 @@ void GraphCanvas::resetRun() {
     for (auto& n : graph_->nodes) {
         n.inputs.assign(n.nIn, PortValue{});
         n.outputs.assign(n.nOut, PortValue{});
+        for (size_t i = 0; i < n.initialOutputs.size() && i < n.outputs.size(); ++i)
+            n.outputs[i] = n.initialOutputs[i];
         n.scriptError.clear();
         n.executed = false;
     }
+    macroStop_ = false;
+    macroAssert_ = false;
+    macroStopNode_ = -1;
+    macroStopTitle_.clear();
+    macroStopReason_.clear();
+    pauseAfterNode_ = false;
     order_.clear();
     orderIndex_ = 0;
     stepCount_ = 0;
@@ -762,6 +797,88 @@ void GraphCanvas::resetRun() {
     previousOutputs_.clear();
     rebuildFromGraph();
     emit stepped();
+}
+
+bool GraphCanvas::traceWanted(const Node& node, bool output, int index) {
+    if (node.traceAll) return true;
+    QString label;
+    if (output) {
+        if (index < (int)node.outLabels.size())
+            label = QString::fromStdString(node.outLabels[index]);
+    } else {
+        if (index < (int)node.inLabels.size())
+            label = QString::fromStdString(node.inLabels[index]);
+    }
+    const QString cardinal = QString::number(index + 1);
+    for (const auto& raw : node.traceTokens) {
+        const QString token = QString::fromStdString(raw);
+        if (token == QLatin1String("all")) return true;
+        if (token == QLatin1String("in") && !output) return true;
+        if (token == QLatin1String("out") && output) return true;
+        if (!label.isEmpty() && token == label) return true;
+        if (token == cardinal) return true;
+    }
+    return false;
+}
+
+void GraphCanvas::traceNode(const Node& node, bool outputs) {
+    if (!node.traceAll && node.traceTokens.empty()) return;
+    const QString title = node.title.empty()
+        ? (node.type == NodeType::Script ? QStringLiteral("script")
+                                         : QStringLiteral("node"))
+        : QString::fromStdString(node.title);
+    QStringList parts;
+    const int count = outputs ? node.nOut : node.nIn;
+    for (int i = 0; i < count; ++i) {
+        if (!traceWanted(node, outputs, i)) continue;
+        const std::vector<std::string>& labels = outputs ? node.outLabels : node.inLabels;
+        const QString label = i < (int)labels.size() && !labels[i].empty()
+            ? QString::fromStdString(labels[i])
+            : QString::number(i + 1);
+        const PortValue& value = outputs
+            ? (i < (int)node.outputs.size() ? node.outputs[i] : PortValue{})
+            : (i < (int)node.inputs.size() ? node.inputs[i] : PortValue{});
+        QString text = portValueText(value);
+        if (text.isEmpty()) text = QStringLiteral("\u2014");
+        parts << label + QStringLiteral(" = ") + text;
+    }
+    if (parts.isEmpty()) return;
+    emit logMessage(QStringLiteral("[TRACE %1] %2: %3")
+                        .arg(title, outputs ? QStringLiteral("out")
+                                            : QStringLiteral("in"),
+                             parts.join(QStringLiteral(", "))));
+}
+
+void GraphCanvas::finishByMacro() {
+    const bool assertFailure = macroAssert_;
+    const QString title = macroStopTitle_;
+    const QString reason = macroStopReason_;
+    const int nodeId = macroStopNode_;
+    const int iteration = iteration_;
+    const int step = iterationStep_;
+
+    macroStop_ = false;
+    macroAssert_ = false;
+    macroStopNode_ = -1;
+    macroStopTitle_.clear();
+    macroStopReason_.clear();
+    pauseAfterNode_ = false;
+
+    sessionActive_ = false;
+    runAll_ = false;
+    stopAtBreakpoints_ = false;
+    running_ = false;
+    executing_ = -1;
+    pausedNode_ = -1;
+    refreshExecutionHighlight();
+
+    QString message = assertFailure
+        ? QStringLiteral("debug: assert failed at %1").arg(title)
+        : QStringLiteral("debug: stopped by @STOP at %1").arg(title);
+    if (!reason.isEmpty()) message += QStringLiteral(": ") + reason;
+    emit logMessage(message);
+    emit debugStoppedByMacro(nodeId, iteration, step, title, reason, assertFailure);
+    emit runStateChanged(false);
 }
 
 void GraphCanvas::launchScript(Node& node) {
@@ -815,9 +932,35 @@ void GraphCanvas::launchScript(Node& node) {
         }
         if (Node* n = graph_ ? graph_->find(nodeId) : nullptr) {
             if (status == QProcess::NormalExit && code == 0) {
-                graph_->applyScriptOutput(*n, QString::fromUtf8(out));
+                ScriptEvents events;
+                graph_->applyScriptOutput(*n, QString::fromUtf8(out), &events);
                 n->scriptError.clear();
+                traceNode(*n, true);
                 emit logMessage(QStringLiteral("[%1] ok").arg(title));
+                for (const auto& entry : events.logs)
+                    emit logMessage(QStringLiteral("[%1] %2 = %3")
+                                        .arg(title, entry.first, entry.second));
+                if (events.assertFailed) {
+                    macroAssert_ = true;
+                    macroStop_ = true;
+                    macroStopNode_ = nodeId;
+                    macroStopTitle_ = title;
+                    macroStopReason_ = QStringLiteral("assert: %1")
+                                           .arg(events.assertMessage);
+                    n->scriptError = macroStopReason_.toStdString();
+                    emit logMessage(QStringLiteral("[%1] %2").arg(title, macroStopReason_));
+                } else if (events.stopRequested) {
+                    macroStop_ = true;
+                    macroStopNode_ = nodeId;
+                    macroStopTitle_ = title;
+                    macroStopReason_ = events.stopReason;
+                }
+                if (events.pauseRequested && stopAtBreakpoints_) {
+                    pauseAfterNode_ = true;
+                } else if (events.pauseRequested) {
+                    emit logMessage(QStringLiteral("[%1] @PAUSE ignored outside debug")
+                                        .arg(title));
+                }
             } else {
                 QString message = QString::fromUtf8(err).trimmed();
                 if (message.isEmpty())

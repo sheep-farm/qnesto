@@ -38,6 +38,16 @@ QString portValueText(const PortValue& value);
 
 enum class NodeType { Dedicated = 0, Script = 1, Scope = 2, Mux = 3 };
 
+// Runtime signals produced by graph macros embedded in a script.
+struct ScriptEvents {
+    bool stopRequested = false;
+    bool pauseRequested = false;
+    bool assertFailed = false;
+    QString stopReason;
+    QString assertMessage;
+    std::vector<std::pair<QString, QString>> logs;
+};
+
 struct Node {
     int id = -1;
     float x = 0, y = 0;
@@ -54,6 +64,11 @@ struct Node {
     std::vector<PortValue> inputs;    // sized to nIn
     std::string script;
     std::string scriptError;
+    std::vector<PortValue> initialOutputs;   // @INIT seeds, sized to nOut
+    bool traceAll = false;                    // @TRACE without a filter
+    std::vector<std::string> traceTokens;     // @TRACE(in1, out2, ...)
+    bool hasSeed = false;                     // @SEED(n)
+    int seed = 0;
     std::function<void(Node&)> execute;
     std::string state;
     bool executed = false;    // runtime: already visited in the current debug session
@@ -81,6 +96,8 @@ struct Graph {
     std::vector<Node> nodes;
     std::vector<Edge> edges;
     int nextId = 0;
+    int maxIterations = 64;
+    double tolerance = 1e-6;
 
     Node* find(int id);
     const Node* find(int id) const;
@@ -112,8 +129,10 @@ struct Graph {
     void setupHayScriptNode(Node& node);
     // Turns a script node into the Hay program for its current inputs.
     std::string scriptProgram(const Node& node) const;
-    // Applies "OUT_n value" lines from a finished run to the node outputs.
-    void applyScriptOutput(Node& node, const QString& stdoutText);
+    // Applies "OUT_n value" lines from a finished run to the node outputs and
+    // collects any ECONO_* macro signals.
+    void applyScriptOutput(Node& node, const QString& stdoutText,
+                          ScriptEvents* events = nullptr);
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject& obj);
     bool saveToFile(const QString& path) const;

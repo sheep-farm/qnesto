@@ -135,6 +135,10 @@ signals:
     void runStateChanged(bool running);
     void stepExecuted(int nodeId, int iteration, int iterationStep, const QString& title);
     void debugPaused(int nodeId, int iteration, int iterationStep, const QString& title);
+    void debugPausedAfter(int nodeId, int iteration, int iterationStep, const QString& title);
+    void debugStoppedByMacro(int nodeId, int iteration, int iterationStep,
+                             const QString& title, const QString& reason,
+                             bool assertFailure);
     void iterationStarted(int iteration);
     void debugFinished();
     void debugStopped();
@@ -154,6 +158,9 @@ private:
     bool finishIteration();
     void pauseExecution();
     void finishSession();
+    void finishByMacro();
+    void traceNode(const Node& node, bool outputs);
+    bool traceWanted(const Node& node, bool output, int index);
     void refreshExecutionHighlight();
     void launchScript(Node& node);
 
@@ -186,8 +193,12 @@ private:
     bool converged_ = false;
     double lastDelta_ = 0.0;
     Graph::OutputSnapshot previousOutputs_;
-    static constexpr int kIterationLimit = 64;
-    static constexpr double kTolerance = 1e-6;
+    bool macroStop_ = false;
+    bool macroAssert_ = false;
+    int macroStopNode_ = -1;
+    QString macroStopTitle_;
+    QString macroStopReason_;
+    bool pauseAfterNode_ = false;
     QProcess* process_ = nullptr;
     int processNodeId_ = -1;
     QString hayPath_;
