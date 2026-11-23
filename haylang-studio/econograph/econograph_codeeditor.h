@@ -1,0 +1,178 @@
+// econograph_codeeditor.h — CodeEditor + HayashiHighlighter (extracted from editor plugin)
+// Copyright (C) 2026 Flavio de Vasconcellos Correa
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QFrame>
+#include <QFontDatabase>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QResizeEvent>
+#include <QSyntaxHighlighter>
+#include <QTextCharFormat>
+#include <QRegularExpression>
+#include <QVector>
+#include <QWidget>
+
+class HayashiHighlighter : public QSyntaxHighlighter {
+public:
+    explicit HayashiHighlighter(QTextDocument* doc) : QSyntaxHighlighter(doc) {
+        Rule rule;
+        rule.pattern = QRegularExpression(QStringLiteral(
+            "\\b(load|save|sample|keep|drop|reg|ols|ivreg|2sls|gmm|"
+            "logit|probit|arma|arima|let|print|plot|summary|test)\\b"));
+        rule.format.setForeground(QColor("#7aa2f7"));
+        rules_.append(rule);
+
+        rule.pattern = QRegularExpression(QStringLiteral("#[^\\n]*"));
+        rule.format = QTextCharFormat();
+        rule.format.setForeground(QColor("#6b7280"));
+        rule.format.setFontItalic(true);
+        rules_.append(rule);
+
+        rule.pattern = QRegularExpression(QStringLiteral("\"[^\"]*\""));
+        rule.format = QTextCharFormat();
+        rule.format.setForeground(QColor("#9ece6a"));
+        rules_.append(rule);
+
+        rule.pattern = QRegularExpression(QStringLiteral("\\b[0-9]+(\\.[0-9]+)?\\b"));
+        rule.format = QTextCharFormat();
+        rule.format.setForeground(QColor("#e0af68"));
+        rules_.append(rule);
+
+        // Highlight @IN/@OU
+        rule.pattern = QRegularExpression(QStringLiteral("@(IN|OU)\\[[0-9]+\\]"));
+        rule.format = QTextCharFormat();
+        rule.format.setForeground(QColor("#f7768e"));
+        rule.format.setFontWeight(QFont::Bold);
+        rules_.append(rule);
+    }
+
+protected:
+    void highlightBlock(const QString& text) override {
+        for (const auto& rule : rules_) {
+            auto it = rule.pattern.globalMatch(text);
+            while (it.hasNext()) {
+                const auto match = it.next();
+                setFormat(match.capturedStart(0), match.capturedLength(0), rule.format);
+            }
+        }
+    }
+
+private:
+    struct Rule {
+        QRegularExpression pattern;
+        QTextCharFormat format;
+    };
+    QVector<Rule> rules_;
+};
+
+class CodeEditor : public QPlainTextEdit {
+public:
+    explicit CodeEditor(QWidget* parent = nullptr);
+
+    int gutterWidth() const;
+    void paintGutter(QPaintEvent* event, QWidget* area);
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
+private:
+    void updateGutterWidth();
+    void updateGutter(const QRect& rect, int dy);
+    void markCurrentLine();
+
+    class GutterArea* gutter_;
+};
+
+class GutterArea : public QWidget {
+public:
+    explicit GutterArea(CodeEditor* editor)
+        : QWidget(editor), editor_(editor) {
+        setFixedWidth(editor->gutterWidth());
+    }
+
+protected:
+    void paintEvent(QPaintEvent* event) override {
+        editor_->paintGutter(event, this);
+    }
+
+private:
+    CodeEditor* editor_;
+};
+
+inline CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent) {
+    setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    setFrameStyle(QFrame::NoFrame);
+    setLineWrapMode(QPlainTextEdit::NoWrap);
+
+    gutter_ = new GutterArea(this);
+
+    connect(this, &QPlainTextEdit::blockCountChanged, this,
+            [this] { updateGutterWidth(); });
+    connect(this, &QPlainTextEdit::updateRequest, this,
+            [this](const QRect& rect, int dy) { updateGutter(rect, dy); });
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this,
+            [this] { markCurrentLine(); });
+
+    updateGutterWidth();
+    markCurrentLine();
+}
+
+inline int CodeEditor::gutterWidth() const {
+    int digits = 1;
+    for (int max = qMax(1, blockCount()); max >= 10; max /= 10)
+        ++digits;
+    return 14 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
+}
+
+inline void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
+    QPainter painter(area);
+    painter.fillRect(event->rect(), QColor("#161b22"));
+
+    QTextBlock block = firstVisibleBlock();
+    int blockNumber = block.blockNumber();
+    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+    int bottom = top + qRound(blockBoundingRect(block).height());
+
+    while (block.isValid() && top <= event->rect().bottom()) {
+        if (block.isVisible() && bottom >= event->rect().top()) {
+            QString number = QString::number(blockNumber + 1);
+            painter.setPen(QColor("#484f58"));
+            painter.drawText(0, top, area->width() - 4, fontMetrics().height(),
+                            Qt::AlignRight, number);
+        }
+        block = block.next();
+        top = bottom;
+        bottom = top + qRound(blockBoundingRect(block).height());
+        ++blockNumber;
+    }
+}
+
+inline void CodeEditor::updateGutterWidth() {
+    setViewportMargins(gutterWidth(), 0, 0, 0);
+}
+
+inline void CodeEditor::updateGutter(const QRect& rect, int dy) {
+    if (dy) gutter_->scroll(0, dy);
+    else gutter_->update(0, rect.y(), gutter_->width(), rect.height());
+    if (rect.contains(viewport()->rect()))
+        updateGutterWidth();
+}
+
+inline void CodeEditor::markCurrentLine() {
+    QList<QTextEdit::ExtraSelection> selections;
+    QTextEdit::ExtraSelection sel;
+    sel.format.setBackground(QColor("#1e293b"));
+    sel.format.setProperty(QTextFormat::FullWidthSelection, true);
+    sel.cursor = textCursor();
+    selections.append(sel);
+    setExtraSelections(selections);
+}
+
+inline void CodeEditor::resizeEvent(QResizeEvent* event) {
+    QPlainTextEdit::resizeEvent(event);
+    QRect cr = contentsRect();
+    gutter_->setGeometry(cr.left(), cr.top(), gutterWidth(), cr.height());
+}

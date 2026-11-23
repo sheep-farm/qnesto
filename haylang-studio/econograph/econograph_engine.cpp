@@ -1,0 +1,635 @@
+#include "econograph_engine.h"
+
+#include <algorithm>
+#include <cstring>
+#include <cmath>
+#include <QFile>
+#include <QStringList>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <limits>
+#include <map>
+#include <queue>
+#include <set>
+
+namespace econograph {
+
+namespace {
+
+bool reachesForward(const std::vector<Edge>& edges, int start, int goal) {
+    if (start == goal) return true;
+    std::vector<int> stack{start};
+    std::set<int> seen{start};
+    while (!stack.empty()) {
+        const int current = stack.back();
+        stack.pop_back();
+        for (const auto& edge : edges) {
+            if (edge.feedback || edge.from != current) continue;
+            if (edge.to == goal) return true;
+            if (seen.insert(edge.to).second) stack.push_back(edge.to);
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+QString portValueText(const PortValue& value) {
+    if (!value.hasValue) return {};
+    switch (value.kind) {
+    case PortKind::Number:
+        return QString::number(value.number, 'g', 6);
+    case PortKind::Text: {
+        QString text = value.text;
+        text.replace('\n', ' ');
+        if (text.size() > 32) text = text.left(29) + QStringLiteral("...");
+        return QLatin1Char('"') + text + QLatin1Char('"');
+    }
+    case PortKind::List:
+        return value.vec ? QStringLiteral("list(%1)").arg(value.vec->size())
+                         : QStringLiteral("list");
+    case PortKind::Matrix:
+        return QStringLiteral("%1x%2").arg(value.rows).arg(value.cols);
+    }
+    return {};
+}
+
+Node* Graph::find(int id) {
+    for (auto& n : nodes) if (n.id == id) return &n;
+    return nullptr;
+}
+
+const Node* Graph::find(int id) const {
+    for (const auto& n : nodes) if (n.id == id) return &n;
+    return nullptr;
+}
+
+int Graph::addNode(float x, float y, NodeType t) {
+    Node n;
+    n.id = nextId++;
+    n.x = x; n.y = y;
+    n.type = t;
+    n.width = 120.0f;   // minimum width
+    n.height = 80.0f;   // minimum height
+    if (t == NodeType::Script) {
+        n.title = "script";
+        n.nIn = 0;
+        n.nOut = 0;
+    } else if (t == NodeType::Scope) {
+        n.title = "scope";
+        n.nIn = 1;
+        n.nOut = 0;
+    } else {
+        n.title = "node";
+        n.nIn = 1;
+        n.nOut = 1;
+    }
+    n.inputs.resize(n.nIn);
+    n.outputs.resize(n.nOut);
+    // Set up pass-through execution for dedicated nodes
+    if (t == NodeType::Dedicated) {
+        n.execute = [](Node& node) {
+            if (node.nIn > 0 && node.nOut > 0 &&
+                !node.inputs.empty() && !node.outputs.empty()) {
+                node.outputs[0] = node.inputs[0];
+            }
+        };
+    }
+    int id = n.id;
+    nodes.push_back(std::move(n));
+    // Set up execution callback for script nodes (Hay @IN/@OU syntax)
+    if (t == NodeType::Script) {
+        Node& node = nodes.back();
+        setupHayScriptNode(node);
+    }
+    return id;
+}
+
+bool Graph::connect(int from, int fromPort, int to, int toPort) {
+    if (!find(from) || !find(to)) return false;
+    Node* src = find(from);
+    Node* dst = find(to);
+    if (fromPort < 0 || fromPort >= src->nOut) return false;
+    if (toPort < 0 || toPort >= dst->nIn) return false;
+    for (const auto& e : edges)
+        if (e.from == from && e.fromPort == fromPort && e.to == to && e.toPort == toPort)
+            return false;
+    // An input port accepts one source; rewiring replaces the old edge.
+    edges.erase(std::remove_if(edges.begin(), edges.end(),
+        [to, toPort](const Edge& e) { return e.to == to && e.toPort == toPort; }),
+        edges.end());
+    // Closing a cycle makes this a unit-delay feedback edge, so the forward
+    // evaluation order stays acyclic.
+    const bool feedback = (from == to) || reachesForward(edges, to, from);
+    edges.push_back({from, fromPort, to, toPort, feedback});
+    return true;
+}
+
+void Graph::removeNode(int id) {
+    edges.erase(std::remove_if(edges.begin(), edges.end(),
+        [id](const Edge& e) { return e.from == id || e.to == id; }), edges.end());
+    nodes.erase(std::remove_if(nodes.begin(), nodes.end(),
+        [id](const Node& n) { return n.id == id; }), nodes.end());
+}
+
+void Graph::removeEdge(int from, int fromPort, int to, int toPort) {
+    edges.erase(std::remove_if(edges.begin(), edges.end(),
+        [from, fromPort, to, toPort](const Edge& e) {
+            return e.from == from && e.fromPort == fromPort && e.to == to && e.toPort == toPort;
+        }), edges.end());
+}
+
+void Graph::pruneInvalidEdges() {
+    std::vector<Edge> kept;
+    kept.reserve(edges.size());
+    for (const auto& e : edges) {
+        const Node* src = find(e.from);
+        const Node* dst = find(e.to);
+        if (!src || !dst) continue;
+        if (e.fromPort < 0 || e.fromPort >= src->nOut) continue;
+        if (e.toPort < 0 || e.toPort >= dst->nIn) continue;
+        bool seen = false;
+        for (const auto& k : kept) {
+            if (k.from == e.from && k.fromPort == e.fromPort &&
+                k.to == e.to && k.toPort == e.toPort) { seen = true; break; }
+        }
+        if (seen) continue;
+        for (const auto& k : kept)
+            if (k.to == e.to && k.toPort == e.toPort) { seen = true; break; }
+        if (seen) continue;
+        Edge candidate = e;
+        if (candidate.from == candidate.to) {
+            candidate.feedback = true;
+        } else if (!candidate.feedback &&
+                   reachesForward(kept, candidate.to, candidate.from)) {
+            candidate.feedback = true;
+        }
+        kept.push_back(candidate);
+    }
+    edges.swap(kept);
+}
+
+std::vector<int> Graph::topologicalOrder() const {
+    std::vector<int> result;
+    std::map<int, int> inDegree;
+    for (const auto& n : nodes) inDegree[n.id] = 0;
+    for (const auto& e : edges) inDegree[e.to]++;
+
+    std::queue<int> q;
+    for (const auto& [id, deg] : inDegree)
+        if (deg == 0) q.push(id);
+
+    while (!q.empty()) {
+        int u = q.front(); q.pop();
+        result.push_back(u);
+        for (const auto& e : edges) {
+            if (e.from == u) {
+                if (--inDegree[e.to] == 0) q.push(e.to);
+            }
+        }
+    }
+    return result;
+}
+
+bool Graph::hasCycle() const {
+    return topologicalOrder().size() != nodes.size();
+}
+
+std::vector<int> Graph::evaluationOrder() const {
+    std::vector<int> result;
+    std::map<int, int> inDegree;
+    for (const auto& n : nodes) inDegree[n.id] = 0;
+    for (const auto& e : edges)
+        if (!e.feedback) inDegree[e.to]++;
+
+    std::queue<int> q;
+    for (const auto& [id, degree] : inDegree)
+        if (degree == 0) q.push(id);
+
+    while (!q.empty()) {
+        const int id = q.front();
+        q.pop();
+        result.push_back(id);
+        for (const auto& e : edges) {
+            if (e.feedback || e.from != id) continue;
+            if (--inDegree[e.to] == 0) q.push(e.to);
+        }
+    }
+    return result;
+}
+
+bool Graph::hasFeedback() const {
+    for (const auto& e : edges)
+        if (e.feedback) return true;
+    return false;
+}
+
+Graph::OutputSnapshot Graph::snapshotOutputs() const {
+    OutputSnapshot snapshot;
+    for (const auto& n : nodes) snapshot[n.id] = n.outputs;
+    return snapshot;
+}
+
+double Graph::outputDelta(const OutputSnapshot& previous) const {
+    double maximum = 0.0;
+    for (const auto& n : nodes) {
+        auto it = previous.find(n.id);
+        for (int i = 0; i < n.nOut && i < (int)n.outputs.size(); ++i) {
+            const PortValue& current = n.outputs[i];
+            const PortValue* old = (it != previous.end() && i < (int)it->second.size())
+                ? &it->second[i] : nullptr;
+            if (!old || old->hasValue != current.hasValue)
+                return std::numeric_limits<double>::infinity();
+            if (!current.hasValue) continue;
+            if (current.kind != old->kind)
+                return std::numeric_limits<double>::infinity();
+            switch (current.kind) {
+            case PortKind::Number: {
+                const double delta = std::abs(current.number - old->number);
+                if (delta > maximum) maximum = delta;
+                break;
+            }
+            case PortKind::Text:
+                if (current.text != old->text)
+                    return std::numeric_limits<double>::infinity();
+                break;
+            case PortKind::List:
+            case PortKind::Matrix:
+                if (current.rows != old->rows || current.cols != old->cols)
+                    return std::numeric_limits<double>::infinity();
+                if (!current.vec || !old->vec) {
+                    if (current.vec != old->vec)
+                        return std::numeric_limits<double>::infinity();
+                } else if (*current.vec != *old->vec) {
+                    return std::numeric_limits<double>::infinity();
+                }
+                break;
+            }
+        }
+    }
+    return maximum;
+}
+
+void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
+    node.inputs.resize(node.nIn);
+    for (int i = 0; i < node.nIn; ++i) {
+        node.inputs[i] = PortValue{};
+        bool connected = false;
+        for (const auto& e : edges) {
+            if (e.to != node.id || e.toPort != i) continue;
+            const std::vector<PortValue>* outputs = nullptr;
+            if (e.feedback && previous) {
+                auto it = previous->find(e.from);
+                if (it != previous->end()) outputs = &it->second;
+            } else {
+                Node* src = find(e.from);
+                if (src) outputs = &src->outputs;
+            }
+            if (outputs && e.fromPort >= 0 && e.fromPort < (int)outputs->size()) {
+                node.inputs[i] = (*outputs)[e.fromPort];
+                connected = true;
+            }
+        }
+        if (!connected && i < (int)node.inDefaults.size()) {
+            node.inputs[i].number = node.inDefaults[i];
+            node.inputs[i].kind = PortKind::Number;
+        }
+    }
+    node.outputs.resize(node.nOut);
+}
+
+void Graph::step() {
+    step(StepOptions{});
+}
+
+void Graph::step(const StepOptions& opt) {
+    for (auto& n : nodes) {
+        n.inputs.resize(n.nIn);
+        n.outputs.resize(n.nOut);
+    }
+    const auto order = evaluationOrder();
+    if (order.size() != nodes.size()) return;   // cycle without feedback
+
+    if (!hasFeedback()) {
+        for (int id : order) {
+            if (Node* node = find(id)) {
+                collectInputs(*node);
+                if (node->execute) node->execute(*node);
+            }
+        }
+        return;
+    }
+
+    // Unit-delay feedback: each iteration reads the previous outputs, so the
+    // forward order inside an iteration is well defined.
+    for (int iteration = 0; iteration < opt.maxIterations; ++iteration) {
+        const OutputSnapshot previous = snapshotOutputs();
+        for (int id : order) {
+            if (Node* node = find(id)) {
+                collectInputs(*node, &previous);
+                if (node->execute) node->execute(*node);
+            }
+        }
+        if (outputDelta(previous) < opt.tolerance) break;
+    }
+}
+
+QJsonObject Graph::toJson() const {
+    QJsonObject obj;
+    QJsonArray nodesArr;
+    for (const auto& n : nodes) {
+        QJsonObject no;
+        no["id"] = n.id;
+        no["x"] = n.x;
+        no["y"] = n.y;
+        no["type"] = (int)n.type;
+        no["title"] = QString::fromStdString(n.title);
+        no["pluginType"] = QString::fromStdString(n.pluginType);
+        no["nIn"] = n.nIn;
+        no["nOut"] = n.nOut;
+        no["script"] = QString::fromStdString(n.script);
+        // Save labels and defaults
+        QJsonArray inLabelsArr;
+        for (const auto& l : n.inLabels) inLabelsArr.append(QString::fromStdString(l));
+        no["inLabels"] = inLabelsArr;
+        QJsonArray outLabelsArr;
+        for (const auto& l : n.outLabels) outLabelsArr.append(QString::fromStdString(l));
+        no["outLabels"] = outLabelsArr;
+        QJsonArray inDefaultsArr;
+        for (double d : n.inDefaults) inDefaultsArr.append(d);
+        no["inDefaults"] = inDefaultsArr;
+        nodesArr.append(no);
+    }
+    obj["nodes"] = nodesArr;
+
+    QJsonArray edgesArr;
+    for (const auto& e : edges) {
+        QJsonObject eo;
+        eo["from"] = e.from;
+        eo["fromPort"] = e.fromPort;
+        eo["to"] = e.to;
+        eo["toPort"] = e.toPort;
+        eo["feedback"] = e.feedback;
+        edgesArr.append(eo);
+    }
+    obj["edges"] = edgesArr;
+    obj["nextId"] = nextId;
+    return obj;
+}
+
+bool Graph::fromJson(const QJsonObject& obj) {
+    clear();
+    if (!obj.contains("nodes") || !obj.contains("edges")) return false;
+    QJsonArray nodesArr = obj["nodes"].toArray();
+    for (const auto& nv : nodesArr) {
+        QJsonObject no = nv.toObject();
+        Node n;
+        n.id = no["id"].toInt();
+        n.x = (float)no["x"].toDouble();
+        n.y = (float)no["y"].toDouble();
+        n.type = (NodeType)no["type"].toInt();
+        n.title = no["title"].toString().toStdString();
+        n.pluginType = no["pluginType"].toString().toStdString();
+        n.nIn = std::clamp(no["nIn"].toInt(1), 0, kMaxPorts);
+        n.nOut = std::clamp(no["nOut"].toInt(1), 0, kMaxPorts);
+        n.inputs.resize(n.nIn);
+        n.outputs.resize(n.nOut);
+        n.script = no["script"].toString().toStdString();
+        // Restore labels and defaults
+        QJsonArray inLabelsArr = no["inLabels"].toArray();
+        for (const auto& v : inLabelsArr) n.inLabels.push_back(v.toString().toStdString());
+        n.inLabels.resize(n.nIn);
+        QJsonArray outLabelsArr = no["outLabels"].toArray();
+        for (const auto& v : outLabelsArr) n.outLabels.push_back(v.toString().toStdString());
+        n.outLabels.resize(n.nOut);
+        QJsonArray inDefaultsArr = no["inDefaults"].toArray();
+        for (const auto& v : inDefaultsArr) n.inDefaults.push_back(v.toDouble());
+        n.inDefaults.resize(n.nIn, 0.0);
+        nodes.push_back(std::move(n));
+    }
+    QJsonArray edgesArr = obj["edges"].toArray();
+    for (const auto& ev : edgesArr) {
+        QJsonObject eo = ev.toObject();
+        Edge e;
+        e.from = eo["from"].toInt();
+        e.fromPort = eo["fromPort"].toInt();
+        e.to = eo["to"].toInt();
+        e.toPort = eo["toPort"].toInt();
+        e.feedback = eo["feedback"].toBool(false);
+        edges.push_back(e);
+    }
+    nextId = obj["nextId"].toInt(nodes.size());
+    // Setup script nodes
+    for (auto& n : nodes) {
+        if (n.type == NodeType::Script) {
+            setupHayScriptNode(n);
+        }
+    }
+    pruneInvalidEdges();
+    return true;
+}
+
+bool Graph::saveToFile(const QString& path) const {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) return false;
+    QJsonDocument doc(toJson());
+    file.write(doc.toJson(QJsonDocument::Indented));
+    file.close();
+    return true;
+}
+
+bool Graph::loadFromFile(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    file.close();
+    if (doc.isNull() || !doc.isObject()) return false;
+    return fromJson(doc.object());
+}
+
+void Graph::setupHayScriptNode(Node& node) {
+    // Parse @IN[n] and @OU[n] from script to determine port counts
+    int maxIn = 0, maxOut = 0;
+    // Find all @IN[...] (supports @IN[n] and @IN[label,n])
+    size_t pos = 0;
+    while ((pos = node.script.find("@IN[", pos)) != std::string::npos) {
+        pos += 4;
+        size_t end = node.script.find(']', pos);
+        if (end == std::string::npos) break;
+        std::string content = node.script.substr(pos, end - pos);
+        size_t comma = content.find(',');
+        int idx = 0;
+        std::string label;
+        double defaultVal = 0.0;
+        bool hasDefault = false;
+        if (comma != std::string::npos) {
+            std::string first = content.substr(0, comma);
+            while (!first.empty() && first.front() == ' ') first.erase(first.begin());
+            while (!first.empty() && first.back() == ' ') first.pop_back();
+            bool firstIsNum = !first.empty();
+            for (char c : first) if (!std::isdigit(c) && c != '.' && c != '-') { firstIsNum = false; break; }
+            if (firstIsNum) {
+                try { idx = std::stoi(first); } catch (...) { idx = 0; }
+                size_t comma2 = content.find(',', comma + 1);
+                if (comma2 != std::string::npos) {
+                    try { defaultVal = std::stod(content.substr(comma2 + 1)); hasDefault = true; } catch (...) {}
+                }
+            } else {
+                label = first;
+                std::string rest = content.substr(comma + 1);
+                size_t comma2 = rest.find(',');
+                if (comma2 != std::string::npos) {
+                    try { idx = std::stoi(rest.substr(0, comma2)); } catch (...) { idx = 0; }
+                    try { defaultVal = std::stod(rest.substr(comma2 + 1)); hasDefault = true; } catch (...) {}
+                } else {
+                    try { idx = std::stoi(rest); } catch (...) { idx = 0; }
+                }
+            }
+        } else {
+            try { idx = std::stoi(content); } catch (...) { idx = 0; }
+        }
+        if (idx > kMaxPorts) idx = kMaxPorts;
+        if (idx > maxIn) maxIn = idx;
+        if (idx >= 1) {
+            if ((int)node.inLabels.size() < idx) node.inLabels.resize(idx);
+            if ((int)node.inDefaults.size() < idx) node.inDefaults.resize(idx, 0.0);
+            if (!label.empty()) node.inLabels[idx - 1] = label;
+            if (hasDefault) node.inDefaults[idx - 1] = defaultVal;
+        }
+        pos = end + 1;
+    }
+    // Find all @OU[...] and @OUT[...] (supports @OU[n], @OUT[n], @OU[label,n], @OUT[label,n])
+    // First @OUT
+    for (const char* tag : {"@OUT[", "@OU["}) {
+        pos = 0;
+        while ((pos = node.script.find(tag, pos)) != std::string::npos) {
+            pos += strlen(tag);
+            size_t end = node.script.find(']', pos);
+            if (end == std::string::npos) break;
+            std::string content = node.script.substr(pos, end - pos);
+            size_t comma = content.find(',');
+            int idx = 0;
+            std::string label;
+            if (comma != std::string::npos) {
+                label = content.substr(0, comma);
+                while (!label.empty() && label.front() == ' ') label.erase(label.begin());
+                while (!label.empty() && label.back() == ' ') label.pop_back();
+                std::string rest = content.substr(comma + 1);
+                size_t comma2 = rest.find(',');
+                if (comma2 != std::string::npos) {
+                    try { idx = std::stoi(rest.substr(0, comma2)); } catch (...) { idx = 0; }
+                } else {
+                    try { idx = std::stoi(rest); } catch (...) { idx = 0; }
+                }
+            } else {
+                try { idx = std::stoi(content); } catch (...) { idx = 0; }
+            }
+            if (idx > kMaxPorts) idx = kMaxPorts;
+            if (idx > maxOut) maxOut = idx;
+            if (idx >= 1) {
+                if ((int)node.outLabels.size() < idx) node.outLabels.resize(idx);
+                if (!label.empty()) node.outLabels[idx - 1] = label;
+            }
+            pos = end + 1;
+        }
+    }
+    // Ports are declared, not inferred: no directive means no port.
+    node.nIn = std::max(0, std::min(maxIn, kMaxPorts));
+    node.nOut = std::max(0, std::min(maxOut, kMaxPorts));
+    node.inLabels.resize(node.nIn);
+    node.outLabels.resize(node.nOut);
+    node.inDefaults.resize(node.nIn, 0.0);
+    node.inputs.resize(node.nIn);
+    node.outputs.resize(node.nOut);
+
+    // Scripts are executed asynchronously by the canvas, never inside step().
+    node.execute = nullptr;
+}
+
+std::string Graph::scriptProgram(const Node& node) const {
+    std::string processed = node.script;
+
+    // @IN[label,index[,default]] -> current input value.
+    size_t pos = 0;
+    while ((pos = processed.find("@IN[", pos)) != std::string::npos) {
+        size_t end = processed.find(']', pos);
+        if (end == std::string::npos) break;
+        std::string content = processed.substr(pos + 4, end - pos - 4);
+        size_t comma = content.find(',');
+        int idx = 0;
+        if (comma != std::string::npos) {
+            try { idx = std::stoi(content.substr(comma + 1)); } catch (...) { idx = 0; }
+        } else {
+            try { idx = std::stoi(content); } catch (...) { idx = 0; }
+        }
+        double val = 0.0;
+        if (idx >= 1 && idx <= node.nIn && idx <= (int)node.inputs.size())
+            val = node.inputs[idx - 1].number;
+        std::string replacement = std::to_string(val);
+        processed.replace(pos, end - pos + 1, replacement);
+        pos += replacement.size();
+    }
+
+    // @OUT[label,index] = expr -> print("OUT_index", expr)
+    for (const char* tag : {"@OUT[", "@OU["}) {
+        pos = 0;
+        while ((pos = processed.find(tag, pos)) != std::string::npos) {
+            size_t bracketEnd = processed.find(']', pos);
+            if (bracketEnd == std::string::npos) break;
+            std::string content = processed.substr(pos + strlen(tag), bracketEnd - pos - strlen(tag));
+            size_t comma = content.find(',');
+            int idx = 0;
+            if (comma != std::string::npos) {
+                try { idx = std::stoi(content.substr(comma + 1)); } catch (...) { idx = 0; }
+            } else {
+                try { idx = std::stoi(content); } catch (...) { idx = 0; }
+            }
+            // The assignment must be on the same line as the directive.
+            size_t lineEnd = processed.find('\n', bracketEnd);
+            if (lineEnd == std::string::npos) lineEnd = processed.size();
+            size_t eqPos = processed.find('=', bracketEnd);
+            if (eqPos == std::string::npos || eqPos > lineEnd) { pos = bracketEnd + 1; continue; }
+            std::string expr = processed.substr(eqPos + 1, lineEnd - eqPos - 1);
+            while (!expr.empty() && (expr.front() == ' ' || expr.front() == '\t')) expr.erase(expr.begin());
+            while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\t' || expr.back() == '\r')) expr.pop_back();
+            if (expr.empty()) { pos = lineEnd; continue; }
+            std::string replacement = "print(\"OUT_" + std::to_string(idx) + "\", " + expr + ")";
+            processed.replace(pos, lineEnd - pos, replacement);
+            pos += replacement.size();
+        }
+    }
+    return processed;
+}
+
+void Graph::applyScriptOutput(Node& node, const QString& stdoutText) {
+    for (auto& v : node.outputs) v = PortValue{};
+    const QStringList lines = stdoutText.split('\n');
+    for (const QString& line : lines) {
+        QString trimmed = line.trimmed();
+        if (!trimmed.startsWith("OUT_")) continue;
+        const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
+        if (parts.size() < 2) continue;
+        bool ok = false;
+        int idx = parts[0].mid(4).toInt(&ok);
+        if (!ok || idx < 1 || idx > node.nOut || idx > (int)node.outputs.size()) continue;
+        bool numOk = false;
+        double val = parts[1].toDouble(&numOk);
+        if (numOk) {
+            node.outputs[idx - 1].number = val;
+            node.outputs[idx - 1].kind = PortKind::Number;
+        } else {
+            node.outputs[idx - 1].text = parts.mid(1).join(' ');
+            node.outputs[idx - 1].kind = PortKind::Text;
+        }
+        node.outputs[idx - 1].hasValue = true;
+    }
+}
+
+void Graph::clear() {
+    nodes.clear();
+    edges.clear();
+    nextId = 0;
+}
+
+} // namespace econograph

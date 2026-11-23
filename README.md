@@ -1,0 +1,128 @@
+# QNesto
+
+A **plugin-based application framework** in C++26. The shell owns the
+window (menu, status, center/right/bottom surfaces); everything else is a
+plugin that reaches the shell through a **contract** (`ShellInterface`),
+never through a raw `MainWindow*`. Communication between plugins goes
+through **loomchannel** (the single bus).
+
+## Dependencies
+
+- **Qt 6.12+** (Widgets, Quick, QuickWidgets, Qml) — `qt6-base`, `qt6-declarative`
+- **GCC 16+** with `-freflection` (C++26 reflection support)
+- **loomchannel** (git submodule, vendored in `external/loomchannel`)
+- **CMake 3.16+** or **qmake6**
+
+On Arch/Omarchy:
+```bash
+sudo pacman -S qt6-base qt6-declarative gcc cmake
+```
+
+## Building
+
+```bash
+cd qnesto
+mkdir -p build && cd build && qmake6 ../qnesto.pro && make -j$(nproc)
+cd ../plugins && ./build.sh
+```
+
+Requires Qt 6.12+, GCC 16+ with `-freflection`.
+
+## Running
+
+```bash
+./build/qnesto [--plugins-dir DIR] [--check-plugins] [screenshot.png]
+```
+
+Plugins are discovered in `plugins/` next to the executable, via
+`--plugins-dir`/`--plugin-dir`, or in XDG data dirs.
+
+## Writing a plugin
+
+A plugin is a native Qt plugin (`.so`) with three files: `.pro`, `.cpp`,
+`.json`. Register it in `plugins/plugins.pro`.
+
+```cpp
+#include "sdk/qnesto_contract.h"
+#include "sdk/qnesto_plugin.h"
+#include "sdk/qnesto_menu.h"
+#include "sdk/qnesto_topcomponent.h"
+
+using qnesto::sdk::HostContext;
+using qnesto::sdk::MenuAction;
+using qnesto::sdk::PluginInterface;
+using qnesto::sdk::TopComponent;
+using qnesto::sdk::register_top_components;
+namespace caps = qnesto::sdk::caps;
+
+namespace {
+struct Controller {
+    HostContext* host = nullptr;
+
+    [[=TopComponent{"center", "My Panel", caps::Closeable}]]
+    QWidget* create() { return new QLabel("hello"); }
+
+    [[=MenuAction{"tools", "&Tools", "", 5}]]
+    void menuTools() {}
+
+    [[=MenuAction{"tools/run", "Run", "F5", 0}]]
+    void run() { /* ... */ }
+
+    // MenuAction fields: menu, label, shortcut, ordinal, separatorBefore,
+    // separatorAfter, enabled (default true). Items without a real action
+    // should pass enabled=false to appear greyed out.
+};
+}
+
+class MyPlugin : public QObject, public PluginInterface {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID QNESTO_PLUGIN_IID FILE "myplugin.json")
+    Q_INTERFACES(qnesto::sdk::PluginInterface)
+public:
+    void initialize(HostContext* host) override {
+        controller_.host = host;
+        if (host && host->shell()) {
+            host->shell()->menuRegistry().registrar(controller_);
+            register_top_components(controller_, host);
+        }
+    }
+    QList<QObject*> extensions() override { return {}; }
+private:
+    Controller controller_;
+};
+#include "myplugin.moc"
+```
+
+## The contract
+
+- `HostContext::shell()` returns `ShellInterface`: `window()` (the real
+  `QMainWindow`), `center()`, `addBottomWidget`, `addRightWidget`,
+  `menuRegistry()`, `daemonRegistry()`.
+- `HostContext::bus()` / `ensure_channel()` give the loomchannel bus.
+- Channels carry **facts and owned state** (`documents.*`, `app.*`); the
+  UI (status, dialogs, panels) goes through the shell, never through a
+  channel.
+
+
+## Ownership model
+
+- **Plugins own their widgets.** The shell *accommodates* (tabs, panels) but
+  never deletes a widget it did not create. Closing a tab calls
+  `ShellInterface::closeTab(widget)`, which removes it from the surface and
+  emits `tabClosed(QWidget*)` so the owner can delete or keep it.
+- **Pointers to widgets in controllers should be `QPointer<QWidget>`**, so
+  they become null automatically if the widget is destroyed.
+- **Subscriptions are RAII.** A discarded `Connection` disconnects
+  immediately — store it (e.g. in a `unique_ptr<Connection>` or a vector)
+  for the lifetime of the subscription.
+- **Daemons own their resources.** `DaemonStop` must release timers,
+  threads and connections; the host calls `stopAll()` in reverse priority
+  order on shutdown.
+## Versioning
+
+`sdk/qnesto_version.h` defines `QNESTO_VERSION_*` and `QNESTO_PLUGIN_IID`.
+Bump the IID suffix on any breaking change to the plugin vtables.
+
+## License
+
+GPL-3.0-or-later.

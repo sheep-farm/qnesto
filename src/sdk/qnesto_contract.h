@@ -1,0 +1,114 @@
+#pragma once
+
+#include <QMainWindow>
+#include <QString>
+#include <QWidget>
+
+#include <any>
+#include <functional>
+#include <memory>
+#include <string>
+
+namespace qnesto::sdk {
+
+class TopComponentInterface;
+class MenuRegistry;
+class DaemonRegistry;
+
+class Subscriber {
+public:
+    virtual ~Subscriber() = default;
+    virtual void on_message(void* sender, int event, const std::any& payload) = 0;
+};
+
+class Connection {
+public:
+    Connection() = default;
+    explicit Connection(std::function<void()> d) : d_(std::move(d)) {}
+    ~Connection() { if (d_) d_(); }
+    Connection(const Connection&) = delete;
+    Connection& operator=(const Connection&) = delete;
+    Connection(Connection&& o) noexcept : d_(std::move(o.d_)) { o.d_ = nullptr; }
+    Connection& operator=(Connection&& o) noexcept {
+        if (this != &o) { if (d_) d_(); d_ = std::move(o.d_); o.d_ = nullptr; }
+        return *this;
+    }
+private:
+    std::function<void()> d_;
+};
+
+class Channel {
+public:
+    virtual ~Channel() = default;
+    virtual const std::string& id() const = 0;
+    virtual Channel& set_content(std::any content) = 0;
+    virtual std::any content() const = 0;
+    virtual bool is_open() const = 0;
+};
+
+class AppBus {
+public:
+    virtual ~AppBus() = default;
+    virtual Connection subscribe(const std::string& id, std::shared_ptr<Subscriber> sub) = 0;
+    virtual std::shared_ptr<Channel> channel(const std::string& id) const = 0;
+    virtual bool has_channel(const std::string& id) const = 0;
+};
+
+class ShellInterface {
+public:
+    virtual ~ShellInterface() = default;
+    virtual QMainWindow* window() = 0;
+    virtual QWidget* center() = 0;
+    virtual void addBottomWidget(QWidget* w, const QString& title, int caps = 0) = 0;
+    virtual void addRightWidget(QWidget* w, const QString& title, int caps = 0) = 0;
+    virtual void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) = 0;
+    virtual void closeTab(QWidget* widget) = 0;
+    virtual QObject* themeObject() = 0;
+    virtual void setTheme(bool dark) = 0;
+    virtual MenuRegistry& menuRegistry() = 0;
+    virtual DaemonRegistry& daemonRegistry() = 0;
+};
+
+class HostContext {
+public:
+    virtual ~HostContext() = default;
+    virtual AppBus* bus() = 0;
+    virtual ShellInterface* shell() { return nullptr; }
+    virtual Channel* ensure_channel(const char* id) = 0;
+    virtual std::string project_root() const { return {}; }
+    virtual void dispatch(std::function<void()> fn) = 0;
+    virtual void quit(int code) = 0;
+};
+
+// Species
+class ExtensionInterface {
+public:
+    virtual ~ExtensionInterface() = default;
+    virtual QString id() const = 0;
+    virtual QString title() const = 0;
+    virtual int ordinal() const { return 0; }
+    virtual int caps() const { return 0; }
+};
+
+class TopComponentInterface : public ExtensionInterface {
+public:
+    virtual QString area() const = 0;
+    virtual QWidget* create(HostContext*) = 0;
+};
+
+class DaemonInterface : public ExtensionInterface {
+public:
+    virtual void start(HostContext*) = 0;
+    virtual void stop() = 0;
+    virtual int priority() const { return 0; }
+};
+
+class PluginInterface {
+public:
+    virtual ~PluginInterface() = default;
+    virtual void initialize(HostContext*) = 0;
+    virtual void shutdown() {}
+    virtual QList<QObject*> extensions() = 0;
+};
+
+} // namespace qnesto::sdk

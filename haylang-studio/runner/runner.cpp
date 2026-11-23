@@ -1,0 +1,254 @@
+#include <QAction>
+#include <QFileInfo>
+#include <QMenu>
+#include <QFontDatabase>
+#include <QMap>
+#include <QObject>
+#include <QPlainTextEdit>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QString>
+#include <QTabWidget>
+#include <QTimer>
+#include <QUrl>
+#include <QVBoxLayout>
+#include <QWidget>
+
+#include <any>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+
+#include "sdk/qnesto_contract.h"
+#include "sdk/qnesto_menu.h"
+#include "sdk/qnesto_plugin.h"
+#include "sdk/qnesto_shell.h"
+#include "sdk/qnesto_daemon.h"
+
+using qnesto::sdk::HostContext;
+using qnesto::sdk::MenuAction;
+using qnesto::sdk::PluginInterface;
+using qnesto::sdk::register_daemons;
+using qnesto::sdk::Daemon;
+using qnesto::sdk::DaemonStop;
+
+namespace {
+// Output pane widget
+class OutputPane : public QWidget {
+public:
+    explicit OutputPane(QWidget* parent = nullptr) : QWidget(parent) {
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(4, 3, 4, 3);
+        output_ = new QPlainTextEdit(this);
+        output_->setReadOnly(true);
+        output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        output_->setStyleSheet("QPlainTextEdit { background: #010409; color: #c9d1d9; border: none; }");
+        output_->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(output_, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+            QMenu menu(this);
+            QAction* clearAct = menu.addAction("Clear");
+            connect(clearAct, &QAction::triggered, this, [this]() { clear(); });
+            menu.exec(output_->mapToGlobal(pos));
+        });
+        layout->addWidget(output_);
+    }
+    void append(const QString& line) {
+        if (!line.isEmpty()) output_->appendPlainText(line);
+    }
+    void clear() { output_->clear(); }
+    QPlainTextEdit* textEdit() const { return output_; }
+private:
+    QPlainTextEdit* output_ = nullptr;
+};
+
+struct RunnerController {
+    HostContext* host = nullptr;
+    QString currentFile;
+    QProcess* process = nullptr;
+    QMap<QString, OutputPane*> panes;
+    QString scriptLabel;
+    std::unique_ptr<qnesto::sdk::Connection> appOpenConn_;
+
+    // Track current file via app.open
+    void trackFile(const std::string& payload) {
+        // app.open carries raw path
+        QString path = QString::fromStdString(payload);
+        if (!path.isEmpty()) currentFile = path;
+        updateMenuState();
+    }
+
+    void updateMenuState() {
+        if (!host || !host->shell()) return;
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        bool hasEditors = (tabs && tabs->count() > 0);
+        // Graph projects (and their script tabs) run themselves; F5 belongs
+        // to the graph there.
+        QWidget* current = tabs ? tabs->currentWidget() : nullptr;
+        bool graphFocused = current && (current->property("graphCanvas").toBool() ||
+                                        current->property("econographCanvas").isValid());
+        bool hasFile = hasEditors && !graphFocused &&
+                       !currentFile.isEmpty() && QFileInfo::exists(currentFile);
+        auto* reg = &host->shell()->menuRegistry();
+        const char* items[] = {"RUN/RUN", "RUN/STOP"};
+        for (const char* id : items) {
+            if (auto* a = reg->action(id)) a->setEnabled(hasFile);
+        }
+    }
+
+    [[=MenuAction{"RUN", "&Run", "", 4}]]
+    void menuRun() {}
+
+    [[=MenuAction{"RUN/RUN", "Run current file", "F5", 0, false, false, false}]]
+    void run() {
+        if (!host) return;
+        if (process && process->state() != QProcess::NotRunning) {
+            process->terminate();
+            process->waitForFinished(1000);
+        }
+        if (currentFile.isEmpty() || !QFileInfo::exists(currentFile)) {
+            // try to get from active tab title
+            if (host->shell()) {
+                auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+                if (tabs && tabs->currentWidget()) {
+                    // can't get path from tab easily; use currentFile
+                }
+            }
+            if (currentFile.isEmpty()) {
+                // no file in focus
+                if (host->shell()) {
+                    auto* pane = paneFor("Log");
+                    if (pane) pane->append("No script in focus");
+                }
+                return;
+            }
+        }
+        const QString script = currentFile;
+        QString program = QStandardPaths::findExecutable("hay");
+        if (program.isEmpty()) {
+            if (host->shell()) {
+                auto* pane = paneFor("Log");
+                if (pane) pane->append("hay executable not found in PATH");
+            }
+            return;
+        }
+        if (!process) {
+            process = new QProcess;
+            QObject::connect(process, &QProcess::readyReadStandardOutput, process, [this]() {
+                if (!process) return;
+                auto* pane = paneFor("Log");
+                if (pane) pane->append(QString::fromUtf8(process->readAllStandardOutput()));
+            });
+            QObject::connect(process, &QProcess::readyReadStandardError, process, [this]() {
+                if (!process) return;
+                auto* pane = paneFor("Log");
+                if (pane) pane->append(QString::fromUtf8(process->readAllStandardError()));
+            });
+            QObject::connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), process,
+                [this](int code, QProcess::ExitStatus) {
+                    if (host && host->shell()) {
+                        auto* pane = paneFor("Log");
+                        if (pane) pane->append(QString("Process finished (exit code %1)").arg(code));
+                    }
+                });
+        }
+        process->setWorkingDirectory(QFileInfo(script).absolutePath());
+        scriptLabel = "Script " + QFileInfo(script).fileName();
+        if (host->shell()) {
+            auto* pane = paneFor("Log");
+            if (pane) pane->append("$ hay " + QFileInfo(script).fileName());
+        }
+        process->start(program, QStringList{script});
+        if (!process->waitForStarted(3000)) {
+            if (host->shell()) {
+                auto* pane = paneFor("Log");
+                if (pane) pane->append("Failed to start process");
+            }
+        }
+    }
+
+    [[=MenuAction{"RUN/STOP", "Stop", "Shift+F5", 1, false, false, false}]]
+    void stopRun() {
+        if (process && process->state() != QProcess::NotRunning) {
+            process->terminate();
+            if (!process->waitForFinished(1000))
+                process->kill();
+            if (host && host->shell()) {
+                auto* pane = paneFor("Log");
+                if (pane) pane->append("Stopped");
+            }
+        }
+    }
+
+    OutputPane* paneFor(const QString& source) {
+        if (!host || !host->shell()) return nullptr;
+        auto it = panes.find(source);
+        OutputPane* widget = (it != panes.end()) ? it.value() : new OutputPane;
+        if (it == panes.end()) panes.insert(source, widget);
+        if (widget->isHidden())
+            host->shell()->addBottomWidget(widget, source, 1 | 2); // Closeable | Maximizable
+        return widget;
+    }
+
+    [[=Daemon{"runner", 5}]]
+    void start() {
+        if (!host) return;
+        host->ensure_channel("runner.run");
+        host->ensure_channel("runner.status");
+        // track current file
+        host->ensure_channel("app.open");
+        auto sub = std::make_shared<Sub>(this);
+        appOpenConn_ = std::make_unique<qnesto::sdk::Connection>(std::move(host->bus()->subscribe("app.open", sub)));
+        // Update menu state when tabs close (via RunnerPlugin slot)
+        // Delayed initial state
+        QTimer::singleShot(100, [this]() { updateMenuState(); });
+    }
+
+    [[=DaemonStop{"runner"}]]
+    void stop() {
+        if (process && process->state() != QProcess::NotRunning) {
+            process->terminate();
+            if (!process->waitForFinished(1000))
+                process->kill();
+        }
+    }
+
+    struct Sub : qnesto::sdk::Subscriber {
+        RunnerController* self;
+        explicit Sub(RunnerController* s) : self(s) {}
+        void on_message(void*, int, const std::any& payload) override {
+            if (!self || !payload.has_value()) return;
+            try {
+                std::string text = std::any_cast<std::string>(payload);
+                self->trackFile(text);
+            } catch (const std::bad_any_cast&) {}
+        }
+    };
+};
+}
+
+class RunnerPlugin : public QObject, public PluginInterface {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "runner.json")
+    Q_INTERFACES(qnesto::sdk::PluginInterface)
+public:
+    void initialize(HostContext* host) override {
+        controller_.host = host;
+        if (host && host->shell()) {
+            host->shell()->menuRegistry().registrar(controller_);
+            register_daemons(controller_, host, host->shell()->daemonRegistry());
+            // Update menu state when tabs close
+            QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(onTabClosed()), Qt::QueuedConnection);
+            if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
+                QObject::connect(tabs, &QTabWidget::currentChanged, this,
+                                 [this](int) { controller_.updateMenuState(); });
+            }
+        }
+    }
+    QList<QObject*> extensions() override { return {}; }
+public slots:
+    void onTabClosed() { controller_.updateMenuState(); }
+private:
+    RunnerController controller_;
+};
+#include "runner.moc"

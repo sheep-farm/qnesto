@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/stockchart">
+        <file>main.qml</file>
+    </qresource>
+</RCC>

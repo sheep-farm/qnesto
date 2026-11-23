@@ -1,0 +1,10 @@
+TEMPLATE = lib
+CONFIG += plugin
+QMAKE_CXXFLAGS += -std=c++26 -freflection
+QT += widgets
+INCLUDEPATH += ../../src
+TARGET = econograph
+DESTDIR = $$PWD/..
+SOURCES += econograph.cpp econograph_engine.cpp econograph_canvas.cpp
+HEADERS += econograph_engine.h econograph_canvas.h econograph_codeeditor.h
+DISTFILES += econograph.json

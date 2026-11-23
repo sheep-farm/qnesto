@@ -1,0 +1,10 @@
+TEMPLATE = lib
+CONFIG += plugin
+QMAKE_CXXFLAGS += -std=c++26 -freflection
+QT += widgets
+INCLUDEPATH += ../../src
+TARGET = haylang-menubar
+DESTDIR = $$PWD/..
+SOURCES += haylang_menubar.cpp
+DISTFILES += haylang_menubar.json
+EOF

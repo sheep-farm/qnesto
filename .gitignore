@@ -1,0 +1,23 @@
+# Build output
+build/
+*.o
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+.qmake.stash
+Makefile
+*.moc
+moc_predefs.h
+qrc_*.cpp
+
+# Qt Creator / IDE state
+*.pro.user
+*.pro.user.*
+.qtcreator/
+
+# Misc
+*.autosave
+core

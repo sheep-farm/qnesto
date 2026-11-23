@@ -1,0 +1,72 @@
+#pragma once
+
+/**
+ * @file host_api.h
+ * @brief The host kernel: the one place that knows both sides of the
+ *        plugin contract.
+ *
+ * HostKernel IS the sdk::HostContext — the ONE real object every Qt
+ * plugin receives at initialize(). loomchannel stays untouched behind
+ * the adapters: the plugin sees contracts, the app keeps its ONE Bus
+ * (a pointer injected at load, never a reinstance — a plugin compiling
+ * bus.cpp would fork the singleton silently).
+ */
+
+#include "sdk/haystudio_contract.h"
+
+#include <atomic>
+#include <map>
+#include <memory>
+#include <mutex>
+
+class MainWindow;
+
+namespace haystudio {
+
+class PluginManager;
+
+class HostKernel : public sdk::HostContext {
+public:
+    static HostKernel& instance();
+
+    /// Builds the adapters once (idempotent). Must run before scanning:
+    /// the plugins receive this exact context at initialize().
+    void boot(std::string project_root = {});
+
+    void attach_window(MainWindow* window) { window_ = window; }
+    /// Runtime registration of an extra TopComponent (new editor tabs).
+    void add_top_component(sdk::TopComponentInterface* ext) override;
+
+    /// The shell surface; null until attach_window().
+    sdk::ShellInterface* shell() override;
+
+    sdk::AppBus* bus() override;
+    sdk::Channel* ensure_channel(const char* id) override;
+    std::string project_root() const override { return project_root_; }
+    void dispatch(std::function<void()> fn) override;
+    void quit(int code) override;
+
+    /// The quit service needs the manager to run the shutdown protocol
+    /// (daemons stop, Plugin shutdown). Called once by main().
+    void attach_manager(PluginManager* manager) { manager_ = manager; }
+
+private:
+    HostKernel() = default;
+    ~HostKernel() = default;
+
+    void shutdown(int code);
+
+    std::unique_ptr<sdk::AppBus> bus_;   // the BusAdapter (defined in the .cpp)
+    PluginManager* manager_ = nullptr;
+    MainWindow* window_ = nullptr;
+    std::atomic_bool shutting_down_{false};
+    std::string project_root_;
+
+    // Adapter cache: one sdk::Channel per channel id, so ensure_channel
+    // always hands back the SAME pointer. Shared between the GUI thread
+    // and daemons — guarded.
+    std::mutex channels_mutex_;
+    std::map<std::string, std::unique_ptr<sdk::Channel>> channel_adapters_;
+};
+
+} // namespace haystudio

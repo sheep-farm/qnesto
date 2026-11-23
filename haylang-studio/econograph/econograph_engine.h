@@ -1,0 +1,123 @@
+// econograph — node graph engine for econometrics
+// Copyright (C) 2026 Flavio de Vasconcellos Correa
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QGraphicsItem>
+#include <QString>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QVariant>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace econograph {
+
+// Generous but finite: directives and project files cannot allocate an
+// unbounded number of ports.
+inline constexpr int kMaxPorts = 64;
+
+enum class PortKind { Number, Text, List, Matrix };
+
+struct PortValue {
+    PortKind kind = PortKind::Number;
+    double number = 0.0;
+    QString text;
+    std::shared_ptr<const std::vector<double>> vec;
+    int rows = 0, cols = 0;
+    bool hasValue = false;   // false until a run actually produces/copies a value
+};
+
+// Human-readable rendering of a port value (empty when it has no value).
+QString portValueText(const PortValue& value);
+
+enum class NodeType { Dedicated = 0, Script = 1, Scope = 2, Mux = 3 };
+
+struct Node {
+    int id = -1;
+    float x = 0, y = 0;
+    float width = 120, height = 80;
+    NodeType type = NodeType::Dedicated;
+    std::string title;
+    std::string pluginType;
+    int nIn = 1;
+    int nOut = 1;
+    std::vector<std::string> inLabels;   // labels for input ports (empty = no label)
+    std::vector<std::string> outLabels;  // labels for output ports (empty = no label)
+    std::vector<double> inDefaults;      // default values for input ports (0 = no default)
+    std::vector<PortValue> outputs;   // sized to nOut
+    std::vector<PortValue> inputs;    // sized to nIn
+    std::string script;
+    std::string scriptError;
+    std::function<void(Node&)> execute;
+    std::string state;
+    bool executed = false;    // runtime: already visited in the current debug session
+    bool breakpoint = false;  // runtime: pause before executing this node in a debug run
+};
+
+struct Edge {
+    int from = -1;
+    int fromPort = 0;
+    int to = -1;
+    int toPort = 0;
+    bool feedback = false;   // unit-delay edge: reads the previous iteration
+};
+
+struct StepOptions {
+    bool converge = false;
+    double tolerance = 1e-9;
+    int maxIterations = 64;
+    bool events = false;
+};
+
+struct Graph {
+    using OutputSnapshot = std::map<int, std::vector<PortValue>>;
+
+    std::vector<Node> nodes;
+    std::vector<Edge> edges;
+    int nextId = 0;
+
+    Node* find(int id);
+    const Node* find(int id) const;
+    int addNode(float x, float y, NodeType t = NodeType::Dedicated);
+    bool connect(int from, int fromPort, int to, int toPort);
+    void removeNode(int id);
+    void removeEdge(int from, int fromPort, int to, int toPort);
+    // Drops edges with missing endpoints, out-of-range ports, duplicates and
+    // inputs already fed by another wire; marks cycle-closing edges as
+    // feedback so the graph stays evaluable.
+    void pruneInvalidEdges();
+    std::vector<int> topologicalOrder() const;
+    // Topological order of the non-feedback edges. Equals the node count when
+    // every cycle is broken by at least one feedback edge.
+    std::vector<int> evaluationOrder() const;
+    bool hasCycle() const;
+    bool hasFeedback() const;
+    OutputSnapshot snapshotOutputs() const;
+    // Largest output change against a previous snapshot; infinite when a
+    // value appeared/disappeared or changed kind.
+    double outputDelta(const OutputSnapshot& previous) const;
+    // Copies the current upstream outputs into this node's input ports and
+    // applies declared defaults. Feedback edges read from `previous`.
+    void collectInputs(Node& node, const OutputSnapshot* previous = nullptr);
+    void step();
+    void step(const StepOptions& opt);
+    void clear();
+    // Parses @IN/@OUT declarations into ports, labels and defaults.
+    void setupHayScriptNode(Node& node);
+    // Turns a script node into the Hay program for its current inputs.
+    std::string scriptProgram(const Node& node) const;
+    // Applies "OUT_n value" lines from a finished run to the node outputs.
+    void applyScriptOutput(Node& node, const QString& stdoutText);
+    QJsonObject toJson() const;
+    bool fromJson(const QJsonObject& obj);
+    bool saveToFile(const QString& path) const;
+    bool loadFromFile(const QString& path);
+};
+
+} // namespace econograph

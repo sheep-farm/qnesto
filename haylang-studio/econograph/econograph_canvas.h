@@ -1,0 +1,197 @@
+#pragma once
+
+#include "econograph_engine.h"
+
+#include <QGraphicsView>
+#include <map>
+#include <memory>
+#include "sdk/qnesto_contract.h"
+#include <QUndoStack>
+#include <QTimer>
+#include <QGraphicsScene>
+#include <QGraphicsRectItem>
+#include <QProcess>
+#include <QGraphicsPathItem>
+#include <QGraphicsEllipseItem>
+#include <QPen>
+#include <QBrush>
+
+namespace econograph {
+
+class NodeItem;
+class PortItem;
+class WireItem;
+
+class PortItem : public QGraphicsEllipseItem {
+public:
+    PortItem(bool isOutput, int index, NodeItem* parent, const QString& label = QString());
+    bool isOutput() const { return isOutput_; }
+    int index() const { return index_; }
+    NodeItem* nodeItem() const { return nodeItem_; }
+    QString label() const { return label_; }
+    void setHighlighted(bool h) { highlighted_ = h; update(); }
+    bool isHighlighted() const { return highlighted_; }
+protected:
+    void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
+    void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
+    void hoverEnterEvent(QGraphicsSceneHoverEvent* event) override;
+    void hoverLeaveEvent(QGraphicsSceneHoverEvent* event) override;
+private:
+    bool isOutput_;
+    int index_;
+    NodeItem* nodeItem_;
+    QString label_;
+    bool highlighted_ = false;
+    bool hovered_ = false;
+};
+
+class NodeItem : public QGraphicsRectItem {
+public:
+    NodeItem(int nodeId, Graph* graph, QGraphicsItem* parent = nullptr);
+    Node* node() const;
+    int nodeId() const { return nodeId_; }
+    Graph* graph() const { return graph_; }
+    PortItem* connectingFrom() const;
+    PortItem* inputPort(int idx) const;
+    PortItem* outputPort(int idx) const;
+    void updatePorts();
+    void setExecutionState(bool executing, bool lastExecuted) {
+        executing_ = executing;
+        lastExecuted_ = lastExecuted;
+        update();
+    }
+protected:
+    void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
+    QVariant itemChange(GraphicsItemChange change, const QVariant& value) override;
+    void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
+    void mouseReleaseEvent(QGraphicsSceneMouseEvent* event) override;
+private:
+    int nodeId_;
+    Graph* graph_;
+    std::vector<PortItem*> inputPorts_;
+    std::vector<PortItem*> outputPorts_;
+    bool executing_ = false;
+    bool lastExecuted_ = false;
+    QPointF dragStartPos_;
+};
+
+class WireItem : public QGraphicsPathItem {
+public:
+    WireItem(PortItem* from, PortItem* to, bool feedback = false);
+    void updatePath();
+    PortItem* fromPort() const { return from_; }
+    PortItem* toPort() const { return to_; }
+    bool isFeedback() const { return feedback_; }
+protected:
+    void paint(QPainter* painter, const QStyleOptionGraphicsItem* option,
+               QWidget* widget) override;
+    QPainterPath shape() const override;
+    void hoverEnterEvent(QGraphicsSceneHoverEvent* event) override;
+    void hoverLeaveEvent(QGraphicsSceneHoverEvent* event) override;
+private:
+    PortItem* from_;
+    PortItem* to_;
+    bool feedback_ = false;
+    bool hovered_ = false;
+};
+
+class GraphCanvas : public QGraphicsView {
+    Q_OBJECT
+public:
+    explicit GraphCanvas(Graph* graph, QWidget* parent = nullptr);
+    ~GraphCanvas() override;   // the canvas owns its graph
+    Graph* graph() const { return graph_; }
+    QString projectPath() const { return projectPath_; }
+    void setProjectPath(const QString& path) { projectPath_ = path; }
+    PortItem* connectingFrom() const;
+    void setHost(qnesto::sdk::HostContext* host);
+    QUndoStack* undoStack() { return &undoStack_; }
+    void addNode(NodeType type, float x, float y);
+    void rebuildFromGraph();
+    void startWiring(PortItem* port, bool reversed = false);
+    void stepOnce();      // one node (same as stepRun)
+    void startRun();      // F5: run all remaining nodes, ignoring breakpoints
+    void startDebug();    // Ctrl+F5: run until a breakpoint or the end
+    void stepRun();       // F10: execute exactly one node
+    void stopRun();       // Shift+F5
+    void resetRun();
+    bool isRunning() const { return running_; }
+    bool hasSession() const { return sessionActive_; }
+    int lastExecutedNode() const { return lastExecuted_; }
+    int executingNode() const { return executing_; }
+    int pausedNode() const { return pausedNode_; }
+    int executedSteps() const { return stepCount_; }
+    int currentIteration() const { return iteration_; }
+    int iterationsDone() const { return iterationsDone_; }
+    bool converged() const { return converged_; }
+    double lastDelta() const { return lastDelta_; }
+    bool graphHasFeedback() const { return graph_ && graph_->hasFeedback(); }
+    void toggleBreakpoint(int nodeId);
+signals:
+    void stepped();
+    void scriptEditRequested(int nodeId);
+    void saveRequested();
+    void logMessage(const QString& text);
+    void runStateChanged(bool running);
+    void stepExecuted(int nodeId, int iteration, int iterationStep, const QString& title);
+    void debugPaused(int nodeId, int iteration, int iterationStep, const QString& title);
+    void iterationStarted(int iteration);
+    void debugFinished();
+    void debugStopped();
+protected:
+    void wheelEvent(QWheelEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void drawBackground(QPainter* painter, const QRectF& rect) override;
+private:
+    void beginSession();
+    void advance();
+    void completeStep(int nodeId, const QString& title);
+    void finishNodeRun(int nodeId, const QString& title);
+    bool finishIteration();
+    void pauseExecution();
+    void finishSession();
+    void refreshExecutionHighlight();
+    void launchScript(Node& node);
+
+    Graph* graph_;
+    QGraphicsScene* scene_;
+    PortItem* connectingFrom_ = nullptr;
+    bool reversedWiring_ = false;
+    WireItem* pendingWire_ = nullptr;
+    bool panning_ = false;
+    QPoint lastPanPos_;
+    bool running_ = false;
+    QUndoStack undoStack_;
+    qnesto::sdk::HostContext* host_ = nullptr;
+    std::unique_ptr<qnesto::sdk::Connection> viewConn_;
+    QPointF dragStartPos_;
+    QString projectPath_;
+    std::vector<int> order_;
+    size_t orderIndex_ = 0;
+    int stepCount_ = 0;
+    int lastExecuted_ = -1;
+    int executing_ = -1;
+    int pausedNode_ = -1;
+    bool sessionActive_ = false;
+    bool runAll_ = false;
+    bool stopAtBreakpoints_ = false;
+    bool feedbackGraph_ = false;
+    int iteration_ = 0;
+    int iterationStep_ = 0;
+    int iterationsDone_ = 0;
+    bool converged_ = false;
+    double lastDelta_ = 0.0;
+    Graph::OutputSnapshot previousOutputs_;
+    static constexpr int kIterationLimit = 64;
+    static constexpr double kTolerance = 1e-6;
+    QProcess* process_ = nullptr;
+    int processNodeId_ = -1;
+    QString hayPath_;
+    NodeItem* draggingNode_ = nullptr;
+};
+
+} // namespace econograph

@@ -1,0 +1,7 @@
+{
+    "name": "mercado",
+    "version": "0.1",
+    "provider": "qnesto",
+    "description": "terminal simulado de observação de ações",
+    "license": "GPL-3.0-or-later"
+}
