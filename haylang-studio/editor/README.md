@@ -56,6 +56,8 @@ the next continue/step.
 
 The first debug start adds a **Debug** tab to the right side:
 
+- The stopped line gets a green arrow in the gutter and a yellow
+  full-width highlight.
 - **Controls**: the current status (`Paused (breakpoint)`, `Running…`,
   `Finished`) plus Continue/Stop and compact Step Over/In/Out buttons, each
   with the matching shortcut in its tooltip.

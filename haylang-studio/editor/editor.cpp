@@ -18,6 +18,7 @@
 #include <QPainter>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QPolygonF>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSplitter>
@@ -196,7 +197,7 @@ int CodeEditor::gutterWidth() const {
     int digits = 1;
     for (int max = qMax(1, blockCount()); max >= 10; max /= 10)
         ++digits;
-    return 26 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
+    return 32 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
 }
 
 void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
@@ -211,13 +212,26 @@ void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
             const int n = block.blockNumber();
-            painter.setPen(n == current ? QColor("#c0caf5") : QColor("#4b5263"));
+            const bool stopped = (n + 1 == debugLine_);
+            painter.setPen(stopped ? QColor("#3fb950")
+                                   : (n == current ? QColor("#c0caf5")
+                                                   : QColor("#4b5263")));
             painter.drawText(0, top, area->width() - 7, fontMetrics().height(),
                              Qt::AlignRight, QString::number(n + 1));
+            const qreal midY = top + fontMetrics().height() / 2.0;
             if (breakpoints_.contains(n + 1)) {
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(QColor("#f85149"));
-                painter.drawEllipse(QPointF(7, top + fontMetrics().height() / 2.0), 4, 4);
+                painter.drawEllipse(QPointF(7, midY), 4, 4);
+            }
+            if (stopped) {
+                // Green "you are here" arrow, mirroring the editor marker.
+                QPolygonF arrow;
+                arrow << QPointF(13, midY - 4.5) << QPointF(13, midY + 4.5)
+                      << QPointF(21, midY);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor("#3fb950"));
+                painter.drawPolygon(arrow);
             }
         }
         block = block.next();
