@@ -184,6 +184,38 @@ bool reachesForward(const std::vector<Edge>& edges, int start, int goal) {
     return false;
 }
 
+bool traceTokenIsPort(const Node& node, const std::string& token) {
+    if (token == "all" || token == "in" || token == "out") return true;
+    for (const auto& label : node.inLabels)
+        if (!label.empty() && token == label) return true;
+    for (const auto& label : node.outLabels)
+        if (!label.empty() && token == label) return true;
+    try {
+        const int index = std::stoi(token);
+        return index >= 1 && index <= std::max(node.nIn, node.nOut);
+    } catch (...) {
+        return false;
+    }
+}
+
+// @TRACE(port, ...) selects ports; anything else is an expression and is
+// displayed at runtime, like the language's own display facilities.
+std::string rewriteTraceExpressions(const Node& node, std::string text) {
+    size_t from = 0;
+    DirectiveCall call;
+    while (scanDirective(text, "@TRACE", from, call)) {
+        std::string replacement;
+        for (const auto& arg : call.args) {
+            if (traceTokenIsPort(node, unquoteCopy(arg))) continue;
+            if (!replacement.empty()) replacement += "\n";
+            replacement += "print((" + arg + "))";
+        }
+        text.replace(call.begin, call.end - call.begin, replacement);
+        from = call.begin + replacement.size();
+    }
+    return text;
+}
+
 } // namespace
 
 QString portValueText(const PortValue& value) {
@@ -812,6 +844,7 @@ void Graph::setupHayScriptNode(Node& node) {
 std::string Graph::scriptProgram(const Node& node) const {
     std::string processed = node.script;
     processed = stripDirectives(processed, "@INIT");
+    processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");
     processed = stripDirectives(processed, "@SEED");
 
@@ -937,12 +970,14 @@ std::string Graph::scriptProgram(const Node& node) const {
 void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) const {
     if (!events) return;
     const QStringList lines = stdoutText.split('\n');
-    bool inShow = false;
-    QStringList showLines;
+    QStringList consoleLines;
     for (const QString& line : lines) {
         const QString trimmed = line.trimmed();
+        if (!trimmed.startsWith(QLatin1String("ECONO_"))) {
+            consoleLines << line;
+            continue;
+        }
         const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
-        if (parts.isEmpty()) continue;
         auto truthy = [](const QString& token, bool& recognized) {
             const QString lowered = token.toLower();
             if (lowered == QLatin1String("true")) { recognized = true; return true; }
@@ -958,21 +993,6 @@ void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) c
                 text = text.mid(1, text.size() - 2);
             return text;
         };
-        if (trimmed == QStringLiteral("ECONO_SHOW_BEGIN")) {
-            inShow = true;
-            showLines.clear();
-            continue;
-        }
-        if (trimmed == QStringLiteral("ECONO_SHOW_END")) {
-            inShow = false;
-            QString block = showLines.join('\n').trimmed();
-            if (!block.isEmpty()) events->shows.push_back(block);
-            continue;
-        }
-        if (inShow) {
-            showLines << line;
-            continue;
-        }
         if (parts[0] == QStringLiteral("ECONO_STOP")) {
             bool recognized = false;
             const bool fire = parts.size() > 1 ? truthy(parts[1], recognized) : true;
@@ -1000,7 +1020,9 @@ void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) c
                 value = value.mid(1, value.size() - 2);
             events->logs.emplace_back(label, value);
         }
+        // Every other ECONO_* line is a control marker, not console text.
     }
+    events->console = consoleLines.join('\n');
 }
 
 std::string Graph::scriptProgramBound(const Node& node,
@@ -1009,6 +1031,7 @@ std::string Graph::scriptProgramBound(const Node& node,
                                       const std::string& outputPrefix) const {
     std::string processed = node.script;
     processed = stripDirectives(processed, "@INIT");
+    processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");
     processed = stripDirectives(processed, "@SEED");
 
@@ -1125,30 +1148,13 @@ void Graph::applyScriptOutput(Node& node, const QString& stdoutText,
                               ScriptEvents* events) {
     for (auto& v : node.outputs) v = PortValue{};
     const QStringList lines = stdoutText.split('\n');
-    bool inShow = false;
-    QStringList showLines;
+    QStringList consoleLines;
     for (const QString& line : lines) {
         const QString trimmed = line.trimmed();
-        const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
-        if (parts.isEmpty()) continue;
+        if (trimmed.isEmpty()) continue;
 
-        if (trimmed == QStringLiteral("ECONO_SHOW_BEGIN")) {
-            inShow = true;
-            showLines.clear();
-            continue;
-        }
-        if (trimmed == QStringLiteral("ECONO_SHOW_END")) {
-            inShow = false;
-            const QString block = showLines.join('\n').trimmed();
-            if (events && !block.isEmpty()) events->shows.push_back(block);
-            continue;
-        }
-        if (inShow) {
-            showLines << line;
-            continue;
-        }
-
-        if (events) {
+        if (trimmed.startsWith(QLatin1String("ECONO_"))) {
+            const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
             auto truthy = [](const QString& token, bool& recognized) {
                 const QString lowered = token.toLower();
                 if (lowered == QLatin1String("true")) { recognized = true; return true; }
@@ -1164,7 +1170,7 @@ void Graph::applyScriptOutput(Node& node, const QString& stdoutText,
                     text = text.mid(1, text.size() - 2);
                 return text;
             };
-
+            if (!events) continue;
             if (parts[0] == QStringLiteral("ECONO_STOP")) {
                 bool recognized = false;
                 const bool fire = parts.size() > 1 ? truthy(parts[1], recognized) : true;
@@ -1172,38 +1178,35 @@ void Graph::applyScriptOutput(Node& node, const QString& stdoutText,
                     events->stopRequested = true;
                     events->stopReason = cleanMessage(parts.mid(2).join(' '));
                 }
-                continue;
-            }
-            if (parts[0] == QStringLiteral("ECONO_PAUSE")) {
+            } else if (parts[0] == QStringLiteral("ECONO_PAUSE")) {
                 bool recognized = false;
                 if (parts.size() > 1 ? truthy(parts[1], recognized) : true)
                     events->pauseRequested = true;
-                continue;
-            }
-            if (parts[0] == QStringLiteral("ECONO_ASSERT")) {
+            } else if (parts[0] == QStringLiteral("ECONO_ASSERT")) {
                 bool recognized = false;
                 const bool passed = parts.size() > 1 ? truthy(parts[1], recognized) : false;
                 if (!passed) {
                     events->assertFailed = true;
                     events->assertMessage = cleanMessage(parts.mid(2).join(' '));
                 }
-                continue;
+            } else if (parts[0] == QStringLiteral("ECONO_LOG") && parts.size() >= 2) {
+                QString label = parts[1];
+                if (label.startsWith('"') && label.endsWith('"') && label.size() >= 2)
+                    label = label.mid(1, label.size() - 2);
+                QString value = parts.mid(2).join(' ');
+                if (value.startsWith('"') && value.endsWith('"') && value.size() >= 2)
+                    value = value.mid(1, value.size() - 2);
+                events->logs.emplace_back(label, value);
             }
-            if (parts[0] == QStringLiteral("ECONO_LOG")) {
-                if (parts.size() >= 2) {
-                    QString label = parts[1];
-                    if (label.startsWith('"') && label.endsWith('"') && label.size() >= 2)
-                        label = label.mid(1, label.size() - 2);
-                    QString value = parts.mid(2).join(' ');
-                    if (value.startsWith('"') && value.endsWith('"') && value.size() >= 2)
-                        value = value.mid(1, value.size() - 2);
-                    events->logs.emplace_back(label, value);
-                }
-                continue;
-            }
+            continue;
         }
 
-        if (!trimmed.startsWith("OUT_")) continue;
+        if (!trimmed.startsWith("OUT_")) {
+            consoleLines << line;
+            continue;
+        }
+
+        const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
         if (parts.size() < 2) continue;
         bool ok = false;
         int idx = parts[0].mid(4).toInt(&ok);
@@ -1238,6 +1241,7 @@ void Graph::applyScriptOutput(Node& node, const QString& stdoutText,
         }
         node.outputs[idx - 1].hasValue = true;
     }
+    if (events) events->console = consoleLines.join('\n');
 }
 
 void Graph::clear() {

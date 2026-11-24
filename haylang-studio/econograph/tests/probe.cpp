@@ -68,6 +68,20 @@ void runTests() {
               "applyScriptOutput parses the declared port");
     }
 
+    // @TRACE accepts port selectors and expressions.
+    {
+        Graph graph;
+        Node node = scriptNode("@TRACE(data)\n@TRACE(df)\n@IN[data,1]");
+        node.nIn = 1;
+        node.nOut = 1;
+        node.inLabels = {"data"};
+        node.outLabels = {"out"};
+        const std::string program = graph.scriptProgram(node);
+        check(program.find("print((df))") != std::string::npos &&
+                  program.find("print((data))") == std::string::npos,
+              "@TRACE displays expressions but not port selectors");
+    }
+
     // @SHOW rewrites to a fenced block that the canvas can log verbatim.
     {
         Graph graph;
@@ -78,10 +92,14 @@ void runTests() {
               "scriptProgram rewrites @SHOW");
         ScriptEvents events;
         graph.parseScriptEvents(
-            "ECONO_SHOW_BEGIN\nline one\nline two\nECONO_SHOW_END\n", &events);
-        check(events.shows.size() == 1 &&
-                  events.shows[0] == QStringLiteral("line one\nline two"),
-              "parseScriptEvents collects @SHOW blocks");
+            "ECONO_SHOW_BEGIN\nline one\nline two\nECONO_SHOW_END\n"
+            "ECONO_LOG note 7\nplain output\n",
+            &events);
+        check(events.console.contains(QStringLiteral("line one\nline two")) &&
+                  events.console.contains(QStringLiteral("plain output")) &&
+                  !events.console.contains(QStringLiteral("ECONO_")) &&
+                  events.logs.size() == 1,
+              "parseScriptEvents captures the whole console output");
     }
 
     // scriptProgramBound binds inputs and outputs to session variables.
@@ -523,7 +541,7 @@ void runCanvasShowTest() {
     for (const QString& text : logs)
         if (text.contains(QStringLiteral("[Show]")) && text.contains(QStringLiteral("42")))
             found = true;
-    check(found, "canvas logs @SHOW blocks");
+    check(found, "canvas logs console output");
 }
 
 class ProbePlugin : public QObject, public PluginInterface {

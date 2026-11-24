@@ -53,7 +53,7 @@ struct ScriptEvents {
     QString stopReason;
     QString assertMessage;
     std::vector<std::pair<QString, QString>> logs;
-    std::vector<QString> shows;   // multi-line @SHOW blocks
+    QString console;   // everything the script printed, minus control lines
 };
 
 struct Node {
