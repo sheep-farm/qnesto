@@ -17,6 +17,10 @@
 #include <QJsonObject>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
+#include <QDir>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QTimer>
 
 using qnesto::sdk::HostContext;
@@ -130,6 +134,137 @@ void runTests() {
         check(program.find("__in_1") != std::string::npos &&
                   program.find("__out_1 = __in_1 * 2") != std::string::npos,
               "scriptProgramBound names session variables");
+    }
+
+    // Export to Hayashi: topological variables, no engine directives.
+    {
+        Graph graph;
+        const int dataId = graph.addNode(0, 0, NodeType::Script);
+        Node* data = graph.find(dataId);
+        data->title = "Data";
+        data->script = "input df x y\n1 3\n2 5\n3 7\nend\n"
+                       "@SHOW(nrow(df))\n@LOG(rows, nrow(df))\n"
+                       "@OUT[data,1,DataFrame] = df";
+        graph.setupHayScriptNode(*data);
+
+        const int olsId = graph.addNode(200, 0, NodeType::Script);
+        Node* ols = graph.find(olsId);
+        ols->title = "OLS";
+        ols->script = "@IN[data,1,DataFrame]\n"
+                      "@OUT[model,1,Model] = ols(y ~ x, @IN[data,1])";
+        graph.setupHayScriptNode(*ols);
+        check(graph.connect(dataId, 0, olsId, 0), "export fixture connects");
+
+        QString error;
+        const QString script = graph.exportHayScript("Export test", &error);
+        check(error.isEmpty() && !script.isEmpty(),
+              "exportHayScript produces a script");
+        check(script.contains(QStringLiteral("let n%1_in_1 = n%2_out_1")
+                                  .arg(olsId).arg(dataId)),
+              "export binds inputs from upstream outputs");
+        check(script.contains(QStringLiteral("n%1_out_1 = df").arg(dataId)) &&
+                  script.contains(QStringLiteral("n%1_out_1 = ols(y ~ x, n%1_in_1)")
+                                      .arg(olsId)),
+              "export rewrites @OUT to plain assignments");
+        check(!script.contains(QStringLiteral("@IN")) &&
+                  !script.contains(QStringLiteral("@OUT")) &&
+                  !script.contains(QStringLiteral("ECONO_")),
+              "export leaves no engine directives or control markers");
+        check(script.contains(QStringLiteral("print((nrow(df)))")),
+              "export turns @SHOW into a plain print");
+        check(script.contains(QStringLiteral("print(\"rows\", \"=\", (nrow(df)))")),
+              "export turns @LOG into a label/value print");
+
+        const QString hay = QStandardPaths::findExecutable(QStringLiteral("hay"));
+        if (!hay.isEmpty()) {
+            QTemporaryFile file(QDir::tempPath() +
+                                QStringLiteral("/econograph_export_XXXXXX.hay"));
+            if (file.open()) {
+                file.write(script.toUtf8());
+                file.flush();
+                QProcess process;
+                process.start(hay, {file.fileName()});
+                const bool finished = process.waitForFinished(30000);
+                const QString output =
+                    QString::fromUtf8(process.readAllStandardOutput());
+                if (!(finished && process.exitCode() == 0 &&
+                      output.contains(QLatin1String("rows = 3")))) {
+                    std::fprintf(stderr,
+                                 "[FAIL] exported script output: %s\n%s\n",
+                                 process.readAllStandardError().constData(),
+                                 output.toUtf8().constData());
+                }
+                check(finished && process.exitCode() == 0 &&
+                          output.contains(QLatin1String("rows = 3")),
+                      "exported script runs in hay");
+            }
+        }
+    }
+
+    // Export fan-in and @INLIST wrapping.
+    {
+        Graph graph;
+        const int one = graph.addNode(0, 0, NodeType::Script);
+        Node* n1 = graph.find(one);
+        n1->title = "One";
+        n1->script = "@OUT[a,1,Number] = 1";
+        graph.setupHayScriptNode(*n1);
+        const int two = graph.addNode(0, 0, NodeType::Script);
+        Node* n2 = graph.find(two);
+        n2->title = "Two";
+        n2->script = "@OUT[b,1,Number] = 2";
+        graph.setupHayScriptNode(*n2);
+        const int fan = graph.addNode(0, 0, NodeType::Script);
+        Node* nf = graph.find(fan);
+        nf->title = "Fan";
+        nf->script = "@IN[items,1,List<Number>]\n"
+                     "@OUT[total,1,Number] = nrow(@IN[items,1])";
+        graph.setupHayScriptNode(*nf);
+        graph.connect(one, 0, fan, 0);
+        graph.connect(two, 0, fan, 0);
+
+        const int src = graph.addNode(0, 0, NodeType::Script);
+        Node* ns = graph.find(src);
+        ns->title = "Model";
+        ns->script = "@OUT[m,1,Model] = nil";
+        graph.setupHayScriptNode(*ns);
+        const int listNode = graph.addNode(0, 0, NodeType::Script);
+        Node* nl = graph.find(listNode);
+        nl->title = "List";
+        nl->script = "@INLIST[models,1,Model]\n@OUT[n,1,Number] = 1";
+        graph.setupHayScriptNode(*nl);
+        graph.connect(src, 0, listNode, 0);
+
+        QString error;
+        const QString script = graph.exportHayScript("Fan", &error);
+        check(error.isEmpty() &&
+                  script.contains(QStringLiteral("let n%1_in_1 = [n%2_out_1, n%3_out_1]")
+                                      .arg(fan).arg(one).arg(two)),
+              "export turns numeric fan-in into a list");
+        check(script.contains(QStringLiteral("let n%1_inlist_1 = [n%2_out_1]")
+                                  .arg(listNode).arg(src)),
+              "export wraps a non-list @INLIST source");
+    }
+
+    // Feedback graphs have no single-script form yet.
+    {
+        Graph graph;
+        const int a = graph.addNode(0, 0, NodeType::Script);
+        Node* na = graph.find(a);
+        na->title = "A";
+        na->script = "@IN[b,1]\n@OUT[a,1] = @IN[b,1] + 1";
+        graph.setupHayScriptNode(*na);
+        const int b = graph.addNode(200, 0, NodeType::Script);
+        Node* nb = graph.find(b);
+        nb->title = "B";
+        nb->script = "@IN[a,1]\n@OUT[b,1] = @IN[a,1] + 1";
+        graph.setupHayScriptNode(*nb);
+        graph.connect(a, 0, b, 0);
+        graph.connect(b, 0, a, 0);
+        QString error;
+        const QString script = graph.exportHayScript("Cycle", &error);
+        check(script.isEmpty() && error.contains(QStringLiteral("feedback")),
+              "export refuses feedback graphs with a clear error");
     }
 
     // parseScriptEvents collects macro signals.

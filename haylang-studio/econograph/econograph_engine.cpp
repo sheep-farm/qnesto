@@ -1,6 +1,7 @@
 #include "econograph_engine.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <cmath>
 #include <QFile>
@@ -1384,7 +1385,8 @@ void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) c
 std::string Graph::scriptProgramBound(const Node& node,
                                       const std::string& inputPrefix,
                                       const std::string& inputListPrefix,
-                                      const std::string& outputPrefix) const {
+                                      const std::string& outputPrefix,
+                                      BoundMacroStyle style) const {
     std::string processed = node.script;
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
@@ -1437,35 +1439,64 @@ std::string Graph::scriptProgramBound(const Node& node,
             from = call.begin + replacement.size();
         }
     };
-    rewriteMacro("@STOP", [](const std::vector<std::string>& args) {
-        const std::string condition = args.empty() ? std::string("1") : args[0];
-        std::string out = "print(\"ECONO_STOP\", (" + condition + ")";
-        if (args.size() > 1) out += ", " + quoteHay(unquoteCopy(args[1]));
-        return out + ")";
-    });
-    rewriteMacro("@PAUSE", [](const std::vector<std::string>& args) {
-        const std::string condition = args.empty() ? std::string("1") : args[0];
-        return std::string("print(\"ECONO_PAUSE\", (") + condition + "))";
-    });
-    rewriteMacro("@ASSERT", [](const std::vector<std::string>& args) {
-        const std::string condition = args.empty() ? std::string("0") : args[0];
-        const std::string message = args.size() > 1
-            ? unquoteCopy(args[1]) : std::string("assertion failed");
-        return std::string("print(\"ECONO_ASSERT\", (") + condition +
-               "), " + quoteHay(message) + ")";
-    });
-    rewriteMacro("@SHOW", [](const std::vector<std::string>& args) {
-        const std::string expression = args.empty() ? std::string("nil") : args[0];
-        return std::string("print(\"ECONO_SHOW_BEGIN\")\nprint((") +
-               expression + "))\nprint(\"ECONO_SHOW_END\")";
-    });
-    rewriteMacro("@LOG", [](const std::vector<std::string>& args) {
-        const std::string label = args.empty() ? std::string("log")
-                                               : unquoteCopy(args[0]);
-        const std::string value = args.size() > 1 ? args[1] : std::string("0");
-        return std::string("print(\"ECONO_LOG\", ") + quoteHay(label) +
-               ", (" + value + "))";
-    });
+    if (style == BoundMacroStyle::Canvas) {
+        rewriteMacro("@STOP", [](const std::vector<std::string>& args) {
+            const std::string condition = args.empty() ? std::string("1") : args[0];
+            std::string out = "print(\"ECONO_STOP\", (" + condition + ")";
+            if (args.size() > 1) out += ", " + quoteHay(unquoteCopy(args[1]));
+            return out + ")";
+        });
+        rewriteMacro("@PAUSE", [](const std::vector<std::string>& args) {
+            const std::string condition = args.empty() ? std::string("1") : args[0];
+            return std::string("print(\"ECONO_PAUSE\", (") + condition + "))";
+        });
+        rewriteMacro("@ASSERT", [](const std::vector<std::string>& args) {
+            const std::string condition = args.empty() ? std::string("0") : args[0];
+            const std::string message = args.size() > 1
+                ? unquoteCopy(args[1]) : std::string("assertion failed");
+            return std::string("print(\"ECONO_ASSERT\", (") + condition +
+                   "), " + quoteHay(message) + ")";
+        });
+        rewriteMacro("@SHOW", [](const std::vector<std::string>& args) {
+            const std::string expression = args.empty() ? std::string("nil") : args[0];
+            return std::string("print(\"ECONO_SHOW_BEGIN\")\nprint((") +
+                   expression + "))\nprint(\"ECONO_SHOW_END\")";
+        });
+        rewriteMacro("@LOG", [](const std::vector<std::string>& args) {
+            const std::string label = args.empty() ? std::string("log")
+                                                   : unquoteCopy(args[0]);
+            const std::string value = args.size() > 1 ? args[1] : std::string("0");
+            return std::string("print(\"ECONO_LOG\", ") + quoteHay(label) +
+                   ", (" + value + "))";
+        });
+    } else {
+        // Standalone script: keep the meaning but drop the canvas protocol.
+        rewriteMacro("@STOP", [](const std::vector<std::string>& args) {
+            const std::string condition = args.empty() ? std::string("1") : args[0];
+            const std::string message = args.size() > 1
+                ? unquoteCopy(args[1]) : std::string("graph stopped");
+            return "assert(!(" + condition + "), " + quoteHay(message) + ")";
+        });
+        rewriteMacro("@PAUSE", [](const std::vector<std::string>&) {
+            return std::string(); // debug-only: no place in a standalone run
+        });
+        rewriteMacro("@ASSERT", [](const std::vector<std::string>& args) {
+            const std::string condition = args.empty() ? std::string("0") : args[0];
+            const std::string message = args.size() > 1
+                ? unquoteCopy(args[1]) : std::string("assertion failed");
+            return "assert((" + condition + "), " + quoteHay(message) + ")";
+        });
+        rewriteMacro("@SHOW", [](const std::vector<std::string>& args) {
+            const std::string expression = args.empty() ? std::string("nil") : args[0];
+            return "print((" + expression + "))";
+        });
+        rewriteMacro("@LOG", [](const std::vector<std::string>& args) {
+            const std::string label = args.empty() ? std::string("log")
+                                                   : unquoteCopy(args[0]);
+            const std::string value = args.size() > 1 ? args[1] : std::string("0");
+            return "print(" + quoteHay(label) + ", \"=\", (" + value + "))";
+        });
+    }
 
     if (node.hasSeed)
         processed = "set_seed(" + std::to_string(node.seed) + ")\n" + processed;
@@ -1502,6 +1533,218 @@ std::string Graph::scriptProgramBound(const Node& node,
         }
     }
     return processed;
+}
+
+QString Graph::exportHayScript(const QString& title, QString* error) const {
+    if (error) error->clear();
+    auto fail = [error](const QString& message) {
+        if (error) *error = message;
+        return QString();
+    };
+    if (hasFeedback())
+        return fail(QStringLiteral(
+            "feedback graphs cannot be exported to a single script yet: "
+            "remove the cycle or keep running them in the canvas"));
+    const std::vector<int> order = evaluationOrder();
+    if (order.size() != nodes.size())
+        return fail(QStringLiteral("the graph contains a cycle"));
+
+    QStringList lines;
+    lines << QStringLiteral("// Exported from econograph — %1")
+                 .arg(title.isEmpty() ? QStringLiteral("graph") : title);
+    lines << QStringLiteral("// Nodes run in the graph's dependency order.");
+    lines << QStringLiteral("// Debug-only @PAUSE directives are omitted; @STOP and "
+                            "@ASSERT become assert() calls.");
+
+    auto varName = [](int id, const char* dir, int index) {
+        // dir is "in", "inlist" or "out"; the session prefixes add the
+        // trailing underscore (n3_in_1), and the export must match them.
+        return QStringLiteral("n%1_%2_%3")
+            .arg(id).arg(QLatin1String(dir)).arg(index);
+    };
+
+    auto usesName = [](const std::string& program, const std::string& name) {
+        size_t pos = 0;
+        while ((pos = program.find(name, pos)) != std::string::npos) {
+            const size_t end = pos + name.size();
+            const bool left = pos == 0 ||
+                !(std::isalnum((unsigned char)program[pos - 1]) ||
+                  program[pos - 1] == '_');
+            const bool right = end >= program.size() ||
+                !(std::isalnum((unsigned char)program[end]) ||
+                  program[end] == '_');
+            if (left && right) return true;
+            pos = end;
+        }
+        return false;
+    };
+
+    auto labelOf = [](const std::vector<std::string>& labels, int index) {
+        return index < (int)labels.size() && !labels[index].empty()
+                   ? QString::fromStdString(labels[index])
+                   : QString::number(index + 1);
+    };
+
+    QString exportError;
+
+    for (int id : order) {
+        const Node* node = find(id);
+        if (!node) continue;
+        if (node->type == NodeType::Scope) continue; // viewer, no outputs
+
+        const std::string inPrefix = "n" + std::to_string(id) + "_in_";
+        const std::string listPrefix = "n" + std::to_string(id) + "_inlist_";
+        const std::string outPrefix = "n" + std::to_string(id) + "_out_";
+
+        std::string program;
+        if (node->type == NodeType::Script)
+            program = scriptProgramBound(*node, inPrefix, listPrefix, outPrefix,
+                                         BoundMacroStyle::Export);
+
+        QString inText, outText;
+        for (int i = 0; i < node->nIn; ++i) {
+            if (i) inText += QStringLiteral(", ");
+            inText += labelOf(node->inLabels, i);
+        }
+        for (int i = 0; i < node->nOut; ++i) {
+            if (i) outText += QStringLiteral(", ");
+            outText += labelOf(node->outLabels, i);
+        }
+
+        QStringList block;
+        const QString nodeTitle = QString::fromStdString(node->title).simplified();
+        block << QString();
+        block << QStringLiteral("// %1 (node %2)")
+                     .arg(nodeTitle.isEmpty() ? QStringLiteral("node") : nodeTitle)
+                     .arg(id);
+        block << QStringLiteral("// in: %1 | out: %2")
+                     .arg(inText.isEmpty() ? QStringLiteral("—") : inText,
+                          outText.isEmpty() ? QStringLiteral("—") : outText);
+
+        auto wiresInto = [&](int port) {
+            std::vector<const Edge*> result;
+            for (const Edge& e : edges)
+                if (e.to == id && e.toPort == port) result.push_back(&e);
+            return result;
+        };
+        auto sourceVariable = [&](const Edge& e) {
+            return varName(e.from, "out", e.fromPort + 1);
+        };
+
+        auto bindingFor = [&](int port, bool list, bool force) -> QString {
+            const std::string name =
+                (list ? listPrefix : inPrefix) + std::to_string(port + 1);
+            if (!force && !usesName(program, name)) return {};
+            const auto wires = wiresInto(port);
+            QString value;
+            if (wires.empty()) {
+                const QString def = port < (int)node->inDefaults.size()
+                    ? QString::number(node->inDefaults[port], 'g', 15)
+                    : QStringLiteral("0");
+                value = list ? QStringLiteral("[%1]").arg(def) : def;
+            } else if (wires.size() == 1) {
+                const QString source = sourceVariable(*wires[0]);
+                if (!list) {
+                    value = source;
+                } else {
+                    const Node* src = find(wires[0]->from);
+                    const PortType type =
+                        src && wires[0]->fromPort < (int)src->outTypes.size()
+                            ? src->outTypes[wires[0]->fromPort] : PortType{};
+                    value = type.kind == PortTypeKind::List
+                        ? source : QStringLiteral("[%1]").arg(source);
+                }
+            } else {
+                // The canvas turns numeric fan-in into a list; other kinds
+                // would be flattened to text, so refuse instead of silently
+                // changing the analysis.
+                QStringList sources;
+                for (const Edge* e : wires) {
+                    const Node* src = find(e->from);
+                    const PortType type =
+                        src && e->fromPort < (int)src->outTypes.size()
+                            ? src->outTypes[e->fromPort] : PortType{};
+                    if (type.kind != PortTypeKind::Any &&
+                        type.kind != PortTypeKind::Number) {
+                        exportError = QStringLiteral(
+                            "fan-in at node %1 input %2 mixes non-numeric "
+                            "values; export supports numeric fan-in only")
+                            .arg(id).arg(port + 1);
+                        return {};
+                    }
+                    sources << sourceVariable(*e);
+                }
+                value = QStringLiteral("[%1]").arg(sources.join(QStringLiteral(", ")));
+            }
+            return QStringLiteral("let %1 = %2")
+                .arg(QString::fromStdString(name), value);
+        };
+
+        if (node->type == NodeType::Script) {
+            for (int i = 0; i < node->nIn && exportError.isEmpty(); ++i) {
+                const QString binding = bindingFor(i, false, false);
+                if (!binding.isEmpty()) block << binding;
+            }
+            for (int i = 0; i < node->nIn && exportError.isEmpty(); ++i) {
+                const QString binding = bindingFor(i, true, false);
+                if (!binding.isEmpty()) block << binding;
+            }
+            if (!exportError.isEmpty()) break;
+            if (!program.empty()) {
+                const QString text = QString::fromStdString(program);
+                for (QString line : text.split(QLatin1Char('\n'))) {
+                    if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+                    // A standalone @IN declaration line becomes a bare input
+                    // name; exporting it would print the value again.
+                    bool declaration = false;
+                    const QString trimmed = line.trimmed();
+                    for (int port = 0; port < node->nIn && !declaration; ++port) {
+                        const QString scalar = QString::fromStdString(
+                            inPrefix + std::to_string(port + 1));
+                        const QString list = QString::fromStdString(
+                            listPrefix + std::to_string(port + 1));
+                        declaration = trimmed == scalar || trimmed == list;
+                    }
+                    if (!declaration) block << line;
+                }
+            }
+        } else {
+            // Dedicated and Mux nodes are pass-through in the canvas.
+            for (int i = 0; i < node->nIn && exportError.isEmpty(); ++i) {
+                const QString binding = bindingFor(i, false, true);
+                if (!binding.isEmpty()) block << binding;
+            }
+            if (!exportError.isEmpty()) break;
+            for (int i = 0; i < node->nOut; ++i) {
+                if (i < node->nIn) {
+                    block << QStringLiteral("let %1 = %2")
+                                 .arg(varName(id, "out_", i + 1),
+                                      varName(id, "in_", i + 1));
+                } else {
+                    block << QStringLiteral("let %1 = 0")
+                                 .arg(varName(id, "out", i + 1));
+                }
+            }
+        }
+        lines << block;
+    }
+
+    if (!exportError.isEmpty()) return fail(exportError);
+
+    lines << QString();
+    lines << QStringLiteral("// Outputs (variables available at the end):");
+    for (int id : order) {
+        const Node* node = find(id);
+        if (!node || node->type == NodeType::Scope) continue;
+        for (int i = 0; i < node->nOut; ++i) {
+            lines << QStringLiteral("//   %1  (%2) — %3")
+                         .arg(varName(id, "out", i + 1),
+                              labelOf(node->outLabels, i),
+                              QString::fromStdString(node->title));
+        }
+    }
+    lines << QString();
+    return lines.join(QLatin1Char('\n'));
 }
 
 void Graph::applyScriptOutput(Node& node, const QString& stdoutText,

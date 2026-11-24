@@ -14,6 +14,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QSettings>
+#include <QDir>
 #include <QFont>
 #include <QFontDatabase>
 #include <QPlainTextEdit>
@@ -22,7 +23,10 @@
 #include <QSplitter>
 #include <QHeaderView>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QLabel>
+#include <QMessageBox>
+#include <QTextStream>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -461,7 +465,8 @@ struct EconographController {
         bool onCanvas = qobject_cast<econograph::GraphCanvas*>(current) != nullptr;
         auto* reg = &host->shell()->menuRegistry();
         // File commands apply to the project shown (canvas or its script tab).
-        const char* fileItems[] = {"FILE/SAVE_PROJECT", "FILE/SAVE_PROJECT_AS", "FILE/CLOSE_PROJECT"};
+        const char* fileItems[] = {"FILE/SAVE_PROJECT", "FILE/SAVE_PROJECT_AS",
+                                   "FILE/EXPORT_HAY", "FILE/CLOSE_PROJECT"};
         for (const char* id : fileItems)
             if (auto* a = reg->action(id)) a->setEnabled(hasProject);
         // Graph commands only apply when a canvas has focus (text editors keep
@@ -577,7 +582,65 @@ public:
         saveProjectAsFor(activeCanvas());
     }
 
-    QNESTO_MENU("FILE/CLOSE_PROJECT", "Close Project", "Ctrl+Alt+W", 4, false, false, false)
+    QNESTO_MENU("FILE/EXPORT_HAY", "Export to &Hayashi...", "Ctrl+Alt+E", 4, false, false, false)
+    void exportHay() {
+        if (!host || !host->shell()) return;
+        auto* canvas = activeCanvas();
+        if (!canvas || !canvas->graph()) return;
+        auto* graph = canvas->graph();
+        if (graph->nodes.empty()) {
+            QMessageBox::information(host->shell()->window(),
+                                     "Export to Hayashi",
+                                     "The project has no nodes.");
+            return;
+        }
+        QSettings settings("QNEsto", "Econograph");
+        const QString projectPath = canvas->projectPath();
+        QString start;
+        if (!projectPath.isEmpty()) {
+            start = QFileInfo(projectPath).absolutePath() + QLatin1Char('/') +
+                    QFileInfo(projectPath).completeBaseName() + QStringLiteral(".hay");
+        } else {
+            start = settings.value("lastHayExport").toString();
+            if (start.isEmpty())
+                start = QDir::homePath() + QStringLiteral("/graph.hay");
+        }
+        QString path = QFileDialog::getSaveFileName(
+            host->shell()->window(), "Export to Hayashi", start,
+            "Hayashi Scripts (*.hay);;All Files (*)");
+        if (path.isEmpty()) return;
+        if (!path.endsWith(QStringLiteral(".hay"), Qt::CaseInsensitive))
+            path += QStringLiteral(".hay");
+
+        const QString title = projectPath.isEmpty()
+            ? QStringLiteral("Untitled")
+            : QFileInfo(projectPath).completeBaseName();
+        QString error;
+        const QString script = graph->exportHayScript(title, &error);
+        if (script.isEmpty()) {
+            const QString message = error.isEmpty()
+                ? QStringLiteral("The graph could not be exported.") : error;
+            QMessageBox::warning(host->shell()->window(), "Export to Hayashi",
+                                 message);
+            appendGraphLog(QStringLiteral("export failed: %1").arg(message));
+            return;
+        }
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            const QString message = QStringLiteral("Cannot write %1").arg(path);
+            QMessageBox::warning(host->shell()->window(), "Export to Hayashi",
+                                 message);
+            appendGraphLog(QStringLiteral("export failed: %1").arg(message));
+            return;
+        }
+        QTextStream stream(&file);
+        stream << script;
+        file.close();
+        settings.setValue("lastHayExport", path);
+        appendGraphLog(QStringLiteral("exported Hayashi script: %1").arg(path));
+    }
+
+    QNESTO_MENU("FILE/CLOSE_PROJECT", "Close Project", "Ctrl+Alt+W", 5, false, false, false)
     void closeProject() {
         if (!host || !host->shell()) return;
         auto* canvas = activeCanvas();

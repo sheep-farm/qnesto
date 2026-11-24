@@ -161,6 +161,31 @@ unit delay); it is drawn dashed. Feedback graphs iterate until the largest
 output change is below the tolerance or the iteration limit is reached.
 `Graph → Simulation Settings...` changes both values.
 
+## Export to Hayashi
+
+`File → Export to Hayashi...` (`Ctrl+Alt+E`) writes the whole graph as one
+standalone `.hay` script. Node outputs become variables
+(`n<id>_out_<port>`), inputs are bound in dependency order
+(`n<id>_in_<port>`), and unconnected inputs keep their declared defaults (or
+zero). The end of the file lists every exported output variable.
+
+The export keeps the computation, not the debugger:
+
+- `@SHOW`, `@LOG` and expression `@TRACE` become `print` calls; a
+  port-selector `@TRACE` has no single-script equivalent and is dropped.
+- `@PAUSE` is debug-only and is dropped.
+- `@STOP` and `@ASSERT` become `assert(...)`, so a stop fails the script
+  instead of ending a graph run gracefully.
+- `@SEED` is kept; `@INIT` only matters for feedback and is dropped.
+
+Limits: feedback graphs are refused (there is no single-script convergence
+loop yet) and non-numeric fan-in is refused (the canvas would flatten it to
+text). Numeric fan-in exports as a list; `@INLIST` wraps a non-list source.
+Plugin imports and API keys stay inside the node scripts, so the target
+machine needs the same Hayashi plugins. The script runs silently unless a
+node uses `@SHOW`, `@LOG` or an expression `@TRACE`; the exported output
+variables are listed at the end for inspection.
+
 ## Console output
 
 Every line a script prints reaches the Graph log under the node title:
@@ -243,7 +268,8 @@ Testing with real projects: pick two or three analyses with a concrete
 deliverable, keep a friction log, version the project JSON in git, record the
 Hayashi version and seeds, and add a `<project>.expected.json` sidecar so the
 built-in probe can catch regressions. Keeping the same analysis reproducible
-as a single Hayashi script is a useful escape hatch.
+as a single Hayashi script is a useful escape hatch (`File → Export to
+Hayashi...`).
 
 ## Known limits
 

@@ -166,11 +166,17 @@ struct Graph {
     void setupHayScriptNode(Node& node);
     // Turns a script node into the Hay program for its current inputs.
     std::string scriptProgram(const Node& node) const;
+    // How engine macros are rewritten when binding to variables. Canvas
+    // mode keeps ECONO_* control prints for the runtime; Export mode emits
+    // plain Hayashi (asserts and prints) for a standalone script.
+    enum class BoundMacroStyle { Canvas, Export };
+
     // Same, but binds inputs/outputs to session variables (hay-server).
     std::string scriptProgramBound(const Node& node,
                                    const std::string& inputPrefix,
                                    const std::string& inputListPrefix,
-                                   const std::string& outputPrefix) const;
+                                   const std::string& outputPrefix,
+                                   BoundMacroStyle style = BoundMacroStyle::Canvas) const;
     // Collects ECONO_* macro events without touching the outputs.
     void parseScriptEvents(const QString& stdoutText, ScriptEvents* events) const;
     // Checks collected inputs and produced outputs against the declared port
@@ -181,6 +187,10 @@ struct Graph {
     // collects any ECONO_* macro signals.
     void applyScriptOutput(Node& node, const QString& stdoutText,
                           ScriptEvents* events = nullptr);
+    // Standalone Hayashi reproduction of the graph, in evaluation order.
+    // Empty on error; feedback graphs and non-numeric fan-in are refused.
+    QString exportHayScript(const QString& title, QString* error = nullptr) const;
+
     QJsonObject toJson() const;
     bool fromJson(const QJsonObject& obj);
     bool saveToFile(const QString& path) const;
