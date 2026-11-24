@@ -95,6 +95,15 @@ Types: `Any`, `Number`, `Bool`, `Text`, `List`, `Matrix`, `DataFrame`,
 element type; nested lists are rejected. `List` without an argument means
 `List<Any>`. Declared types are written to the project JSON.
 
+Same kinds always share one color; `Any` is neutral gray:
+
+| Type | Color | Type | Color |
+| --- | --- | --- | --- |
+| `DataFrame` | green | `Number` | blue |
+| `Model` | amber | `Bool` | purple |
+| `Series` | cyan | `Text` | slate |
+| `List` / `Matrix` | teal | `Json` | pink |
+
 - **Connection time**: incompatible ports are dimmed while wiring and refuse
   the connection; only `Any` and compatible types are accepted. Port colors
   follow the declared type. An incompatible wire that already exists (after
@@ -195,6 +204,46 @@ The inspector is lazy: sections load when expanded and long values page through
 The inspector reads the envelope stored on the port and refreshes when the
 selected node runs and when a run finishes or stops. When the summary/inspect
 protocol lands, the same tree will fetch pages from the session on demand.
+
+## Performance expectations
+
+The interpreter is the same one the console uses; the graph adds transport and
+inspection costs. Representative numbers (release build, this machine):
+
+- OLS on 200k rows: ~27 ms inside a node; on 1M rows: ~84 ms.
+- A node that only reads a DataFrame by reference (`nrow`, `mean`): ~0.2 ms at
+  1M rows. The binding itself is free.
+- Protocol overhead per node: ~0.03 ms.
+- A DataFrame output is serialized for the panel and inspector: ~95 ms at
+  200k x 2 (~8 MB) and ~400 ms at 1M x 2 (~40 MB), including the canvas parse.
+- Model outputs are a few KB and effectively free.
+
+So scalar and model nodes run at console speed; DataFrame-heavy nodes pay the
+inspection copy. The summary/inspect protocol in *Known limits* removes that
+cost.
+
+## Practical use
+
+Good fit today:
+
+- cross-sectional econometrics with several specifications sharing one
+  dataset (robustness tables, specification curves, estimator comparisons);
+- medium datasets (tens of thousands to a few hundred thousand rows);
+- work where the structure matters and outputs must be inspected side by side.
+
+Not yet a good fit:
+
+- millions of rows flowing through many DataFrame nodes;
+- long cleaning pipelines split into micro-nodes (keep the deep cleaning in
+  one script node);
+- iterative estimators that refine a model across feedback edges;
+- archival reproducibility, CI, headless batch runs or multi-user sharing.
+
+Testing with real projects: pick two or three analyses with a concrete
+deliverable, keep a friction log, version the project JSON in git, record the
+Hayashi version and seeds, and add a `<project>.expected.json` sidecar so the
+built-in probe can catch regressions. Keeping the same analysis reproducible
+as a single Hayashi script is a useful escape hatch.
 
 ## Known limits
 
