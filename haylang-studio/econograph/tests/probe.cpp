@@ -365,7 +365,7 @@ void runCanvasRichValueTest() {
     const int b = graph->addNode(0, 160, NodeType::Script);
     Node* nb = graph->find(b);
     nb->title = "OLS";
-    nb->script = "@IN[data,1]\n@OUT[model,1] = ols(y ~ x, df)";
+    nb->script = "@IN[data,1]\n@OUT[model,1] = ols(y ~ x, @IN[data,1])";
     graph->setupHayScriptNode(*nb);
     graph->connect(a, 0, b, 0);
 

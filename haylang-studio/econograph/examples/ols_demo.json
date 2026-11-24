@@ -31,7 +31,7 @@
       "inDefaults": [0],
       "inLabels": ["data"],
       "outLabels": ["model"],
-      "script": "@IN[data,1]\n@OUT[model,1] = ols(y ~ x, df)"
+      "script": "@IN[data,1]\n@OUT[model,1] = ols(y ~ x, @IN[data,1])"
     }
   ],
   "tolerance": 1e-06
