@@ -454,19 +454,29 @@ void runCanvasIncrementalTest() {
         loop.exec();
     };
 
+    auto runFull = [&canvas]() {
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QObject::connect(&canvas, &GraphCanvas::debugFinished,
+                         &loop, &QEventLoop::quit);
+        guard.start(20000);
+        canvas.startRun();
+        loop.exec();
+    };
+
     steps.clear();
-    QEventLoop fullLoop;
-    QTimer fullGuard;
-    fullGuard.setSingleShot(true);
-    QObject::connect(&fullGuard, &QTimer::timeout, &fullLoop, &QEventLoop::quit);
-    QObject::connect(&canvas, &GraphCanvas::debugFinished,
-                     &fullLoop, &QEventLoop::quit);
-    fullGuard.start(20000);
-    canvas.startRun();
-    fullLoop.exec();
+    runFull();
     check(na->outputs[0].number == 1 && nb->outputs[0].number == 2 &&
               !canvas.hasDirtyNodes(),
           "full run clears the dirty flags");
+
+    // F5 is a rebuild, not a cache: pressing it again with a clean graph
+    // re-executes every node.
+    steps.clear();
+    runFull();
+    check(steps.size() == 2, "full run re-executes clean nodes");
 
     // Nothing changed: an incremental run must do nothing.
     steps.clear();
