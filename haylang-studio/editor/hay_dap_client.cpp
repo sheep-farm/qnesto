@@ -27,6 +27,7 @@ void HayDapClient::requestStackTrace(int) {}
 void HayDapClient::requestScopes(int) {}
 void HayDapClient::requestVariables(int) {}
 void HayDapClient::evaluate(const QString&, int) {}
+int HayDapClient::fetchDataFrame(int, const QString&) { return 0; }
 void HayDapClient::sendMessage(const QJsonObject&) {}
 void HayDapClient::sendRequest(const QString&, const QJsonObject&,
                                const QJsonObject&) {}
@@ -134,6 +135,9 @@ void HayDapClient::stop() {
     process_ = nullptr;
     finished_ = true;
     pending_.clear();
+    for (auto it = dataFrameFetches_.begin(); it != dataFrameFetches_.end(); ++it)
+        emit dataFrameFailed(it.key(), QStringLiteral("debug session ended"));
+    dataFrameFetches_.clear();
 }
 
 void HayDapClient::setBreakpoints(const QString& path, const QList<int>& lines) {
@@ -186,6 +190,87 @@ void HayDapClient::requestVariables(int reference) {
         {QStringLiteral("variablesReference"), reference},
     }, QJsonObject{{QStringLiteral("kind"), QStringLiteral("variables")},
                   {QStringLiteral("reference"), reference}});
+}
+
+int HayDapClient::fetchDataFrame(int reference, const QString& name) {
+    const int token = nextDataFrameToken_++;
+    DataFrameFetch fetch;
+    fetch.name = name;
+    dataFrameFetches_.insert(token, fetch);
+    sendRequest(QStringLiteral("variables"),
+                QJsonObject{{QStringLiteral("variablesReference"), reference}},
+                QJsonObject{{QStringLiteral("kind"), QStringLiteral("df_columns")},
+                            {QStringLiteral("df_token"), token}});
+    return token;
+}
+
+void HayDapClient::startDataFrameColumns(int token, const QJsonArray& variables) {
+    auto it = dataFrameFetches_.find(token);
+    if (it == dataFrameFetches_.end()) return;
+    it->columns.clear();
+    it->values.clear();
+    QVector<QPair<int, int>> requests; // variablesReference, column
+    for (const auto& entry : variables) {
+        const QJsonObject variable = entry.toObject();
+        const int column = it->columns.size();
+        it->columns << variable.value(QStringLiteral("name")).toString();
+        it->values << QStringList();
+        const int reference =
+            variable.value(QStringLiteral("variablesReference")).toInt();
+        if (reference > 0) requests.append(qMakePair(reference, column));
+    }
+    if (requests.isEmpty()) {
+        emitDataFrame(token);
+        return;
+    }
+    it->pending = requests.size();
+    for (const auto& request : requests) {
+        sendRequest(QStringLiteral("variables"),
+                    QJsonObject{{QStringLiteral("variablesReference"),
+                                 request.first}},
+                    QJsonObject{{QStringLiteral("kind"), QStringLiteral("df_values")},
+                                {QStringLiteral("df_token"), token},
+                                {QStringLiteral("column"), request.second}});
+    }
+}
+
+void HayDapClient::collectDataFrameColumn(int token, int column,
+                                          const QJsonArray& variables) {
+    auto it = dataFrameFetches_.find(token);
+    if (it == dataFrameFetches_.end()) return;
+    if (column < 0 || column >= it->values.size()) return;
+    QStringList values;
+    values.reserve(variables.size());
+    for (const auto& entry : variables) {
+        values << entry.toObject().value(QStringLiteral("value")).toString();
+    }
+    it->values[column] = values;
+    if (--it->pending <= 0) emitDataFrame(token);
+}
+
+void HayDapClient::emitDataFrame(int token) {
+    auto it = dataFrameFetches_.find(token);
+    if (it == dataFrameFetches_.end()) return;
+    const QString name = it->name;
+    const QStringList columns = it->columns;
+    const QVector<QStringList> values = it->values;
+    dataFrameFetches_.erase(it);
+
+    int rowCount = 0;
+    for (const QStringList& column : values)
+        rowCount = qMax(rowCount, column.size());
+    QVector<QStringList> rows(rowCount);
+    for (int row = 0; row < rowCount; ++row) {
+        QStringList cells;
+        cells.reserve(columns.size());
+        for (int column = 0; column < columns.size(); ++column) {
+            cells << (column < values.size() && row < values[column].size()
+                          ? values[column][row]
+                          : QString());
+        }
+        rows[row] = cells;
+    }
+    emit dataFrameReady(token, name, columns, rows);
 }
 
 void HayDapClient::evaluate(const QString& expression, int frameId) {
@@ -269,10 +354,31 @@ void HayDapClient::handleResponse(const QJsonObject& message) {
     const QString command = message.value(QStringLiteral("command")).toString();
     const bool success = message.value(QStringLiteral("success")).toBool();
     const QJsonObject body = message.value(QStringLiteral("body")).toObject();
+    const QString kind = context.value(QStringLiteral("kind")).toString();
+    const int dfToken = context.value(QStringLiteral("df_token")).toInt(-1);
     if (!success) {
+        if (dfToken >= 0) {
+            // A failed table fetch is local to that tab; it must not mark the
+            // whole debug session as errored.
+            dataFrameFetches_.remove(dfToken);
+            emit dataFrameFailed(
+                dfToken, message.value(QStringLiteral("message")).toString());
+            return;
+        }
         emit failed(QStringLiteral("%1 failed: %2")
                         .arg(command,
                              message.value(QStringLiteral("message")).toString()));
+        return;
+    }
+    if (kind == QLatin1String("df_columns")) {
+        startDataFrameColumns(
+            dfToken, body.value(QStringLiteral("variables")).toArray());
+        return;
+    }
+    if (kind == QLatin1String("df_values")) {
+        collectDataFrameColumn(
+            dfToken, context.value(QStringLiteral("column")).toInt(),
+            body.value(QStringLiteral("variables")).toArray());
         return;
     }
     if (command == QLatin1String("initialize")) {

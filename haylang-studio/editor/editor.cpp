@@ -11,6 +11,7 @@
 #include <QIcon>
 #include <QIODevice>
 #include <QLabel>
+#include <QMenu>
 #include <QLineEdit>
 #include <QMainWindow>
 #include <QMouseEvent>
@@ -22,6 +23,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
+#include <QTableWidget>
 #include <QTextEdit>
 #include <QTreeWidget>
 #include <QSet>
@@ -682,6 +684,12 @@ struct EditorFileController {
     QPointer<QPushButton> debugStepOut_;
     QPointer<QPushButton> debugStop_;
     QHash<int, QTreeWidgetItem*> debugVariableItems_;
+    struct DataFrameView {
+        QPointer<QWidget> page;
+        QPointer<QTableWidget> table;
+        QPointer<QLabel> status;
+    };
+    QHash<int, DataFrameView> dataViews_;
     QMetaObject::Connection debugEditorDestroyed_;
     int debugFrame_ = -1;
     bool debugPaused_ = false;
@@ -819,7 +827,29 @@ struct EditorFileController {
         debugVariables_->setUniformRowHeights(true);
         debugVariables_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
         debugVariables_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+        debugVariables_->setContextMenuPolicy(Qt::CustomContextMenu);
         layout->addWidget(debugVariables_, 1);
+
+        QObject::connect(debugVariables_, &QTreeWidget::customContextMenuRequested,
+                         page, [this, page](const QPoint& pos) {
+            QTreeWidgetItem* item = debugVariables_->itemAt(pos);
+            if (!isDataFrameItem(item) || !dap_) return;
+            const int reference = item->data(0, Qt::UserRole).toInt();
+            const QString name = item->text(0);
+            const QString summary = item->text(1);
+            auto* menu = new QMenu(debugVariables_);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            QAction* view = menu->addAction(QStringLiteral("View DataFrame..."));
+            QObject::connect(view, &QAction::triggered, page,
+                             [this, page, reference, name, summary]() {
+                openDataFrameView(reference, name, summary);
+            });
+            menu->popup(debugVariables_->viewport()->mapToGlobal(pos));
+        });
+        QObject::connect(debugVariables_, &QTreeWidget::itemDoubleClicked, page,
+                         [this](QTreeWidgetItem* item, int) {
+            if (isDataFrameItem(item) && dap_) openDataFrameView(item);
+        });
 
         auto* evaluateRow = new QHBoxLayout;
         evaluateRow->setContentsMargins(6, 4, 6, 4);
@@ -935,6 +965,15 @@ struct EditorFileController {
                          [this](int reference, const QJsonArray& variables) {
             fillVariables(reference, variables);
         });
+        QObject::connect(dap_, &HayDapClient::dataFrameReady, debugPage_,
+                         [this](int token, const QString&, const QStringList& columns,
+                                const QVector<QStringList>& rows) {
+            applyDataFrame(token, columns, rows);
+        });
+        QObject::connect(dap_, &HayDapClient::dataFrameFailed, debugPage_,
+                         [this](int token, const QString& message) {
+            dataFrameFailed(token, message);
+        });
         QObject::connect(dap_, &HayDapClient::evaluateReceived, debugPage_,
                          [this](const QString& expression, const QJsonObject& body) {
             if (!debugResult_) return;
@@ -1024,6 +1063,11 @@ struct EditorFileController {
         debugPaused_ = false;
         debugVariableItems_.clear();
         if (debugVariables_) debugVariables_->clear();
+        for (auto it = dataViews_.begin(); it != dataViews_.end(); ) {
+            if (it->status)
+                it->status->setText(QStringLiteral("Debug session ended"));
+            it = dataViews_.erase(it);
+        }
         if (dap_) {
             HayDapClient* client = dap_;
             dap_ = nullptr;
@@ -1078,6 +1122,13 @@ struct EditorFileController {
             auto* item = new QTreeWidgetItem(parent);
             item->setText(0, variable.value(QStringLiteral("name")).toString());
             item->setText(1, variable.value(QStringLiteral("value")).toString());
+            item->setData(0, Qt::UserRole + 3,
+                          variable.value(QStringLiteral("type")).toString());
+            item->setData(0, Qt::UserRole + 4,
+                          variable.value(QStringLiteral("value")).toString());
+            if (isDataFrameItem(item))
+                item->setToolTip(0, QStringLiteral(
+                    "Double-click or right-click to view the table"));
             const int childRef = (int)variable.value(QStringLiteral("variablesReference")).toDouble();
             if (childRef > 0) {
                 item->setData(0, Qt::UserRole, childRef);
@@ -1102,8 +1153,114 @@ struct EditorFileController {
         editor->toggleBreakpoint(editor->currentLine());
     }
 
+    bool isDataFrameItem(QTreeWidgetItem* item) const {
+        if (!item) return false;
+        return item->data(0, Qt::UserRole + 3).toString() ==
+                   QLatin1String("DataFrame") ||
+               item->text(1).startsWith(QLatin1String("DataFrame("));
+    }
+
+    void openDataFrameView(QTreeWidgetItem* item) {
+        if (!item) return;
+        openDataFrameView(item->data(0, Qt::UserRole).toInt(),
+                          item->text(0), item->text(1));
+    }
+
+    void openDataFrameView(int reference, const QString& name,
+                           const QString& summary) {
+        if (!dap_ || !host || !host->shell() || reference <= 0) return;
+
+        auto* page = new QWidget;
+        page->setProperty("hayDataFrameView", true);
+        auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(6, 6, 6, 6);
+        auto* title = new QLabel(
+            QStringLiteral("%1  ·  %2").arg(name, summary), page);
+        QFont titleFont = title->font();
+        titleFont.setBold(true);
+        title->setFont(titleFont);
+        auto* status = new QLabel(QStringLiteral("Loading…"), page);
+        status->setObjectName(QStringLiteral("hayDataFrameStatus"));
+        auto* table = new QTableWidget(page);
+        table->setObjectName(QStringLiteral("hayDataFrameTable"));
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setAlternatingRowColors(true);
+        table->setSelectionBehavior(QAbstractItemView::SelectItems);
+        table->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        table->horizontalHeader()->setStretchLastSection(true);
+        table->verticalHeader()->setVisible(false);
+        layout->addWidget(title);
+        layout->addWidget(status);
+        layout->addWidget(table, 1);
+
+        host->shell()->addTopComponent(
+            "center", page,
+            name.isEmpty() ? QStringLiteral("DataFrame") : name,
+            qnesto::sdk::caps::Closeable);
+
+        const int token = dap_->fetchDataFrame(reference, name);
+        DataFrameView view;
+        view.page = page;
+        view.table = table;
+        view.status = status;
+        dataViews_.insert(token, view);
+    }
+
+    void applyDataFrame(int token, const QStringList& columns,
+                        const QVector<QStringList>& rows) {
+        auto it = dataViews_.find(token);
+        if (it == dataViews_.end()) return;
+        QTableWidget* table = it->table.data();
+        QLabel* status = it->status.data();
+        if (!table || !status) return;
+
+        table->setColumnCount(columns.size());
+        table->setHorizontalHeaderLabels(columns);
+        table->setRowCount(rows.size());
+        for (int row = 0; row < rows.size(); ++row) {
+            for (int column = 0; column < columns.size(); ++column) {
+                const QString text = column < rows[row].size()
+                    ? rows[row][column] : QString();
+                auto* cell = new QTableWidgetItem(text);
+                bool numeric = false;
+                if (!text.isEmpty()) text.toDouble(&numeric);
+                cell->setTextAlignment(numeric
+                    ? (Qt::AlignRight | Qt::AlignVCenter)
+                    : (Qt::AlignLeft | Qt::AlignVCenter));
+                table->setItem(row, column, cell);
+            }
+        }
+        table->resizeColumnsToContents();
+        for (int column = 0; column < columns.size(); ++column)
+            table->setColumnWidth(column,
+                                  qMin(table->columnWidth(column), 320));
+        QString note = QStringLiteral("%1 rows × %2 columns — snapshot while paused")
+                           .arg(rows.size()).arg(columns.size());
+        if (rows.size() >= 100)
+            note += QStringLiteral(" (adapter cap: 100 rows per column)");
+        status->setText(note);
+        dataViews_.remove(token); // the tab now owns its data
+    }
+
+    void dataFrameFailed(int token, const QString& message) {
+        auto it = dataViews_.find(token);
+        if (it == dataViews_.end()) return;
+        if (it->status)
+            it->status->setText(
+                QStringLiteral("Could not read the table: %1").arg(message));
+        dataViews_.remove(token);
+    }
+
     void handleTabClosed(QWidget* widget) {
         if (!widget) return;
+        if (widget->property("hayDataFrameView").toBool()) {
+            for (auto it = dataViews_.begin(); it != dataViews_.end(); ) {
+                if (it->page == widget) it = dataViews_.erase(it);
+                else ++it;
+            }
+            widget->deleteLater();
+            return;
+        }
         if ((debugPage_ && widget == (QWidget*)debugPage_) ||
             (debugEditor_ && widget == (QWidget*)debugEditor_))
             stopDebugSession();

@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 class QProcess;
 
@@ -37,6 +38,9 @@ public:
     void requestScopes(int frameId);
     void requestVariables(int reference);
     void evaluate(const QString& expression, int frameId = -1);
+    // Expands a DataFrame (columns, then each column's values) and reports
+    // the full table in one signal. Returns the request token.
+    int fetchDataFrame(int reference, const QString& name);
 
 signals:
     void initialized();
@@ -49,6 +53,9 @@ signals:
     void scopesReceived(const QJsonArray& scopes);
     void variablesReceived(int reference, const QJsonArray& variables);
     void evaluateReceived(const QString& expression, const QJsonObject& body);
+    void dataFrameReady(int token, const QString& name, const QStringList& columns,
+                        const QVector<QStringList>& rows);
+    void dataFrameFailed(int token, const QString& message);
     void failed(const QString& message);
 
 private:
@@ -61,6 +68,16 @@ private:
     void handleResponse(const QJsonObject& message);
     void handleEvent(const QJsonObject& message);
     QString locateHay() const;
+    void startDataFrameColumns(int token, const QJsonArray& variables);
+    void collectDataFrameColumn(int token, int column, const QJsonArray& variables);
+    void emitDataFrame(int token);
+
+    struct DataFrameFetch {
+        QString name;
+        QStringList columns;
+        QVector<QStringList> values;
+        int pending = 0;
+    };
 
     QProcess* process_ = nullptr;
     QByteArray buffer_;
@@ -72,4 +89,6 @@ private:
     bool launchSent_ = false;
     bool sessionInitialized_ = false;
     bool finished_ = false;
+    QHash<int, DataFrameFetch> dataFrameFetches_;
+    int nextDataFrameToken_ = 1;
 };

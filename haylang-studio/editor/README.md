@@ -71,6 +71,10 @@ deliberately minimal for now:
   serialized up front.
 - **Evaluate**: one expression in the innermost frame; the result shows the
   value and its type.
+- **DataFrame view**: right-click a variable whose type is `DataFrame` (or
+  double-click it) and choose *View DataFrame...*. It opens a read-only
+  table tab with the columns and values as a snapshot taken while paused.
+  Each column is capped at 100 values by the debug adapter.
 
 The call stack list and the script console were removed on purpose; they
 will come back once the minimal panel feels right.
