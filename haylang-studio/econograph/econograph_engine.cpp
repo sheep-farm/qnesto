@@ -1306,7 +1306,11 @@ std::string Graph::scriptProgram(const Node& node) const {
             size_t lineEnd = processed.find('\n', bracketEnd);
             if (lineEnd == std::string::npos) lineEnd = processed.size();
             size_t eqPos = processed.find('=', bracketEnd);
-            if (eqPos == std::string::npos || eqPos > lineEnd) { pos = bracketEnd + 1; continue; }
+            if (eqPos == std::string::npos || eqPos > lineEnd) {
+                // A directive without assignment only declares the port.
+                processed.erase(pos, bracketEnd - pos + 1);
+                continue;
+            }
             std::string expr = processed.substr(eqPos + 1, lineEnd - eqPos - 1);
             while (!expr.empty() && (expr.front() == ' ' || expr.front() == '\t')) expr.erase(expr.begin());
             while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\t' || expr.back() == '\r')) expr.pop_back();
@@ -1483,7 +1487,11 @@ std::string Graph::scriptProgramBound(const Node& node,
             size_t lineEnd = processed.find('\n', bracketEnd);
             if (lineEnd == std::string::npos) lineEnd = processed.size();
             size_t eqPos = processed.find('=', bracketEnd);
-            if (eqPos == std::string::npos || eqPos > lineEnd) { pos = bracketEnd + 1; continue; }
+            if (eqPos == std::string::npos || eqPos > lineEnd) {
+                // A directive without assignment only declares the port.
+                processed.erase(pos, bracketEnd - pos + 1);
+                continue;
+            }
             std::string expr = processed.substr(eqPos + 1, lineEnd - eqPos - 1);
             while (!expr.empty() && (expr.front() == ' ' || expr.front() == '\t')) expr.erase(expr.begin());
             while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\t' || expr.back() == '\r')) expr.pop_back();

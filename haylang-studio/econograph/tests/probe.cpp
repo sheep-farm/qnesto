@@ -106,6 +106,21 @@ void runTests() {
               "parseScriptEvents captures the whole console output");
     }
 
+    // @OUT without an assignment only declares a port and must not reach
+    // the language (it would be a lexer error).
+    {
+        Graph graph;
+        Node node = scriptNode("@OUT[model,1,Model]\n@OUT[y,1] = 2");
+        const std::string program = graph.scriptProgram(node);
+        check(program.find("@OUT") == std::string::npos &&
+                  program.find("print(\"OUT_1\", 2)") != std::string::npos,
+              "declarations without assignment are stripped");
+        const std::string bound =
+            graph.scriptProgramBound(node, "__in_", "__inlist_", "__out_");
+        check(bound.find("@OUT") == std::string::npos,
+              "bound programs strip declarations without assignment");
+    }
+
     // scriptProgramBound binds inputs and outputs to session variables.
     {
         Graph graph;

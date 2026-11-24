@@ -32,7 +32,8 @@ overwriting another node's values.
 
 The third `@IN` argument is a numeric default. A non-numeric third argument is
 read as a type, so both `@IN[x,1,0,Number]` (default + type) and
-`@IN[x,1,Number]` (type only) work.
+`@IN[x,1,Number]` (type only) work. An `@OUT[...]` line without `= expr` only
+declares the port; it is stripped before the script runs.
 
 ## Value transport
 
