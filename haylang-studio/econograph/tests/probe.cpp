@@ -928,6 +928,36 @@ void runLoadedProjectTest() {
         ++failures;
         return;
     }
+
+    bool declarationsOk = true;
+    for (const Node& node : graph->nodes) {
+        if (!node.typeError.empty()) {
+            declarationsOk = false;
+            std::fprintf(stderr, "[PROJECT] %s declaration error: %s\n",
+                         node.title.c_str(), node.typeError.c_str());
+        }
+        QStringList inNames;
+        for (const auto& type : node.inTypes) inNames << portTypeName(type);
+        QStringList outNames;
+        for (const auto& type : node.outTypes) outNames << portTypeName(type);
+        std::fprintf(stderr, "[PROJECT] %s: %d in [%s] -> %d out [%s]\n",
+                     node.title.c_str(), node.nIn,
+                     inNames.join(", ").toUtf8().constData(), node.nOut,
+                     outNames.join(", ").toUtf8().constData());
+    }
+    check(declarationsOk, "project port declarations are valid");
+
+    if (qEnvironmentVariableIsSet("ECONOGRAPH_VALIDATE_ONLY")) {
+        GraphCanvas canvas(graph);
+        canvas.rebuildFromGraph();
+        int invalidWires = 0;
+        for (QGraphicsItem* item : canvas.scene()->items())
+            if (auto* wire = dynamic_cast<WireItem*>(item))
+                if (wire->isInvalid()) ++invalidWires;
+        check(invalidWires == 0, "project wiring is type-compatible");
+        return;
+    }
+
     GraphCanvas canvas(graph);
     QEventLoop loop;
     QTimer guard;
