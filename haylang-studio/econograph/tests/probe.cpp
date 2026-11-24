@@ -8,12 +8,15 @@
 #include "econograph_engine.h"
 #include "econograph_hayserver.h"
 #include "econograph_canvas.h"
+#include "econograph_inspector.h"
 
 #include <QJsonDocument>
 #include <QEventLoop>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
 #include <QTimer>
 
 using qnesto::sdk::HostContext;
@@ -420,6 +423,80 @@ void runCanvasDiamondTest() {
           "canvas keeps one session variable per source node");
 }
 
+void runInspectorTest() {
+    using namespace econograph;
+
+    PortValue frame;
+    frame.kind = PortKind::DataFrame;
+    frame.hasValue = true;
+    frame.summary = QStringLiteral("DataFrame 250x2");
+    QJsonArray columns;
+    for (const char* name : {"x", "y"}) {
+        QJsonArray values;
+        for (int i = 0; i < 250; ++i)
+            values.append(name[0] == 'x' ? i : i * 2);
+        columns.append(QJsonObject{{"name", name}, {"type", "float"},
+                                   {"values", values}});
+    }
+    frame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 250},
+                             {"columns", columns}};
+
+    ValueInspector inspector(frame);
+    QTreeWidget* tree = inspector.tree();
+    QTreeWidgetItem* root = tree->topLevelItem(0);
+    QTreeWidgetItem* column = nullptr;
+    if (root)
+        for (int i = 0; i < root->childCount(); ++i)
+            if (root->child(i)->text(0) == QStringLiteral("x"))
+                column = root->child(i);
+    check(root && root->text(0) == QStringLiteral("DataFrame") && column,
+          "inspector lists DataFrame columns");
+
+    if (column) {
+        column->setExpanded(true);
+        check(column->childCount() == 201,
+              "inspector pages DataFrame column values");
+        QTreeWidgetItem* more = column->child(200);
+        inspector.activateItem(more);
+        check(column->childCount() == 251 &&
+                  column->child(0)->text(1) == QStringLiteral("0"),
+              "inspector loads the next page on demand");
+    }
+
+    PortValue model;
+    model.kind = PortKind::Model;
+    model.hasValue = true;
+    model.summary = QStringLiteral("OLS(k=2, n=4), R2=1.0000");
+    model.rich = QJsonObject{
+        {"kind", "model"},
+        {"modelType", "OlsResult"},
+        {"summary", model.summary},
+        {"terms", QJsonArray{"_cons", "x"}},
+        {"estimate", QJsonArray{1.0, 2.0}},
+        {"stdError", QJsonArray{0.5, 0.1}},
+        {"statistic", QJsonArray{2.0, 20.0}},
+        {"pValue", QJsonArray{0.1, 0.001}},
+        {"stats", QJsonObject{{"r2", QJsonObject{{"kind", "number"}, {"value", 1.0}}}}},
+        {"residuals", QJsonArray{0.0, 0.0, 0.0, 0.0}},
+    };
+    ValueInspector modelInspector(model);
+    root = modelInspector.tree()->topLevelItem(0);
+    QTreeWidgetItem* coefficients = nullptr;
+    if (root)
+        for (int i = 0; i < root->childCount(); ++i)
+            if (root->child(i)->text(0) == QStringLiteral("Coefficients"))
+                coefficients = root->child(i);
+    check(coefficients != nullptr, "inspector groups model coefficients");
+    if (coefficients) {
+        coefficients->setExpanded(true);
+        check(coefficients->childCount() == 2 &&
+                  coefficients->child(1)->text(0) == QStringLiteral("x") &&
+                  coefficients->child(1)->text(1) == QStringLiteral("2") &&
+                  coefficients->child(1)->text(2).contains(QStringLiteral("p=")),
+              "inspector expands model terms with statistics");
+    }
+}
+
 void runCanvasIncrementalTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -694,6 +771,7 @@ public:
         runCanvasFanInTest();
         runCanvasDiamondTest();
         runCanvasRichValueTest();
+        runInspectorTest();
         runCanvasIncrementalTest();
         runCanvasShowTest();
         runLoadedProjectTest();

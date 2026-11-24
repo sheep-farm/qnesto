@@ -9,8 +9,8 @@ QT += widgets
 INCLUDEPATH += ../../src
 TARGET = econograph
 DESTDIR = $$PWD/..
-SOURCES += econograph.cpp econograph_engine.cpp econograph_canvas.cpp econograph_hayserver.cpp
-HEADERS += econograph_engine.h econograph_canvas.h econograph_codeeditor.h econograph_hayserver.h
+SOURCES += econograph.cpp econograph_engine.cpp econograph_canvas.cpp econograph_hayserver.cpp econograph_inspector.cpp
+HEADERS += econograph_engine.h econograph_canvas.h econograph_codeeditor.h econograph_hayserver.h econograph_inspector.h
 DISTFILES += econograph.json
 
 CATALOG_NAME = econograph

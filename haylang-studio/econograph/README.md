@@ -36,6 +36,23 @@ see output (see below).
   panel and the value inspector. That copy is for inspection only; it is not
   the transport between nodes.
 
+## Value inspector
+
+Double-clicking an output row opens a hierarchical inspector. It is lazy:
+sections load when expanded and long values page through "load more" rows
+(200 values per page) instead of truncating.
+
+- **DataFrame**: row/column counts and one expandable node per column, with
+  type, value count, missing count and indexed values.
+- **Model**: fit statistics, a coefficients table (estimate, standard error,
+  t, p, confidence interval), residuals, fitted values and intervals.
+- **Series / List / Matrix**: indexed values, paged.
+- **Text / JSON**: full text (with tooltip) or a nested object tree.
+
+The inspector currently reads the envelope stored on the port. When the
+summary/inspect protocol lands, the same tree will fetch pages from the
+session on demand.
+
 ## Incremental runs
 
 `F6` (**Run Changed**, incremental) executes only the dirty nodes and their

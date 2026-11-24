@@ -9,8 +9,10 @@ DESTDIR = $$PWD/build
 SOURCES += probe.cpp \
            ../econograph_engine.cpp \
            ../econograph_hayserver.cpp \
-           ../econograph_canvas.cpp
+           ../econograph_canvas.cpp \
+           ../econograph_inspector.cpp
 HEADERS += ../econograph_engine.h \
            ../econograph_hayserver.h \
-           ../econograph_canvas.h
+           ../econograph_canvas.h \
+           ../econograph_inspector.h
 DISTFILES += probe.json
