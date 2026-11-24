@@ -1187,7 +1187,6 @@ struct EditorFileController {
         table->setAlternatingRowColors(true);
         table->setSelectionBehavior(QAbstractItemView::SelectItems);
         table->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        table->horizontalHeader()->setStretchLastSection(true);
         table->verticalHeader()->setVisible(false);
         layout->addWidget(title);
         layout->addWidget(status);

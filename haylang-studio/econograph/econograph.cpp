@@ -202,7 +202,6 @@ struct EconographController {
         table->setAlternatingRowColors(true);
         table->setSelectionBehavior(QAbstractItemView::SelectItems);
         table->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        table->horizontalHeader()->setStretchLastSection(true);
         table->verticalHeader()->setVisible(false);
         table->setColumnCount(columns.size());
         table->setHorizontalHeaderLabels(columns);
