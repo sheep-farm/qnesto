@@ -40,6 +40,15 @@ if [ -z "$wasm_bindgen" ]; then
     echo "wasm-bindgen CLI not found" >&2
     exit 2
 fi
+crate_version=$(awk '/^name = "wasm-bindgen"$/ { found = 1; next }
+                     found && /^version = / { gsub(/[version ="]/, ""); print; exit }' \
+                "$hayashi/Cargo.lock")
+cli_version=$("$wasm_bindgen" --version | awk '{print $2}')
+if [ "$crate_version" != "$cli_version" ]; then
+    echo "wasm-bindgen $cli_version does not match crate $crate_version" >&2
+    echo "install wasm-bindgen-cli --version $crate_version" >&2
+    exit 2
+fi
 
 mkdir -p "$build"
 cd "$build"
