@@ -1120,6 +1120,8 @@ void GraphCanvas::finishServerScript(int nodeId, const QString& title,
     for (const auto& entry : events.logs)
         emit logMessage(QStringLiteral("[%1] %2 = %3")
                             .arg(title, entry.first, entry.second));
+    for (const QString& block : events.shows)
+        emit logMessage(QStringLiteral("[%1]\n%2").arg(title, block));
     if (events.assertFailed) {
         macroAssert_ = true;
         macroStop_ = true;
@@ -1227,6 +1229,8 @@ void GraphCanvas::launchScript(Node& node) {
                 for (const auto& entry : events.logs)
                     emit logMessage(QStringLiteral("[%1] %2 = %3")
                                         .arg(title, entry.first, entry.second));
+                for (const QString& block : events.shows)
+                    emit logMessage(QStringLiteral("[%1]\n%2").arg(title, block));
                 if (events.assertFailed) {
                     macroAssert_ = true;
                     macroStop_ = true;

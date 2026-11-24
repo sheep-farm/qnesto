@@ -68,6 +68,22 @@ void runTests() {
               "applyScriptOutput parses the declared port");
     }
 
+    // @SHOW rewrites to a fenced block that the canvas can log verbatim.
+    {
+        Graph graph;
+        Node node = scriptNode("@SHOW(41 + 1)");
+        const std::string program = graph.scriptProgram(node);
+        check(program.find("ECONO_SHOW_BEGIN") != std::string::npos &&
+                  program.find("ECONO_SHOW_END") != std::string::npos,
+              "scriptProgram rewrites @SHOW");
+        ScriptEvents events;
+        graph.parseScriptEvents(
+            "ECONO_SHOW_BEGIN\nline one\nline two\nECONO_SHOW_END\n", &events);
+        check(events.shows.size() == 1 &&
+                  events.shows[0] == QStringLiteral("line one\nline two"),
+              "parseScriptEvents collects @SHOW blocks");
+    }
+
     // scriptProgramBound binds inputs and outputs to session variables.
     {
         Graph graph;
@@ -410,6 +426,9 @@ void runLoadedProjectTest() {
     guard.setSingleShot(true);
     QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
     QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::logMessage, [](const QString& text) {
+        std::fprintf(stderr, "[LOG] %s\n", text.toUtf8().constData());
+    });
     guard.start(30000);
     canvas.startRun();
     loop.exec();
@@ -478,6 +497,35 @@ void runLoadedProjectTest() {
     check(matches, "loaded project matches its expected outputs");
 }
 
+void runCanvasShowTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    Node* na = graph->find(a);
+    na->title = "Show";
+    na->script = "@SHOW(42)\n@OUT[y,1] = 1";
+    graph->setupHayScriptNode(*na);
+
+    GraphCanvas canvas(graph);
+    QStringList logs;
+    QObject::connect(&canvas, &GraphCanvas::logMessage,
+                     [&logs](const QString& text) { logs << text; });
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(20000);
+    canvas.startRun();
+    loop.exec();
+
+    bool found = false;
+    for (const QString& text : logs)
+        if (text.contains(QStringLiteral("[Show]")) && text.contains(QStringLiteral("42")))
+            found = true;
+    check(found, "canvas logs @SHOW blocks");
+}
+
 class ProbePlugin : public QObject, public PluginInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "probe.json")
@@ -491,6 +539,7 @@ public:
         runCanvasFanInTest();
         runCanvasDiamondTest();
         runCanvasRichValueTest();
+        runCanvasShowTest();
         runLoadedProjectTest();
         std::fprintf(stderr, "PROBE_FAILURES=%d\n", failures);
         const int code = failures == 0 ? 0 : 1;

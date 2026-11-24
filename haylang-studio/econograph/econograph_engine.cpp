@@ -887,6 +887,11 @@ std::string Graph::scriptProgram(const Node& node) const {
         return std::string("print(\"ECONO_ASSERT\", (") + condition +
                "), " + quoteHay(message) + ")";
     });
+    rewriteMacro("@SHOW", [](const std::vector<std::string>& args) {
+        const std::string expression = args.empty() ? std::string("nil") : args[0];
+        return std::string("print(\"ECONO_SHOW_BEGIN\")\nprint((") +
+               expression + "))\nprint(\"ECONO_SHOW_END\")";
+    });
     rewriteMacro("@LOG", [](const std::vector<std::string>& args) {
         const std::string label = args.empty() ? std::string("log")
                                                : unquoteCopy(args[0]);
@@ -932,6 +937,8 @@ std::string Graph::scriptProgram(const Node& node) const {
 void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) const {
     if (!events) return;
     const QStringList lines = stdoutText.split('\n');
+    bool inShow = false;
+    QStringList showLines;
     for (const QString& line : lines) {
         const QString trimmed = line.trimmed();
         const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
@@ -951,6 +958,21 @@ void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) c
                 text = text.mid(1, text.size() - 2);
             return text;
         };
+        if (trimmed == QStringLiteral("ECONO_SHOW_BEGIN")) {
+            inShow = true;
+            showLines.clear();
+            continue;
+        }
+        if (trimmed == QStringLiteral("ECONO_SHOW_END")) {
+            inShow = false;
+            QString block = showLines.join('\n').trimmed();
+            if (!block.isEmpty()) events->shows.push_back(block);
+            continue;
+        }
+        if (inShow) {
+            showLines << line;
+            continue;
+        }
         if (parts[0] == QStringLiteral("ECONO_STOP")) {
             bool recognized = false;
             const bool fire = parts.size() > 1 ? truthy(parts[1], recognized) : true;
@@ -1053,6 +1075,11 @@ std::string Graph::scriptProgramBound(const Node& node,
         return std::string("print(\"ECONO_ASSERT\", (") + condition +
                "), " + quoteHay(message) + ")";
     });
+    rewriteMacro("@SHOW", [](const std::vector<std::string>& args) {
+        const std::string expression = args.empty() ? std::string("nil") : args[0];
+        return std::string("print(\"ECONO_SHOW_BEGIN\")\nprint((") +
+               expression + "))\nprint(\"ECONO_SHOW_END\")";
+    });
     rewriteMacro("@LOG", [](const std::vector<std::string>& args) {
         const std::string label = args.empty() ? std::string("log")
                                                : unquoteCopy(args[0]);
@@ -1098,10 +1125,28 @@ void Graph::applyScriptOutput(Node& node, const QString& stdoutText,
                               ScriptEvents* events) {
     for (auto& v : node.outputs) v = PortValue{};
     const QStringList lines = stdoutText.split('\n');
+    bool inShow = false;
+    QStringList showLines;
     for (const QString& line : lines) {
         const QString trimmed = line.trimmed();
         const QStringList parts = trimmed.split(' ', Qt::SkipEmptyParts);
         if (parts.isEmpty()) continue;
+
+        if (trimmed == QStringLiteral("ECONO_SHOW_BEGIN")) {
+            inShow = true;
+            showLines.clear();
+            continue;
+        }
+        if (trimmed == QStringLiteral("ECONO_SHOW_END")) {
+            inShow = false;
+            const QString block = showLines.join('\n').trimmed();
+            if (events && !block.isEmpty()) events->shows.push_back(block);
+            continue;
+        }
+        if (inShow) {
+            showLines << line;
+            continue;
+        }
 
         if (events) {
             auto truthy = [](const QString& token, bool& recognized) {
