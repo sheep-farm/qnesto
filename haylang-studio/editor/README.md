@@ -54,10 +54,11 @@ the next continue/step.
 
 ### Debug panel
 
-The first debug start adds a **Debug** tab to the bottom area:
+The first debug start adds a **Debug** tab to the right side:
 
-- **Toolbar**: Continue, Step Over, Step In, Step Out, Stop and the current
-  status (`Paused (breakpoint)`, `Running…`, `Finished`).
+- **Controls**: the current status (`Paused (breakpoint)`, `Running…`,
+  `Finished`) plus Continue/Stop and compact Step Over/In/Out buttons, each
+  with the matching shortcut in its tooltip.
 - **Call stack**: one row per frame; selecting a frame loads its scopes and
   moves the highlighted line.
 - **Variables**: Locals and Globals. Children are requested lazily when a

@@ -687,7 +687,7 @@ struct EditorFileController {
             // Closing the panel tab only detaches it; re-show the same page
             // so the widgets, output and variable item map stay valid.
             if (!debugPanelAttached())
-                host->shell()->addBottomWidget(debugPage_, "Debug", 1 | 2);
+                host->shell()->addRightWidget(debugPage_, "Debug", 1 | 2);
             return;
         }
 
@@ -698,29 +698,52 @@ struct EditorFileController {
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
 
-        auto* header = new QHBoxLayout;
+        // The panel lives on the right side, so the controls use compact
+        // labels split over two rows instead of one long toolbar.
+        auto* header = new QVBoxLayout;
         header->setContentsMargins(6, 4, 6, 4);
+        header->setSpacing(2);
         auto* status = new QLabel(QStringLiteral("Debug ready"), page);
         status->setObjectName(QStringLiteral("hayDebugStatus"));
         QFont statusFont = status->font();
         statusFont.setBold(true);
         status->setFont(statusFont);
         header->addWidget(status);
-        header->addStretch();
 
-        auto addButton = [&](const QString& text, std::function<void()> action) {
+        auto* runRow = new QHBoxLayout;
+        runRow->setSpacing(2);
+        header->addLayout(runRow);
+
+        auto addButton = [&](QHBoxLayout* row, const QString& text,
+                             const QString& tooltip, std::function<void()> action) {
             auto* button = new QPushButton(text, page);
             button->setFlat(true);
+            button->setToolTip(tooltip);
+            button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
             QObject::connect(button, &QPushButton::clicked, page,
                              [action]() { action(); });
-            header->addWidget(button);
+            row->addWidget(button);
             return button;
         };
-        debugContinue_ = addButton(QStringLiteral("Continue"), [this]() { continueDebug(); });
-        debugNext_ = addButton(QStringLiteral("Step Over"), [this]() { stepDebug(&HayDapClient::next); });
-        debugStepIn_ = addButton(QStringLiteral("Step In"), [this]() { stepDebug(&HayDapClient::stepIn); });
-        debugStepOut_ = addButton(QStringLiteral("Step Out"), [this]() { stepDebug(&HayDapClient::stepOut); });
-        debugStop_ = addButton(QStringLiteral("Stop"), [this]() { stopDebugSession(); });
+        debugContinue_ = addButton(runRow, QStringLiteral("Continue"),
+                                   QStringLiteral("Continue (F5)"),
+                                   [this]() { continueDebug(); });
+        debugStop_ = addButton(runRow, QStringLiteral("Stop"),
+                               QStringLiteral("Stop (Shift+F5)"),
+                               [this]() { stopDebugSession(); });
+
+        auto* stepRow = new QHBoxLayout;
+        stepRow->setSpacing(2);
+        header->addLayout(stepRow);
+        debugNext_ = addButton(stepRow, QStringLiteral("Over"),
+                               QStringLiteral("Step Over (F10)"),
+                               [this]() { stepDebug(&HayDapClient::next); });
+        debugStepIn_ = addButton(stepRow, QStringLiteral("In"),
+                                 QStringLiteral("Step Into (Ctrl+F11)"),
+                                 [this]() { stepDebug(&HayDapClient::stepIn); });
+        debugStepOut_ = addButton(stepRow, QStringLiteral("Out"),
+                                  QStringLiteral("Step Out (Shift+F11)"),
+                                  [this]() { stepDebug(&HayDapClient::stepOut); });
         layout->addLayout(header);
 
         auto* splitter = new QSplitter(Qt::Vertical, page);
@@ -755,13 +778,15 @@ struct EditorFileController {
         auto* evaluateButton = new QPushButton(QStringLiteral("Evaluate"), page);
         evaluateButton->setObjectName(QStringLiteral("hayDebugEvaluate"));
         debugEvaluate_ = evaluateButton;
+        evaluateRow->addWidget(debugExpression_, 1);
+        evaluateRow->addWidget(evaluateButton);
+        layout->addLayout(evaluateRow);
         debugResult_ = new QLabel(page);
         debugResult_->setObjectName(QStringLiteral("hayDebugResult"));
         debugResult_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        evaluateRow->addWidget(debugExpression_, 1);
-        evaluateRow->addWidget(evaluateButton);
-        evaluateRow->addWidget(debugResult_, 1);
-        layout->addLayout(evaluateRow);
+        debugResult_->setWordWrap(true);
+        debugResult_->setContentsMargins(6, 0, 6, 4);
+        layout->addWidget(debugResult_);
 
         QObject::connect(debugStack_, &QListWidget::currentRowChanged, page,
                          [this](int row) { stackFrameSelected(row); });
@@ -785,7 +810,7 @@ struct EditorFileController {
 
         debugPage_ = page;
         debugStatus_ = status;
-        host->shell()->addBottomWidget(page, "Debug", 1 | 2);
+        host->shell()->addRightWidget(page, "Debug", 1 | 2);
         setDebugControls(false);
     }
 
