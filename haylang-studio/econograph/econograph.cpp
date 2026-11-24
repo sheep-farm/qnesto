@@ -572,7 +572,7 @@ struct EconographController {
             "GRAPH/ALIGN_BOTTOM", "GRAPH/ALIGN_CENTER_H", "GRAPH/ALIGN_CENTER_V",
             "GRAPH/ALIGN_LEFT", "GRAPH/ALIGN_RIGHT", "GRAPH/ALIGN_TOP",
             "GRAPH/DISTRIBUTE_H", "GRAPH/DISTRIBUTE_V", "GRAPH/RESET",
-            "GRAPH/DEBUG_VALUES", "GRAPH/SETTINGS"
+            "GRAPH/RUN_DIRTY", "GRAPH/DEBUG_VALUES", "GRAPH/SETTINGS"
         };
         for (const char* id : graphItems)
             if (auto* a = reg->action(id)) a->setEnabled(onCanvas);
@@ -580,6 +580,7 @@ struct EconographController {
         const bool busy = canvas && canvas->isRunning();
         const bool paused = canvas && canvas->hasSession() && !busy;
         if (auto* a = reg->action("GRAPH/RUN")) a->setEnabled(onCanvas && !busy);
+        if (auto* a = reg->action("GRAPH/RUN_DIRTY")) a->setEnabled(onCanvas && !busy);
         if (auto* a = reg->action("GRAPH/DEBUG")) a->setEnabled(onCanvas && !busy);
         if (auto* a = reg->action("GRAPH/STEP")) a->setEnabled(onCanvas && !busy);
         if (auto* a = reg->action("GRAPH/STOP"))
@@ -816,6 +817,14 @@ public:
                                      to->nodeItem()->nodeId(), to->index()});
             }
         }
+        std::set<int> removing(nodes.begin(), nodes.end());
+        // Explicitly selected wires dirty their target.
+        for (const auto& e : edges) canvas->markNodeDirty(e.to);
+        // Removing a node also removes its wires: dirty the surviving targets.
+        for (const auto& e : canvas->graph()->edges)
+            if ((removing.count(e.from) || removing.count(e.to)) &&
+                !removing.count(e.to))
+                canvas->markNodeDirty(e.to);
         for (const auto& e : edges)
             canvas->graph()->removeEdge(e.from, e.fromPort, e.to, e.toPort);
         for (int id : nodes) canvas->graph()->removeNode(id);
@@ -860,6 +869,14 @@ public:
         ensureDebugPanel();
         setDebugHeader(QStringLiteral("Running\u2026"));
         if (auto* canvas = activeCanvas()) canvas->startRun();
+    }
+
+    QNESTO_MENU("GRAPH/RUN_DIRTY", "Run &Dirty", "F6", 20)
+    void runDirtyGraph() {
+        ensureDebugPanel();
+        setDebugHeader(QStringLiteral("Running dirty\u2026"));
+        if (auto* canvas = activeCanvas()) canvas->startDirtyRun();
+        updateMenuState();
     }
 
     QNESTO_MENU("GRAPH/DEBUG", "&Debug Graph", "Ctrl+F5", 21)
@@ -937,6 +954,8 @@ public:
         if (dialog.exec() != QDialog::Accepted) return;
         canvas->graph()->maxIterations = iterations->value();
         canvas->graph()->tolerance = tolerance->value();
+        // Convergence settings only affect graphs with feedback.
+        if (canvas->graph()->hasFeedback()) canvas->markAllDirty();
     }
 
     void alignNodes(int mode) {
@@ -1184,6 +1203,7 @@ public:
             econograph::Node* n = graph->find(nodeId);
             if (!n) return;
             n->script = editorGuard->toPlainText().toStdString();
+            if (canvasGuard) canvasGuard->markNodeDirty(nodeId);
             refreshScriptNode(canvasGuard, nodeId);
         });
     }

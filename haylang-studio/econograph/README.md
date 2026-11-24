@@ -36,6 +36,23 @@ see output (see below).
   panel and the value inspector. That copy is for inspection only; it is not
   the transport between nodes.
 
+## Incremental runs
+
+`F6` (**Run Dirty**) executes only the dirty nodes and their descendants. A
+node becomes dirty when its script or ports change, when its wiring changes,
+when a wire or an upstream node is deleted, when the project is reset, or when
+feedback settings change. Clean nodes keep their outputs, and the debug panel
+keeps showing them, so a small edit does not re-run the whole graph.
+
+- Full runs (`F5`) and debug runs (`Ctrl+F5`) still execute every node and
+  clear the dirty flags on success.
+- A node that fails stays dirty, so the next incremental run retries it.
+- Graphs with feedback are conservative: an incremental run executes the whole
+  graph and says so in the log.
+- Incremental execution cannot see dependencies on session globals, random
+  draws or external files. Use `@IN` for data dependencies; a run manifest and
+  a disk cache will cover the rest later.
+
 ## `@IN` is immutable
 
 **Contract: everything passed through `@IN` is read-only.** The binding is a

@@ -25,6 +25,8 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <cmath>
+#include <set>
+#include <vector>
 
 namespace econograph {
 
@@ -652,6 +654,97 @@ void GraphCanvas::beginSession() {
     emit stepped();
 }
 
+void GraphCanvas::markDescendantsDirty(int nodeId) {
+    if (!graph_) return;
+    // Feedback graphs re-run as a whole, so every node is treated as dirty.
+    if (graph_->hasFeedback()) {
+        markAllDirty();
+        return;
+    }
+    std::vector<int> stack{nodeId};
+    std::set<int> seen{nodeId};
+    while (!stack.empty()) {
+        const int current = stack.back();
+        stack.pop_back();
+        for (const auto& edge : graph_->edges) {
+            if (edge.feedback || edge.from != current) continue;
+            if (Node* target = graph_->find(edge.to)) target->dirty = true;
+            if (seen.insert(edge.to).second) stack.push_back(edge.to);
+        }
+    }
+}
+
+void GraphCanvas::markNodeDirty(int nodeId) {
+    if (!graph_) return;
+    if (Node* node = graph_->find(nodeId)) node->dirty = true;
+    markDescendantsDirty(nodeId);
+}
+
+void GraphCanvas::markAllDirty() {
+    if (!graph_) return;
+    for (auto& node : graph_->nodes) node.dirty = true;
+}
+
+bool GraphCanvas::hasDirtyNodes() const {
+    if (!graph_) return false;
+    for (const auto& node : graph_->nodes)
+        if (node.dirty) return true;
+    return false;
+}
+
+void GraphCanvas::startDirtyRun() {
+    if (!graph_ || running_) return;
+    if (graph_->nodes.empty()) {
+        emit logMessage(QStringLiteral("debug: nothing to run"));
+        return;
+    }
+    // A paused session must not continue with a partial order.
+    if (sessionActive_) stopRun();
+
+    if (graph_->hasFeedback()) {
+        emit logMessage(QStringLiteral(
+            "debug: feedback graph, incremental run falls back to all nodes"));
+        startRun();
+        return;
+    }
+    if (!hasDirtyNodes()) {
+        emit logMessage(QStringLiteral("debug: no dirty nodes"));
+        return;
+    }
+
+    const std::vector<int> fullOrder = graph_->evaluationOrder();
+    if (fullOrder.size() != graph_->nodes.size()) {
+        emit logMessage(QStringLiteral(
+            "debug: algebraic loop without a feedback wire"));
+        return;
+    }
+    order_.clear();
+    for (int id : fullOrder) {
+        const Node* node = graph_->find(id);
+        if (node && node->dirty) order_.push_back(id);
+    }
+    // Clean nodes keep their outputs and inputs; nothing is cleared here.
+    orderIndex_ = 0;
+    stepCount_ = 0;
+    iterationStep_ = 0;
+    iteration_ = 1;
+    iterationsDone_ = 0;
+    converged_ = false;
+    lastDelta_ = 0.0;
+    lastExecuted_ = -1;
+    executing_ = -1;
+    pausedNode_ = -1;
+    runAll_ = true;
+    stopAtBreakpoints_ = false;
+    feedbackGraph_ = false;
+    previousOutputs_ = graph_->snapshotOutputs();
+    sessionActive_ = true;
+    emit logMessage(QStringLiteral("debug: %1 dirty nodes").arg((int)order_.size()));
+    emit iterationStarted(iteration_);
+    emit stepped();
+    advance();
+}
+
 void GraphCanvas::startRun() {
     if (!graph_ || running_) return;
     if (!sessionActive_) beginSession();
@@ -795,7 +888,11 @@ void GraphCanvas::advance() {
 }
 
 void GraphCanvas::completeStep(int nodeId, const QString& title) {
-    if (Node* node = graph_ ? graph_->find(nodeId) : nullptr) node->executed = true;
+    if (Node* node = graph_ ? graph_->find(nodeId) : nullptr) {
+        node->executed = true;
+        // A failed node stays dirty so the next incremental run retries it.
+        if (node->scriptError.empty()) node->dirty = false;
+    }
     ++stepCount_;
     ++iterationStep_;
     lastExecuted_ = nodeId;
@@ -893,6 +990,7 @@ void GraphCanvas::resetRun() {
     stopRun();
     if (server_) server_->resetSession();
     if (!graph_) return;
+    markAllDirty();
     for (auto& n : graph_->nodes) {
         n.inputs.assign(n.nIn, PortValue{});
         n.outputs.assign(n.nOut, PortValue{});
@@ -1400,6 +1498,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
             if (auto* wireItem = dynamic_cast<WireItem*>(item)) {
                 if (auto* from = wireItem->fromPort()) {
                     if (auto* to = wireItem->toPort()) {
+                        markNodeDirty(to->nodeItem()->nodeId());
                         graph_->removeEdge(from->nodeItem()->nodeId(), from->index(),
                                            to->nodeItem()->nodeId(), to->index());
                         rebuildFromGraph();
@@ -1456,6 +1555,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                     toId = dst->nodeItem()->nodeId();
                     toPort = dst->index();
                     if (graph_->connect(fromId, fromPort, toId, toPort)) {
+                        markNodeDirty(toId);
                         // Rewiring can replace an edge on the target input;
                         // rebuild so the scene matches the model exactly.
                         connectingFrom_->setHighlighted(false);
@@ -1486,6 +1586,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                     toId = src->nodeItem()->nodeId();
                     toPort = src->index();
                     if (graph_->connect(fromId, fromPort, toId, toPort)) {
+                        markNodeDirty(toId);
                         connectingFrom_->setHighlighted(false);
                         if (pendingWire_) {
                             scene_->removeItem(pendingWire_);

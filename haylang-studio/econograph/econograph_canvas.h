@@ -114,6 +114,7 @@ public:
     void stepOnce();      // one node (same as stepRun)
     void startRun();      // F5: run all remaining nodes, ignoring breakpoints
     void startDebug();    // Ctrl+F5: run until a breakpoint or the end
+    void startDirtyRun(); // F6: run only dirty nodes and their descendants
     void stepRun();       // F10: execute exactly one node
     void stopRun();       // Shift+F5
     void resetRun();
@@ -129,6 +130,12 @@ public:
     double lastDelta() const { return lastDelta_; }
     bool graphHasFeedback() const { return graph_ && graph_->hasFeedback(); }
     void toggleBreakpoint(int nodeId);
+    // Incremental execution: a node is dirty when its script, ports or wiring
+    // changed. The flag propagates to descendants; clean nodes keep their
+    // outputs between runs.
+    void markNodeDirty(int nodeId);
+    void markAllDirty();
+    bool hasDirtyNodes() const;
 signals:
     void stepped();
     void scriptEditRequested(int nodeId);
@@ -154,6 +161,7 @@ protected:
     void drawBackground(QPainter* painter, const QRectF& rect) override;
 private:
     void beginSession();
+    void markDescendantsDirty(int nodeId);
     void advance();
     void completeStep(int nodeId, const QString& title);
     void finishNodeRun(int nodeId, const QString& title);

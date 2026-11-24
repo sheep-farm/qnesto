@@ -1,4 +1,5 @@
 #include <QCoreApplication>
+#include <set>
 #include <QDebug>
 #include <cstdio>
 
@@ -419,6 +420,93 @@ void runCanvasDiamondTest() {
           "canvas keeps one session variable per source node");
 }
 
+void runCanvasIncrementalTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    // Node pointers must be taken after the vector stops growing.
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    const int b = graph->addNode(0, 160, NodeType::Script);
+    Node* na = graph->find(a);
+    na->title = "A";
+    na->script = "@OUT[y,1] = 1";
+    graph->setupHayScriptNode(*na);
+    Node* nb = graph->find(b);
+    nb->title = "B";
+    nb->script = "@IN[x,1]\n@OUT[y,1] = @IN[x,1] + 1";
+    graph->setupHayScriptNode(*nb);
+    graph->connect(a, 0, b, 0);
+
+    GraphCanvas canvas(graph);
+    std::vector<int> steps;
+    QObject::connect(&canvas, &GraphCanvas::stepExecuted,
+                     [&steps](int nodeId, int, int, const QString&) {
+                         steps.push_back(nodeId);
+                     });
+    auto run = [&canvas]() {
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QObject::connect(&canvas, &GraphCanvas::debugFinished,
+                         &loop, &QEventLoop::quit);
+        guard.start(20000);
+        canvas.startDirtyRun();
+        loop.exec();
+    };
+
+    steps.clear();
+    QEventLoop fullLoop;
+    QTimer fullGuard;
+    fullGuard.setSingleShot(true);
+    QObject::connect(&fullGuard, &QTimer::timeout, &fullLoop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished,
+                     &fullLoop, &QEventLoop::quit);
+    fullGuard.start(20000);
+    canvas.startRun();
+    fullLoop.exec();
+    check(na->outputs[0].number == 1 && nb->outputs[0].number == 2 &&
+              !canvas.hasDirtyNodes(),
+          "full run clears the dirty flags");
+
+    // Nothing changed: an incremental run must do nothing.
+    steps.clear();
+    QObject::disconnect(&canvas, &GraphCanvas::debugFinished, nullptr, nullptr);
+    canvas.startDirtyRun();
+    check(steps.empty(), "incremental run skips a clean graph");
+
+    // Only B changed: A keeps its output and is not re-executed.
+    nb->script = "@IN[x,1]\n@OUT[y,1] = @IN[x,1] + 10";
+    graph->setupHayScriptNode(*nb);
+    canvas.markNodeDirty(b);
+    steps.clear();
+    run();
+    check(steps.size() == 1 && steps[0] == b &&
+              na->outputs[0].number == 1 && nb->outputs[0].number == 11,
+          "incremental run re-executes only the changed node");
+
+    // Changing A dirties its descendant B too.
+    na->script = "@OUT[y,1] = 5";
+    graph->setupHayScriptNode(*na);
+    canvas.markNodeDirty(a);
+    steps.clear();
+    run();
+    check(steps.size() == 2 && nb->outputs[0].number == 15 &&
+              !canvas.hasDirtyNodes(),
+          "incremental run re-executes descendants");
+
+    // Feedback graphs are conservative: the whole graph runs. A needs an
+    // input port for the cycle; its body ignores the delayed value.
+    na->script = "@IN[x,1]\n@OUT[y,1] = 5";
+    graph->setupHayScriptNode(*na);
+    graph->connect(b, 0, a, 0);
+    canvas.markNodeDirty(a);
+    check(graph->hasFeedback(), "feedback edge closes the cycle");
+    steps.clear();
+    run();
+    const std::set<int> ran(steps.begin(), steps.end());
+    check(ran.size() == 2, "feedback graphs fall back to a full run");
+}
+
 void runCanvasRichValueTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -596,6 +684,7 @@ public:
         runCanvasFanInTest();
         runCanvasDiamondTest();
         runCanvasRichValueTest();
+        runCanvasIncrementalTest();
         runCanvasShowTest();
         runLoadedProjectTest();
         std::fprintf(stderr, "PROBE_FAILURES=%d\n", failures);

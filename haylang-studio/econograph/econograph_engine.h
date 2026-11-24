@@ -81,6 +81,7 @@ struct Node {
     std::string state;
     bool executed = false;    // runtime: already visited in the current debug session
     bool breakpoint = false;  // runtime: pause before executing this node in a debug run
+    bool dirty = true;        // runtime: must run in the next incremental run
 };
 
 struct Edge {
