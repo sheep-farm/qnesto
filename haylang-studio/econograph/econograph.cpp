@@ -580,7 +580,9 @@ struct EconographController {
         const bool busy = canvas && canvas->isRunning();
         const bool paused = canvas && canvas->hasSession() && !busy;
         if (auto* a = reg->action("GRAPH/RUN")) a->setEnabled(onCanvas && !busy);
-        if (auto* a = reg->action("GRAPH/RUN_DIRTY")) a->setEnabled(onCanvas && !busy);
+        if (auto* a = reg->action("GRAPH/RUN_DIRTY"))
+            a->setEnabled(onCanvas && !busy && !paused && canvas &&
+                          canvas->hasDirtyNodes());
         if (auto* a = reg->action("GRAPH/DEBUG")) a->setEnabled(onCanvas && !busy);
         if (auto* a = reg->action("GRAPH/STEP")) a->setEnabled(onCanvas && !busy);
         if (auto* a = reg->action("GRAPH/STOP"))
@@ -797,6 +799,7 @@ public:
         }
 
         canvas->rebuildFromGraph();
+        updateMenuState();
     }
 
     QNESTO_MENU("GRAPH/DELETE", "&Delete", "Delete", 5, true)
@@ -1069,6 +1072,8 @@ public:
             refreshDebugPanel();
             updateMenuState();
         });
+        QObject::connect(canvas, &econograph::GraphCanvas::dirtyStateChanged,
+                         [this](bool) { updateMenuState(); });
         QObject::connect(canvas, &econograph::GraphCanvas::stepped,
                          [this]() { refreshDebugPanel(); });
         QObject::connect(canvas->scene(), &QGraphicsScene::selectionChanged,

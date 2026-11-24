@@ -149,6 +149,7 @@ signals:
                              const QString& title, const QString& reason,
                              bool assertFailure);
     void iterationStarted(int iteration);
+    void dirtyStateChanged(bool hasDirty);
     void debugFinished();
     void debugStopped();
 protected:
@@ -162,6 +163,7 @@ protected:
 private:
     void beginSession();
     void markDescendantsDirty(int nodeId);
+    void notifyDirtyState();
     void advance();
     void completeStep(int nodeId, const QString& title);
     void finishNodeRun(int nodeId, const QString& title);

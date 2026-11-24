@@ -678,11 +678,17 @@ void GraphCanvas::markNodeDirty(int nodeId) {
     if (!graph_) return;
     if (Node* node = graph_->find(nodeId)) node->dirty = true;
     markDescendantsDirty(nodeId);
+    notifyDirtyState();
+}
+
+void GraphCanvas::notifyDirtyState() {
+    emit dirtyStateChanged(hasDirtyNodes());
 }
 
 void GraphCanvas::markAllDirty() {
     if (!graph_) return;
     for (auto& node : graph_->nodes) node.dirty = true;
+    notifyDirtyState();
 }
 
 bool GraphCanvas::hasDirtyNodes() const {
@@ -708,7 +714,7 @@ void GraphCanvas::startDirtyRun() {
         return;
     }
     if (!hasDirtyNodes()) {
-        emit logMessage(QStringLiteral("debug: no dirty nodes"));
+        emit logMessage(QStringLiteral("debug: no changed nodes"));
         return;
     }
 
@@ -739,7 +745,7 @@ void GraphCanvas::startDirtyRun() {
     feedbackGraph_ = false;
     previousOutputs_ = graph_->snapshotOutputs();
     sessionActive_ = true;
-    emit logMessage(QStringLiteral("debug: %1 dirty nodes").arg((int)order_.size()));
+    emit logMessage(QStringLiteral("debug: %1 changed nodes").arg((int)order_.size()));
     emit iterationStarted(iteration_);
     emit stepped();
     advance();
@@ -893,6 +899,7 @@ void GraphCanvas::completeStep(int nodeId, const QString& title) {
         // A failed node stays dirty so the next incremental run retries it.
         if (node->scriptError.empty()) node->dirty = false;
     }
+    notifyDirtyState();
     ++stepCount_;
     ++iterationStep_;
     lastExecuted_ = nodeId;
@@ -1451,6 +1458,7 @@ void GraphCanvas::addNode(NodeType type, float x, float y) {
         item->setSelected(true);
         scene_->addItem(item);
     }
+    notifyDirtyState();
 }
 
 void GraphCanvas::startWiring(PortItem* port, bool reversed) {
