@@ -437,6 +437,11 @@ void WireItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option,
                      QWidget* widget) {
     Q_UNUSED(option); Q_UNUSED(widget);
     QPen wirePen = pen();
+    if (invalid_) {
+        wirePen.setColor(QColor("#f85149"));
+        wirePen.setStyle(Qt::DashLine);
+        wirePen.setWidthF(2.0);
+    }
     if (isSelected()) {
         wirePen.setColor(QColor("#3b82f6"));
         wirePen.setWidthF(3.0);
@@ -1466,8 +1471,18 @@ void GraphCanvas::rebuildFromGraph() {
         if (!src || !dst) continue;
         auto* fromPort = src->outputPort(edge.fromPort);
         auto* toPort = dst->inputPort(edge.toPort);
-        if (fromPort && toPort)
-            scene_->addItem(new WireItem(fromPort, toPort, edge.feedback));
+        if (fromPort && toPort) {
+            auto* wire = new WireItem(fromPort, toPort, edge.feedback);
+            Node* source = src->node();
+            Node* target = dst->node();
+            QString reason;
+            const bool valid = source && target &&
+                connectionTypesCompatible(*source, edge.fromPort, *target,
+                                          edge.toPort, &reason);
+            wire->setInvalid(!valid);
+            if (!valid) wire->setToolTip(reason);
+            scene_->addItem(wire);
+        }
     }
     refreshExecutionHighlight();
 }
@@ -1529,14 +1544,22 @@ bool GraphCanvas::canConnectPorts(PortItem* from, PortItem* to, QString* reason)
         }
     }
 
-    const PortType sourceType = src->outTypes[sourcePort];
-    const PortType targetType = dst->inTypes[targetPort];
+    return connectionTypesCompatible(*src, sourcePort, *dst, targetPort, reason);
+}
+
+bool GraphCanvas::connectionTypesCompatible(const Node& source, int sourcePort,
+                                            const Node& target, int targetPort,
+                                            QString* reason) const {
+    if (sourcePort < 0 || sourcePort >= (int)source.outTypes.size()) return false;
+    if (targetPort < 0 || targetPort >= (int)target.inTypes.size()) return false;
+    const PortType sourceType = source.outTypes[sourcePort];
+    const PortType targetType = target.inTypes[targetPort];
     if (sourceType.kind == PortTypeKind::Any || targetType.kind == PortTypeKind::Any)
         return true;
 
     int existing = 0;
     for (const auto& edge : graph_->edges)
-        if (edge.to == dst->id && edge.toPort == targetPort) ++existing;
+        if (edge.to == target.id && edge.toPort == targetPort) ++existing;
 
     const bool listContext = targetType.kind == PortTypeKind::List || existing > 0;
     PortType effective = sourceType;

@@ -90,6 +90,8 @@ public:
     PortItem* fromPort() const { return from_; }
     PortItem* toPort() const { return to_; }
     bool isFeedback() const { return feedback_; }
+    void setInvalid(bool invalid) { invalid_ = invalid; update(); }
+    bool isInvalid() const { return invalid_; }
 protected:
     void paint(QPainter* painter, const QStyleOptionGraphicsItem* option,
                QWidget* widget) override;
@@ -101,6 +103,7 @@ private:
     PortItem* to_;
     bool feedback_ = false;
     bool hovered_ = false;
+    bool invalid_ = false;
 };
 
 class GraphCanvas : public QGraphicsView {
@@ -172,6 +175,9 @@ private:
     void beginSession();
     void markDescendantsDirty(int nodeId);
     void notifyDirtyState();
+    bool connectionTypesCompatible(const Node& source, int sourcePort,
+                                   const Node& target, int targetPort,
+                                   QString* reason) const;
     void refreshWiringCompatibility();
     void clearWiringHighlights();
     void failType(Node& node, const QString& title, const QString& message);

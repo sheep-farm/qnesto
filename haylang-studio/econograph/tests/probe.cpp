@@ -599,6 +599,15 @@ void runTypedPortsTest() {
             canvas.startWiring(out);
             check(numberIn->isDimmed() && !modelIn->isDimmed(),
                   "incompatible ports are dimmed while wiring");
+
+            graph->connect(modelNode, 0, numberNode, 0);
+            canvas.rebuildFromGraph();
+            WireItem* invalidWire = nullptr;
+            for (QGraphicsItem* item : canvas.scene()->items())
+                if (auto* wire = dynamic_cast<WireItem*>(item))
+                    invalidWire = wire;
+            check(invalidWire && invalidWire->isInvalid(),
+                  "existing incompatible wires are marked invalid");
         }
     }
 }

@@ -72,7 +72,9 @@ are rejected. `List` without an argument means `List<Any>`.
 
 - **Connection time**: incompatible ports are dimmed while wiring and refuse
   the connection; only `Any` and exact (or compatible list) matches are
-  accepted. Colors follow the declared type.
+  accepted. Colors follow the declared type. An incompatible wire that already
+  exists (after editing types or loading an old project) is drawn in red and
+  blocks the run.
 - **Run time**: a value that does not match a declared input stops the run
   before the node executes; a mismatching output marks the node with an error
   and keeps its values for inspection.
