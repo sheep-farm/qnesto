@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QIODevice>
 #include <QLabel>
 #include <QLineEdit>
@@ -543,6 +544,35 @@ bool EditorWidget::saveDocumentAs(const QString& target) {
 
 #ifndef Q_MOC_RUN
 namespace {
+
+// Desktop icon lookup with an explicit fallback theme. The active theme on
+// Omarchy (Yaru) has no debug artwork, while Breeze ships the canonical
+// freedesktop debug-step-* names.
+QIcon desktopIcon(const QString& name) {
+    const QIcon themeIcon = QIcon::fromTheme(name);
+    if (!themeIcon.isNull()) return themeIcon;
+    static const QStringList themes = {
+        QStringLiteral("breeze-dark"), QStringLiteral("breeze"),
+        QStringLiteral("Papirus-Dark"), QStringLiteral("Papirus")};
+    static const QStringList sizes = {
+        QStringLiteral("16"), QStringLiteral("22"),
+        QStringLiteral("24"), QStringLiteral("32")};
+    for (const QString& root : QIcon::themeSearchPaths()) {
+        for (const QString& theme : themes) {
+            for (const QString& size : sizes) {
+                const QString base = root + QLatin1Char('/') + theme +
+                                     QStringLiteral("/actions/") + size +
+                                     QLatin1Char('/') + name;
+                if (QFileInfo::exists(base + QStringLiteral(".svg")))
+                    return QIcon(base + QStringLiteral(".svg"));
+                if (QFileInfo::exists(base + QStringLiteral(".png")))
+                    return QIcon(base + QStringLiteral(".png"));
+            }
+        }
+    }
+    return {};
+}
+
 struct EditorFileController {
     HostContext* host = nullptr;
 
@@ -734,12 +764,15 @@ struct EditorFileController {
             return QIcon(pixmap);
         };
 
-        auto addIconButton = [&](QStyle::StandardPixmap icon,
+        auto addIconButton = [&](const QString& iconName,
+                                 QStyle::StandardPixmap fallback,
                                  const QString& name, const QString& tooltip,
                                  std::function<void()> action) {
             auto* button = new QPushButton(page);
             button->setFlat(true);
-            button->setIcon(colorizedIcon(icon));
+            QIcon icon = desktopIcon(iconName);
+            if (icon.isNull()) icon = colorizedIcon(fallback);
+            button->setIcon(icon);
             button->setIconSize(QSize(16, 16));
             button->setFixedSize(28, 24);
             button->setToolTip(tooltip);
@@ -749,24 +782,29 @@ struct EditorFileController {
             toolbar->addWidget(button);
             return button;
         };
-        debugContinue_ = addIconButton(QStyle::SP_MediaPlay,
+        debugContinue_ = addIconButton(QStringLiteral("media-playback-start"),
+                                       QStyle::SP_MediaPlay,
                                        QStringLiteral("Continue"),
                                        QStringLiteral("Continue (F5)"),
                                        [this]() { continueDebug(); });
-        debugStop_ = addIconButton(QStyle::SP_MediaStop,
+        debugStop_ = addIconButton(QStringLiteral("media-playback-stop"),
+                                   QStyle::SP_MediaStop,
                                    QStringLiteral("Stop"),
                                    QStringLiteral("Stop (Shift+F5)"),
                                    [this]() { stopDebugSession(); });
         toolbar->addSpacing(8);
-        debugNext_ = addIconButton(QStyle::SP_ArrowRight,
+        debugNext_ = addIconButton(QStringLiteral("debug-step-over"),
+                                   QStyle::SP_ArrowRight,
                                    QStringLiteral("Step Over"),
                                    QStringLiteral("Step Over (F10)"),
                                    [this]() { stepDebug(&HayDapClient::next); });
-        debugStepIn_ = addIconButton(QStyle::SP_ArrowDown,
+        debugStepIn_ = addIconButton(QStringLiteral("debug-step-into"),
+                                     QStyle::SP_ArrowDown,
                                      QStringLiteral("Step Into"),
                                      QStringLiteral("Step Into (Ctrl+F11)"),
                                      [this]() { stepDebug(&HayDapClient::stepIn); });
-        debugStepOut_ = addIconButton(QStyle::SP_ArrowUp,
+        debugStepOut_ = addIconButton(QStringLiteral("debug-step-out"),
+                                      QStyle::SP_ArrowUp,
                                       QStringLiteral("Step Out"),
                                       QStringLiteral("Step Out (Shift+F11)"),
                                       [this]() { stepDebug(&HayDapClient::stepOut); });

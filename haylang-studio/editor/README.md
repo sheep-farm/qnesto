@@ -60,8 +60,10 @@ deliberately minimal for now:
 - The stopped line gets a green arrow in the gutter and a yellow
   full-width highlight.
 - **Controls**: the current status (`Paused (breakpoint)`, `Running…`,
-  `Finished`) plus standard icon buttons for Continue, Stop, Step Over,
-  Step In and Step Out; each tooltip carries the matching shortcut.
+  `Finished`) plus icon buttons for Continue, Stop, Step Over, Step In and
+  Step Out; each tooltip carries the matching shortcut. Icons come from the
+  desktop theme (`media-playback-*`, `debug-step-*`), falling back to
+  Breeze when the active theme lacks the debug artwork, then to Qt glyphs.
 - **Variables**: Locals and Globals of the innermost frame. Children are
   requested lazily when a node is expanded, so large DataFrames are not
   serialized up front.
