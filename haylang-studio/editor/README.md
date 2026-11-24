@@ -54,20 +54,22 @@ the next continue/step.
 
 ### Debug panel
 
-The first debug start adds a **Debug** tab to the right side:
+The first debug start adds a **Debug** tab to the right side. The panel is
+deliberately minimal for now:
 
 - The stopped line gets a green arrow in the gutter and a yellow
   full-width highlight.
 - **Controls**: the current status (`Paused (breakpoint)`, `Running…`,
   `Finished`) plus Continue/Stop and compact Step Over/In/Out buttons, each
   with the matching shortcut in its tooltip.
-- **Call stack**: one row per frame; selecting a frame loads its scopes and
-  moves the highlighted line.
-- **Variables**: Locals and Globals. Children are requested lazily when a
-  node is expanded, so large DataFrames are not serialized up front.
-- **Output**: `print()` output and stderr from the script.
-- **Evaluate**: one expression in the selected frame; the result shows the
+- **Variables**: Locals and Globals of the innermost frame. Children are
+  requested lazily when a node is expanded, so large DataFrames are not
+  serialized up front.
+- **Evaluate**: one expression in the innermost frame; the result shows the
   value and its type.
+
+The call stack list and the script console were removed on purpose; they
+will come back once the minimal panel feels right.
 
 An untitled document is saved (Save As) before debugging, because the
 adapter needs a file path.

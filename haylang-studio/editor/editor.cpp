@@ -11,7 +11,6 @@
 #include <QIODevice>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMainWindow>
 #include <QMouseEvent>
 #include <QObject>
@@ -21,7 +20,6 @@
 #include <QPolygonF>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QSplitter>
 #include <QTextEdit>
 #include <QTreeWidget>
 #include <QSet>
@@ -643,9 +641,7 @@ struct EditorFileController {
     QPointer<EditorWidget> debugEditor_;
     QPointer<QWidget> debugPage_;
     QPointer<QLabel> debugStatus_;
-    QPointer<QListWidget> debugStack_;
     QPointer<QTreeWidget> debugVariables_;
-    QPointer<QPlainTextEdit> debugOutput_;
     QPointer<QLineEdit> debugExpression_;
     QPointer<QPushButton> debugEvaluate_;
     QPointer<QLabel> debugResult_;
@@ -690,10 +686,6 @@ struct EditorFileController {
     }
 
     std::function<void()> onStateChanged;
-
-    void appendDebugOutput(const QString& text) {
-        if (debugOutput_ && !text.isEmpty()) debugOutput_->appendPlainText(text.trimmed());
-    }
 
     void ensureDebugPanel() {
         if (!host || !host->shell()) return;
@@ -760,12 +752,7 @@ struct EditorFileController {
                                   [this]() { stepDebug(&HayDapClient::stepOut); });
         layout->addLayout(header);
 
-        auto* splitter = new QSplitter(Qt::Vertical, page);
-        splitter->setChildrenCollapsible(false);
-        debugStack_ = new QListWidget(splitter);
-        debugStack_->setObjectName(QStringLiteral("hayDebugStack"));
-        debugStack_->setMaximumHeight(110);
-        debugVariables_ = new QTreeWidget(splitter);
+        debugVariables_ = new QTreeWidget(page);
         debugVariables_->setObjectName(QStringLiteral("hayDebugVariables"));
         debugVariables_->setColumnCount(2);
         debugVariables_->setHeaderLabels({QStringLiteral("Variable"), QStringLiteral("Value")});
@@ -773,16 +760,7 @@ struct EditorFileController {
         debugVariables_->setUniformRowHeights(true);
         debugVariables_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
         debugVariables_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
-        debugOutput_ = new QPlainTextEdit(splitter);
-        debugOutput_->setObjectName(QStringLiteral("hayDebugOutput"));
-        debugOutput_->setReadOnly(true);
-        debugOutput_->setMaximumHeight(140);
-        debugOutput_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-        splitter->addWidget(debugStack_);
-        splitter->addWidget(debugVariables_);
-        splitter->addWidget(debugOutput_);
-        splitter->setSizes({90, 260, 120});
-        layout->addWidget(splitter, 1);
+        layout->addWidget(debugVariables_, 1);
 
         auto* evaluateRow = new QHBoxLayout;
         evaluateRow->setContentsMargins(6, 4, 6, 4);
@@ -802,8 +780,6 @@ struct EditorFileController {
         debugResult_->setContentsMargins(6, 0, 6, 4);
         layout->addWidget(debugResult_);
 
-        QObject::connect(debugStack_, &QListWidget::currentRowChanged, page,
-                         [this](int row) { stackFrameSelected(row); });
         QObject::connect(debugVariables_, &QTreeWidget::itemExpanded, page,
                          [this](QTreeWidgetItem* item) {
             if (!item || !dap_) return;
@@ -853,9 +829,7 @@ struct EditorFileController {
         debugEditor_ = editor;
         debugFrame_ = -1;
         debugPaused_ = false;
-        if (debugStack_) debugStack_->clear();
         if (debugVariables_) debugVariables_->clear();
-        if (debugOutput_) debugOutput_->clear();
         if (debugResult_) debugResult_->clear();
         debugVariableItems_.clear();
         setDebugControls(false);
@@ -877,7 +851,6 @@ struct EditorFileController {
                 debugPaused_ = false;
                 QTimer::singleShot(0, debugPage_, [this]() {
                     debugVariableItems_.clear();
-                    if (debugStack_) debugStack_->clear();
                     if (debugVariables_) debugVariables_->clear();
                     setDebugControls(false);
                     setDebugStatus(QStringLiteral("Stopped"));
@@ -896,7 +869,7 @@ struct EditorFileController {
             if (dap_) dap_->requestStackTrace();
         });
         QObject::connect(dap_, &HayDapClient::stackTraceReceived, debugPage_,
-                         [this](const QJsonArray& frames) { populateStack(frames); });
+                         [this](const QJsonArray& frames) { handleStackTrace(frames); });
         QObject::connect(dap_, &HayDapClient::scopesReceived, debugPage_,
                          [this](const QJsonArray& scopes) { populateScopes(scopes); });
         QObject::connect(dap_, &HayDapClient::variablesReceived, debugPage_,
@@ -913,19 +886,11 @@ struct EditorFileController {
                                       : QStringLiteral("%1 = %2 (%3)")
                                             .arg(expression, result, type));
         });
-        QObject::connect(dap_, &HayDapClient::output, debugPage_,
-                         [this](const QString&, const QString& text) {
-            appendDebugOutput(text);
-        });
         QObject::connect(dap_, &HayDapClient::terminated, debugPage_,
                          [this]() { finishDebugSession(); });
-        QObject::connect(dap_, &HayDapClient::exited, debugPage_, [this](int code) {
-            appendDebugOutput(QStringLiteral("Process exited with code %1").arg(code));
-        });
         QObject::connect(dap_, &HayDapClient::failed, debugPage_,
                          [this](const QString& message) {
             setDebugStatus(QStringLiteral("Debug error: %1").arg(message));
-            appendDebugOutput(message);
         });
 
         const bool started = dap_ && dap_->start(editor->documentPath(),
@@ -981,7 +946,6 @@ struct EditorFileController {
         debugFrame_ = -1;
         debugPaused_ = false;
         debugVariableItems_.clear();
-        if (debugStack_) debugStack_->clear();
         if (debugVariables_) debugVariables_->clear();
         setDebugControls(false);
         setDebugStatus(QStringLiteral("Stopped"));
@@ -1000,7 +964,6 @@ struct EditorFileController {
         debugFrame_ = -1;
         debugPaused_ = false;
         debugVariableItems_.clear();
-        if (debugStack_) debugStack_->clear();
         if (debugVariables_) debugVariables_->clear();
         if (dap_) {
             HayDapClient* client = dap_;
@@ -1011,33 +974,21 @@ struct EditorFileController {
         setDebugStatus(QStringLiteral("Finished"));
     }
 
-    void populateStack(const QJsonArray& frames) {
-        if (!debugStack_) return;
-        debugStack_->clear();
-        for (const auto& entry : frames) {
-            const QJsonObject frame = entry.toObject();
-            const int line = frame.value(QStringLiteral("line")).toInt();
-            auto* item = new QListWidgetItem(
-                QStringLiteral("%1  \u00b7  line %2")
-                    .arg(frame.value(QStringLiteral("name")).toString())
-                    .arg(line));
-            item->setData(Qt::UserRole, (int)frame.value(QStringLiteral("id")).toDouble());
-            item->setData(Qt::UserRole + 1, line);
-            debugStack_->addItem(item);
+    void handleStackTrace(const QJsonArray& frames) {
+        // Minimal panel: the innermost frame is implicit, so no stack list.
+        if (frames.isEmpty()) {
+            debugFrame_ = -1;
+            debugVariableItems_.clear();
+            if (debugVariables_) debugVariables_->clear();
+            return;
         }
-        if (debugStack_->count() > 0) debugStack_->setCurrentRow(0);
-    }
-
-    void stackFrameSelected(int row) {
-        if (!debugStack_ || !dap_ || row < 0 || row >= debugStack_->count()) return;
-        QListWidgetItem* item = debugStack_->item(row);
-        const int frameId = item->data(Qt::UserRole).toInt();
-        const int line = item->data(Qt::UserRole + 1).toInt();
-        debugFrame_ = frameId;
+        const QJsonObject frame = frames.first().toObject();
+        debugFrame_ = (int)frame.value(QStringLiteral("id")).toDouble();
+        const int line = frame.value(QStringLiteral("line")).toInt();
         if (debugEditor_ && line > 0) debugEditor_->setDebugLine(line);
         debugVariableItems_.clear();
         if (debugVariables_) debugVariables_->clear();
-        dap_->requestScopes(frameId);
+        if (dap_ && debugFrame_ >= 0) dap_->requestScopes(debugFrame_);
     }
 
     void populateScopes(const QJsonArray& scopes) {
