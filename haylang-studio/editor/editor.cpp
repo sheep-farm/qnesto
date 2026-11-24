@@ -20,6 +20,7 @@
 #include <QPolygonF>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QStyle>
 #include <QTextEdit>
 #include <QTreeWidget>
 #include <QSet>
@@ -716,40 +717,60 @@ struct EditorFileController {
         status->setFont(statusFont);
         header->addWidget(status);
 
-        auto* runRow = new QHBoxLayout;
-        runRow->setSpacing(2);
-        header->addLayout(runRow);
+        auto* toolbar = new QHBoxLayout;
+        toolbar->setSpacing(2);
+        header->addLayout(toolbar);
 
-        auto addButton = [&](QHBoxLayout* row, const QString& text,
-                             const QString& tooltip, std::function<void()> action) {
-            auto* button = new QPushButton(text, page);
+        // Standard glyphs are drawn with the button text color so they stay
+        // visible on the dark editor palette.
+        auto colorizedIcon = [page](QStyle::StandardPixmap standard) {
+            QPixmap pixmap = page->style()->standardIcon(standard)
+                                 .pixmap(QSize(16, 16));
+            QPainter painter(&pixmap);
+            painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            painter.fillRect(pixmap.rect(),
+                             page->palette().color(QPalette::ButtonText));
+            painter.end();
+            return QIcon(pixmap);
+        };
+
+        auto addIconButton = [&](QStyle::StandardPixmap icon,
+                                 const QString& name, const QString& tooltip,
+                                 std::function<void()> action) {
+            auto* button = new QPushButton(page);
             button->setFlat(true);
+            button->setIcon(colorizedIcon(icon));
+            button->setIconSize(QSize(16, 16));
+            button->setFixedSize(28, 24);
             button->setToolTip(tooltip);
-            button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            button->setAccessibleName(name);
             QObject::connect(button, &QPushButton::clicked, page,
                              [action]() { action(); });
-            row->addWidget(button);
+            toolbar->addWidget(button);
             return button;
         };
-        debugContinue_ = addButton(runRow, QStringLiteral("Continue"),
-                                   QStringLiteral("Continue (F5)"),
-                                   [this]() { continueDebug(); });
-        debugStop_ = addButton(runRow, QStringLiteral("Stop"),
-                               QStringLiteral("Stop (Shift+F5)"),
-                               [this]() { stopDebugSession(); });
-
-        auto* stepRow = new QHBoxLayout;
-        stepRow->setSpacing(2);
-        header->addLayout(stepRow);
-        debugNext_ = addButton(stepRow, QStringLiteral("Over"),
-                               QStringLiteral("Step Over (F10)"),
-                               [this]() { stepDebug(&HayDapClient::next); });
-        debugStepIn_ = addButton(stepRow, QStringLiteral("In"),
-                                 QStringLiteral("Step Into (Ctrl+F11)"),
-                                 [this]() { stepDebug(&HayDapClient::stepIn); });
-        debugStepOut_ = addButton(stepRow, QStringLiteral("Out"),
-                                  QStringLiteral("Step Out (Shift+F11)"),
-                                  [this]() { stepDebug(&HayDapClient::stepOut); });
+        debugContinue_ = addIconButton(QStyle::SP_MediaPlay,
+                                       QStringLiteral("Continue"),
+                                       QStringLiteral("Continue (F5)"),
+                                       [this]() { continueDebug(); });
+        debugStop_ = addIconButton(QStyle::SP_MediaStop,
+                                   QStringLiteral("Stop"),
+                                   QStringLiteral("Stop (Shift+F5)"),
+                                   [this]() { stopDebugSession(); });
+        toolbar->addSpacing(8);
+        debugNext_ = addIconButton(QStyle::SP_ArrowRight,
+                                   QStringLiteral("Step Over"),
+                                   QStringLiteral("Step Over (F10)"),
+                                   [this]() { stepDebug(&HayDapClient::next); });
+        debugStepIn_ = addIconButton(QStyle::SP_ArrowDown,
+                                     QStringLiteral("Step Into"),
+                                     QStringLiteral("Step Into (Ctrl+F11)"),
+                                     [this]() { stepDebug(&HayDapClient::stepIn); });
+        debugStepOut_ = addIconButton(QStyle::SP_ArrowUp,
+                                      QStringLiteral("Step Out"),
+                                      QStringLiteral("Step Out (Shift+F11)"),
+                                      [this]() { stepDebug(&HayDapClient::stepOut); });
+        toolbar->addStretch();
         layout->addLayout(header);
 
         debugVariables_ = new QTreeWidget(page);

@@ -60,8 +60,8 @@ deliberately minimal for now:
 - The stopped line gets a green arrow in the gutter and a yellow
   full-width highlight.
 - **Controls**: the current status (`Paused (breakpoint)`, `Running…`,
-  `Finished`) plus Continue/Stop and compact Step Over/In/Out buttons, each
-  with the matching shortcut in its tooltip.
+  `Finished`) plus standard icon buttons for Continue, Stop, Step Over,
+  Step In and Step Out; each tooltip carries the matching shortcut.
 - **Variables**: Locals and Globals of the innermost frame. Children are
   requested lazily when a node is expanded, so large DataFrames are not
   serialized up front.
