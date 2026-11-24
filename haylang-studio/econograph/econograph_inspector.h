@@ -34,7 +34,4 @@ private:
     QTreeWidget* tree_ = nullptr;
 };
 
-// Opens a modal dialog around the inspector.
-void showValueInspector(QWidget* parent, const QString& title, const PortValue& value);
-
 } // namespace econograph

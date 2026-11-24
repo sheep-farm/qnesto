@@ -1,16 +1,13 @@
 #include "econograph_inspector.h"
 
 #include <QColor>
-#include <QDialog>
 #include <QFont>
-#include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QLabel>
 #include <QTreeWidget>
-#include <QTreeWidgetItem>
 #include <QVBoxLayout>
+#include <QTreeWidgetItem>
 
 #include <algorithm>
 #include <cmath>
@@ -232,6 +229,10 @@ ValueInspector::ValueInspector(const PortValue& value, QWidget* parent)
     tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    tree_->setStyleSheet(
+        "QTreeWidget { background: #0b1220; color: #e2e8f0; border: none; }"
+        "QHeaderView::section { background: #111827; color: #c9d1d9; "
+        "border: none; padding: 4px; }");
     layout->addWidget(tree_);
 
     QObject::connect(tree_, &QTreeWidget::itemExpanded, this,
@@ -430,23 +431,5 @@ void ValueInspector::buildJson(QTreeWidgetItem* root) {
         root->addChild(makeJsonItem(it.key(), it.value()));
 }
 
-void showValueInspector(QWidget* parent, const QString& title, const PortValue& value) {
-    QDialog dialog(parent);
-    dialog.setWindowTitle(QStringLiteral("Inspect value"));
-    dialog.resize(780, 580);
-    auto* layout = new QVBoxLayout(&dialog);
-    auto* header = new QLabel(title + QStringLiteral(" \u2014 ") + portValueText(value),
-                              &dialog);
-    QFont font = header->font();
-    font.setBold(true);
-    header->setFont(font);
-    header->setWordWrap(true);
-    layout->addWidget(header);
-    layout->addWidget(new ValueInspector(value, &dialog), 1);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    layout->addWidget(buttons);
-    dialog.exec();
-}
 
 } // namespace econograph

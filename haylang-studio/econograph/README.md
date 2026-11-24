@@ -38,9 +38,10 @@ see output (see below).
 
 ## Value inspector
 
-Double-clicking an output row opens a hierarchical inspector. It is lazy:
-sections load when expanded and long values page through "load more" rows
-(200 values per page) instead of truncating.
+Selecting an output row in the Graph Debug panel shows a hierarchical
+inspector below the outputs, inside the same panel (the splitter is
+resizable). It is lazy: sections load when expanded and long values page
+through "load more" rows (200 values per page) instead of truncating.
 
 - **DataFrame**: row/column counts and one expandable node per column, with
   type, value count, missing count and indexed values.

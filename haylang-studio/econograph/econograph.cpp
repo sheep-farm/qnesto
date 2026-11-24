@@ -19,6 +19,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QTreeWidget>
+#include <QSplitter>
 #include <QHeaderView>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -95,6 +96,14 @@ struct EconographController {
     QPointer<QLabel> debugHeader;
     QPointer<econograph::GraphCanvas> debugSource;
     std::map<int, QTreeWidgetItem*> debugItems;
+    QPointer<QSplitter> debugSplitter;
+    QPointer<QWidget> debugInspectorHost;
+    QPointer<QVBoxLayout> debugInspectorLayout;
+    QPointer<QLabel> debugInspectorEmpty;
+    QPointer<QLabel> debugInspectorTitle;
+    QPointer<econograph::ValueInspector> debugInspector;
+    int debugSelectionNode = -1;
+    int debugSelectionPort = -1;
 
     void forgetDebugPanel(QWidget* closing = nullptr) {
         if (closing && debugPanel && debugPanel != closing) return;
@@ -103,6 +112,14 @@ struct EconographController {
         debugHeader = nullptr;
         debugSource = nullptr;
         debugItems.clear();
+        debugSplitter = nullptr;
+        debugInspectorHost = nullptr;
+        debugInspectorLayout = nullptr;
+        debugInspectorEmpty = nullptr;
+        debugInspectorTitle = nullptr;
+        debugInspector = nullptr;
+        debugSelectionNode = -1;
+        debugSelectionPort = -1;
     }
 
     void setDebugHeader(const QString& text) {
@@ -136,38 +153,121 @@ struct EconographController {
         tree->setIndentation(14);
         tree->setAlternatingRowColors(false);
         tree->setStyleSheet("QTreeWidget { background: #0b1220; border: none; }");
-        layout->addWidget(tree);
+
+        auto* splitter = new QSplitter(Qt::Vertical, panel);
+        splitter->setObjectName("econographDebugSplitter");
+        splitter->setChildrenCollapsible(false);
+        splitter->addWidget(tree);
+
+        auto* inspectorHost = new QWidget(splitter);
+        auto* inspectorLayout = new QVBoxLayout(inspectorHost);
+        inspectorLayout->setContentsMargins(0, 0, 0, 0);
+        inspectorLayout->setSpacing(0);
+        auto* inspectorTitle = new QLabel(inspectorHost);
+        inspectorTitle->setWordWrap(true);
+        inspectorTitle->setStyleSheet(
+            "QLabel { background: #111827; color: #c9d1d9; font-weight: bold; "
+            "padding: 6px; }");
+        inspectorTitle->hide();
+        auto* inspectorEmpty = new QLabel(
+            QStringLiteral("Select an output to inspect"), inspectorHost);
+        inspectorEmpty->setAlignment(Qt::AlignCenter);
+        inspectorEmpty->setStyleSheet(
+            "QLabel { color: #6b7280; background: #0b1220; }");
+        inspectorLayout->addWidget(inspectorTitle);
+        inspectorLayout->addWidget(inspectorEmpty, 1);
+        splitter->addWidget(inspectorHost);
+        splitter->setStretchFactor(0, 2);
+        splitter->setStretchFactor(1, 3);
+        splitter->setSizes({220, 340});
+        layout->addWidget(splitter, 1);
+
         debugPanel = panel;
         debugTree = tree;
         debugHeader = header;
-        QObject::connect(tree, &QTreeWidget::itemDoubleClicked, tree,
-                         [this](QTreeWidgetItem* item, int) {
-            inspectOutput(item);
+        debugSplitter = splitter;
+        debugInspectorHost = inspectorHost;
+        debugInspectorLayout = inspectorLayout;
+        debugInspectorEmpty = inspectorEmpty;
+        debugInspectorTitle = inspectorTitle;
+        QObject::connect(tree, &QTreeWidget::currentItemChanged, tree,
+                         [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
+            inspectorSelectionChanged(current);
         });
         host->shell()->addRightWidget(panel, "Graph Debug", 1 | 2);
     }
 
-    void inspectOutput(QTreeWidgetItem* item) {
-        if (!item || !debugSource) return;
-        const QVariant nodeId = item->data(0, Qt::UserRole);
-        const QVariant port = item->data(0, Qt::UserRole + 1);
-        if (!nodeId.isValid() || !port.isValid()) return;
+    void clearInspector() {
+        if (debugInspector) {
+            delete debugInspector;
+            debugInspector = nullptr;
+        }
+        if (debugInspectorTitle) debugInspectorTitle->hide();
+        if (debugInspectorEmpty) debugInspectorEmpty->show();
+    }
+
+    void rebuildInspector() {
+        if (!debugInspectorHost || !debugInspectorLayout) return;
+        if (debugInspector) {
+            delete debugInspector;
+            debugInspector = nullptr;
+        }
+        if (debugSelectionNode < 0 || !debugSource) {
+            clearInspector();
+            return;
+        }
         auto* graph = debugSource->graph();
-        if (!graph) return;
-        econograph::Node* node = graph->find(nodeId.toInt());
-        if (!node) return;
-        const int index = port.toInt();
-        if (index < 0 || index >= (int)node->outputs.size()) return;
-        const econograph::PortValue& value = node->outputs[index];
-        if (!value.hasValue) return;
+        econograph::Node* node = graph ? graph->find(debugSelectionNode) : nullptr;
+        if (!node || debugSelectionPort < 0 ||
+            debugSelectionPort >= (int)node->outputs.size()) {
+            clearInspector();
+            return;
+        }
+        const econograph::PortValue& value = node->outputs[debugSelectionPort];
+        if (!value.hasValue) {
+            clearInspector();
+            return;
+        }
 
         QString title = node->title.empty() ? QStringLiteral("node")
                                             : QString::fromStdString(node->title);
-        if (index < (int)node->outLabels.size() && !node->outLabels[index].empty())
-            title += QStringLiteral(" / %1").arg(QString::fromStdString(node->outLabels[index]));
+        if (debugSelectionPort < (int)node->outLabels.size() &&
+            !node->outLabels[debugSelectionPort].empty()) {
+            title += QStringLiteral(" / %1")
+                         .arg(QString::fromStdString(node->outLabels[debugSelectionPort]));
+        }
+        if (debugInspectorTitle) {
+            debugInspectorTitle->setText(
+                title + QStringLiteral(" \u2014 ") + econograph::portValueText(value));
+            debugInspectorTitle->show();
+        }
+        if (debugInspectorEmpty) debugInspectorEmpty->hide();
+        debugInspector = new econograph::ValueInspector(value, debugInspectorHost);
+        debugInspectorLayout->addWidget(debugInspector, 1);
+    }
 
-        econograph::showValueInspector(
-            host && host->shell() ? host->shell()->window() : nullptr, title, value);
+    void inspectorSelectionChanged(QTreeWidgetItem* item) {
+        if (!item) {
+            debugSelectionNode = -1;
+            debugSelectionPort = -1;
+            clearInspector();
+            return;
+        }
+        const QVariant nodeId = item->data(0, Qt::UserRole);
+        const QVariant port = item->data(0, Qt::UserRole + 1);
+        if (!nodeId.isValid() || !port.isValid()) {
+            debugSelectionNode = -1;
+            debugSelectionPort = -1;
+            clearInspector();
+            return;
+        }
+        debugSelectionNode = nodeId.toInt();
+        debugSelectionPort = port.toInt();
+        rebuildInspector();
+    }
+
+    void refreshInspectorForNode(int nodeId) {
+        if (debugSelectionNode == nodeId) rebuildInspector();
     }
 
     // Mirrors the active project's outputs. Runs on every pass and whenever
@@ -179,12 +279,18 @@ struct EconographController {
             debugItems.clear();
             debugTree->clear();
             debugSource = nullptr;
+            debugSelectionNode = -1;
+            debugSelectionPort = -1;
+            clearInspector();
             return;
         }
         if (debugSource != canvas) {
             debugItems.clear();
             debugTree->clear();
             debugSource = canvas;
+            debugSelectionNode = -1;
+            debugSelectionPort = -1;
+            clearInspector();
         }
         auto* graph = canvas->graph();
         std::set<int> present;
@@ -238,7 +344,7 @@ struct EconographController {
                      node.outputs[i].kind == econograph::PortKind::Json ||
                      node.outputs[i].kind == econograph::PortKind::List);
                 child->setToolTip(0, !hasValue ? QString()
-                                               : rich ? QStringLiteral("Double-click to inspect")
+                                               : rich ? QStringLiteral("Select to inspect")
                                                       : QString());
                 child->setForeground(0, QBrush(hasValue ? QColor("#5eead4")
                                                         : QColor("#6b7280")));
@@ -250,6 +356,24 @@ struct EconographController {
             int index = debugTree->indexOfTopLevelItem(it->second);
             if (index >= 0) delete debugTree->takeTopLevelItem(index);
             it = debugItems.erase(it);
+        }
+
+        // Keep the inspector pointed at the selected output, if it still
+        // exists; the value itself is refreshed by the run signals.
+        if (debugSelectionNode >= 0) {
+            auto it = debugItems.find(debugSelectionNode);
+            QTreeWidgetItem* wanted = nullptr;
+            if (it != debugItems.end() && debugSelectionPort >= 0 &&
+                debugSelectionPort < it->second->childCount())
+                wanted = it->second->child(debugSelectionPort);
+            if (!wanted) {
+                debugSelectionNode = -1;
+                debugSelectionPort = -1;
+                clearInspector();
+            } else if (debugTree->currentItem() != wanted) {
+                QSignalBlocker blocker(debugTree);
+                debugTree->setCurrentItem(wanted);
+            }
         }
     }
 
@@ -856,7 +980,7 @@ public:
         QObject::connect(canvas->scene(), &QGraphicsScene::selectionChanged,
                          [this]() { updateMenuState(); });
         QObject::connect(canvas, &econograph::GraphCanvas::stepExecuted,
-                         [this, canvas](int, int iteration, int step, const QString& title) {
+                         [this, canvas](int nodeId, int iteration, int step, const QString& title) {
             ensureDebugPanel();
             if (canvas->graphHasFeedback())
                 setDebugHeader(QStringLiteral("Iteration %1 \u00b7 Step %2 \u00b7 %3")
@@ -864,6 +988,7 @@ public:
             else
                 setDebugHeader(QStringLiteral("Step %1 \u00b7 %2").arg(step).arg(title));
             refreshDebugPanel();
+            refreshInspectorForNode(nodeId);
         });
         QObject::connect(canvas, &econograph::GraphCanvas::iterationStarted,
                          [this, canvas](int iteration) {
@@ -896,6 +1021,7 @@ public:
             if (!reason.isEmpty()) head += QStringLiteral(" \u2014 ") + reason;
             setDebugHeader(head);
             refreshDebugPanel();
+            rebuildInspector();
             updateMenuState();
         });
         QObject::connect(canvas, &econograph::GraphCanvas::debugPaused,
@@ -925,12 +1051,14 @@ public:
                                    .arg(canvas->executedSteps()));
             }
             refreshDebugPanel();
+            rebuildInspector();
         });
         QObject::connect(canvas, &econograph::GraphCanvas::debugStopped,
                          [this, canvas]() {
             setDebugHeader(QStringLiteral("Stopped \u00b7 %1 steps")
                                .arg(canvas->executedSteps()));
             refreshDebugPanel();
+            rebuildInspector();
         });
         int idx = tabs->addTab(canvas, title);
         tabs->setCurrentIndex(idx);
