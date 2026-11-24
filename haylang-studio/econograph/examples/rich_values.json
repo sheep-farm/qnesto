@@ -1,0 +1,108 @@
+{
+    "edges": [
+        {
+            "feedback": false,
+            "from": 1,
+            "fromPort": 0,
+            "to": 2,
+            "toPort": 0
+        },
+        {
+            "feedback": false,
+            "from": 2,
+            "fromPort": 0,
+            "to": 3,
+            "toPort": 0
+        },
+        {
+            "feedback": false,
+            "from": 1,
+            "fromPort": 0,
+            "to": 4,
+            "toPort": 0
+        }
+    ],
+    "maxIterations": 64,
+    "nextId": 5,
+    "nodes": [
+        {
+            "id": 1,
+            "inDefaults": [
+            ],
+            "inLabels": [
+            ],
+            "nIn": 0,
+            "nOut": 1,
+            "outLabels": [
+                "data"
+            ],
+            "pluginType": "",
+            "script": "input df x y\n1 3\n2 6\n3 7\n4 11\nend\n\n@TRACE(df)\n\n@OUT[data,1] = df",
+            "title": "Data",
+            "type": 1,
+            "x": 60,
+            "y": 80
+        },
+        {
+            "id": 2,
+            "inDefaults": [
+                1
+            ],
+            "inLabels": [
+                "data"
+            ],
+            "nIn": 1,
+            "nOut": 1,
+            "outLabels": [
+                "model"
+            ],
+            "pluginType": "",
+            "script": "@IN[data,1]\n\nlet df = @IN[data,1]\n\nlet r = ols(y ~ x, df)\n\n@TRACE(r)\n\n@TRACE(model)\n\n@OUT[model,1] = r",
+            "title": "OLS",
+            "type": 1,
+            "x": 272,
+            "y": 261
+        },
+        {
+            "id": 3,
+            "inDefaults": [
+                0
+            ],
+            "inLabels": [
+                "model"
+            ],
+            "nIn": 1,
+            "nOut": 1,
+            "outLabels": [
+                "fit"
+            ],
+            "pluginType": "",
+            "script": "@IN[model,1]\n\nlet g = glance(@IN[model,1])\n\n@SHOW(g)\n\n@OUT[fit,1] = g\n\n",
+            "title": "Fit statistics",
+            "type": 1,
+            "x": 632,
+            "y": 261
+        },
+        {
+            "id": 4,
+            "inDefaults": [
+                0
+            ],
+            "inLabels": [
+                "data"
+            ],
+            "nIn": 1,
+            "nOut": 1,
+            "outLabels": [
+                "rows"
+            ],
+            "pluginType": "",
+            "script": "@IN[data,1]\n@OUT[rows,1] = nrow(@IN[data,1])",
+            "title": "Row count",
+            "type": 1,
+            "x": 420,
+            "y": 80
+        }
+    ],
+    "tolerance": 1e-06
+}
