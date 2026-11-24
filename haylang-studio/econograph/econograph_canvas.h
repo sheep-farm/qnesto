@@ -33,6 +33,10 @@ public:
     QString label() const { return label_; }
     void setHighlighted(bool h) { highlighted_ = h; update(); }
     bool isHighlighted() const { return highlighted_; }
+    void setType(const PortType& type);
+    PortType declaredType() const { return type_; }
+    void setDimmed(bool dimmed) { dimmed_ = dimmed; update(); }
+    bool isDimmed() const { return dimmed_; }
 protected:
     void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
     void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
@@ -43,8 +47,10 @@ private:
     int index_;
     NodeItem* nodeItem_;
     QString label_;
+    PortType type_;
     bool highlighted_ = false;
     bool hovered_ = false;
+    bool dimmed_ = false;
 };
 
 class NodeItem : public QGraphicsRectItem {
@@ -111,6 +117,8 @@ public:
     void addNode(NodeType type, float x, float y);
     void rebuildFromGraph();
     void startWiring(PortItem* port, bool reversed = false);
+    // Whether two ports can be wired: direction, structure and declared types.
+    bool canConnectPorts(PortItem* from, PortItem* to, QString* reason = nullptr) const;
     void stepOnce();      // one node (same as stepRun)
     void startRun();      // F5: run all remaining nodes, ignoring breakpoints
     void startDebug();    // Ctrl+F5: run until a breakpoint or the end
@@ -164,6 +172,9 @@ private:
     void beginSession();
     void markDescendantsDirty(int nodeId);
     void notifyDirtyState();
+    void refreshWiringCompatibility();
+    void clearWiringHighlights();
+    void failType(Node& node, const QString& title, const QString& message);
     void advance();
     void completeStep(int nodeId, const QString& title);
     void finishNodeRun(int nodeId, const QString& title);

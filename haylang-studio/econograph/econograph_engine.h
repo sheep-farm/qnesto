@@ -26,6 +26,27 @@ enum class PortKind {
     Number, Text, List, Matrix, Bool, Series, DataFrame, Model, Json
 };
 
+// Declared port contract. Any accepts every value; List may carry an element
+// type, e.g. List<Model>. Nested lists are not supported yet.
+enum class PortTypeKind {
+    Any, Number, Bool, Text, List, Matrix, DataFrame, Series, Model, Json
+};
+
+struct PortType {
+    PortTypeKind kind = PortTypeKind::Any;
+    PortTypeKind element = PortTypeKind::Any;  // meaningful only for List
+    bool elementMixed = false;                 // list with heterogeneous elements
+    bool operator==(const PortType& other) const {
+        return kind == other.kind && element == other.element &&
+               elementMixed == other.elementMixed;
+    }
+    bool operator!=(const PortType& other) const { return !(*this == other); }
+};
+
+QString portTypeName(const PortType& type);
+bool parsePortType(const QString& text, PortType* out, QString* error = nullptr);
+bool portTypesCompatible(const PortType& source, const PortType& target);
+
 struct PortValue {
     PortKind kind = PortKind::Number;
     double number = 0.0;
@@ -39,6 +60,9 @@ struct PortValue {
     QString sessionRef;      // variable holding the object in the Hay session
     bool delayed = false;    // value came from a feedback edge (snapshot only)
 };
+
+// JSON envelope used by the data plane and the inspector.
+QJsonObject portValueEnvelope(const PortValue& value);
 
 // Human-readable rendering of a port value (empty when it has no value).
 QString portValueText(const PortValue& value);
@@ -70,6 +94,10 @@ struct Node {
     std::vector<double> inDefaults;      // default values for input ports (0 = no default)
     std::vector<PortValue> outputs;   // sized to nOut
     std::vector<PortValue> inputs;    // sized to nIn
+    std::vector<PortType> inTypes;    // declared input contracts, sized to nIn
+    std::vector<PortType> outTypes;   // declared output contracts, sized to nOut
+    std::vector<bool> inListPorts;    // @INLIST: the bound value is always a list
+    std::string typeError;            // declaration error, empty when valid
     std::string script;
     std::string scriptError;
     std::vector<PortValue> initialOutputs;   // @INIT seeds, sized to nOut
@@ -145,6 +173,10 @@ struct Graph {
                                    const std::string& outputPrefix) const;
     // Collects ECONO_* macro events without touching the outputs.
     void parseScriptEvents(const QString& stdoutText, ScriptEvents* events) const;
+    // Checks collected inputs and produced outputs against the declared port
+    // contracts. The error is empty when everything matches.
+    bool validateInputTypes(Node& node, QString* error) const;
+    bool validateOutputTypes(const Node& node, QString* error) const;
     // Applies "OUT_n value" lines from a finished run to the node outputs and
     // collects any ECONO_* macro signals.
     void applyScriptOutput(Node& node, const QString& stdoutText,

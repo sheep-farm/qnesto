@@ -15,6 +15,8 @@
 
 namespace econograph {
 
+static PortType portTypeOfValue(const PortValue& value);
+
 namespace {
 
 std::string trimCopy(std::string text) {
@@ -532,8 +534,92 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
             node.inputs[i].kind = PortKind::Number;
             node.inputs[i].hasValue = true;
         }
+
+        // A List-declared port always sees a list. Numeric values become a
+        // numeric list; other values become a one-element list. Models need
+        // reference lists, so they are left for validation to reject.
+        const PortType declared = i < (int)node.inTypes.size()
+            ? node.inTypes[i] : PortType{};
+        const bool wantsList = declared.kind == PortTypeKind::List ||
+            (i < (int)node.inListPorts.size() && node.inListPorts[i]);
+        if (wantsList && node.inputs[i].hasValue &&
+            node.inputs[i].kind != PortKind::List) {
+            if (node.inputs[i].kind == PortKind::Number) {
+                auto numbers = std::make_shared<std::vector<double>>();
+                numbers->push_back(node.inputs[i].number);
+                node.inputs[i].kind = PortKind::List;
+                node.inputs[i].vec = std::move(numbers);
+                node.inputs[i].rich = QJsonObject{};
+                node.inputs[i].summary = QStringLiteral("list(1)");
+            } else if (node.inputs[i].kind != PortKind::Model) {
+                QJsonArray items;
+                items.append(portValueEnvelope(node.inputs[i]));
+                node.inputs[i].kind = PortKind::List;
+                node.inputs[i].vec.reset();
+                node.inputs[i].rich = QJsonObject{{"kind", "list"}, {"items", items}};
+                node.inputs[i].summary = QStringLiteral("list(1)");
+            }
+        }
     }
     node.outputs.resize(node.nOut);
+}
+
+bool Graph::validateInputTypes(Node& node, QString* error) const {
+    if (!node.typeError.empty()) {
+        if (error) *error = QString::fromStdString(node.typeError);
+        return false;
+    }
+    for (int i = 0; i < node.nIn; ++i) {
+        const PortType declared = i < (int)node.inTypes.size()
+            ? node.inTypes[i] : PortType{};
+        if (declared.kind == PortTypeKind::Any) continue;
+        const PortValue value = i < (int)node.inputs.size()
+            ? node.inputs[i] : PortValue{};
+        QString where = QStringLiteral("input %1").arg(i + 1);
+        if (i < (int)node.inLabels.size() && !node.inLabels[i].empty())
+            where += QStringLiteral(" (%1)").arg(QString::fromStdString(node.inLabels[i]));
+        if (!value.hasValue) {
+            if (error)
+                *error = QStringLiteral("%1 expects %2, but has no value")
+                             .arg(where, portTypeName(declared));
+            return false;
+        }
+        const PortType actual = portTypeOfValue(value);
+        if (!portTypesCompatible(actual, declared)) {
+            if (error)
+                *error = QStringLiteral("%1 expects %2, got %3")
+                             .arg(where, portTypeName(declared), portTypeName(actual));
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Graph::validateOutputTypes(const Node& node, QString* error) const {
+    for (int i = 0; i < node.nOut; ++i) {
+        const PortType declared = i < (int)node.outTypes.size()
+            ? node.outTypes[i] : PortType{};
+        if (declared.kind == PortTypeKind::Any) continue;
+        const PortValue value = i < (int)node.outputs.size()
+            ? node.outputs[i] : PortValue{};
+        QString where = QStringLiteral("output %1").arg(i + 1);
+        if (i < (int)node.outLabels.size() && !node.outLabels[i].empty())
+            where += QStringLiteral(" (%1)").arg(QString::fromStdString(node.outLabels[i]));
+        if (!value.hasValue) {
+            if (error)
+                *error = QStringLiteral("%1 is declared %2, but produced no value")
+                             .arg(where, portTypeName(declared));
+            return false;
+        }
+        const PortType actual = portTypeOfValue(value);
+        if (!portTypesCompatible(actual, declared)) {
+            if (error)
+                *error = QStringLiteral("%1 is declared %2, but produced %3")
+                             .arg(where, portTypeName(declared), portTypeName(actual));
+            return false;
+        }
+    }
+    return true;
 }
 
 void Graph::step() {
@@ -596,6 +682,12 @@ QJsonObject Graph::toJson() const {
         QJsonArray inDefaultsArr;
         for (double d : n.inDefaults) inDefaultsArr.append(d);
         no["inDefaults"] = inDefaultsArr;
+        QJsonArray inTypesArr;
+        for (const auto& type : n.inTypes) inTypesArr.append(portTypeName(type));
+        no["inTypes"] = inTypesArr;
+        QJsonArray outTypesArr;
+        for (const auto& type : n.outTypes) outTypesArr.append(portTypeName(type));
+        no["outTypes"] = outTypesArr;
         nodesArr.append(no);
     }
     obj["nodes"] = nodesArr;
@@ -690,101 +782,361 @@ bool Graph::loadFromFile(const QString& path) {
     return fromJson(doc.object());
 }
 
+static PortTypeKind kindFromPortKind(PortKind kind) {
+    switch (kind) {
+    case PortKind::Number: return PortTypeKind::Number;
+    case PortKind::Bool: return PortTypeKind::Bool;
+    case PortKind::Text: return PortTypeKind::Text;
+    case PortKind::List: return PortTypeKind::List;
+    case PortKind::Matrix: return PortTypeKind::Matrix;
+    case PortKind::DataFrame: return PortTypeKind::DataFrame;
+    case PortKind::Series: return PortTypeKind::Series;
+    case PortKind::Model: return PortTypeKind::Model;
+    case PortKind::Json: return PortTypeKind::Json;
+    }
+    return PortTypeKind::Any;
+}
+
+QString portTypeName(const PortType& type) {
+    auto name = [](PortTypeKind kind) -> QString {
+        switch (kind) {
+        case PortTypeKind::Any: return QStringLiteral("Any");
+        case PortTypeKind::Number: return QStringLiteral("Number");
+        case PortTypeKind::Bool: return QStringLiteral("Bool");
+        case PortTypeKind::Text: return QStringLiteral("Text");
+        case PortTypeKind::List: return QStringLiteral("List");
+        case PortTypeKind::Matrix: return QStringLiteral("Matrix");
+        case PortTypeKind::DataFrame: return QStringLiteral("DataFrame");
+        case PortTypeKind::Series: return QStringLiteral("Series");
+        case PortTypeKind::Model: return QStringLiteral("Model");
+        case PortTypeKind::Json: return QStringLiteral("Json");
+        }
+        return QStringLiteral("Any");
+    };
+    if (type.kind != PortTypeKind::List) return name(type.kind);
+    if (type.elementMixed) return QStringLiteral("List<mixed>");
+    if (type.element == PortTypeKind::Any) return QStringLiteral("List");
+    return QStringLiteral("List<%1>").arg(name(type.element));
+}
+
+static bool parseSimplePortKind(const QString& text, PortTypeKind* kind) {
+    const QString lower = text.trimmed().toLower();
+    if (lower.isEmpty() || lower == "any") *kind = PortTypeKind::Any;
+    else if (lower == "number" || lower == "int" || lower == "float") *kind = PortTypeKind::Number;
+    else if (lower == "bool" || lower == "boolean") *kind = PortTypeKind::Bool;
+    else if (lower == "text" || lower == "string") *kind = PortTypeKind::Text;
+    else if (lower == "list") *kind = PortTypeKind::List;
+    else if (lower == "matrix") *kind = PortTypeKind::Matrix;
+    else if (lower == "dataframe" || lower == "frame") *kind = PortTypeKind::DataFrame;
+    else if (lower == "series") *kind = PortTypeKind::Series;
+    else if (lower == "model") *kind = PortTypeKind::Model;
+    else if (lower == "json" || lower == "dict") *kind = PortTypeKind::Json;
+    else return false;
+    return true;
+}
+
+bool parsePortType(const QString& text, PortType* out, QString* error) {
+    if (!out) return false;
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) {
+        *out = PortType{};
+        return true;
+    }
+    const QString lower = trimmed.toLower();
+    if (lower.startsWith(QStringLiteral("list<")) && lower.endsWith('>')) {
+        const QString inner = trimmed.mid(5, trimmed.size() - 6).trimmed();
+        if (inner.toLower().startsWith(QStringLiteral("list<"))) {
+            if (error) *error = QStringLiteral("nested lists are not supported");
+            return false;
+        }
+        PortTypeKind element = PortTypeKind::Any;
+        if (!parseSimplePortKind(inner, &element)) {
+            if (error) *error = QStringLiteral("unknown list element type '%1'").arg(inner);
+            return false;
+        }
+        out->kind = PortTypeKind::List;
+        out->element = element;
+        out->elementMixed = false;
+        return true;
+    }
+    PortTypeKind kind = PortTypeKind::Any;
+    if (!parseSimplePortKind(trimmed, &kind)) {
+        if (error) *error = QStringLiteral("unknown port type '%1'").arg(trimmed);
+        return false;
+    }
+    out->kind = kind;
+    out->element = PortTypeKind::Any;
+    out->elementMixed = false;
+    return true;
+}
+
+bool portTypesCompatible(const PortType& source, const PortType& target) {
+    if (source.kind == PortTypeKind::Any || target.kind == PortTypeKind::Any)
+        return true;
+    if (source.kind != target.kind) return false;
+    if (source.kind != PortTypeKind::List) return true;
+    if (target.element == PortTypeKind::Any) return true;
+    if (source.elementMixed) return false;
+    if (source.element == PortTypeKind::Any) return true;
+    return source.element == target.element;
+}
+
+QJsonObject portValueEnvelope(const PortValue& value) {
+    if (!value.hasValue) return QJsonObject{{"kind", "nil"}};
+    switch (value.kind) {
+    case PortKind::Number:
+        return QJsonObject{{"kind", "number"}, {"value", value.number}};
+    case PortKind::Bool:
+        return QJsonObject{{"kind", "bool"}, {"value", value.boolean}};
+    case PortKind::Text:
+        return QJsonObject{{"kind", "text"}, {"value", value.text}};
+    case PortKind::List: {
+        QJsonArray items;
+        if (value.vec)
+            for (double number : *value.vec)
+                items.append(QJsonObject{{"kind", "number"}, {"value", number}});
+        return QJsonObject{{"kind", "list"}, {"items", items}};
+    }
+    case PortKind::Series:
+    case PortKind::DataFrame:
+    case PortKind::Model:
+    case PortKind::Json:
+        return value.rich.isEmpty()
+            ? QJsonObject{{"kind", "text"}, {"value", value.summary}}
+            : value.rich;
+    case PortKind::Matrix: {
+        QJsonArray items;
+        if (value.vec)
+            for (double number : *value.vec)
+                items.append(QJsonObject{{"kind", "number"}, {"value", number}});
+        return QJsonObject{{"kind", "list"}, {"items", items}};
+    }
+    }
+    return QJsonObject{{"kind", "nil"}};
+}
+
+static PortType portTypeOfValue(const PortValue& value) {
+    PortType type;
+    type.kind = kindFromPortKind(value.kind);
+    if (type.kind != PortTypeKind::List) return type;
+    if (value.vec) {
+        type.element = PortTypeKind::Number;
+        return type;
+    }
+    const QJsonArray items = value.rich.value(QStringLiteral("items")).toArray();
+    std::set<int> kinds;
+    for (const auto& entry : items) {
+        const QString kind = entry.toObject().value(QStringLiteral("kind")).toString();
+        PortTypeKind element = PortTypeKind::Any;
+        if (kind == "number" || kind == "int") element = PortTypeKind::Number;
+        else if (kind == "bool") element = PortTypeKind::Bool;
+        else if (kind == "text") element = PortTypeKind::Text;
+        else if (kind == "list") element = PortTypeKind::List;
+        else if (kind == "matrix") element = PortTypeKind::Matrix;
+        else if (kind == "dataframe") element = PortTypeKind::DataFrame;
+        else if (kind == "series") element = PortTypeKind::Series;
+        else if (kind == "model") element = PortTypeKind::Model;
+        else if (kind == "dict" || kind == "plot" || kind == "geometry" || kind == "opaque")
+            element = PortTypeKind::Json;
+        kinds.insert((int)element);
+    }
+    if (kinds.size() == 1) type.element = (PortTypeKind)*kinds.begin();
+    else if (kinds.size() > 1) { type.element = PortTypeKind::Any; type.elementMixed = true; }
+    return type;
+}
+
 void Graph::setupHayScriptNode(Node& node) {
-    // Parse @IN[n] and @OU[n] from script to determine port counts
     int maxIn = 0, maxOut = 0;
-    // Find all @IN/@INLIST[...] (supports [n], [label,n], [label,n,default])
-    size_t pos = 0;
-    for (const char* tag : {"@INLIST[", "@IN["}) {
-    pos = 0;
-    while ((pos = node.script.find(tag, pos)) != std::string::npos) {
-        pos += strlen(tag);
-        size_t end = node.script.find(']', pos);
-        if (end == std::string::npos) break;
-        std::string content = node.script.substr(pos, end - pos);
-        size_t comma = content.find(',');
-        int idx = 0;
-        std::string label;
-        double defaultVal = 0.0;
-        bool hasDefault = false;
-        if (comma != std::string::npos) {
-            std::string first = content.substr(0, comma);
-            while (!first.empty() && first.front() == ' ') first.erase(first.begin());
-            while (!first.empty() && first.back() == ' ') first.pop_back();
-            bool firstIsNum = !first.empty();
-            for (char c : first) if (!std::isdigit(c) && c != '.' && c != '-') { firstIsNum = false; break; }
-            if (firstIsNum) {
-                try { idx = std::stoi(first); } catch (...) { idx = 0; }
-                size_t comma2 = content.find(',', comma + 1);
-                if (comma2 != std::string::npos) {
-                    try { defaultVal = std::stod(content.substr(comma2 + 1)); hasDefault = true; } catch (...) {}
-                }
+    node.typeError.clear();
+
+    auto trimmed = [](std::string value) {
+        while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
+            value.erase(value.begin());
+        while (!value.empty() && (value.back() == ' ' || value.back() == '\t' ||
+                                  value.back() == '\r'))
+            value.pop_back();
+        return value;
+    };
+    auto splitArgs = [&trimmed](const std::string& text) {
+        std::vector<std::string> parts;
+        std::string current;
+        int depth = 0;
+        for (char c : text) {
+            if (c == '<') ++depth;
+            else if (c == '>') depth = std::max(0, depth - 1);
+            if (c == ',' && depth == 0) {
+                parts.push_back(trimmed(current));
+                current.clear();
             } else {
-                label = first;
-                std::string rest = content.substr(comma + 1);
-                size_t comma2 = rest.find(',');
-                if (comma2 != std::string::npos) {
-                    try { idx = std::stoi(rest.substr(0, comma2)); } catch (...) { idx = 0; }
-                    try { defaultVal = std::stod(rest.substr(comma2 + 1)); hasDefault = true; } catch (...) {}
-                } else {
-                    try { idx = std::stoi(rest); } catch (...) { idx = 0; }
-                }
+                current.push_back(c);
             }
-        } else {
-            try { idx = std::stoi(content); } catch (...) { idx = 0; }
         }
-        if (idx > kMaxPorts) idx = kMaxPorts;
-        if (idx > maxIn) maxIn = idx;
-        if (idx >= 1) {
-            if ((int)node.inLabels.size() < idx) node.inLabels.resize(idx);
-            if ((int)node.inDefaults.size() < idx) node.inDefaults.resize(idx, 0.0);
-            if (!label.empty()) node.inLabels[idx - 1] = label;
-            if (hasDefault) node.inDefaults[idx - 1] = defaultVal;
-        }
-        pos = end + 1;
-    }
-    }
-    // Find all @OU[...] and @OUT[...] (supports @OU[n], @OUT[n], @OU[label,n], @OUT[label,n])
-    // First @OUT
-    for (const char* tag : {"@OUT[", "@OU["}) {
-        pos = 0;
+        parts.push_back(trimmed(current));
+        return parts;
+    };
+    auto isNumber = [](const std::string& text) {
+        if (text.empty()) return false;
+        bool ok = false;
+        QString::fromStdString(text).toDouble(&ok);
+        return ok;
+    };
+    auto toIndex = [](const std::string& text) {
+        try { return std::stoi(text); } catch (...) { return 0; }
+    };
+    auto toNumber = [](const std::string& text) {
+        try { return std::stod(text); } catch (...) { return 0.0; }
+    };
+    auto setError = [&node](const QString& message) {
+        if (node.typeError.empty()) node.typeError = message.toStdString();
+    };
+
+    std::vector<PortType> inTypes;
+    std::vector<PortType> outTypes;
+    std::vector<bool> inList;
+
+    // @IN and @INLIST: [label,]cardinal[,default][,type]
+    for (const char* tag : {"@INLIST[", "@IN["}) {
+        const bool alwaysList = std::string(tag) == "@INLIST[";
+        size_t pos = 0;
         while ((pos = node.script.find(tag, pos)) != std::string::npos) {
             pos += strlen(tag);
-            size_t end = node.script.find(']', pos);
+            const size_t end = node.script.find(']', pos);
             if (end == std::string::npos) break;
-            std::string content = node.script.substr(pos, end - pos);
-            size_t comma = content.find(',');
-            int idx = 0;
+            const std::string content = node.script.substr(pos, end - pos);
+            const std::vector<std::string> parts = splitArgs(content);
             std::string label;
-            if (comma != std::string::npos) {
-                label = content.substr(0, comma);
-                while (!label.empty() && label.front() == ' ') label.erase(label.begin());
-                while (!label.empty() && label.back() == ' ') label.pop_back();
-                std::string rest = content.substr(comma + 1);
-                size_t comma2 = rest.find(',');
-                if (comma2 != std::string::npos) {
-                    try { idx = std::stoi(rest.substr(0, comma2)); } catch (...) { idx = 0; }
-                } else {
-                    try { idx = std::stoi(rest); } catch (...) { idx = 0; }
+            int idx = 0;
+            size_t part = 0;
+            double defaultValue = 0.0;
+            bool hasDefault = false;
+            bool hasType = false;
+            PortType type;
+
+            if (parts.size() >= 2 && !isNumber(parts[0])) {
+                label = parts[0];
+                idx = toIndex(parts[1]);
+                part = 2;
+            } else if (!parts.empty()) {
+                idx = toIndex(parts[0]);
+                part = 1;
+            }
+
+            if (alwaysList) {
+                hasType = true;
+                type.kind = PortTypeKind::List;
+                // Inline uses do not erase a previously declared element type.
+                if (idx >= 1 && (int)inTypes.size() >= idx &&
+                    inTypes[idx - 1].kind == PortTypeKind::List)
+                    type.element = inTypes[idx - 1].element;
+                if (part < parts.size()) {
+                    PortType element;
+                    QString error;
+                    if (!parsePortType(QString::fromStdString(parts[part]), &element, &error))
+                        setError(QStringLiteral("%1 (port %2)").arg(error).arg(idx));
+                    else if (element.kind == PortTypeKind::List)
+                        setError(QStringLiteral("@INLIST does not support nested lists (port %1)")
+                                     .arg(idx));
+                    else
+                        type.element = element.kind;
+                    ++part;
                 }
             } else {
-                try { idx = std::stoi(content); } catch (...) { idx = 0; }
+                if (part < parts.size() && isNumber(parts[part])) {
+                    defaultValue = toNumber(parts[part]);
+                    hasDefault = true;
+                    ++part;
+                }
+                if (part < parts.size()) {
+                    PortType parsed;
+                    QString error;
+                    if (!parsePortType(QString::fromStdString(parts[part]), &parsed, &error))
+                        setError(QStringLiteral("%1 (port %2)").arg(error).arg(idx));
+                    else {
+                        type = parsed;
+                        hasType = true;
+                    }
+                    ++part;
+                }
             }
+            if (part < parts.size())
+                setError(QStringLiteral("too many arguments in %1 (port %2)")
+                             .arg(QString::fromLatin1(tag), QString::number(idx)));
+
             if (idx > kMaxPorts) idx = kMaxPorts;
-            if (idx > maxOut) maxOut = idx;
+            if (idx > maxIn) maxIn = idx;
             if (idx >= 1) {
-                if ((int)node.outLabels.size() < idx) node.outLabels.resize(idx);
-                if (!label.empty()) node.outLabels[idx - 1] = label;
+                if ((int)node.inLabels.size() < idx) node.inLabels.resize(idx);
+                if ((int)node.inDefaults.size() < idx) node.inDefaults.resize(idx, 0.0);
+                if ((int)inTypes.size() < idx) inTypes.resize(idx);
+                if ((int)inList.size() < idx) inList.resize(idx, false);
+                if (!label.empty()) node.inLabels[idx - 1] = label;
+                if (hasDefault) node.inDefaults[idx - 1] = defaultValue;
+                if (hasType) inTypes[idx - 1] = type;
+                if (alwaysList) inList[idx - 1] = true;
             }
             pos = end + 1;
         }
     }
+
+    // @OUT and @OU: [label,]cardinal[,type]
+    for (const char* tag : {"@OUT[", "@OU["}) {
+        size_t pos = 0;
+        while ((pos = node.script.find(tag, pos)) != std::string::npos) {
+            pos += strlen(tag);
+            const size_t end = node.script.find(']', pos);
+            if (end == std::string::npos) break;
+            const std::string content = node.script.substr(pos, end - pos);
+            const std::vector<std::string> parts = splitArgs(content);
+            std::string label;
+            int idx = 0;
+            size_t part = 0;
+            bool hasType = false;
+            PortType type;
+
+            if (parts.size() >= 2 && !isNumber(parts[0])) {
+                label = parts[0];
+                idx = toIndex(parts[1]);
+                part = 2;
+            } else if (!parts.empty()) {
+                idx = toIndex(parts[0]);
+                part = 1;
+            }
+            if (part < parts.size()) {
+                QString error;
+                if (!parsePortType(QString::fromStdString(parts[part]), &type, &error))
+                    setError(QStringLiteral("%1 (output %2)").arg(error).arg(idx));
+                else
+                    hasType = true;
+                ++part;
+            }
+            if (part < parts.size())
+                setError(QStringLiteral("too many arguments in %1 (output %2)")
+                             .arg(QString::fromLatin1(tag), QString::number(idx)));
+
+            if (idx > kMaxPorts) idx = kMaxPorts;
+            if (idx > maxOut) maxOut = idx;
+            if (idx >= 1) {
+                if ((int)node.outLabels.size() < idx) node.outLabels.resize(idx);
+                if ((int)outTypes.size() < idx) outTypes.resize(idx);
+                if (!label.empty()) node.outLabels[idx - 1] = label;
+                if (hasType) outTypes[idx - 1] = type;
+            }
+            pos = end + 1;
+        }
+    }
+
     // Ports are declared, not inferred: no directive means no port.
     node.nIn = std::max(0, std::min(maxIn, kMaxPorts));
     node.nOut = std::max(0, std::min(maxOut, kMaxPorts));
     node.inLabels.resize(node.nIn);
     node.outLabels.resize(node.nOut);
     node.inDefaults.resize(node.nIn, 0.0);
+    node.inTypes = inTypes;
+    node.inTypes.resize(node.nIn);
+    node.outTypes = outTypes;
+    node.outTypes.resize(node.nOut);
+    node.inListPorts = inList;
+    node.inListPorts.resize(node.nIn, false);
     node.inputs.resize(node.nIn);
     node.outputs.resize(node.nOut);
 

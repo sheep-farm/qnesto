@@ -54,6 +54,35 @@ The inspector currently reads the envelope stored on the port. When the
 summary/inspect protocol lands, the same tree will fetch pages from the
 session on demand.
 
+## Typed ports
+
+Ports may declare a contract; undeclared ports are `Any` and behave exactly
+as before.
+
+```stata
+@IN[data,1,DataFrame]            // type, no default
+@IN[x,1,0,Number]                // numeric default then type
+@OUT[model,1,Model]
+@INLIST[models,1,Model]          // always a list of Model
+```
+
+Types: `Any`, `Number`, `Bool`, `Text`, `List`, `Matrix`, `DataFrame`,
+`Series`, `Model`, `Json`. `List<T>` declares the element type; nested lists
+are rejected. `List` without an argument means `List<Any>`.
+
+- **Connection time**: incompatible ports are dimmed while wiring and refuse
+  the connection; only `Any` and exact (or compatible list) matches are
+  accepted. Colors follow the declared type.
+- **Run time**: a value that does not match a declared input stops the run
+  before the node executes; a mismatching output marks the node with an error
+  and keeps its values for inspection.
+- A `List<T>` input wraps a single value into a one-element list (numeric
+  values natively, `@INLIST` for others). Lists of rich objects in a fan-in
+  need reference lists, which are not implemented yet; such connections are
+  refused with an explicit message.
+- Inline uses such as `@IN[x,1]` inside an expression do not erase a type
+  declared elsewhere in the same script.
+
 ## Incremental runs
 
 `F6` (**Run Changed**, incremental) executes only the dirty nodes and their

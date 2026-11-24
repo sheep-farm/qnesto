@@ -423,6 +423,186 @@ void runCanvasDiamondTest() {
           "canvas keeps one session variable per source node");
 }
 
+void runTypedPortsTest() {
+    using namespace econograph;
+
+    // Declaration parsing.
+    {
+        Graph graph;
+        const int id = graph.addNode(0, 0, NodeType::Script);
+        Node* node = graph.find(id);
+        node->script = "@IN[data,1,DataFrame]\n@IN[x,2,0,Number]\n"
+                       "@OUT[model,1,Model]";
+        graph.setupHayScriptNode(*node);
+        check(node->nIn == 2 && node->nOut == 1 &&
+                  node->inTypes[0].kind == PortTypeKind::DataFrame &&
+                  node->inTypes[1].kind == PortTypeKind::Number &&
+                  node->inDefaults[1] == 0.0 &&
+                  node->outTypes[0].kind == PortTypeKind::Model,
+              "typed directives parse kinds, defaults and outputs");
+    }
+    {
+        Graph graph;
+        const int id = graph.addNode(0, 0, NodeType::Script);
+        Node* node = graph.find(id);
+        node->script = "@INLIST[ms,1,Model]\n@OUT[ok,1,Bool]";
+        graph.setupHayScriptNode(*node);
+        check(node->inListPorts[0] && node->inTypes[0].kind == PortTypeKind::List &&
+                  node->inTypes[0].element == PortTypeKind::Model &&
+                  node->outTypes[0].kind == PortTypeKind::Bool,
+              "@INLIST declares List<element>");
+    }
+    {
+        Graph graph;
+        const int id = graph.addNode(0, 0, NodeType::Script);
+        Node* node = graph.find(id);
+        node->script = "@IN[x,1,Foo]";
+        graph.setupHayScriptNode(*node);
+        check(!node->typeError.empty() &&
+                  QString::fromStdString(node->typeError).contains("unknown port type"),
+              "unknown port types are declaration errors");
+        node->script = "@IN[x,1,List<List<Number>>]";
+        node->typeError.clear();
+        graph.setupHayScriptNode(*node);
+        check(!node->typeError.empty() &&
+                  QString::fromStdString(node->typeError).contains("nested"),
+              "nested lists are rejected");
+    }
+
+    // Compatibility matrix.
+    PortType any;
+    PortType number; number.kind = PortTypeKind::Number;
+    PortType model; model.kind = PortTypeKind::Model;
+    PortType listModel; listModel.kind = PortTypeKind::List;
+    listModel.element = PortTypeKind::Model;
+    PortType listNumber; listNumber.kind = PortTypeKind::List;
+    listNumber.element = PortTypeKind::Number;
+    PortType listAny; listAny.kind = PortTypeKind::List;
+    PortType mixed; mixed.kind = PortTypeKind::List; mixed.elementMixed = true;
+    check(portTypesCompatible(any, model) && portTypesCompatible(model, any) &&
+              !portTypesCompatible(model, number) &&
+              portTypesCompatible(listModel, listModel) &&
+              !portTypesCompatible(listModel, listNumber) &&
+              portTypesCompatible(listModel, listAny) &&
+              !portTypesCompatible(mixed, listModel),
+          "port type compatibility respects Any, lists and mixed elements");
+
+    // Runtime validation of inputs and outputs.
+    {
+        Graph graph;
+        const int id = graph.addNode(0, 0, NodeType::Script);
+        Node* node = graph.find(id);
+        node->script = "@IN[x,1,Number]\n@OUT[y,1,DataFrame] = 0";
+        graph.setupHayScriptNode(*node);
+        node->inputs.resize(1);
+        node->inputs[0].kind = PortKind::Model;
+        node->inputs[0].hasValue = true;
+        QString error;
+        check(!graph.validateInputTypes(*node, &error) &&
+                  error.contains("expects Number"),
+              "input type mismatch is reported");
+        node->outputs.resize(1);
+        node->outputs[0].kind = PortKind::Number;
+        node->outputs[0].hasValue = true;
+        check(!graph.validateOutputTypes(*node, &error) &&
+                  error.contains("declared DataFrame"),
+              "output type mismatch is reported");
+    }
+
+    // A numeric value into @INLIST becomes a numeric list.
+    {
+        Graph graph;
+        const int a = graph.addNode(0, 0, NodeType::Script);
+        int b = graph.addNode(0, 160, NodeType::Script);
+        Node* source = graph.find(a);
+        source->script = "@OUT[y,1,Number] = 5";
+        graph.setupHayScriptNode(*source);
+        source->outputs.resize(1);
+        source->outputs[0].kind = PortKind::Number;
+        source->outputs[0].number = 5.0;
+        source->outputs[0].hasValue = true;
+        Node* sink = graph.find(b);
+        sink->script = "@INLIST[ms,1,Number]\n@OUT[y,1,Number] = 1";
+        graph.setupHayScriptNode(*sink);
+        graph.connect(a, 0, b, 0);
+        graph.collectInputs(*sink);
+        QString error;
+        check(sink->inputs[0].kind == PortKind::List && sink->inputs[0].vec &&
+                  sink->inputs[0].vec->size() == 1 &&
+                  (*sink->inputs[0].vec)[0] == 5.0 &&
+                  graph.validateInputTypes(*sink, &error),
+              "@INLIST wraps a numeric value into a list");
+    }
+
+    // A model into @INLIST is rejected until reference lists exist.
+    {
+        Graph graph;
+        const int a = graph.addNode(0, 0, NodeType::Script);
+        int b = graph.addNode(0, 160, NodeType::Script);
+        Node* source = graph.find(a);
+        source->script = "@OUT[m,1,Model] = 1";
+        graph.setupHayScriptNode(*source);
+        source->outputs.resize(1);
+        source->outputs[0].kind = PortKind::Model;
+        source->outputs[0].rich = QJsonObject{{"kind", "model"}, {"modelType", "OlsResult"}};
+        source->outputs[0].hasValue = true;
+        Node* sink = graph.find(b);
+        sink->script = "@INLIST[ms,1,Model]\n@OUT[y,1,Number] = 1";
+        graph.setupHayScriptNode(*sink);
+        graph.connect(a, 0, b, 0);
+        graph.collectInputs(*sink);
+        QString error;
+        check(!graph.validateInputTypes(*sink, &error) &&
+                  error.contains("List<Model>"),
+              "a model list requires reference lists");
+    }
+
+    // Connection refusal and wiring dimming.
+    {
+        auto* graph = new Graph;
+        const int modelNode = graph->addNode(0, 0, NodeType::Script);
+        const int numberNode = graph->addNode(0, 160, NodeType::Script);
+        const int modelSink = graph->addNode(240, 160, NodeType::Script);
+        Node* source = graph->find(modelNode);
+        source->script = "@OUT[m,1,Model] = 1";
+        graph->setupHayScriptNode(*source);
+        Node* numberTarget = graph->find(numberNode);
+        numberTarget->script = "@IN[x,1,Number]";
+        graph->setupHayScriptNode(*numberTarget);
+        Node* modelTarget = graph->find(modelSink);
+        modelTarget->script = "@IN[m,1,Model]";
+        graph->setupHayScriptNode(*modelTarget);
+
+        GraphCanvas canvas(graph);
+        canvas.rebuildFromGraph();
+        NodeItem* sourceItem = nullptr;
+        NodeItem* numberItem = nullptr;
+        NodeItem* modelItem = nullptr;
+        for (QGraphicsItem* item : canvas.scene()->items()) {
+            if (auto* ni = dynamic_cast<NodeItem*>(item)) {
+                if (ni->nodeId() == modelNode) sourceItem = ni;
+                if (ni->nodeId() == numberNode) numberItem = ni;
+                if (ni->nodeId() == modelSink) modelItem = ni;
+            }
+        }
+        check(sourceItem && numberItem && modelItem, "typed ports are created");
+        if (sourceItem && numberItem && modelItem) {
+            PortItem* out = sourceItem->outputPort(0);
+            PortItem* numberIn = numberItem->inputPort(0);
+            PortItem* modelIn = modelItem->inputPort(0);
+            QString reason;
+            check(!canvas.canConnectPorts(out, numberIn, &reason) &&
+                      reason.contains("cannot feed"),
+                  "incompatible connections are refused");
+            check(canvas.canConnectPorts(out, modelIn),
+                  "compatible connections are allowed");
+            canvas.startWiring(out);
+            check(numberIn->isDimmed() && !modelIn->isDimmed(),
+                  "incompatible ports are dimmed while wiring");
+        }
+    }
+}
+
 void runInspectorTest() {
     using namespace econograph;
 
@@ -494,6 +674,78 @@ void runInspectorTest() {
                   coefficients->child(1)->text(1) == QStringLiteral("2") &&
                   coefficients->child(1)->text(2).contains(QStringLiteral("p=")),
               "inspector expands model terms with statistics");
+    }
+}
+
+void runTypeErrorStopsRunTest() {
+    using namespace econograph;
+
+    // Input mismatch: a model arrives where a number is declared. The
+    // consumer must not run and the session must stop.
+    {
+        auto* graph = new Graph;
+        const int a = graph->addNode(0, 0, NodeType::Script);
+        const int b = graph->addNode(0, 160, NodeType::Script);
+        Node* source = graph->find(a);
+        source->title = "Model";
+        source->script =
+            "input df x y\n"
+            "1 3\n2 6\n3 7\n4 11\nend\n"
+            "@OUT[m,1,Model] = ols(y ~ x, df)";
+        graph->setupHayScriptNode(*source);
+        Node* sink = graph->find(b);
+        sink->title = "Number";
+        sink->script = "@IN[x,1,Number]\n@OUT[y,1,Number] = @IN[x,1] + 1";
+        graph->setupHayScriptNode(*sink);
+        graph->connect(a, 0, b, 0);   // programmatic: bypasses the UI guard
+
+        GraphCanvas canvas(graph);
+        std::vector<int> steps;
+        QObject::connect(&canvas, &GraphCanvas::stepExecuted,
+                         [&steps](int nodeId, int, int, const QString&) {
+                             steps.push_back(nodeId);
+                         });
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QObject::connect(&canvas, &GraphCanvas::debugStopped, &loop, &QEventLoop::quit);
+        QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+        guard.start(20000);
+        canvas.startRun();
+        loop.exec();
+
+        check(steps.size() == 1 && steps[0] == a &&
+                  sink->scriptError.find("expects Number") != std::string::npos &&
+                  sink->dirty,
+              "an input type error stops the run before the node executes");
+    }
+
+    // Output mismatch: the script runs, but the declared kind is wrong.
+    {
+        auto* graph = new Graph;
+        const int a = graph->addNode(0, 0, NodeType::Script);
+        Node* node = graph->find(a);
+        node->title = "WrongOutput";
+        node->script = "@OUT[y,1,DataFrame] = 1";
+        graph->setupHayScriptNode(*node);
+
+        GraphCanvas canvas(graph);
+        QStringList logs;
+        QObject::connect(&canvas, &GraphCanvas::logMessage,
+                         [&logs](const QString& text) { logs << text; });
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QObject::connect(&canvas, &GraphCanvas::debugStopped, &loop, &QEventLoop::quit);
+        QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+        guard.start(20000);
+        canvas.startRun();
+        loop.exec();
+
+        check(node->scriptError.find("declared DataFrame") != std::string::npos,
+              "an output type mismatch is a node error");
     }
 }
 
@@ -771,8 +1023,10 @@ public:
         runCanvasFanInTest();
         runCanvasDiamondTest();
         runCanvasRichValueTest();
+        runTypedPortsTest();
         runInspectorTest();
         runCanvasIncrementalTest();
+        runTypeErrorStopsRunTest();
         runCanvasShowTest();
         runLoadedProjectTest();
         std::fprintf(stderr, "PROBE_FAILURES=%d\n", failures);

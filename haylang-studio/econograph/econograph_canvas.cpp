@@ -32,38 +32,20 @@ namespace econograph {
 
 namespace {
 
-QJsonObject portEnvelope(const PortValue& value) {
-    if (!value.hasValue) return QJsonObject{{"kind", "nil"}};
-    switch (value.kind) {
-    case PortKind::Number:
-        return QJsonObject{{"kind", "number"}, {"value", value.number}};
-    case PortKind::Bool:
-        return QJsonObject{{"kind", "bool"}, {"value", value.boolean}};
-    case PortKind::Text:
-        return QJsonObject{{"kind", "text"}, {"value", value.text}};
-    case PortKind::List: {
-        QJsonArray items;
-        if (value.vec)
-            for (double number : *value.vec)
-                items.append(QJsonObject{{"kind", "number"}, {"value", number}});
-        return QJsonObject{{"kind", "list"}, {"items", items}};
+QColor portTypeColor(const PortType& type) {
+    switch (type.kind) {
+    case PortTypeKind::Number: return QColor("#60a5fa");
+    case PortTypeKind::Bool: return QColor("#c084fc");
+    case PortTypeKind::Text: return QColor("#94a3b8");
+    case PortTypeKind::List: return QColor("#2dd4bf");
+    case PortTypeKind::Matrix: return QColor("#14b8a6");
+    case PortTypeKind::DataFrame: return QColor("#4ade80");
+    case PortTypeKind::Series: return QColor("#22d3ee");
+    case PortTypeKind::Model: return QColor("#fbbf24");
+    case PortTypeKind::Json: return QColor("#f472b6");
+    case PortTypeKind::Any: return QColor("#8b949e");
     }
-    case PortKind::Series:
-    case PortKind::DataFrame:
-    case PortKind::Model:
-    case PortKind::Json:
-        return value.rich.isEmpty()
-            ? QJsonObject{{"kind", "text"}, {"value", value.summary}}
-            : value.rich;
-    case PortKind::Matrix: {
-        QJsonArray items;
-        if (value.vec)
-            for (double number : *value.vec)
-                items.append(QJsonObject{{"kind", "number"}, {"value", number}});
-        return QJsonObject{{"kind", "list"}, {"items", items}};
-    }
-    }
-    return QJsonObject{{"kind", "nil"}};
+    return QColor("#8b949e");
 }
 
 PortValue portFromEnvelope(const QJsonObject& envelope) {
@@ -134,9 +116,9 @@ PortValue portFromEnvelope(const QJsonObject& envelope) {
 }
 
 QJsonObject listEnvelope(const PortValue& value) {
-    if (value.kind == PortKind::List) return portEnvelope(value);
+    if (value.kind == PortKind::List) return portValueEnvelope(value);
     QJsonArray items;
-    items.append(portEnvelope(value));
+    items.append(portValueEnvelope(value));
     return QJsonObject{{"kind", "list"}, {"items", items}};
 }
 
@@ -153,10 +135,21 @@ PortItem::PortItem(bool isOutput, int index, NodeItem* parent, const QString& la
     setAcceptedMouseButtons(Qt::NoButton);
 }
 
+void PortItem::setType(const PortType& type) {
+    type_ = type;
+    setBrush(QBrush(portTypeColor(type_)));
+    QString tooltip = label_.isEmpty() ? QStringLiteral("port %1").arg(index_ + 1) : label_;
+    tooltip += QStringLiteral(" \u2014 ") + portTypeName(type_);
+    setToolTip(tooltip);
+    update();
+}
+
 void PortItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) {
     Q_UNUSED(option); Q_UNUSED(widget);
-    // Highlight when hovered or highlighted
-    if (highlighted_ || hovered_) {
+    if (dimmed_) {
+        painter->setBrush(QBrush(QColor("#475569")));
+        painter->setPen(QPen(QColor("#334155"), 1));
+    } else if (highlighted_ || hovered_) {
         painter->setBrush(QBrush(isOutput_ ? QColor("#86efac") : QColor("#93c5fd")));
         painter->setPen(QPen(QColor("#ffffff"), 2));
     } else {
@@ -166,7 +159,7 @@ void PortItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
     painter->drawEllipse(rect());
     // Draw label or cardinal inside the node
     QString display = label_.isEmpty() ? QString::number(index_ + 1) : label_;
-    painter->setPen(QPen(QColor("#e2e8f0")));
+    painter->setPen(QPen(dimmed_ ? QColor("#64748b") : QColor("#e2e8f0")));
     QFont font = painter->font();
     font.setPointSize(8);
     painter->setFont(font);
@@ -253,6 +246,7 @@ void NodeItem::updatePorts() {
         QString label;
         if (i < (int)n->inLabels.size()) label = QString::fromStdString(n->inLabels[i]);
         auto* port = new PortItem(false, i, this, label);
+        port->setType(i < (int)n->inTypes.size() ? n->inTypes[i] : PortType{});
         float y = portTop + (portHeight / (n->nIn + 1)) * (i + 1);
         port->setPos(0, y);
         inputPorts_.push_back(port);
@@ -261,6 +255,7 @@ void NodeItem::updatePorts() {
         QString label;
         if (i < (int)n->outLabels.size()) label = QString::fromStdString(n->outLabels[i]);
         auto* port = new PortItem(true, i, this, label);
+        port->setType(i < (int)n->outTypes.size() ? n->outTypes[i] : PortType{});
         float y = portTop + (portHeight / (n->nOut + 1)) * (i + 1);
         port->setPos(n->width, y);
         outputPorts_.push_back(port);
@@ -685,6 +680,20 @@ void GraphCanvas::notifyDirtyState() {
     emit dirtyStateChanged(hasDirtyNodes());
 }
 
+void GraphCanvas::failType(Node& node, const QString& title, const QString& message) {
+    node.scriptError = message.toStdString();
+    emit logMessage(QStringLiteral("[%1] type error: %2").arg(title, message));
+    for (QGraphicsItem* item : scene_->items()) {
+        if (auto* ni = dynamic_cast<NodeItem*>(item)) {
+            if (ni->nodeId() == node.id) {
+                ni->setToolTip(message);
+                ni->update();
+            }
+        }
+    }
+    stopRun();
+}
+
 void GraphCanvas::markAllDirty() {
     if (!graph_) return;
     for (auto& node : graph_->nodes) node.dirty = true;
@@ -875,12 +884,22 @@ void GraphCanvas::advance() {
         }
         refreshExecutionHighlight();
         graph_->collectInputs(*node, feedbackGraph_ ? &previousOutputs_ : nullptr);
+        QString typeError;
+        if (!graph_->validateInputTypes(*node, &typeError)) {
+            failType(*node, title, typeError);
+            return;
+        }
         if (node->type == NodeType::Script && !node->script.empty()) {
             traceNode(*node, false);
             launchScript(*node);   // runs asynchronously; finishNodeRun continues
             return;
         }
         if (node->execute) node->execute(*node);
+        QString outputError;
+        if (!graph_->validateOutputTypes(*node, &outputError)) {
+            failType(*node, title, outputError);
+            return;
+        }
         completeStep(nodeId, title);
         if (!runAll_) {
             if (orderIndex_ >= order_.size()) {
@@ -1163,7 +1182,7 @@ void GraphCanvas::launchScriptWithServer(Node& node, const QString& title) {
                 finishNodeRun(nodeId, title);
                 return;
             } else {
-                inputs[name] = QJsonObject{{"value", portEnvelope(bound)}};
+                inputs[name] = QJsonObject{{"value", portValueEnvelope(bound)}};
             }
         }
         if (wantsList)
@@ -1212,6 +1231,12 @@ void GraphCanvas::finishServerScript(int nodeId, const QString& title,
         } else {
             node->outputs[i] = PortValue{};
         }
+    }
+
+    QString outputTypeError;
+    if (!graph_->validateOutputTypes(*node, &outputTypeError)) {
+        failType(*node, title, outputTypeError);
+        return;
     }
 
     ScriptEvents events;
@@ -1328,6 +1353,12 @@ void GraphCanvas::launchScript(Node& node) {
             if (status == QProcess::NormalExit && code == 0) {
                 ScriptEvents events;
                 graph_->applyScriptOutput(*n, QString::fromUtf8(out), &events);
+                QString outputTypeError;
+                if (!graph_->validateOutputTypes(*n, &outputTypeError)) {
+                    failType(*n, title, outputTypeError);
+                    proc->deleteLater();
+                    return;
+                }
                 n->scriptError.clear();
                 traceNode(*n, true);
                 emit logMessage(QStringLiteral("[%1] ok").arg(title));
@@ -1416,7 +1447,7 @@ void GraphCanvas::rebuildFromGraph() {
     scene_->clear();
     // Everything was destroyed by clear(): drop stale wiring state.
     pendingWire_ = nullptr;
-    connectingFrom_ = nullptr;
+    clearWiringHighlights(); connectingFrom_ = nullptr;
     reversedWiring_ = false;
 
     for (const auto& node : graph_->nodes) {
@@ -1461,13 +1492,116 @@ void GraphCanvas::addNode(NodeType type, float x, float y) {
     notifyDirtyState();
 }
 
+bool GraphCanvas::canConnectPorts(PortItem* from, PortItem* to, QString* reason) const {
+    if (!from || !to || !graph_) return false;
+    if (from == to) return false;
+    NodeItem* fromNode = from->nodeItem();
+    NodeItem* toNode = to->nodeItem();
+    if (!fromNode || !toNode) return false;
+    if (fromNode == toNode) {
+        if (reason) *reason = QStringLiteral("a node cannot connect to itself");
+        return false;
+    }
+    PortItem* source = nullptr;
+    PortItem* target = nullptr;
+    if (from->isOutput() && !to->isOutput()) {
+        source = from;
+        target = to;
+    } else if (!from->isOutput() && to->isOutput()) {
+        source = to;
+        target = from;
+    } else {
+        return false;
+    }
+    const Node* src = graph_->find(source->nodeItem()->nodeId());
+    const Node* dst = graph_->find(target->nodeItem()->nodeId());
+    if (!src || !dst) return false;
+    const int sourcePort = source->index();
+    const int targetPort = target->index();
+    if (sourcePort < 0 || sourcePort >= (int)src->outTypes.size()) return false;
+    if (targetPort < 0 || targetPort >= (int)dst->inTypes.size()) return false;
+
+    for (const auto& edge : graph_->edges) {
+        if (edge.from == src->id && edge.fromPort == sourcePort &&
+            edge.to == dst->id && edge.toPort == targetPort) {
+            if (reason) *reason = QStringLiteral("already connected");
+            return false;
+        }
+    }
+
+    const PortType sourceType = src->outTypes[sourcePort];
+    const PortType targetType = dst->inTypes[targetPort];
+    if (sourceType.kind == PortTypeKind::Any || targetType.kind == PortTypeKind::Any)
+        return true;
+
+    int existing = 0;
+    for (const auto& edge : graph_->edges)
+        if (edge.to == dst->id && edge.toPort == targetPort) ++existing;
+
+    const bool listContext = targetType.kind == PortTypeKind::List || existing > 0;
+    PortType effective = sourceType;
+    if (listContext) {
+        if (sourceType.kind != PortTypeKind::List &&
+            sourceType.kind != PortTypeKind::Number &&
+            sourceType.kind != PortTypeKind::Bool &&
+            sourceType.kind != PortTypeKind::Text) {
+            if (reason)
+                *reason = QStringLiteral(
+                    "rich lists require reference lists (List<DataFrame>/List<Model>)");
+            return false;
+        }
+        if (sourceType.kind != PortTypeKind::List) {
+            effective = PortType{};
+            effective.kind = PortTypeKind::List;
+            effective.element = sourceType.kind;
+        }
+    }
+    if (effective.kind == PortTypeKind::List &&
+        effective.element == PortTypeKind::Model) {
+        if (reason) *reason = QStringLiteral("List<Model> requires reference lists");
+        return false;
+    }
+    if (!portTypesCompatible(effective, targetType)) {
+        if (reason) {
+            *reason = QStringLiteral("%1 cannot feed %2")
+                          .arg(portTypeName(effective), portTypeName(targetType));
+        }
+        return false;
+    }
+    return true;
+}
+
+void GraphCanvas::clearWiringHighlights() {
+    if (!scene_) return;
+    for (QGraphicsItem* item : scene_->items())
+        if (auto* port = dynamic_cast<PortItem*>(item)) port->setDimmed(false);
+}
+
+void GraphCanvas::refreshWiringCompatibility() {
+    if (!scene_ || !connectingFrom_) return;
+    const bool sourceIsOutput = connectingFrom_->isOutput();
+    for (QGraphicsItem* item : scene_->items()) {
+        auto* port = dynamic_cast<PortItem*>(item);
+        if (!port || port == connectingFrom_) continue;
+        bool dim = false;
+        if (sourceIsOutput == port->isOutput()) {
+            dim = true;   // needs the opposite direction
+        } else {
+            QString reason;
+            dim = !canConnectPorts(connectingFrom_, port, &reason);
+        }
+        port->setDimmed(dim);
+    }
+}
+
 void GraphCanvas::startWiring(PortItem* port, bool reversed) {
     if (!port) return;
     connectingFrom_ = port;
     reversedWiring_ = reversed;
     port->setHighlighted(true);
     pendingWire_ = new WireItem(port, port);
-    scene_->addItem(pendingWire_);
+    scene_->addItem(pendingWire_); refreshWiringCompatibility();
+    refreshWiringCompatibility();
 }
 
 void GraphCanvas::wheelEvent(QWheelEvent* event) {
@@ -1536,6 +1670,10 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
     // Click-to-click wiring
     QGraphicsItem* item = itemAt(event->pos());
     if (auto* port = dynamic_cast<PortItem*>(item)) {
+        if (connectingFrom_ && port->isDimmed()) {
+            emit logMessage(QStringLiteral("debug: incompatible port types"));
+            return;
+        }
         if (connectingFrom_) {
             // Already wiring - try to complete connection
             if (port != connectingFrom_ && port->nodeItem() != connectingFrom_->nodeItem()) {
@@ -1554,7 +1692,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                         // Recreate pending wire from new source
                         if (pendingWire_) { scene_->removeItem(pendingWire_); delete pendingWire_; }
                         pendingWire_ = new WireItem(port, port);
-                        scene_->addItem(pendingWire_);
+                        scene_->addItem(pendingWire_); refreshWiringCompatibility();
                         return;
                     }
                     // Valid: output -> input
@@ -1572,7 +1710,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                             delete pendingWire_;
                             pendingWire_ = nullptr;
                         }
-                        connectingFrom_ = nullptr;
+                        clearWiringHighlights(); connectingFrom_ = nullptr;
                         rebuildFromGraph();
                         return;
                     }
@@ -1585,7 +1723,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                         port->setHighlighted(true);
                         if (pendingWire_) { scene_->removeItem(pendingWire_); delete pendingWire_; }
                         pendingWire_ = new WireItem(port, port);
-                        scene_->addItem(pendingWire_);
+                        scene_->addItem(pendingWire_); refreshWiringCompatibility();
                         return;
                     }
                     // Valid: output (clicked) -> input (started)
@@ -1601,7 +1739,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                             delete pendingWire_;
                             pendingWire_ = nullptr;
                         }
-                        connectingFrom_ = nullptr;
+                        clearWiringHighlights(); connectingFrom_ = nullptr;
                         rebuildFromGraph();
                         return;
                     }
@@ -1609,13 +1747,13 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                 // Cancel wiring
                 connectingFrom_->setHighlighted(false);
                 if (pendingWire_) { scene_->removeItem(pendingWire_); delete pendingWire_; pendingWire_ = nullptr; }
-                connectingFrom_ = nullptr;
+                clearWiringHighlights(); connectingFrom_ = nullptr;
                 return;
             } else {
                 // Clicking same port - cancel
                 connectingFrom_->setHighlighted(false);
                 if (pendingWire_) { scene_->removeItem(pendingWire_); delete pendingWire_; pendingWire_ = nullptr; }
-                connectingFrom_ = nullptr;
+                clearWiringHighlights(); connectingFrom_ = nullptr;
                 return;
             }
         } else {
@@ -1623,7 +1761,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
             connectingFrom_ = port;
             port->setHighlighted(true);
             pendingWire_ = new WireItem(port, port);
-            scene_->addItem(pendingWire_);
+            scene_->addItem(pendingWire_); refreshWiringCompatibility();
             return;
         }
     }
@@ -1632,7 +1770,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
     if (connectingFrom_) {
         connectingFrom_->setHighlighted(false);
         if (pendingWire_) { scene_->removeItem(pendingWire_); delete pendingWire_; pendingWire_ = nullptr; }
-        connectingFrom_ = nullptr;
+        clearWiringHighlights(); connectingFrom_ = nullptr;
         return;
     }
 
@@ -1689,7 +1827,7 @@ void GraphCanvas::keyPressEvent(QKeyEvent* event) {
         scene_->removeItem(pendingWire_);
         delete pendingWire_;
         pendingWire_ = nullptr;
-        connectingFrom_ = nullptr;
+        clearWiringHighlights(); connectingFrom_ = nullptr;
         return;
     }
     QGraphicsView::keyPressEvent(event);
