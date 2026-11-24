@@ -63,6 +63,7 @@ wasm {
         src/host/static_plugins.cpp \
         haylang-studio/haylang_menubar/haylang_menubar.cpp \
         haylang-studio/editor/editor.cpp \
+        haylang-studio/editor/hay_dap_client.cpp \
         haylang-studio/runner/runner.cpp \
         haylang-studio/econograph/econograph.cpp \
         haylang-studio/econograph/econograph_engine.cpp \
@@ -72,6 +73,7 @@ wasm {
     HEADERS += \
         src/host/static_plugins.h \
         haylang-studio/editor/editor_controller.h \
+        haylang-studio/editor/hay_dap_client.h \
         haylang-studio/econograph/econograph_engine.h \
         haylang-studio/econograph/econograph_canvas.h \
         haylang-studio/econograph/econograph_codeeditor.h \

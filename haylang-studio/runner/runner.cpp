@@ -106,7 +106,7 @@ struct RunnerController {
     QNESTO_MENU("RUN", "&Run", "", 4)
     void menuRun() {}
 
-    QNESTO_MENU("RUN/RUN", "Run current file", "F5", 0, false, false, false)
+    QNESTO_MENU("RUN/RUN", "Run current file (no debug)", "Ctrl+F5", 0, false, false, false)
     void run() {
         if (!host) return;
 #if defined(Q_OS_WASM)
@@ -188,7 +188,7 @@ struct RunnerController {
 #endif
     }
 
-    QNESTO_MENU("RUN/STOP", "Stop", "Shift+F5", 1, false, false, false)
+    QNESTO_MENU("RUN/STOP", "Stop console run", "Ctrl+Shift+F5", 1, false, false, false)
     void stopRun() {
 #if !defined(Q_OS_WASM)
         if (process && process->state() != QProcess::NotRunning) {

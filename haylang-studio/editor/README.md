@@ -1,0 +1,86 @@
+# Editor
+
+Text editor for QNesto. File tabs are `EditorWidget`s that publish
+`app.open` on the bus; the FILE and EDIT menus act on the focused document
+only.
+
+## Files
+
+| File | Role |
+| --- | --- |
+| `editor.cpp` | `EditorWidget` (tab), `CodeEditor` (gutter + breakpoint dots), controller, menus, debug panel |
+| `hay_dap_client.h/.cpp` | Debug Adapter Protocol client for `hay dap <script>` |
+| `editor.pro` | Plugin build (Qt Widgets) |
+
+## Menus
+
+FILE has New/Open/Save/Save As/Close. EDIT has Undo/Redo/Cut/Copy/Paste/
+Select All. Commands arrive from the menu bar as `editor.commands` payloads
+with a `cmd` field; `EditorWidget` handles them only while it is the current
+tab.
+
+Save writes the buffer and clears the dirty marker in the tab title.
+Untitled documents open the Save As dialog.
+
+## Debugging Hayashi scripts
+
+Open a `.hay` file in this editor, set breakpoints, then start debugging.
+The editor saves the document and launches `hay dap <file>`; the Hayashi
+debug adapter is a child process speaking DAP over stdin/stdout.
+
+The `hay` executable is looked up in this order:
+
+1. `$HAY` (if it points to an existing file)
+2. `PATH`
+3. `~/.local/bin/hay`
+
+### Shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Start / Continue | `F5` |
+| Toggle breakpoint (cursor line) | `F9` |
+| Step over | `F10` |
+| Step into | `Ctrl+F11` (F11 is Full Screen) |
+| Step out | `Shift+F11` |
+| Stop | `Shift+F5` |
+| Run without debug (runner plugin) | `Ctrl+F5` |
+| Stop console run (runner plugin) | `Ctrl+Shift+F5` |
+
+A breakpoint is also toggled by clicking the gutter. Breakpoints are
+line-based, survive closing and reopening a document, and are re-sent
+whenever they change; while the program is paused they are sent again before
+the next continue/step.
+
+### Debug panel
+
+The first debug start adds a **Debug** tab to the bottom area:
+
+- **Toolbar**: Continue, Step Over, Step In, Step Out, Stop and the current
+  status (`Paused (breakpoint)`, `Running…`, `Finished`).
+- **Call stack**: one row per frame; selecting a frame loads its scopes and
+  moves the highlighted line.
+- **Variables**: Locals and Globals. Children are requested lazily when a
+  node is expanded, so large DataFrames are not serialized up front.
+- **Output**: `print()` output and stderr from the script.
+- **Evaluate**: one expression in the selected frame; the result shows the
+  value and its type.
+
+An untitled document is saved (Save As) before debugging, because the
+adapter needs a file path.
+
+### Adapter behaviour worth knowing
+
+- `initialize`, `launch`, `setBreakpoints`, `stackTrace`, `scopes`,
+  `variables` and `evaluate` answer with a DAP response.
+- `continue`, `next`, `stepIn`, `stepOut`, `pause` and `disconnect` are
+  fire-and-forget in the Hayashi adapter: there is no response. The UI waits
+  for the `stopped` or `terminated` event instead.
+- Lines are 1-based; frame ids are 0-based.
+- Breakpoints remain active after `continue`, so a loop can stop repeatedly.
+
+## WebAssembly
+
+`QProcess` does not exist on Qt for WebAssembly. `hay_dap_client.cpp`
+compiles a stub there: the debug menu and panel still exist, but Start
+reports that debugging is unavailable in the web build.

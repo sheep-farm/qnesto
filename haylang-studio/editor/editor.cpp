@@ -5,13 +5,24 @@
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QFrame>
+#include <QHash>
+#include <QHBoxLayout>
+#include <QHeaderView>
 #include <QIODevice>
 #include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QObject>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
+#include <QPushButton>
 #include <QRegularExpression>
+#include <QSplitter>
+#include <QTextEdit>
+#include <QTreeWidget>
 #include <QSet>
 #include <QShowEvent>
 #include <QSignalBlocker>
@@ -37,6 +48,7 @@
 
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_menu.h"
+#include "hay_dap_client.h"
 #include "sdk/qnesto_plugin.h"
 #include "sdk/qnesto_shell.h"
 
@@ -116,6 +128,14 @@ public:
     int gutterWidth() const;
     void paintGutter(QPaintEvent* event, QWidget* area);
 
+    void toggleBreakpoint(int line);
+    QList<int> breakpoints() const { return breakpoints_.values(); }
+    void setDebugLine(int line);
+    void clearDebugLine();
+    QSet<int> breakpointSet() const { return breakpoints_; }
+    void setBreakpoints(const QSet<int>& points);
+    std::function<void()> onBreakpointsChanged;
+
 protected:
     void resizeEvent(QResizeEvent* event) override;
 
@@ -125,6 +145,8 @@ private:
     void markCurrentLine();
 
     class GutterArea* gutter_;
+    QSet<int> breakpoints_;
+    int debugLine_ = -1;
 };
 
 class GutterArea : public QWidget {
@@ -137,6 +159,15 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override {
         editor_->paintGutter(event, this);
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        if (!editor_ || event->button() != Qt::LeftButton) {
+            QWidget::mousePressEvent(event);
+            return;
+        }
+        const int line = editor_->cursorForPosition(
+            QPoint(0, event->pos().y())).blockNumber() + 1;
+        editor_->toggleBreakpoint(line);
     }
 
 private:
@@ -165,7 +196,7 @@ int CodeEditor::gutterWidth() const {
     int digits = 1;
     for (int max = qMax(1, blockCount()); max >= 10; max /= 10)
         ++digits;
-    return 14 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
+    return 26 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
 }
 
 void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
@@ -183,6 +214,11 @@ void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
             painter.setPen(n == current ? QColor("#c0caf5") : QColor("#4b5263"));
             painter.drawText(0, top, area->width() - 7, fontMetrics().height(),
                              Qt::AlignRight, QString::number(n + 1));
+            if (breakpoints_.contains(n + 1)) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor("#f85149"));
+                painter.drawEllipse(QPointF(7, top + fontMetrics().height() / 2.0), 4, 4);
+            }
         }
         block = block.next();
         top = bottom;
@@ -210,6 +246,34 @@ void CodeEditor::updateGutter(const QRect& rect, int dy) {
         updateGutterWidth();
 }
 
+void CodeEditor::toggleBreakpoint(int line) {
+    if (line <= 0) return;
+    if (breakpoints_.contains(line)) breakpoints_.remove(line);
+    else breakpoints_.insert(line);
+    if (gutter_) gutter_->update();
+    if (onBreakpointsChanged) onBreakpointsChanged();
+}
+
+void CodeEditor::setBreakpoints(const QSet<int>& points) {
+    breakpoints_ = points;
+    if (gutter_) gutter_->update();
+}
+
+void CodeEditor::setDebugLine(int line) {
+    debugLine_ = line;
+    if (line > 0) {
+        QTextCursor cursor(document()->findBlockByNumber(line - 1));
+        setTextCursor(cursor);
+        centerCursor();
+    }
+    markCurrentLine();
+}
+
+void CodeEditor::clearDebugLine() {
+    debugLine_ = -1;
+    markCurrentLine();
+}
+
 void CodeEditor::markCurrentLine() {
     QList<QTextEdit::ExtraSelection> selections;
     QTextEdit::ExtraSelection line;
@@ -218,6 +282,14 @@ void CodeEditor::markCurrentLine() {
     line.cursor = textCursor();
     line.cursor.clearSelection();
     selections.append(line);
+    if (debugLine_ > 0) {
+        QTextEdit::ExtraSelection stopped;
+        stopped.format.setBackground(QColor(250, 204, 21, 80));
+        stopped.format.setProperty(QTextFormat::FullWidthSelection, true);
+        stopped.cursor = QTextCursor(document()->findBlockByNumber(debugLine_ - 1));
+        stopped.cursor.clearSelection();
+        selections.append(stopped);
+    }
     setExtraSelections(selections);
 }
 
@@ -258,6 +330,11 @@ public:
         layout->addWidget(editor_);
 
         highlighter_ = new HayashiHighlighter(editor_->document());
+        editor_->onBreakpointsChanged = [this]() {
+            const QString key = breakpointKey();
+            if (!key.isEmpty()) breakpointStore()[key] = editor_->breakpointSet();
+            if (onBreakpointsChanged) onBreakpointsChanged();
+        };
 
         if (host_ && host_->shell()) {
             auto* tabs = qobject_cast<QTabWidget*>(host_->shell()->center());
@@ -303,66 +380,10 @@ public:
                     else if (cmd == "copy") editor_->copy();
                     else if (cmd == "paste") editor_->paste();
                     else if (cmd == "select_all") editor_->selectAll();
-                    else if (cmd == "save") {
-                                    if (current_file_.isEmpty()) {
-                            QString path = QFileDialog::getSaveFileName(host_->shell()->window(), "Save As", QString(), "All Files (*)");
-                            if (!path.isEmpty()) {
-                                QFile file(path);
-                                if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                                    QTextStream(&file) << editor_->toPlainText();
-                                    current_file_ = path;
-                                    if (host_) host_->ensure_channel("app.open")
-                                        ->set_content(current_file_.toStdString());
-                                    if (host_ && host_->shell()) {
-                                        auto* t = qobject_cast<QTabWidget*>(host_->shell()->center());
-                                        if (t) {
-                                            int idx = t->indexOf(this);
-                                            if (idx >= 0) t->setTabText(idx, QFileInfo(path).fileName());
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            QFile file(current_file_);
-                            if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                                QTextStream(&file) << editor_->toPlainText();
-                                if (host_) host_->ensure_channel("app.open")
-                                    ->set_content(current_file_.toStdString());
-                                if (host_ && host_->shell()) {
-                                    auto* t = qobject_cast<QTabWidget*>(host_->shell()->center());
-                                    if (t) {
-                                        int idx = t->indexOf(this);
-                                        if (idx >= 0) {
-                                            QString tt = t->tabText(idx);
-                                            if (tt.endsWith(" *")) t->setTabText(idx, tt.left(tt.length() - 2));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    else if (cmd == "save") { saveDocument(); }
                     else if (cmd == "save_as") {
-                        std::string pathStr = qnesto::shell::field(payload.toStdString(), "path");
-                        QString path = QString::fromStdString(pathStr);
-                        if (path.isEmpty() && host_ && host_->shell()) {
-                            path = QFileDialog::getSaveFileName(host_->shell()->window(), "Save As", QString(), "All Files (*)");
-                        }
-                        if (!path.isEmpty()) {
-                            QFile file(path);
-                            if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-                                QTextStream(&file) << editor_->toPlainText();
-                                current_file_ = path;
-                                if (host_) host_->ensure_channel("app.open")
-                                    ->set_content(current_file_.toStdString());
-                                if (host_ && host_->shell()) {
-                                    auto* t = qobject_cast<QTabWidget*>(host_->shell()->center());
-                                    if (t) {
-                                        int idx = t->indexOf(this);
-                                        if (idx >= 0) t->setTabText(idx, QFileInfo(path).fileName());
-                                    }
-                                }
-                            }
-                        }
+                        saveDocumentAs(QString::fromStdString(
+                            qnesto::shell::field(payload.toStdString(), "path")));
                     }
                     else if (cmd == "close") {
                         if (host_ && host_->shell()) {
@@ -390,9 +411,32 @@ public:
                 }));
         }
 
-        if (!current_file_.isEmpty())
+        if (!current_file_.isEmpty()) {
             load(current_file_);
+            const QString key = breakpointKey();
+            if (!key.isEmpty())
+                editor_->setBreakpoints(breakpointStore().value(key));
+        }
     }
+
+    QString documentPath() const { return current_file_; }
+    QString breakpointKey() const {
+        return current_file_.isEmpty()
+                   ? QString()
+                   : QFileInfo(current_file_).absoluteFilePath();
+    }
+    static QHash<QString, QSet<int>>& breakpointStore() {
+        static QHash<QString, QSet<int>> store;
+        return store;
+    }
+    QList<int> breakpoints() const { return editor_->breakpoints(); }
+    int currentLine() const { return editor_->textCursor().blockNumber() + 1; }
+    void toggleBreakpoint(int line) { editor_->toggleBreakpoint(line); }
+    void setDebugLine(int line) { editor_->setDebugLine(line); }
+    void clearDebugLine() { editor_->clearDebugLine(); }
+    bool saveDocument();
+    bool saveDocumentAs(const QString& target = QString());
+    std::function<void()> onBreakpointsChanged;
 
 private:
     void load(const QString& path) {
@@ -436,6 +480,49 @@ private:
     HayashiHighlighter* highlighter_;
     Connection command_connection_;
 };
+
+bool EditorWidget::saveDocument() {
+    if (current_file_.isEmpty()) return saveDocumentAs();
+    QFile file(current_file_);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+    QTextStream(&file) << editor_->toPlainText();
+    if (host_) host_->ensure_channel("app.open")->set_content(current_file_.toStdString());
+    if (host_ && host_->shell()) {
+        auto* tabs = qobject_cast<QTabWidget*>(host_->shell()->center());
+        if (tabs) {
+            const int idx = tabs->indexOf(this);
+            if (idx >= 0) {
+                QString text = tabs->tabText(idx);
+                if (text.endsWith(" *")) tabs->setTabText(idx, text.left(text.length() - 2));
+            }
+        }
+    }
+    return true;
+}
+
+bool EditorWidget::saveDocumentAs(const QString& target) {
+    QString path = target;
+    if (path.isEmpty() && host_ && host_->shell()) {
+        path = QFileDialog::getSaveFileName(host_->shell()->window(), "Save As",
+                                            current_file_, "All Files (*)");
+    }
+    if (path.isEmpty()) return false;
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) return false;
+    QTextStream(&file) << editor_->toPlainText();
+    current_file_ = path;
+    const QString key = breakpointKey();
+    if (!key.isEmpty()) breakpointStore()[key] = editor_->breakpointSet();
+    if (host_) host_->ensure_channel("app.open")->set_content(current_file_.toStdString());
+    if (host_ && host_->shell()) {
+        auto* tabs = qobject_cast<QTabWidget*>(host_->shell()->center());
+        if (tabs) {
+            const int idx = tabs->indexOf(this);
+            if (idx >= 0) tabs->setTabText(idx, QFileInfo(path).fileName());
+        }
+    }
+    return true;
+}
 
 // ===========================================================================
 // The plugin
@@ -537,6 +624,486 @@ struct EditorFileController {
 #include "editor.catalog.inc"
     }
 #endif
+    // ----------------------------------------------------------- debugger
+    QPointer<HayDapClient> dap_;
+    QPointer<EditorWidget> debugEditor_;
+    QPointer<QWidget> debugPage_;
+    QPointer<QLabel> debugStatus_;
+    QPointer<QListWidget> debugStack_;
+    QPointer<QTreeWidget> debugVariables_;
+    QPointer<QPlainTextEdit> debugOutput_;
+    QPointer<QLineEdit> debugExpression_;
+    QPointer<QPushButton> debugEvaluate_;
+    QPointer<QLabel> debugResult_;
+    QPointer<QPushButton> debugContinue_;
+    QPointer<QPushButton> debugNext_;
+    QPointer<QPushButton> debugStepIn_;
+    QPointer<QPushButton> debugStepOut_;
+    QPointer<QPushButton> debugStop_;
+    QHash<int, QTreeWidgetItem*> debugVariableItems_;
+    QMetaObject::Connection debugEditorDestroyed_;
+    int debugFrame_ = -1;
+    bool debugPaused_ = false;
+
+    EditorWidget* activeEditorWidget() {
+        if (!host || !host->shell()) return nullptr;
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        QWidget* current = tabs ? tabs->currentWidget() : nullptr;
+        if (!current || !current->property("hayEditor").toBool()) return nullptr;
+        return dynamic_cast<EditorWidget*>(current);
+    }
+
+    bool debugPanelAttached() const {
+        if (!debugPage_ || !host || !host->shell()) return false;
+        for (QTabWidget* tabs : host->shell()->window()->findChildren<QTabWidget*>())
+            if (tabs->indexOf(debugPage_) >= 0) return true;
+        return false;
+    }
+
+    void setDebugControls(bool paused) {
+        if (debugContinue_) debugContinue_->setEnabled(paused && dap_);
+        if (debugNext_) debugNext_->setEnabled(paused && dap_);
+        if (debugStepIn_) debugStepIn_->setEnabled(paused && dap_);
+        if (debugStepOut_) debugStepOut_->setEnabled(paused && dap_);
+        if (debugStop_) debugStop_->setEnabled(dap_ != nullptr);
+        if (debugExpression_) debugExpression_->setEnabled(paused);
+        if (debugEvaluate_) debugEvaluate_->setEnabled(paused);
+    }
+
+    void setDebugStatus(const QString& text) {
+        if (debugStatus_) debugStatus_->setText(text);
+        if (onStateChanged) onStateChanged();
+    }
+
+    std::function<void()> onStateChanged;
+
+    void appendDebugOutput(const QString& text) {
+        if (debugOutput_ && !text.isEmpty()) debugOutput_->appendPlainText(text.trimmed());
+    }
+
+    void ensureDebugPanel() {
+        if (!host || !host->shell()) return;
+        if (debugPage_) {
+            // Closing the panel tab only detaches it; re-show the same page
+            // so the widgets, output and variable item map stay valid.
+            if (!debugPanelAttached())
+                host->shell()->addBottomWidget(debugPage_, "Debug", 1 | 2);
+            return;
+        }
+
+        auto* page = new QWidget;
+        page->setObjectName(QStringLiteral("hayDebugPage"));
+        page->setProperty("qnestDebug", true);
+        auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->setSpacing(0);
+
+        auto* header = new QHBoxLayout;
+        header->setContentsMargins(6, 4, 6, 4);
+        auto* status = new QLabel(QStringLiteral("Debug ready"), page);
+        status->setObjectName(QStringLiteral("hayDebugStatus"));
+        QFont statusFont = status->font();
+        statusFont.setBold(true);
+        status->setFont(statusFont);
+        header->addWidget(status);
+        header->addStretch();
+
+        auto addButton = [&](const QString& text, std::function<void()> action) {
+            auto* button = new QPushButton(text, page);
+            button->setFlat(true);
+            QObject::connect(button, &QPushButton::clicked, page,
+                             [action]() { action(); });
+            header->addWidget(button);
+            return button;
+        };
+        debugContinue_ = addButton(QStringLiteral("Continue"), [this]() { continueDebug(); });
+        debugNext_ = addButton(QStringLiteral("Step Over"), [this]() { stepDebug(&HayDapClient::next); });
+        debugStepIn_ = addButton(QStringLiteral("Step In"), [this]() { stepDebug(&HayDapClient::stepIn); });
+        debugStepOut_ = addButton(QStringLiteral("Step Out"), [this]() { stepDebug(&HayDapClient::stepOut); });
+        debugStop_ = addButton(QStringLiteral("Stop"), [this]() { stopDebugSession(); });
+        layout->addLayout(header);
+
+        auto* splitter = new QSplitter(Qt::Vertical, page);
+        splitter->setChildrenCollapsible(false);
+        debugStack_ = new QListWidget(splitter);
+        debugStack_->setObjectName(QStringLiteral("hayDebugStack"));
+        debugStack_->setMaximumHeight(110);
+        debugVariables_ = new QTreeWidget(splitter);
+        debugVariables_->setObjectName(QStringLiteral("hayDebugVariables"));
+        debugVariables_->setColumnCount(2);
+        debugVariables_->setHeaderLabels({QStringLiteral("Variable"), QStringLiteral("Value")});
+        debugVariables_->setRootIsDecorated(true);
+        debugVariables_->setUniformRowHeights(true);
+        debugVariables_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+        debugVariables_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+        debugOutput_ = new QPlainTextEdit(splitter);
+        debugOutput_->setObjectName(QStringLiteral("hayDebugOutput"));
+        debugOutput_->setReadOnly(true);
+        debugOutput_->setMaximumHeight(140);
+        debugOutput_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        splitter->addWidget(debugStack_);
+        splitter->addWidget(debugVariables_);
+        splitter->addWidget(debugOutput_);
+        splitter->setSizes({90, 260, 120});
+        layout->addWidget(splitter, 1);
+
+        auto* evaluateRow = new QHBoxLayout;
+        evaluateRow->setContentsMargins(6, 4, 6, 4);
+        debugExpression_ = new QLineEdit(page);
+        debugExpression_->setObjectName(QStringLiteral("hayDebugExpression"));
+        debugExpression_->setPlaceholderText(QStringLiteral("Evaluate expression"));
+        auto* evaluateButton = new QPushButton(QStringLiteral("Evaluate"), page);
+        evaluateButton->setObjectName(QStringLiteral("hayDebugEvaluate"));
+        debugEvaluate_ = evaluateButton;
+        debugResult_ = new QLabel(page);
+        debugResult_->setObjectName(QStringLiteral("hayDebugResult"));
+        debugResult_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        evaluateRow->addWidget(debugExpression_, 1);
+        evaluateRow->addWidget(evaluateButton);
+        evaluateRow->addWidget(debugResult_, 1);
+        layout->addLayout(evaluateRow);
+
+        QObject::connect(debugStack_, &QListWidget::currentRowChanged, page,
+                         [this](int row) { stackFrameSelected(row); });
+        QObject::connect(debugVariables_, &QTreeWidget::itemExpanded, page,
+                         [this](QTreeWidgetItem* item) {
+            if (!item || !dap_) return;
+            const int reference = item->data(0, Qt::UserRole).toInt();
+            if (reference > 0 && !item->data(0, Qt::UserRole + 2).toBool())
+                dap_->requestVariables(reference);
+        });
+        QObject::connect(evaluateButton, &QPushButton::clicked, page,
+                         [this]() { evaluateDebugExpression(); });
+        QObject::connect(debugExpression_, &QLineEdit::returnPressed, page,
+                         [this]() { evaluateDebugExpression(); });
+        QObject::connect(page, &QObject::destroyed, page, [this]() {
+            // Window teardown: the menu registry (and its actions) may be
+            // gone already, so never refresh menu state from here.
+            onStateChanged = nullptr;
+            stopDebugSession();
+        });
+
+        debugPage_ = page;
+        debugStatus_ = status;
+        host->shell()->addBottomWidget(page, "Debug", 1 | 2);
+        setDebugControls(false);
+    }
+
+    void syncBreakpoints() {
+        if (!dap_ || !debugEditor_) return;
+        dap_->setBreakpoints(debugEditor_->documentPath(),
+                             debugEditor_->breakpoints());
+    }
+
+    void editorDebugStart() {
+        auto* editor = activeEditorWidget();
+        if (!editor) return;
+        if (dap_ && dap_->isRunning()) {
+            if (debugEditor_ == editor) {
+                if (!debugPaused_) return; // already running this document
+                requestContinue();
+                return;
+            }
+            stopDebugSession(); // a different document: restart the session
+        }
+        if (!editor->saveDocument()) return;
+        stopDebugSession();
+        ensureDebugPanel();
+        if (!debugPage_) return;
+
+        debugEditor_ = editor;
+        debugFrame_ = -1;
+        debugPaused_ = false;
+        if (debugStack_) debugStack_->clear();
+        if (debugVariables_) debugVariables_->clear();
+        if (debugOutput_) debugOutput_->clear();
+        if (debugResult_) debugResult_->clear();
+        debugVariableItems_.clear();
+        setDebugControls(false);
+        setDebugStatus(QStringLiteral("Starting\u2026"));
+
+        dap_ = new HayDapClient(debugPage_);
+        editor->onBreakpointsChanged = [this]() { syncBreakpoints(); };
+
+        // FILE/Close deletes the view without going through the tab-close
+        // signal. Forget the session then, without touching the dying widget.
+        debugEditorDestroyed_ = QObject::connect(
+            editor, &QObject::destroyed, debugPage_, [this]() {
+                debugEditor_ = nullptr;
+                if (dap_) {
+                    HayDapClient* client = dap_;
+                    dap_ = nullptr;
+                    client->deleteLater();
+                }
+                debugPaused_ = false;
+                QTimer::singleShot(0, debugPage_, [this]() {
+                    debugVariableItems_.clear();
+                    if (debugStack_) debugStack_->clear();
+                    if (debugVariables_) debugVariables_->clear();
+                    setDebugControls(false);
+                    setDebugStatus(QStringLiteral("Stopped"));
+                });
+            });
+
+        QObject::connect(dap_, &HayDapClient::initialized, debugPage_, [this]() {
+            setDebugStatus(QStringLiteral("Running\u2026"));
+        });
+        QObject::connect(dap_, &HayDapClient::stopped, debugPage_,
+                         [this](const QJsonObject& body) {
+            debugPaused_ = true;
+            const QString reason = body.value(QStringLiteral("reason")).toString();
+            setDebugStatus(QStringLiteral("Paused (%1)").arg(reason));
+            setDebugControls(true);
+            if (dap_) dap_->requestStackTrace();
+        });
+        QObject::connect(dap_, &HayDapClient::stackTraceReceived, debugPage_,
+                         [this](const QJsonArray& frames) { populateStack(frames); });
+        QObject::connect(dap_, &HayDapClient::scopesReceived, debugPage_,
+                         [this](const QJsonArray& scopes) { populateScopes(scopes); });
+        QObject::connect(dap_, &HayDapClient::variablesReceived, debugPage_,
+                         [this](int reference, const QJsonArray& variables) {
+            fillVariables(reference, variables);
+        });
+        QObject::connect(dap_, &HayDapClient::evaluateReceived, debugPage_,
+                         [this](const QString& expression, const QJsonObject& body) {
+            if (!debugResult_) return;
+            const QString result = body.value(QStringLiteral("result")).toString();
+            const QString type = body.value(QStringLiteral("type")).toString();
+            debugResult_->setText(type.isEmpty()
+                                      ? QStringLiteral("%1 = %2").arg(expression, result)
+                                      : QStringLiteral("%1 = %2 (%3)")
+                                            .arg(expression, result, type));
+        });
+        QObject::connect(dap_, &HayDapClient::output, debugPage_,
+                         [this](const QString&, const QString& text) {
+            appendDebugOutput(text);
+        });
+        QObject::connect(dap_, &HayDapClient::terminated, debugPage_,
+                         [this]() { finishDebugSession(); });
+        QObject::connect(dap_, &HayDapClient::exited, debugPage_, [this](int code) {
+            appendDebugOutput(QStringLiteral("Process exited with code %1").arg(code));
+        });
+        QObject::connect(dap_, &HayDapClient::failed, debugPage_,
+                         [this](const QString& message) {
+            setDebugStatus(QStringLiteral("Debug error: %1").arg(message));
+            appendDebugOutput(message);
+        });
+
+        const bool started = dap_ && dap_->start(editor->documentPath(),
+                                                 editor->breakpoints());
+        if (!started && dap_) {
+            // start() already reported the reason; drop the dead client but
+            // keep that message on screen.
+            HayDapClient* client = dap_;
+            dap_ = nullptr;
+            client->deleteLater();
+            setDebugControls(false);
+        }
+    }
+
+    void requestContinue() {
+        if (!dap_ || !debugPaused_) return;
+        syncBreakpoints();
+        debugPaused_ = false;
+        if (debugEditor_) debugEditor_->clearDebugLine();
+        setDebugControls(false);
+        setDebugStatus(QStringLiteral("Running\u2026"));
+        dap_->continueExecution();
+    }
+
+    void continueDebug() { requestContinue(); }
+
+    void stepDebug(void (HayDapClient::*command)()) {
+        if (!dap_ || !debugPaused_) return;
+        syncBreakpoints();
+        debugPaused_ = false;
+        if (debugEditor_) debugEditor_->clearDebugLine();
+        setDebugControls(false);
+        setDebugStatus(QStringLiteral("Running\u2026"));
+        (dap_->*command)();
+    }
+
+    void stopDebugSession() {
+        if (debugEditorDestroyed_) {
+            QObject::disconnect(debugEditorDestroyed_);
+            debugEditorDestroyed_ = {};
+        }
+        if (dap_) {
+            HayDapClient* client = dap_;
+            dap_ = nullptr; // stop() can synchronously deliver terminated()
+            client->stop();
+            client->deleteLater();
+        }
+        if (debugEditor_) {
+            debugEditor_->clearDebugLine();
+            debugEditor_->onBreakpointsChanged = nullptr;
+        }
+        debugEditor_ = nullptr;
+        debugFrame_ = -1;
+        debugPaused_ = false;
+        debugVariableItems_.clear();
+        if (debugStack_) debugStack_->clear();
+        if (debugVariables_) debugVariables_->clear();
+        setDebugControls(false);
+        setDebugStatus(QStringLiteral("Stopped"));
+    }
+
+    void finishDebugSession() {
+        if (debugEditorDestroyed_) {
+            QObject::disconnect(debugEditorDestroyed_);
+            debugEditorDestroyed_ = {};
+        }
+        if (debugEditor_) {
+            debugEditor_->clearDebugLine();
+            debugEditor_->onBreakpointsChanged = nullptr;
+        }
+        debugEditor_ = nullptr;
+        debugFrame_ = -1;
+        debugPaused_ = false;
+        debugVariableItems_.clear();
+        if (debugStack_) debugStack_->clear();
+        if (debugVariables_) debugVariables_->clear();
+        if (dap_) {
+            HayDapClient* client = dap_;
+            dap_ = nullptr;
+            client->deleteLater();
+        }
+        setDebugControls(false);
+        setDebugStatus(QStringLiteral("Finished"));
+    }
+
+    void populateStack(const QJsonArray& frames) {
+        if (!debugStack_) return;
+        debugStack_->clear();
+        for (const auto& entry : frames) {
+            const QJsonObject frame = entry.toObject();
+            const int line = frame.value(QStringLiteral("line")).toInt();
+            auto* item = new QListWidgetItem(
+                QStringLiteral("%1  \u00b7  line %2")
+                    .arg(frame.value(QStringLiteral("name")).toString())
+                    .arg(line));
+            item->setData(Qt::UserRole, (int)frame.value(QStringLiteral("id")).toDouble());
+            item->setData(Qt::UserRole + 1, line);
+            debugStack_->addItem(item);
+        }
+        if (debugStack_->count() > 0) debugStack_->setCurrentRow(0);
+    }
+
+    void stackFrameSelected(int row) {
+        if (!debugStack_ || !dap_ || row < 0 || row >= debugStack_->count()) return;
+        QListWidgetItem* item = debugStack_->item(row);
+        const int frameId = item->data(Qt::UserRole).toInt();
+        const int line = item->data(Qt::UserRole + 1).toInt();
+        debugFrame_ = frameId;
+        if (debugEditor_ && line > 0) debugEditor_->setDebugLine(line);
+        debugVariableItems_.clear();
+        if (debugVariables_) debugVariables_->clear();
+        dap_->requestScopes(frameId);
+    }
+
+    void populateScopes(const QJsonArray& scopes) {
+        if (!debugVariables_) return;
+        debugVariables_->clear();
+        debugVariableItems_.clear();
+        for (const auto& entry : scopes) {
+            const QJsonObject scope = entry.toObject();
+            const int reference = (int)scope.value(QStringLiteral("variablesReference")).toDouble();
+            if (reference <= 0) continue;
+            auto* item = new QTreeWidgetItem(debugVariables_);
+            item->setText(0, scope.value(QStringLiteral("name")).toString());
+            item->setData(0, Qt::UserRole, reference);
+            item->setData(0, Qt::UserRole + 2, false);
+            new QTreeWidgetItem(item);
+            debugVariableItems_.insert(reference, item);
+            if (scope.value(QStringLiteral("name")).toString() == QLatin1String("Locals"))
+                debugVariables_->expandItem(item);
+        }
+    }
+
+    void fillVariables(int reference, const QJsonArray& variables) {
+        QTreeWidgetItem* parent = debugVariableItems_.value(reference, nullptr);
+        if (!parent) return;
+        for (QTreeWidgetItem* child : parent->takeChildren()) delete child;
+        for (const auto& entry : variables) {
+            const QJsonObject variable = entry.toObject();
+            auto* item = new QTreeWidgetItem(parent);
+            item->setText(0, variable.value(QStringLiteral("name")).toString());
+            item->setText(1, variable.value(QStringLiteral("value")).toString());
+            const int childRef = (int)variable.value(QStringLiteral("variablesReference")).toDouble();
+            if (childRef > 0) {
+                item->setData(0, Qt::UserRole, childRef);
+                item->setData(0, Qt::UserRole + 2, false);
+                new QTreeWidgetItem(item);
+                debugVariableItems_.insert(childRef, item);
+            }
+        }
+        parent->setData(0, Qt::UserRole + 2, true);
+    }
+
+    void evaluateDebugExpression() {
+        if (!dap_ || !debugPaused_ || !debugExpression_) return;
+        const QString expression = debugExpression_->text().trimmed();
+        if (expression.isEmpty()) return;
+        dap_->evaluate(expression, debugFrame_);
+    }
+
+    void toggleBreakpointAtCursor() {
+        auto* editor = activeEditorWidget();
+        if (!editor) return;
+        editor->toggleBreakpoint(editor->currentLine());
+    }
+
+    void handleTabClosed(QWidget* widget) {
+        if (!widget) return;
+        if ((debugPage_ && widget == (QWidget*)debugPage_) ||
+            (debugEditor_ && widget == (QWidget*)debugEditor_))
+            stopDebugSession();
+    }
+
+    QNESTO_MENU("DEBUG", "&Debug", "", 4)
+    void debugMenu() {}
+
+    QNESTO_MENU("DEBUG/START", "Start/&Continue Debugging", "F5", 0, false, false, true)
+    void debugStart() { editorDebugStart(); }
+
+    QNESTO_MENU("DEBUG/STOP", "&Stop Debugging", "Shift+F5", 1, false, false, false)
+    void debugStop() { stopDebugSession(); }
+
+    QNESTO_MENU("DEBUG/NEXT", "Step &Over", "F10", 2, false, false, false)
+    void debugNext() { stepDebug(&HayDapClient::next); }
+
+    QNESTO_MENU("DEBUG/STEP_IN", "Step &Into", "Ctrl+F11", 3, false, false, false)
+    void debugStepIn() { stepDebug(&HayDapClient::stepIn); }
+
+    QNESTO_MENU("DEBUG/STEP_OUT", "Step O&ut", "Shift+F11", 4, false, false, false)
+    void debugStepOut() { stepDebug(&HayDapClient::stepOut); }
+
+    QNESTO_MENU("DEBUG/BREAKPOINT", "Toggle &Breakpoint", "F9", 5, false, false, true)
+    void debugToggleBreakpoint() { toggleBreakpointAtCursor(); }
+
+    void updateDebugMenuState(QWidget* current, bool isOwnDocument) {
+        if (!host || !host->shell()) return;
+        auto* reg = &host->shell()->menuRegistry();
+        const bool onDebugEditor = debugEditor_ &&
+            (QWidget*)debugEditor_ == current;
+        const bool debugActive = dap_ != nullptr;
+        auto* editor = activeEditorWidget();
+        // Untitled scripts may be debugged too: Start saves them first.
+        const QString path = editor ? editor->documentPath() : QString();
+        const bool hayDocument = isOwnDocument && editor &&
+            (path.isEmpty() ||
+             path.endsWith(QStringLiteral(".hay"), Qt::CaseInsensitive));
+        if (auto* a = reg->action("DEBUG/START")) a->setEnabled(hayDocument);
+        if (auto* a = reg->action("DEBUG/STOP"))
+            a->setEnabled(onDebugEditor && debugActive);
+        if (auto* a = reg->action("DEBUG/NEXT"))
+            a->setEnabled(onDebugEditor && debugActive && debugPaused_);
+        if (auto* a = reg->action("DEBUG/STEP_IN"))
+            a->setEnabled(onDebugEditor && debugActive && debugPaused_);
+        if (auto* a = reg->action("DEBUG/STEP_OUT"))
+            a->setEnabled(onDebugEditor && debugActive && debugPaused_);
+        if (auto* a = reg->action("DEBUG/BREAKPOINT")) a->setEnabled(hayDocument);
+    }
 };
 }
 
@@ -563,6 +1130,13 @@ public:
     }
 
 public slots:
+    void handleTabClosed(QWidget* widget) {
+#ifndef Q_MOC_RUN
+        if (controller_) controller_->handleTabClosed(widget);
+#endif
+        updateMenuState();
+    }
+
     void updateMenuState() {
         if (!host_ || !host_->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host_->shell()->center());
@@ -588,6 +1162,7 @@ public slots:
         for (const char* id : fileItems) {
             if (auto* a = reg->action(id)) a->setEnabled(isOwnDocument);
         }
+        if (controller_) controller_->updateDebugMenuState(current, isOwnDocument);
         const char* viewItems[] = {"VIEW/ZOOMIN", "VIEW/ZOOMOUT", "VIEW/ZOOMRESET"};
         for (const char* id : viewItems) {
             if (auto* a = reg->action(id)) a->setEnabled(hasTabs);
@@ -602,6 +1177,7 @@ public:
 #ifndef Q_MOC_RUN
         controller_ = new EditorFileController;
         controller_->host = host;
+        controller_->onStateChanged = [this]() { updateMenuState(); };
 #if QNESTO_HAS_REFLECTION
         if (host->shell()) host->shell()->menuRegistry().registrar(*controller_);
 #else
@@ -610,7 +1186,7 @@ public:
 #endif
         host->ensure_channel("app.open");
         // Update menu enabled state when tabs close or the active tab changes
-        bool connOk = QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(updateMenuState()), Qt::QueuedConnection);
+        bool connOk = QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(handleTabClosed(QWidget*)), Qt::QueuedConnection);
         (void)connOk;
         if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
             QObject::connect(tabs, &QTabWidget::currentChanged, this,
