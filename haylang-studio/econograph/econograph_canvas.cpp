@@ -1,5 +1,5 @@
 #include "econograph_canvas.h"
-#include "econograph_hayserver.h"
+#include "econograph_hayclient.h"
 
 #include <QGraphicsSceneMouseEvent>
 #include <QJsonArray>
@@ -586,6 +586,7 @@ GraphCanvas::~GraphCanvas() {
         server_->stop();
         server_ = nullptr;
     }
+#if !defined(Q_OS_WASM)
     if (process_) {
         process_->setProperty("cancelled", true);
         if (process_->state() != QProcess::NotRunning) {
@@ -594,6 +595,7 @@ GraphCanvas::~GraphCanvas() {
         }
     }
     process_ = nullptr;
+#endif
     delete graph_;
     graph_ = nullptr;
 }
@@ -873,10 +875,12 @@ void GraphCanvas::stopRun() {
     pauseAfterNode_ = false;
     macroStop_ = false;
     macroAssert_ = false;
+#if !defined(Q_OS_WASM)
     if (process_) {
         process_->setProperty("cancelled", true);
         if (process_->state() != QProcess::NotRunning) process_->kill();
     }
+#endif
     refreshExecutionHighlight();
     if (active) {
         emit logMessage(QStringLiteral("debug: stopped after %1 steps").arg(stepCount_));
@@ -1153,7 +1157,7 @@ void GraphCanvas::launchScript(Node& node) {
         : QString::fromStdString(node.title);
     if (!serverTried_) {
         serverTried_ = true;
-        auto* candidate = new HayServerClient(this);
+        auto* candidate = new HayClient(this);
         if (candidate->start()) server_ = candidate;
         else candidate->deleteLater();
     }
@@ -1162,6 +1166,13 @@ void GraphCanvas::launchScript(Node& node) {
         return;
     }
 
+#if defined(Q_OS_WASM)
+    node.scriptError = "Hayashi runtime is not available";
+    emit logMessage(QStringLiteral("[%1] %2")
+                        .arg(title, QString::fromStdString(node.scriptError)));
+    finishNodeRun(nodeId, title);
+    return;
+#else
     if (hayPath_.isEmpty()) hayPath_ = QStandardPaths::findExecutable("hay");
     if (hayPath_.isEmpty()) {
         node.scriptError = "hay executable not found in PATH";
@@ -1276,6 +1287,7 @@ void GraphCanvas::launchScript(Node& node) {
     });
 
     proc->start(hayPath_, QStringList{tmp->fileName()});
+#endif
 }
 
 PortItem* GraphCanvas::connectingFrom() const { return connectingFrom_; }

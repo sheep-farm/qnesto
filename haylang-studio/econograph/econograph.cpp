@@ -1242,7 +1242,9 @@ private:
 
 class EconographPlugin : public QObject, public PluginInterface {
     Q_OBJECT
+#if !defined(QNESTO_STATIC_PLUGINS)
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "econograph.json")
+#endif
     Q_INTERFACES(qnesto::sdk::PluginInterface)
 public:
     void initialize(HostContext* host) override {
@@ -1292,5 +1294,11 @@ private:
     EconographController controller_;
     qnesto::sdk::Connection saveConn_;
 };
+
+#if defined(QNESTO_STATIC_PLUGINS)
+qnesto::sdk::PluginInterface* qnesto_static_plugin_econograph() {
+    return new EconographPlugin;
+}
+#endif
 
 #include "econograph.moc"

@@ -140,6 +140,26 @@ int PluginManager::scan_dirs(const std::vector<std::string>& wanted) {
     return accepted;
 }
 
+int PluginManager::add_static_plugin(sdk::PluginInterface* plugin,
+                                     const std::string& name) {
+    if (!plugin)
+        return 0;
+    libs_.push_back({nullptr, plugin, name});
+    const PluginLib& lib = libs_.back();
+    const size_t lib_index = libs_.size() - 1;
+    int accepted = 0;
+    for (QObject* child : plugin->extensions()) {
+        PluginExtension ext;
+        ext.lib = (int)lib_index;
+        ext.object = child;
+        ext.top = qobject_cast<sdk::TopComponentInterface*>(child);
+        ext.daemon = qobject_cast<sdk::DaemonInterface*>(child);
+        validate_extension(lib, lib_index, ext);
+        ++accepted;
+    }
+    return accepted;
+}
+
 void PluginManager::validate_extension(const PluginLib& lib, size_t lib_index,
                                        const PluginExtension& ext) {
     const std::string file = lib.file;

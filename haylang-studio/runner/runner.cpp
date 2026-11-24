@@ -5,7 +5,9 @@
 #include <QMap>
 #include <QObject>
 #include <QPlainTextEdit>
+#if !defined(Q_OS_WASM)
 #include <QProcess>
+#endif
 #include <QStandardPaths>
 #include <QString>
 #include <QTabWidget>
@@ -67,7 +69,9 @@ private:
 struct RunnerController {
     HostContext* host = nullptr;
     QString currentFile;
+#if !defined(Q_OS_WASM)
     QProcess* process = nullptr;
+#endif
     QMap<QString, OutputPane*> panes;
     QString scriptLabel;
     std::unique_ptr<qnesto::sdk::Connection> appOpenConn_;
@@ -104,6 +108,13 @@ struct RunnerController {
     QNESTO_MENU("RUN/RUN", "Run current file", "F5", 0, false, false, false)
     void run() {
         if (!host) return;
+#if defined(Q_OS_WASM)
+        if (host->shell()) {
+            auto* pane = paneFor("Log");
+            if (pane) pane->append("Run is not available in the browser; use a graph canvas");
+        }
+        return;
+#else
         if (process && process->state() != QProcess::NotRunning) {
             process->terminate();
             process->waitForFinished(1000);
@@ -167,10 +178,12 @@ struct RunnerController {
                 if (pane) pane->append("Failed to start process");
             }
         }
+#endif
     }
 
     QNESTO_MENU("RUN/STOP", "Stop", "Shift+F5", 1, false, false, false)
     void stopRun() {
+#if !defined(Q_OS_WASM)
         if (process && process->state() != QProcess::NotRunning) {
             process->terminate();
             if (!process->waitForFinished(1000))
@@ -180,6 +193,7 @@ struct RunnerController {
                 if (pane) pane->append("Stopped");
             }
         }
+#endif
     }
 
     OutputPane* paneFor(const QString& source) {
@@ -208,11 +222,13 @@ struct RunnerController {
 
     QNESTO_DAEMON_STOP("runner")
     void stop() {
+#if !defined(Q_OS_WASM)
         if (process && process->state() != QProcess::NotRunning) {
             process->terminate();
             if (!process->waitForFinished(1000))
                 process->kill();
         }
+#endif
     }
 
     struct Sub : qnesto::sdk::Subscriber {
@@ -240,7 +256,9 @@ struct RunnerController {
 
 class RunnerPlugin : public QObject, public PluginInterface {
     Q_OBJECT
+#if !defined(QNESTO_STATIC_PLUGINS)
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "runner.json")
+#endif
     Q_INTERFACES(qnesto::sdk::PluginInterface)
 public:
     void initialize(HostContext* host) override {
@@ -266,4 +284,10 @@ public slots:
 private:
     RunnerController controller_;
 };
+#if defined(QNESTO_STATIC_PLUGINS)
+qnesto::sdk::PluginInterface* qnesto_static_plugin_runner() {
+    return new RunnerPlugin;
+}
+#endif
+
 #include "runner.moc"

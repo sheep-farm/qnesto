@@ -1,6 +1,7 @@
 #pragma once
 
 #include "econograph_engine.h"
+#include "econograph_hayclient.h"
 
 #include <QGraphicsView>
 #include <map>
@@ -10,7 +11,9 @@
 #include <QTimer>
 #include <QGraphicsScene>
 #include <QGraphicsRectItem>
+#if !defined(Q_OS_WASM)
 #include <QProcess>
+#endif
 #include <QGraphicsPathItem>
 #include <QGraphicsEllipseItem>
 #include <QPen>
@@ -21,8 +24,6 @@ namespace econograph {
 class NodeItem;
 class PortItem;
 class WireItem;
-class HayServerClient;
-
 class PortItem : public QGraphicsEllipseItem {
 public:
     PortItem(bool isOutput, int index, NodeItem* parent, const QString& label = QString());
@@ -203,10 +204,12 @@ private:
     QString macroStopTitle_;
     QString macroStopReason_;
     bool pauseAfterNode_ = false;
+#if !defined(Q_OS_WASM)
     QProcess* process_ = nullptr;
     int processNodeId_ = -1;
     QString hayPath_;
-    HayServerClient* server_ = nullptr;
+#endif
+    HayClient* server_ = nullptr;
     bool serverTried_ = false;
     quint64 serverToken_ = 0;
     NodeItem* draggingNode_ = nullptr;

@@ -1,6 +1,10 @@
 QT += widgets
 
-QMAKE_CXXFLAGS += -std=c++26 -freflection
+wasm {
+    QMAKE_CXXFLAGS += -std=c++20
+} else {
+    QMAKE_CXXFLAGS += -std=c++26 -freflection
+}
 TARGET = qnesto
 TEMPLATE = app
 VERSION = 0.1.0
@@ -36,6 +40,43 @@ HEADERS += \
     src/sdk/qnesto_contract.h \
     src/sdk/qnesto_plugin.h \
     src/sdk/qnesto_menu.h \
+
+wasm {
+    DEFINES += QNESTO_STATIC_PLUGINS
+    # Registration catalog for the reflection-free build (see
+    # tools/gen_static_catalog.py). Generated at qmake time so compilation
+    # has no ordering dependency on a generated file.
+    CATALOGS = haylang_menubar editor runner econograph
+    for(catalog, CATALOGS) {
+        catalog_source = $$PWD/haylang-studio/$${catalog}/$${catalog}.cpp
+        catalog_file = $$OUT_PWD/$${catalog}.catalog.inc
+        !exists($$catalog_source): error("missing $$catalog_source")
+        system(python3 $$PWD/tools/gen_static_catalog.py $$shell_quote($$catalog_source) $$shell_quote($$catalog_file))
+        !exists($$catalog_file): error("failed to generate $$catalog_file")
+    }
+    INCLUDEPATH += $$OUT_PWD
+    # Dialogs and file pickers use nested event loops.
+    QMAKE_LFLAGS += -sASYNCIFY
+    INCLUDEPATH += haylang-studio/econograph haylang-studio/editor \
+                   haylang-studio/runner haylang-studio/haylang_menubar
+    SOURCES += \
+        src/host/static_plugins.cpp \
+        haylang-studio/haylang_menubar/haylang_menubar.cpp \
+        haylang-studio/editor/editor.cpp \
+        haylang-studio/runner/runner.cpp \
+        haylang-studio/econograph/econograph.cpp \
+        haylang-studio/econograph/econograph_engine.cpp \
+        haylang-studio/econograph/econograph_canvas.cpp \
+        haylang-studio/econograph/econograph_haywasm.cpp
+    HEADERS += \
+        src/host/static_plugins.h \
+        haylang-studio/editor/editor_controller.h \
+        haylang-studio/econograph/econograph_engine.h \
+        haylang-studio/econograph/econograph_canvas.h \
+        haylang-studio/econograph/econograph_codeeditor.h \
+        haylang-studio/econograph/econograph_haywasm.h \
+        haylang-studio/econograph/econograph_hayclient.h
+}
 
 DISTFILES += \
     README.md \

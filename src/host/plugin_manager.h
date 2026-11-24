@@ -82,6 +82,11 @@ public:
     PluginManager(const PluginManager&) = delete;
     PluginManager& operator=(const PluginManager&) = delete;
 
+    /// Registers a plugin instance linked into the executable (WebAssembly,
+    /// where shared libraries do not exist). Runs the same validation as a
+    /// loaded library.
+    int add_static_plugin(sdk::PluginInterface* plugin, const std::string& name);
+
     /// Scans one explicit directory; warns on stderr if it is missing.
     int scan(const char* dir);
     /// Scans each directory, ignoring the missing ones silently.

@@ -8,6 +8,7 @@
 #include "host/host_api.h"
 #include "host/plugin_loader.h"
 #include "host/plugin_manager.h"
+#include "host/static_plugins.h"
 #include "app_theme.h"
 #include "main_window.h"
 
@@ -40,7 +41,11 @@ int main(int argc, char* argv[]) {
 
     qnesto::PluginManager manager(kernel);
     kernel.attach_manager(&manager);
+#if defined(QNESTO_STATIC_PLUGINS)
+    qnesto::register_static_plugins(manager);
+#else
     manager.scan_dirs(wanted);
+#endif
 
     if (parser.isSet(checkPluginsOption)) {
         return manager.print_catalog() ? 0 : 1;

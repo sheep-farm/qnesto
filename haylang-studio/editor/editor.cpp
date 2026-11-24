@@ -566,7 +566,9 @@ struct EditorFileController {
 
 class EditorPlugin : public QObject, public PluginInterface {
     Q_OBJECT
+#if !defined(QNESTO_STATIC_PLUGINS)
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "editor.json")
+#endif
     Q_INTERFACES(qnesto::sdk::PluginInterface)
 public:
     QList<QObject*> extensions() override { return {}; }
@@ -663,5 +665,11 @@ private:
 #endif
     Connection open_connection_;
 };
+
+#if defined(QNESTO_STATIC_PLUGINS)
+qnesto::sdk::PluginInterface* qnesto_static_plugin_editor() {
+    return new EditorPlugin;
+}
+#endif
 
 #include "editor.moc"
