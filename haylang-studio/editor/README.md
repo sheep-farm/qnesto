@@ -64,6 +64,8 @@ deliberately minimal for now:
   Step Out; each tooltip carries the matching shortcut. Icons come from the
   desktop theme (`media-playback-*`, `debug-step-*`), falling back to
   Breeze when the active theme lacks the debug artwork, then to Qt glyphs.
+  While the script is running only Stop stays enabled; while it is paused
+  Start (Continue), the steps and the breakpoint toggle are available.
 - **Variables**: Locals and Globals of the innermost frame. Children are
   requested lazily when a node is expanded, so large DataFrames are not
   serialized up front.

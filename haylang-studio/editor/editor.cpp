@@ -1136,22 +1136,26 @@ struct EditorFileController {
         const bool onDebugEditor = debugEditor_ &&
             (QWidget*)debugEditor_ == current;
         const bool debugActive = dap_ != nullptr;
+        const bool debugRunning = debugActive && !debugPaused_;
+        const bool pausedHere = onDebugEditor && debugActive && debugPaused_;
         auto* editor = activeEditorWidget();
         // Untitled scripts may be debugged too: Start saves them first.
         const QString path = editor ? editor->documentPath() : QString();
         const bool hayDocument = isOwnDocument && editor &&
             (path.isEmpty() ||
              path.endsWith(QStringLiteral(".hay"), Qt::CaseInsensitive));
-        if (auto* a = reg->action("DEBUG/START")) a->setEnabled(hayDocument);
+        // While the script is running only Stop remains usable: Start is a
+        // no-op, steps need a paused process, and breakpoints are edited when
+        // the run is not in flight.
+        if (auto* a = reg->action("DEBUG/START"))
+            a->setEnabled(hayDocument && !debugRunning);
         if (auto* a = reg->action("DEBUG/STOP"))
             a->setEnabled(onDebugEditor && debugActive);
-        if (auto* a = reg->action("DEBUG/NEXT"))
-            a->setEnabled(onDebugEditor && debugActive && debugPaused_);
-        if (auto* a = reg->action("DEBUG/STEP_IN"))
-            a->setEnabled(onDebugEditor && debugActive && debugPaused_);
-        if (auto* a = reg->action("DEBUG/STEP_OUT"))
-            a->setEnabled(onDebugEditor && debugActive && debugPaused_);
-        if (auto* a = reg->action("DEBUG/BREAKPOINT")) a->setEnabled(hayDocument);
+        if (auto* a = reg->action("DEBUG/NEXT")) a->setEnabled(pausedHere);
+        if (auto* a = reg->action("DEBUG/STEP_IN")) a->setEnabled(pausedHere);
+        if (auto* a = reg->action("DEBUG/STEP_OUT")) a->setEnabled(pausedHere);
+        if (auto* a = reg->action("DEBUG/BREAKPOINT"))
+            a->setEnabled(hayDocument && !debugRunning);
     }
 };
 }
