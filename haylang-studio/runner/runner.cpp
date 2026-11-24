@@ -78,9 +78,8 @@ struct RunnerController {
 
     // Track current file via app.open
     void trackFile(const std::string& payload) {
-        // app.open carries raw path
-        QString path = QString::fromStdString(payload);
-        if (!path.isEmpty()) currentFile = path;
+        // app.open carries the raw path; empty means "no file" (untitled tab).
+        currentFile = QString::fromStdString(payload);
         updateMenuState();
     }
 
@@ -93,8 +92,10 @@ struct RunnerController {
         QWidget* current = tabs ? tabs->currentWidget() : nullptr;
         bool graphFocused = current && (current->property("graphCanvas").toBool() ||
                                         current->property("econographCanvas").isValid());
+        bool editorFocused = current && current->property("hayEditor").toBool();
         bool hasFile = hasEditors && !graphFocused &&
-                       !currentFile.isEmpty() && QFileInfo::exists(currentFile);
+                       ((!currentFile.isEmpty() && QFileInfo::exists(currentFile)) ||
+                        editorFocused);
         auto* reg = &host->shell()->menuRegistry();
         const char* items[] = {"RUN/RUN", "RUN/STOP"};
         for (const char* id : items) {
@@ -115,6 +116,12 @@ struct RunnerController {
         }
         return;
 #else
+        // Rule: saving is implicit before a run. The active editor owns the
+        // save (including Save As for an untitled document) and publishes the
+        // path on app.open, which updates currentFile.
+        if (host)
+            host->ensure_channel("editor.commands")->set_content(std::string("cmd=save"));
+
         if (process && process->state() != QProcess::NotRunning) {
             process->terminate();
             process->waitForFinished(1000);

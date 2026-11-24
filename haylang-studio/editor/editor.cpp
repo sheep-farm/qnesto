@@ -251,12 +251,26 @@ class EditorWidget : public QWidget {
 public:
     explicit EditorWidget(HostContext* host, const QString& path = {})
         : host_(host), current_file_(path) {
+        setProperty("hayEditor", true);
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         editor_ = new CodeEditor(this);
         layout->addWidget(editor_);
 
         highlighter_ = new HayashiHighlighter(editor_->document());
+
+        if (host_ && host_->shell()) {
+            auto* tabs = qobject_cast<QTabWidget*>(host_->shell()->center());
+            if (tabs) {
+                QObject::connect(tabs, &QTabWidget::currentChanged, this,
+                                 [this, tabs](int) {
+                    if (tabs->currentWidget() != this) return;
+                    if (!host_ || !host_->shell()) return;
+                    host_->ensure_channel("app.open")
+                        ->set_content(current_file_.toStdString());
+                });
+            }
+        }
 
         // Dirty tracking: append " *" on edit
         QObject::connect(editor_, &QPlainTextEdit::textChanged, this, [this] {
@@ -297,6 +311,8 @@ public:
                                 if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
                                     QTextStream(&file) << editor_->toPlainText();
                                     current_file_ = path;
+                                    if (host_) host_->ensure_channel("app.open")
+                                        ->set_content(current_file_.toStdString());
                                     if (host_ && host_->shell()) {
                                         auto* t = qobject_cast<QTabWidget*>(host_->shell()->center());
                                         if (t) {
@@ -310,6 +326,8 @@ public:
                             QFile file(current_file_);
                             if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
                                 QTextStream(&file) << editor_->toPlainText();
+                                if (host_) host_->ensure_channel("app.open")
+                                    ->set_content(current_file_.toStdString());
                                 if (host_ && host_->shell()) {
                                     auto* t = qobject_cast<QTabWidget*>(host_->shell()->center());
                                     if (t) {
@@ -334,6 +352,8 @@ public:
                             if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
                                 QTextStream(&file) << editor_->toPlainText();
                                 current_file_ = path;
+                                if (host_) host_->ensure_channel("app.open")
+                                    ->set_content(current_file_.toStdString());
                                 if (host_ && host_->shell()) {
                                     auto* t = qobject_cast<QTabWidget*>(host_->shell()->center());
                                     if (t) {
@@ -361,14 +381,9 @@ public:
                         if (host_ && host_->shell()) {
                             auto* t = qobject_cast<QTabWidget*>(host_->shell()->center());
                             if (t) {
-                                auto* e = new CodeEditor;
-                                new HayashiHighlighter(e->document());
+                                auto* e = new EditorWidget(host_);
                                 t->addTab(e, "Untitled");
                                 t->setCurrentWidget(e);
-                                QObject::connect(e, &QPlainTextEdit::textChanged, [t, e]() {
-                                    QString tt = t->tabText(t->indexOf(e));
-                                    if (!tt.endsWith(" *")) t->setTabText(t->indexOf(e), tt + " *");
-                                });
                             }
                         }
                     }
@@ -436,14 +451,9 @@ struct EditorFileController {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
         if (!tabs) return;
-        auto* e = new CodeEditor;
-        new HayashiHighlighter(e->document());
+        auto* e = new EditorWidget(host);
         tabs->addTab(e, "Untitled");
         tabs->setCurrentWidget(e);
-        QObject::connect(e, &QPlainTextEdit::textChanged, [tabs, e]() {
-            QString t = tabs->tabText(tabs->indexOf(e));
-            if (!t.endsWith(" *")) tabs->setTabText(tabs->indexOf(e), t + " *");
-        });
     }
 
     QNESTO_MENU("FILE/OPEN", "&Open...", "Ctrl+O", 1)
@@ -456,6 +466,14 @@ struct EditorFileController {
         host->ensure_channel("app.open")->set_content(path.toStdString());
     }
 
+    QPlainTextEdit* activeEditor() {
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        QWidget* current = tabs ? tabs->currentWidget() : nullptr;
+        if (auto* edit = qobject_cast<QPlainTextEdit*>(current)) return edit;
+        if (current) return current->findChild<QPlainTextEdit*>();
+        return nullptr;
+    }
+
     QNESTO_MENU("FILE/SAVE", "&Save", "Ctrl+S", 2, false, false, false)
     void saveFile() {
         if (host) host->ensure_channel("editor.commands")->set_content(std::string("cmd=save"));
@@ -463,79 +481,43 @@ struct EditorFileController {
 
     QNESTO_MENU("FILE/SAVE_AS", "Save &As...", "Ctrl+Shift+S", 3, false, false, false)
     void saveAsFile() {
-        if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
-        auto* edit = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
-        if (!edit) return;
-        QString path = QFileDialog::getSaveFileName(
-            host->shell()->window(), "Save As", QString(), "All Files (*)");
-        if (!path.isEmpty()) {
-            QFile file(path);
-            if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                QTextStream(&file) << edit->toPlainText();
-                tabs->setTabText(tabs->currentIndex(), QFileInfo(path).fileName());
-            }
-        }
+        if (host) host->ensure_channel("editor.commands")->set_content(std::string("cmd=save_as"));
     }
 
     QNESTO_MENU("FILE/CLOSE", "Close", "Ctrl+W", 4, false, false, false)
     void closeFile() {
-        if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
-        int idx = tabs->currentIndex();
-        if (idx >= 0) {
-            QWidget* w = tabs->widget(idx);
-            tabs->removeTab(idx);
-            delete w;
-        }
+        if (host) host->ensure_channel("editor.commands")->set_content(std::string("cmd=close"));
     }
 
     // Edit menu (owned by this plugin)
     QNESTO_MENU("EDIT/undo", "&Undo", "Ctrl+Z", 0, false, false, false)
     void undo() {
         if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
-        auto* edit = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
-        if (edit) edit->undo();
+        if (auto* edit = activeEditor()) edit->undo();
     }
 
     QNESTO_MENU("EDIT/redo", "&Redo", "Ctrl+Y", 1, false, false, false)
     void redo() {
         if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
-        auto* edit = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
-        if (edit) edit->redo();
+        if (auto* edit = activeEditor()) edit->redo();
     }
 
     QNESTO_MENU("EDIT/cut", "Cu&t", "Ctrl+X", 2, true, false, false)
     void cut() {
         if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
-        auto* edit = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
-        if (edit) edit->cut();
+        if (auto* edit = activeEditor()) edit->cut();
     }
 
     QNESTO_MENU("EDIT/copy", "&Copy", "Ctrl+C", 3, false, false, false)
     void copy() {
         if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
-        auto* edit = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
-        if (edit) edit->copy();
+        if (auto* edit = activeEditor()) edit->copy();
     }
 
     QNESTO_MENU("EDIT/paste", "&Paste", "Ctrl+V", 4, false, false, false)
     void paste() {
         if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
-        auto* edit = qobject_cast<QPlainTextEdit*>(tabs->currentWidget());
-        if (edit) edit->paste();
+        if (auto* edit = activeEditor()) edit->paste();
     }
 
     QNESTO_MENU("EDIT/find", "&Find...", "Ctrl+F", 5, true, false, false)
@@ -588,20 +570,21 @@ public slots:
         // File/Edit commands belong to the focused text document. On a graph
         // canvas the graph plugin enables its own entries instead, so the
         // standard shortcuts never fire on two enabled actions at once.
-        bool isEditor = qobject_cast<QPlainTextEdit*>(current) != nullptr;
+        bool isEditor = qobject_cast<QPlainTextEdit*>(current) != nullptr ||
+                        (current && current->property("hayEditor").toBool());
         // Documents owned by another plugin (graph script tabs) get the text
         // commands, but only their owner may save them as a file or close them.
         bool isOwnDocument = isEditor && current &&
             !current->property("econographCanvas").isValid();
         bool hasTabs = tabs && tabs->count() > 0;
         auto* reg = &host_->shell()->menuRegistry();
-        const char* editItems[] = {"FILE/SAVE",
+        const char* editItems[] = {
             "EDIT/undo", "EDIT/redo", "EDIT/cut", "EDIT/copy", "EDIT/paste",
             "EDIT/find", "EDIT/replace"};
         for (const char* id : editItems) {
             if (auto* a = reg->action(id)) a->setEnabled(isEditor);
         }
-        const char* fileItems[] = {"FILE/SAVE_AS", "FILE/CLOSE"};
+        const char* fileItems[] = {"FILE/SAVE", "FILE/SAVE_AS", "FILE/CLOSE"};
         for (const char* id : fileItems) {
             if (auto* a = reg->action(id)) a->setEnabled(isOwnDocument);
         }
