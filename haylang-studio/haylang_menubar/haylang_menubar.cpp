@@ -18,27 +18,27 @@ struct Controller {
     HostContext* host = nullptr;
 
     // Top-level menus
-    [[=MenuAction{"FILE", "&File", "", 0}]]
+    QNESTO_MENU("FILE", "&File", "", 0)
     void menuFile() {}
 
-    [[=MenuAction{"EDIT", "&Edit", "", 1}]]
+    QNESTO_MENU("EDIT", "&Edit", "", 1)
     void menuEdit() {}
 
-    [[=MenuAction{"VIEW", "&View", "", 2}]]
+    QNESTO_MENU("VIEW", "&View", "", 2)
     void menuView() {}
 
-    [[=MenuAction{"TOOLS", "&Tools", "", 3}]]
+    QNESTO_MENU("TOOLS", "&Tools", "", 3)
     void menuTools() {}
 
-    [[=MenuAction{"HELP", "&Help", "", 5}]]
+    QNESTO_MENU("HELP", "&Help", "", 5)
     void menuHelp() {}
 
     // File items
-    [[=MenuAction{"FILE/EXIT", "E&xit", "Ctrl+Q", 9000, true}]]
+    QNESTO_MENU("FILE/EXIT", "E&xit", "Ctrl+Q", 9000, true)
     void exitApp() { if (host) host->quit(0); }
 
     // View items (placeholders)
-    [[=MenuAction{"VIEW/FULLSCREEN", "Full &Screen", "F11", 0}]]
+    QNESTO_MENU("VIEW/FULLSCREEN", "Full &Screen", "F11", 0)
     void fullscreen() {
         if (host && host->shell() && host->shell()->window()) {
             auto* w = host->shell()->window();
@@ -46,43 +46,51 @@ struct Controller {
         }
     }
 
-    [[=MenuAction{"VIEW/ZOOMIN", "Zoom &In", "Ctrl++", 1}]]
+    QNESTO_MENU("VIEW/ZOOMIN", "Zoom &In", "Ctrl++", 1)
     void zoomIn() {
         if (host) host->ensure_channel("view.commands")
             ->set_content(std::string("cmd=zoom_in"));
     }
 
-    [[=MenuAction{"VIEW/ZOOMOUT", "Zoom &Out", "Ctrl+-", 2}]]
+    QNESTO_MENU("VIEW/ZOOMOUT", "Zoom &Out", "Ctrl+-", 2)
     void zoomOut() {
         if (host) host->ensure_channel("view.commands")
             ->set_content(std::string("cmd=zoom_out"));
     }
 
-    [[=MenuAction{"VIEW/ZOOMRESET", "&Reset Zoom", "Ctrl+0", 3}]]
+    QNESTO_MENU("VIEW/ZOOMRESET", "&Reset Zoom", "Ctrl+0", 3)
     void zoomReset() {
         if (host) host->ensure_channel("view.commands")
             ->set_content(std::string("cmd=zoom_reset"));
     }
 
-    [[=MenuAction{"VIEW/SIDEBAR", "Toggle &Sidebar", "", 4, true}]]
+    QNESTO_MENU("VIEW/SIDEBAR", "Toggle &Sidebar", "", 4, true)
     void toggleSidebar() { /* placeholder */ }
 
-    [[=MenuAction{"VIEW/CONSOLE", "Toggle &Console", "", 5}]]
+    QNESTO_MENU("VIEW/CONSOLE", "Toggle &Console", "", 5)
     void toggleConsole() { /* placeholder */ }
 
     // Tools items (placeholders)
-    [[=MenuAction{"TOOLS/OPTIONS", "&Options...", "", 0}]]
+    QNESTO_MENU("TOOLS/OPTIONS", "&Options...", "", 0)
     void options() { /* placeholder */ }
 
-    [[=MenuAction{"TOOLS/PLUGINS", "&Plugins...", "", 1}]]
+    QNESTO_MENU("TOOLS/PLUGINS", "&Plugins...", "", 1)
     void plugins() { /* placeholder */ }
 
     // Help items (placeholders)
-    [[=MenuAction{"HELP/DOCS", "&Documentation", "F1", 0}]]
+    QNESTO_MENU("HELP/DOCS", "&Documentation", "F1", 0)
     void docs() { /* placeholder */ }
 
-    [[=MenuAction{"HELP/ABOUT", "&About", "", 1, true}]]
+    QNESTO_MENU("HELP/ABOUT", "&About", "", 1, true)
     void about() { /* placeholder */ }
+#if !QNESTO_HAS_REFLECTION
+    void registerStatic(HostContext* host) {
+        auto& registry = host->shell()->menuRegistry();
+        auto& daemons = host->shell()->daemonRegistry();
+        (void)daemons;
+#include "haylang_menubar.catalog.inc"
+    }
+#endif
 };
 }
 
@@ -94,7 +102,11 @@ public:
     void initialize(HostContext* host) override {
         controller_.host = host;
         if (host && host->shell()) {
+#if QNESTO_HAS_REFLECTION
             host->shell()->menuRegistry().registrar(controller_);
+#else
+            controller_.registerStatic(host);
+#endif
         }
     }
     QList<QObject*> extensions() override { return {}; }

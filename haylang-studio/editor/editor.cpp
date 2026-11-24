@@ -431,7 +431,7 @@ namespace {
 struct EditorFileController {
     HostContext* host = nullptr;
 
-    [[=MenuAction{"FILE/NEW", "&New", "Ctrl+N", 0}]]
+    QNESTO_MENU("FILE/NEW", "&New", "Ctrl+N", 0)
     void newFile() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -446,7 +446,7 @@ struct EditorFileController {
         });
     }
 
-    [[=MenuAction{"FILE/OPEN", "&Open...", "Ctrl+O", 1}]]
+    QNESTO_MENU("FILE/OPEN", "&Open...", "Ctrl+O", 1)
     void openFile() {
         if (!host || !host->shell()) return;
         QString path = QFileDialog::getOpenFileName(
@@ -456,12 +456,12 @@ struct EditorFileController {
         host->ensure_channel("app.open")->set_content(path.toStdString());
     }
 
-    [[=MenuAction{"FILE/SAVE", "&Save", "Ctrl+S", 2, false, false, false}]]
+    QNESTO_MENU("FILE/SAVE", "&Save", "Ctrl+S", 2, false, false, false)
     void saveFile() {
         if (host) host->ensure_channel("editor.commands")->set_content(std::string("cmd=save"));
     }
 
-    [[=MenuAction{"FILE/SAVE_AS", "Save &As...", "Ctrl+Shift+S", 3, false, false, false}]]
+    QNESTO_MENU("FILE/SAVE_AS", "Save &As...", "Ctrl+Shift+S", 3, false, false, false)
     void saveAsFile() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -479,7 +479,7 @@ struct EditorFileController {
         }
     }
 
-    [[=MenuAction{"FILE/CLOSE", "Close", "Ctrl+W", 4, false, false, false}]]
+    QNESTO_MENU("FILE/CLOSE", "Close", "Ctrl+W", 4, false, false, false)
     void closeFile() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -493,7 +493,7 @@ struct EditorFileController {
     }
 
     // Edit menu (owned by this plugin)
-    [[=MenuAction{"EDIT/undo", "&Undo", "Ctrl+Z", 0, false, false, false}]]
+    QNESTO_MENU("EDIT/undo", "&Undo", "Ctrl+Z", 0, false, false, false)
     void undo() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -502,7 +502,7 @@ struct EditorFileController {
         if (edit) edit->undo();
     }
 
-    [[=MenuAction{"EDIT/redo", "&Redo", "Ctrl+Y", 1, false, false, false}]]
+    QNESTO_MENU("EDIT/redo", "&Redo", "Ctrl+Y", 1, false, false, false)
     void redo() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -511,7 +511,7 @@ struct EditorFileController {
         if (edit) edit->redo();
     }
 
-    [[=MenuAction{"EDIT/cut", "Cu&t", "Ctrl+X", 2, true, false, false}]]
+    QNESTO_MENU("EDIT/cut", "Cu&t", "Ctrl+X", 2, true, false, false)
     void cut() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -520,7 +520,7 @@ struct EditorFileController {
         if (edit) edit->cut();
     }
 
-    [[=MenuAction{"EDIT/copy", "&Copy", "Ctrl+C", 3, false, false, false}]]
+    QNESTO_MENU("EDIT/copy", "&Copy", "Ctrl+C", 3, false, false, false)
     void copy() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -529,7 +529,7 @@ struct EditorFileController {
         if (edit) edit->copy();
     }
 
-    [[=MenuAction{"EDIT/paste", "&Paste", "Ctrl+V", 4, false, false, false}]]
+    QNESTO_MENU("EDIT/paste", "&Paste", "Ctrl+V", 4, false, false, false)
     void paste() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -538,14 +538,23 @@ struct EditorFileController {
         if (edit) edit->paste();
     }
 
-    [[=MenuAction{"EDIT/find", "&Find...", "Ctrl+F", 5, true, false, false}]]
+    QNESTO_MENU("EDIT/find", "&Find...", "Ctrl+F", 5, true, false, false)
     void find() { /* placeholder */ }
 
-    [[=MenuAction{"EDIT/replace", "&Replace...", "Ctrl+H", 6, false, false, false}]]
+    QNESTO_MENU("EDIT/replace", "&Replace...", "Ctrl+H", 6, false, false, false)
     void replace() { /* placeholder */ }
 
-    [[=MenuAction{"EDIT/preferences", "Prefere&nces", "", 7, true}]]
+    QNESTO_MENU("EDIT/preferences", "Prefere&nces", "", 7, true)
     void preferences() { /* placeholder */ }
+
+#if !QNESTO_HAS_REFLECTION
+    void registerStatic(HostContext* host) {
+        auto& registry = host->shell()->menuRegistry();
+        auto& daemons = host->shell()->daemonRegistry();
+        (void)daemons;
+#include "editor.catalog.inc"
+    }
+#endif
 };
 }
 
@@ -608,7 +617,11 @@ public:
 #ifndef Q_MOC_RUN
         controller_ = new EditorFileController;
         controller_->host = host;
+#if QNESTO_HAS_REFLECTION
         if (host->shell()) host->shell()->menuRegistry().registrar(*controller_);
+#else
+        if (host->shell()) controller_->registerStatic(host);
+#endif
 #endif
         host->ensure_channel("app.open");
         // Update menu enabled state when tabs close or the active tab changes

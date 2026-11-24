@@ -8,3 +8,7 @@ DESTDIR = $$PWD/..
 SOURCES += econograph.cpp econograph_engine.cpp econograph_canvas.cpp econograph_hayserver.cpp
 HEADERS += econograph_engine.h econograph_canvas.h econograph_codeeditor.h econograph_hayserver.h
 DISTFILES += econograph.json
+
+CATALOG_NAME = econograph
+CATALOG_SOURCE = econograph.cpp
+include(../static_catalog.pri)

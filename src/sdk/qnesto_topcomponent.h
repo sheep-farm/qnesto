@@ -1,10 +1,16 @@
 #pragma once
 
-#include "qnesto_reflect.h"
+#include "qnesto_config.h"
 #include "qnesto_contract.h"
 
 #include <QString>
 #include <QWidget>
+
+#if QNESTO_HAS_REFLECTION
+#define QNESTO_TOPCOMPONENT(...) [[=TopComponent{__VA_ARGS__}]]
+#else
+#define QNESTO_TOPCOMPONENT(...)
+#endif
 
 namespace qnesto::sdk {
 
@@ -14,10 +20,16 @@ struct TopComponent {
     int caps;
     const char* viewId;
     const char* iconId;
+#if QNESTO_HAS_REFLECTION
     consteval TopComponent(std::string_view a, std::string_view t, int c = 0, std::string_view v = "", std::string_view i = "")
         : area(reflect::static_str(a)), title(reflect::static_str(t)), caps(c), viewId(reflect::static_str(v)), iconId(reflect::static_str(i)) {}
+#else
+    TopComponent(const char* a, const char* t, int c = 0, const char* v = "", const char* i = "")
+        : area(a), title(t), caps(c), viewId(v), iconId(i) {}
+#endif
 };
 
+#if QNESTO_HAS_REFLECTION
 template <typename Controller>
 void register_top_components(Controller& c, HostContext* host) {
     template for (constexpr auto m : reflect::methods_of<Controller>()) {
@@ -33,5 +45,6 @@ void register_top_components(Controller& c, HostContext* host) {
         }
     }
 }
+#endif
 
 } // namespace qnesto::sdk

@@ -8,3 +8,6 @@ DESTDIR = $$PWD/..
 SOURCES += haylang_menubar.cpp
 DISTFILES += haylang_menubar.json
 EOF
+CATALOG_NAME = haylang_menubar
+CATALOG_SOURCE = haylang_menubar.cpp
+include(../static_catalog.pri)

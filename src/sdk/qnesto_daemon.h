@@ -1,6 +1,6 @@
 #pragma once
 
-#include "qnesto_reflect.h"
+#include "qnesto_config.h"
 #include "qnesto_contract.h"
 
 #include <algorithm>
@@ -8,18 +8,34 @@
 #include <string>
 #include <vector>
 
+#if QNESTO_HAS_REFLECTION
+#define QNESTO_DAEMON(...) [[=Daemon{__VA_ARGS__}]]
+#define QNESTO_DAEMON_STOP(...) [[=DaemonStop{__VA_ARGS__}]]
+#else
+#define QNESTO_DAEMON(...)
+#define QNESTO_DAEMON_STOP(...)
+#endif
+
 namespace qnesto::sdk {
 
 struct Daemon {
     const char* name;
     int priority;
+#if QNESTO_HAS_REFLECTION
     consteval Daemon(std::string_view n, int p = 0)
         : name(reflect::static_str(n)), priority(p) {}
+#else
+    Daemon(const char* n, int p = 0) : name(n), priority(p) {}
+#endif
 };
 
 struct DaemonStop {
     const char* name;
+#if QNESTO_HAS_REFLECTION
     consteval DaemonStop(std::string_view n) : name(reflect::static_str(n)) {}
+#else
+    DaemonStop(const char* n) : name(n) {}
+#endif
 };
 
 class DaemonRegistry {
@@ -41,6 +57,7 @@ private:
     std::vector<Entry> entries_;
 };
 
+#if QNESTO_HAS_REFLECTION
 template <typename Controller>
 void register_daemons(Controller& c, HostContext* host, DaemonRegistry& reg) {
     std::vector<std::function<void()>> starts;
@@ -65,5 +82,6 @@ void register_daemons(Controller& c, HostContext* host, DaemonRegistry& reg) {
         reg.add(priorities[i], starts[i], stop);
     }
 }
+#endif
 
 } // namespace qnesto::sdk

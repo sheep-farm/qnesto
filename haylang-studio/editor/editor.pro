@@ -7,3 +7,7 @@ TARGET = editor
 DESTDIR = $$PWD/..
 SOURCES += editor.cpp
 DISTFILES += editor.json
+
+CATALOG_NAME = editor
+CATALOG_SOURCE = editor.cpp
+include(../static_catalog.pri)

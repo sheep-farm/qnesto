@@ -7,3 +7,7 @@ TARGET = runner
 DESTDIR = $$PWD/..
 SOURCES += runner.cpp
 DISTFILES += runner.json
+
+CATALOG_NAME = runner
+CATALOG_SOURCE = runner.cpp
+include(../static_catalog.pri)

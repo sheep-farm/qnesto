@@ -44,7 +44,9 @@ using qnesto::sdk::HostContext;
 using qnesto::sdk::PluginInterface;
 using qnesto::sdk::MenuAction;
 using qnesto::sdk::TopComponent;
+#if QNESTO_HAS_REFLECTION
 using qnesto::sdk::register_top_components;
+#endif
 
 namespace {
 
@@ -602,7 +604,7 @@ struct EconographController {
 
 public:
 
-    [[=MenuAction{"FILE/NEW_SCRIPT_NODE", "New Script &Node", "Ctrl+Shift+G", 0}]]
+    QNESTO_MENU("FILE/NEW_SCRIPT_NODE", "New Script &Node", "Ctrl+Shift+G", 0)
     void newScriptNode() {
         auto* canvas = activeCanvas();
         if (!canvas || !canvas->graph()) return;
@@ -617,7 +619,7 @@ public:
     }
 
     // FILE menu (project-based)
-    [[=MenuAction{"FILE/NEW_PROJECT", "&New Project", "Ctrl+Shift+N", 0}]]
+    QNESTO_MENU("FILE/NEW_PROJECT", "&New Project", "Ctrl+Shift+N", 0)
     void newProject() {
         auto* graph = new econograph::Graph();
         if (!createProjectCanvas(graph, "Untitled")) {
@@ -627,7 +629,7 @@ public:
         updateMenuState();
     }
 
-    [[=MenuAction{"FILE/OPEN_PROJECT", "&Open Project...", "Ctrl+Shift+O", 1}]]
+    QNESTO_MENU("FILE/OPEN_PROJECT", "&Open Project...", "Ctrl+Shift+O", 1)
     void openProject() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -661,17 +663,17 @@ public:
         updateMenuState();
     }
 
-    [[=MenuAction{"FILE/SAVE_PROJECT", "&Save Project", "Ctrl+Alt+S", 2, false, false, false}]]
+    QNESTO_MENU("FILE/SAVE_PROJECT", "&Save Project", "Ctrl+Alt+S", 2, false, false, false)
     void saveProject() {
         saveProjectFor(activeCanvas());
     }
 
-    [[=MenuAction{"FILE/SAVE_PROJECT_AS", "Save Project &As...", "Ctrl+Alt+Shift+S", 3, false, false, false}]]
+    QNESTO_MENU("FILE/SAVE_PROJECT_AS", "Save Project &As...", "Ctrl+Alt+Shift+S", 3, false, false, false)
     void saveProjectAs() {
         saveProjectAsFor(activeCanvas());
     }
 
-    [[=MenuAction{"FILE/CLOSE_PROJECT", "Close Project", "Ctrl+Alt+W", 4, false, false, false}]]
+    QNESTO_MENU("FILE/CLOSE_PROJECT", "Close Project", "Ctrl+Alt+W", 4, false, false, false)
     void closeProject() {
         if (!host || !host->shell()) return;
         auto* canvas = activeCanvas();
@@ -683,27 +685,27 @@ public:
     // Graph menu: commands that act on the canvas only. They share the
     // standard shortcuts with the text editor, which is safe because the menu
     // enables exactly one side depending on the active tab.
-    [[=MenuAction{"GRAPH", "&Graph", "", 2}]]
+    QNESTO_MENU("GRAPH", "&Graph", "", 2)
     void graphMenu() {}
 
-    [[=MenuAction{"GRAPH/UNDO", "&Undo", "Ctrl+Z", 0}]]
+    QNESTO_MENU("GRAPH/UNDO", "&Undo", "Ctrl+Z", 0)
     void undo() {
         if (auto* canvas = activeCanvas()) canvas->undoStack()->undo();
     }
 
-    [[=MenuAction{"GRAPH/REDO", "&Redo", "Ctrl+Y", 1}]]
+    QNESTO_MENU("GRAPH/REDO", "&Redo", "Ctrl+Y", 1)
     void redo() {
         if (auto* canvas = activeCanvas()) canvas->undoStack()->redo();
     }
 
-    [[=MenuAction{"GRAPH/CUT", "Cu&t", "Ctrl+X", 2, true}]]
+    QNESTO_MENU("GRAPH/CUT", "Cu&t", "Ctrl+X", 2, true)
     void cut() {
         copy();
         clipboardIsCut = true;   // the only cross-project transfer
         deleteSelection();
     }
 
-    [[=MenuAction{"GRAPH/COPY", "&Copy", "Ctrl+C", 3}]]
+    QNESTO_MENU("GRAPH/COPY", "&Copy", "Ctrl+C", 3)
     void copy() {
         if (!host || !host->shell()) return;
         auto* canvas = activeCanvas();
@@ -749,7 +751,7 @@ public:
         }
     }
 
-    [[=MenuAction{"GRAPH/PASTE", "&Paste", "Ctrl+V", 4}]]
+    QNESTO_MENU("GRAPH/PASTE", "&Paste", "Ctrl+V", 4)
     void paste() {
         if (clipboard.empty() || !host || !host->shell()) return;
         auto* canvas = activeCanvas();
@@ -796,7 +798,7 @@ public:
         canvas->rebuildFromGraph();
     }
 
-    [[=MenuAction{"GRAPH/DELETE", "&Delete", "Delete", 5, true}]]
+    QNESTO_MENU("GRAPH/DELETE", "&Delete", "Delete", 5, true)
     void deleteSelection() {
         auto* canvas = activeCanvas();
         if (!canvas || !canvas->graph()) return;
@@ -821,7 +823,7 @@ public:
         updateMenuState();
     }
 
-    [[=MenuAction{"GRAPH/SELECT_ALL", "Select &All", "Ctrl+A", 6, true}]]
+    QNESTO_MENU("GRAPH/SELECT_ALL", "Select &All", "Ctrl+A", 6, true)
     void selectAll() {
         auto* canvas = activeCanvas();
         if (!canvas) return;
@@ -829,56 +831,56 @@ public:
             if (dynamic_cast<econograph::NodeItem*>(item)) item->setSelected(true);
     }
 
-    [[=MenuAction{"GRAPH/ALIGN_LEFT", "Align &Left", "Ctrl+Shift+L", 10}]]
+    QNESTO_MENU("GRAPH/ALIGN_LEFT", "Align &Left", "Ctrl+Shift+L", 10)
     void alignLeft() { alignNodes(0); }
 
-    [[=MenuAction{"GRAPH/ALIGN_RIGHT", "Align &Right", "Ctrl+Shift+R", 10}]]
+    QNESTO_MENU("GRAPH/ALIGN_RIGHT", "Align &Right", "Ctrl+Shift+R", 10)
     void alignRight() { alignNodes(1); }
 
-    [[=MenuAction{"GRAPH/ALIGN_TOP", "Align &Top", "Ctrl+Shift+T", 10}]]
+    QNESTO_MENU("GRAPH/ALIGN_TOP", "Align &Top", "Ctrl+Shift+T", 10)
     void alignTop() { alignNodes(2); }
 
-    [[=MenuAction{"GRAPH/ALIGN_BOTTOM", "Align &Bottom", "Ctrl+Shift+B", 10, true}]]
+    QNESTO_MENU("GRAPH/ALIGN_BOTTOM", "Align &Bottom", "Ctrl+Shift+B", 10, true)
     void alignBottom() { alignNodes(3); }
 
-    [[=MenuAction{"GRAPH/ALIGN_CENTER_H", "Align Centers &H", "Ctrl+Shift+H", 10}]]
+    QNESTO_MENU("GRAPH/ALIGN_CENTER_H", "Align Centers &H", "Ctrl+Shift+H", 10)
     void alignCenterH() { alignNodes(4); }
 
-    [[=MenuAction{"GRAPH/ALIGN_CENTER_V", "Align Centers &V", "Ctrl+Shift+V", 10}]]
+    QNESTO_MENU("GRAPH/ALIGN_CENTER_V", "Align Centers &V", "Ctrl+Shift+V", 10)
     void alignCenterV() { alignNodes(5); }
 
-    [[=MenuAction{"GRAPH/DISTRIBUTE_H", "Distribute &Horizontally", "", 11, true}]]
+    QNESTO_MENU("GRAPH/DISTRIBUTE_H", "Distribute &Horizontally", "", 11, true)
     void distributeH() { distributeNodes(true); }
 
-    [[=MenuAction{"GRAPH/DISTRIBUTE_V", "Distribute &Vertically", "", 11}]]
+    QNESTO_MENU("GRAPH/DISTRIBUTE_V", "Distribute &Vertically", "", 11)
     void distributeV() { distributeNodes(false); }
 
-    [[=MenuAction{"GRAPH/RUN", "&Run Graph", "F5", 20, true}]]
+    QNESTO_MENU("GRAPH/RUN", "&Run Graph", "F5", 20, true)
     void runGraph() {
         ensureDebugPanel();
         setDebugHeader(QStringLiteral("Running\u2026"));
         if (auto* canvas = activeCanvas()) canvas->startRun();
     }
 
-    [[=MenuAction{"GRAPH/DEBUG", "&Debug Graph", "Ctrl+F5", 21}]]
+    QNESTO_MENU("GRAPH/DEBUG", "&Debug Graph", "Ctrl+F5", 21)
     void debugGraph() {
         ensureDebugPanel();
         setDebugHeader(QStringLiteral("Debugging\u2026"));
         if (auto* canvas = activeCanvas()) canvas->startDebug();
     }
 
-    [[=MenuAction{"GRAPH/STEP", "S&tep Node", "F10", 22}]]
+    QNESTO_MENU("GRAPH/STEP", "S&tep Node", "F10", 22)
     void stepGraph() {
         ensureDebugPanel();
         if (auto* canvas = activeCanvas()) canvas->stepRun();
     }
 
-    [[=MenuAction{"GRAPH/STOP", "&Stop Graph", "Shift+F5", 23}]]
+    QNESTO_MENU("GRAPH/STOP", "&Stop Graph", "Shift+F5", 23)
     void stopGraph() {
         if (auto* canvas = activeCanvas()) canvas->stopRun();
     }
 
-    [[=MenuAction{"GRAPH/RESET", "&Reset Graph", "Ctrl+Shift+F5", 24}]]
+    QNESTO_MENU("GRAPH/RESET", "&Reset Graph", "Ctrl+Shift+F5", 24)
     void resetGraph() {
         ensureDebugPanel();
         if (auto* canvas = activeCanvas()) canvas->resetRun();
@@ -887,7 +889,7 @@ public:
         updateMenuState();
     }
 
-    [[=MenuAction{"GRAPH/BREAKPOINT", "Toggle &Breakpoint", "F9", 25, true}]]
+    QNESTO_MENU("GRAPH/BREAKPOINT", "Toggle &Breakpoint", "F9", 25, true)
     void toggleBreakpoint() {
         auto* canvas = activeCanvas();
         if (!canvas) return;
@@ -899,7 +901,7 @@ public:
         updateMenuState();
     }
 
-    [[=MenuAction{"GRAPH/DEBUG_VALUES", "Show Debug &Values", "", 26, true}]]
+    QNESTO_MENU("GRAPH/DEBUG_VALUES", "Show Debug &Values", "", 26, true)
     void showDebugValues() {
         ensureDebugPanel();
         if (debugHeader) {
@@ -910,7 +912,7 @@ public:
         refreshDebugPanel();
     }
 
-    [[=MenuAction{"GRAPH/SETTINGS", "Si&mulation Settings...", "", 27, true}]]
+    QNESTO_MENU("GRAPH/SETTINGS", "Si&mulation Settings...", "", 27, true)
     void simulationSettings() {
         auto* canvas = activeCanvas();
         if (!canvas || !canvas->graph() || !host || !host->shell()) return;
@@ -1209,6 +1211,15 @@ public:
             if (auto* ni = dynamic_cast<econograph::NodeItem*>(item))
                 ni->setSelected(std::find(selected.begin(), selected.end(), ni->nodeId()) != selected.end());
     }
+
+#if !QNESTO_HAS_REFLECTION
+    void registerStatic(HostContext* host) {
+        auto& registry = host->shell()->menuRegistry();
+        auto& daemons = host->shell()->daemonRegistry();
+        (void)daemons;
+#include "econograph.catalog.inc"
+    }
+#endif
 };
 
 // Ctrl+S is owned by the text editor. When the focused tab is a script editor
@@ -1237,7 +1248,11 @@ public:
     void initialize(HostContext* host) override {
         controller_.host = host;
         if (host && host->shell()) {
+#if QNESTO_HAS_REFLECTION
             host->shell()->menuRegistry().registrar(controller_);
+#else
+            controller_.registerStatic(host);
+#endif
             if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
                 QObject::connect(tabs, &QTabWidget::currentChanged, this,
                                  [this](int) {

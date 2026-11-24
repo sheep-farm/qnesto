@@ -29,7 +29,9 @@
 using qnesto::sdk::HostContext;
 using qnesto::sdk::MenuAction;
 using qnesto::sdk::PluginInterface;
+#if QNESTO_HAS_REFLECTION
 using qnesto::sdk::register_daemons;
+#endif
 using qnesto::sdk::Daemon;
 using qnesto::sdk::DaemonStop;
 
@@ -96,10 +98,10 @@ struct RunnerController {
         }
     }
 
-    [[=MenuAction{"RUN", "&Run", "", 4}]]
+    QNESTO_MENU("RUN", "&Run", "", 4)
     void menuRun() {}
 
-    [[=MenuAction{"RUN/RUN", "Run current file", "F5", 0, false, false, false}]]
+    QNESTO_MENU("RUN/RUN", "Run current file", "F5", 0, false, false, false)
     void run() {
         if (!host) return;
         if (process && process->state() != QProcess::NotRunning) {
@@ -167,7 +169,7 @@ struct RunnerController {
         }
     }
 
-    [[=MenuAction{"RUN/STOP", "Stop", "Shift+F5", 1, false, false, false}]]
+    QNESTO_MENU("RUN/STOP", "Stop", "Shift+F5", 1, false, false, false)
     void stopRun() {
         if (process && process->state() != QProcess::NotRunning) {
             process->terminate();
@@ -190,7 +192,7 @@ struct RunnerController {
         return widget;
     }
 
-    [[=Daemon{"runner", 5}]]
+    QNESTO_DAEMON("runner", 5)
     void start() {
         if (!host) return;
         host->ensure_channel("runner.run");
@@ -204,7 +206,7 @@ struct RunnerController {
         QTimer::singleShot(100, [this]() { updateMenuState(); });
     }
 
-    [[=DaemonStop{"runner"}]]
+    QNESTO_DAEMON_STOP("runner")
     void stop() {
         if (process && process->state() != QProcess::NotRunning) {
             process->terminate();
@@ -224,6 +226,15 @@ struct RunnerController {
             } catch (const std::bad_any_cast&) {}
         }
     };
+
+#if !QNESTO_HAS_REFLECTION
+    void registerStatic(HostContext* host) {
+        auto& registry = host->shell()->menuRegistry();
+        auto& daemons = host->shell()->daemonRegistry();
+        (void)daemons;
+#include "runner.catalog.inc"
+    }
+#endif
 };
 }
 
@@ -235,8 +246,12 @@ public:
     void initialize(HostContext* host) override {
         controller_.host = host;
         if (host && host->shell()) {
+#if QNESTO_HAS_REFLECTION
             host->shell()->menuRegistry().registrar(controller_);
             register_daemons(controller_, host, host->shell()->daemonRegistry());
+#else
+            controller_.registerStatic(host);
+#endif
             // Update menu state when tabs close
             QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(onTabClosed()), Qt::QueuedConnection);
             if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
