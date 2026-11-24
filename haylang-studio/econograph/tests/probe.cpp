@@ -242,6 +242,45 @@ void runServerTests() {
               !second.value("outputs").toObject().contains("__out_1"),
           "hay-server clears outputs missing from the new run");
 
+    // @IN bindings are aliases: mutating one must leave the producer intact.
+    auto run = [&client](const QString& source, const QJsonObject& inputs,
+                         const QStringList& outputs) {
+        QJsonObject result;
+        QString error;
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        guard.start(8000);
+        client.execute(source, inputs, outputs,
+                       [&](const QJsonObject& response, const QString& message) {
+                           result = response;
+                           error = message;
+                           loop.quit();
+                       });
+        loop.exec();
+        return std::make_pair(result, error);
+    };
+
+    const auto [upstream, upstreamError] =
+        run("__n1_out_1 = df", {}, {"__n1_out_1"});
+    QJsonObject refInputs;
+    refInputs["__n2_in_1"] = QJsonObject{{"ref", "__n1_out_1"}};
+    const auto [mutated, mutatedError] =
+        run("generate __n2_in_1 z = x + y\nreplace __n2_in_1 x = 99",
+            refInputs, {});
+    const auto [checked, checkedError] =
+        run("__check = __n1_out_1", {}, {"__check"});
+    const QJsonObject frame =
+        checked.value("outputs").toObject().value("__check").toObject();
+    const QJsonArray upstreamColumns = frame.value("columns").toArray();
+    const QJsonArray upstreamX = upstreamColumns.isEmpty()
+        ? QJsonArray{} : upstreamColumns.at(0).toObject().value("values").toArray();
+    check(upstreamError.isEmpty() && mutatedError.isEmpty() &&
+              checkedError.isEmpty() && upstreamColumns.size() == 2 &&
+              upstreamX.size() == 4 && upstreamX.at(0).toDouble() == 1.0,
+          "mutating an @IN binding leaves the producer unchanged");
+
     client.stop();
 }
 

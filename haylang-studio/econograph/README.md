@@ -1,0 +1,91 @@
+# Econograph
+
+Node-graph plugin for QNesto. A project is a `GraphCanvas` with a `Graph` of
+script nodes; each canvas owns one Hayashi session (`hay-server` on the
+desktop, `WasmSession` in the browser). Nodes never call each other: values
+travel along graph edges and are evaluated by the session.
+
+## Script directives
+
+| Directive | Meaning |
+| --- | --- |
+| `@IN[label,cardinal[,default]]` | input port; inside the script it expands to the current input value |
+| `@INLIST[label,cardinal]` | input port always exposed as a list |
+| `@OUT[label,cardinal] = expr` | output port; assigns `expr` to a session variable |
+| `@INIT[port,value]` | seed an output before the first iteration |
+| `@TRACE` / `@TRACE(selector, ...)` | see *Console output* |
+| `@LOG(label, expr)` | log `label = value` |
+| `@STOP(cond, "message")` | stop the run when `cond` is true |
+| `@PAUSE(cond)` | pause after this node in a debug run |
+| `@ASSERT(cond, "message")` | stop the run with an assertion failure |
+| `@SEED(n)` | seed the node's random generator |
+
+`@SHOW(expr)` is a convenience alias for `print(expr)`; it is not needed to
+see output (see below).
+
+## Value transport
+
+- Scalars and lists are sent as values.
+- DataFrames, Series and models stay inside the session. A direct edge sends
+  only the variable name: `{"ref": "__n<id>_out_<port>"}`; the runtime binds
+  it with `set_ref`, which clones an `Arc` (a reference, not the data).
+- **Feedback edges and fan-in** carry a snapshot: the engine sends
+  `{"value": <envelope>}`, a real serialization/copy. Models are rejected on
+  feedback edges because they cannot be reconstructed from JSON.
+- The UI still receives a serialized envelope of each output for the debug
+  panel and the value inspector. That copy is for inspection only; it is not
+  the transport between nodes.
+
+## `@IN` is immutable
+
+**Contract: everything passed through `@IN` is read-only.** The binding is a
+name for the producer's value in the same session, shared through Hayashi's
+copy-on-write (COW) values.
+
+- Reading is free. A node must never expect a write through its `@IN`
+  binding to reach the producer: it never does.
+- Hayashi values are COW, so a write through the binding detaches a private
+  copy and charges that copy to the **consuming node**.
+- To change a DataFrame, make the copy explicit in the node, so the cost is
+  visible and owned by that node:
+
+```stata
+@IN[data,1]
+
+let local = @IN[data,1]
+generate local z = x + y      // the copy happens here
+
+@OUT[rows,1] = nrow(local)
+```
+
+- The same input can feed several consumers (a diamond) without any of them
+  seeing another's changes.
+- This is a semantic contract backed by COW, not a type-system restriction:
+  the language has no `const`. The invariant is covered by a regression test
+  (`mutating an @IN binding leaves the producer unchanged`).
+
+## Console output
+
+Every line a script prints reaches the Graph log under the node title:
+`print`, `display`, `summarize`, `describe`, `esttab`, warnings and errors.
+Only the internal `ECONO_*` control lines are filtered.
+
+`@TRACE` has two forms:
+
+- port selectors (`all`, `in`, `out`, a port label, or a cardinal number)
+  produce a concise summary before/after the node, built by the canvas;
+- anything else is an expression and is displayed at that point in the script
+  with the language's formatting:
+
+```stata
+@TRACE(df)        // prints the DataFrame table where the line sits
+@TRACE(model)     // port label: prints "out: model = OLS(...)" instead
+```
+
+## Tests and examples
+
+- `tests/run.sh [project.json]` builds a probe plugin and runs the engine,
+  data-plane and canvas checks; an extra project is run and compared with its
+  `<project>.expected.json` sidecar.
+- `tests/build_wasm.sh` compares the wasm session against `hay-server`.
+- `examples/ols_demo.json` is a minimal DataFrame -> OLS graph.
