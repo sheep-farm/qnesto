@@ -38,7 +38,8 @@ see output (see below).
 
 ## Incremental runs
 
-`F6` (**Run Dirty**) executes only the dirty nodes and their descendants. A
+`F6` (**Run Changed**, incremental) executes only the dirty nodes and their
+descendants. `F5` (**Run All (Rebuild)**) rebuilds every node. A
 node becomes dirty when its script or ports change, when its wiring changes,
 when a wire or an upstream node is deleted, when the project is reset, or when
 feedback settings change. Clean nodes keep their outputs, and the debug panel

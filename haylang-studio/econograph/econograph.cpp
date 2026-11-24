@@ -864,14 +864,14 @@ public:
     QNESTO_MENU("GRAPH/DISTRIBUTE_V", "Distribute &Vertically", "", 11)
     void distributeV() { distributeNodes(false); }
 
-    QNESTO_MENU("GRAPH/RUN", "&Run Graph", "F5", 20, true)
+    QNESTO_MENU("GRAPH/RUN", "Run &All (Rebuild)", "F5", 20, true)
     void runGraph() {
         ensureDebugPanel();
         setDebugHeader(QStringLiteral("Running\u2026"));
         if (auto* canvas = activeCanvas()) canvas->startRun();
     }
 
-    QNESTO_MENU("GRAPH/RUN_DIRTY", "Run &Dirty", "F6", 20)
+    QNESTO_MENU("GRAPH/RUN_DIRTY", "Run &Changed", "F6", 20)
     void runDirtyGraph() {
         ensureDebugPanel();
         setDebugHeader(QStringLiteral("Running dirty\u2026"));
