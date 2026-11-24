@@ -780,6 +780,14 @@ void runInspectorTest() {
     frame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 250},
                              {"columns", columns}};
 
+    QStringList tableColumns;
+    const QVector<QStringList> tableRows = dataFrameTable(frame, &tableColumns);
+    check(tableColumns == QStringList{QStringLiteral("x"), QStringLiteral("y")} &&
+              tableRows.size() == 250 && tableRows[0].size() == 2 &&
+              tableRows[0][0] == QStringLiteral("0") &&
+              tableRows[249][1] == QStringLiteral("498"),
+          "dataFrameTable projects the DataFrame envelope");
+
     ValueInspector inspector(frame);
     QTreeWidget* tree = inspector.tree();
     QTreeWidgetItem* root = tree->topLevelItem(0);

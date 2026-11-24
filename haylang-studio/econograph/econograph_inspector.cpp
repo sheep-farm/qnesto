@@ -214,6 +214,41 @@ LazyItem* addSection(QTreeWidgetItem* parent, const QString& field,
 
 } // namespace
 
+QVector<QStringList> dataFrameTable(const PortValue& value, QStringList* columns,
+                                    int maxRows) {
+    if (columns) columns->clear();
+    if (!value.hasValue || value.kind != PortKind::DataFrame) return {};
+
+    const QJsonArray columnArray =
+        value.rich.value(QStringLiteral("columns")).toArray();
+    QVector<QJsonArray> arrays;
+    arrays.reserve(columnArray.size());
+    int rowCount = value.rich.value(QStringLiteral("n")).toInt();
+    for (const auto& entry : columnArray) {
+        const QJsonObject column = entry.toObject();
+        if (columns)
+            columns->append(column.value(QStringLiteral("name")).toString());
+        const QJsonArray values =
+            column.value(QStringLiteral("values")).toArray();
+        rowCount = std::max(rowCount, (int)values.size());
+        arrays.append(values);
+    }
+
+    const int visibleRows =
+        maxRows >= 0 ? qMin(rowCount, maxRows) : rowCount;
+    QVector<QStringList> rows(visibleRows);
+    for (int row = 0; row < visibleRows; ++row) {
+        QStringList cells;
+        cells.reserve(arrays.size());
+        for (const QJsonArray& values : arrays) {
+            cells << (row < values.size() ? scalarText(values.at(row))
+                                          : QString());
+        }
+        rows[row] = cells;
+    }
+    return rows;
+}
+
 ValueInspector::ValueInspector(const PortValue& value, QWidget* parent)
     : QWidget(parent), value_(value) {
     auto* layout = new QVBoxLayout(this);

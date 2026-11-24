@@ -226,6 +226,11 @@ The inspector is lazy: sections load when expanded and long values page through
 - **Series / List / Matrix**: indexed values, paged.
 - **Text / JSON**: full text (with tooltip) or a nested object tree.
 
+**DataFrame view**: right-click a DataFrame output (or double-click it) in
+the Outputs list and choose *View DataFrame...*. It opens a read-only table
+tab with the columns and values from the last run; large frames show the
+first 5000 rows and say so in the header.
+
 The inspector reads the envelope stored on the port and refreshes when the
 selected node runs and when a run finishes or stops. When the summary/inspect
 protocol lands, the same tree will fetch pages from the session on demand.

@@ -25,6 +25,7 @@
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QTextStream>
 #include <QDialog>
@@ -32,6 +33,7 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QSpinBox>
+#include <QTableWidget>
 #include <set>
 #include <QVariant>
 #include <any>
@@ -137,6 +139,99 @@ struct EconographController {
         return false;
     }
 
+    QString outputTitle(const econograph::Node& node, int port) const {
+        QString title = node.title.empty()
+            ? QStringLiteral("node")
+            : QString::fromStdString(node.title);
+        if (port < (int)node.outLabels.size() && !node.outLabels[port].empty())
+            title += QStringLiteral(" / %1")
+                         .arg(QString::fromStdString(node.outLabels[port]));
+        return title;
+    }
+
+    bool isDataFrameOutput(QTreeWidgetItem* item) const {
+        if (!item || !debugSource) return false;
+        const QVariant nodeId = item->data(0, Qt::UserRole);
+        const QVariant port = item->data(0, Qt::UserRole + 1);
+        if (!nodeId.isValid() || !port.isValid()) return false;
+        auto* graph = debugSource->graph();
+        const econograph::Node* node = graph ? graph->find(nodeId.toInt()) : nullptr;
+        const int index = port.toInt();
+        return node && index >= 0 && index < (int)node->outputs.size() &&
+               node->outputs[index].hasValue &&
+               node->outputs[index].kind == econograph::PortKind::DataFrame;
+    }
+
+    void openDataFrameView(int nodeId, int port) {
+        if (!host || !host->shell() || !debugSource) return;
+        auto* graph = debugSource->graph();
+        auto* node = graph ? graph->find(nodeId) : nullptr;
+        if (!node || port < 0 || port >= (int)node->outputs.size()) return;
+        const econograph::PortValue& value = node->outputs[port];
+        if (!value.hasValue || value.kind != econograph::PortKind::DataFrame)
+            return;
+
+        QStringList columns;
+        constexpr int kMaxViewRows = 5000;
+        const QVector<QStringList> rows =
+            econograph::dataFrameTable(value, &columns, kMaxViewRows);
+        const int totalRows = qMax(value.rich.value(QStringLiteral("n")).toInt(),
+                                  (int)rows.size());
+        const QString title = outputTitle(*node, port);
+
+        auto* page = new QWidget;
+        page->setProperty("econographDataFrameView", true);
+        auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(6, 6, 6, 6);
+        auto* heading = new QLabel(
+            QStringLiteral("%1  \u00b7  DataFrame %2 \u00d7 %3")
+                .arg(title).arg(totalRows).arg(columns.size()), page);
+        QFont headingFont = heading->font();
+        headingFont.setBold(true);
+        heading->setFont(headingFont);
+        QString noteText = QStringLiteral("Snapshot of the last run");
+        if (totalRows > rows.size())
+            noteText += QStringLiteral("  \u00b7  showing the first %1 rows")
+                            .arg(rows.size());
+        auto* note = new QLabel(noteText, page);
+        note->setStyleSheet("QLabel { color: #8b949e; }");
+
+        auto* table = new QTableWidget(page);
+        table->setObjectName(QStringLiteral("econographDataFrameTable"));
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setAlternatingRowColors(true);
+        table->setSelectionBehavior(QAbstractItemView::SelectItems);
+        table->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        table->horizontalHeader()->setStretchLastSection(true);
+        table->verticalHeader()->setVisible(false);
+        table->setColumnCount(columns.size());
+        table->setHorizontalHeaderLabels(columns);
+        table->setRowCount(rows.size());
+        for (int row = 0; row < rows.size(); ++row) {
+            for (int column = 0; column < columns.size(); ++column) {
+                const QString text = column < rows[row].size()
+                    ? rows[row][column] : QString();
+                auto* cell = new QTableWidgetItem(text);
+                bool numeric = false;
+                if (!text.isEmpty()) text.toDouble(&numeric);
+                cell->setTextAlignment(numeric
+                    ? (Qt::AlignRight | Qt::AlignVCenter)
+                    : (Qt::AlignLeft | Qt::AlignVCenter));
+                table->setItem(row, column, cell);
+            }
+        }
+        table->resizeColumnsToContents();
+        for (int column = 0; column < columns.size(); ++column)
+            table->setColumnWidth(column,
+                                  qMin(table->columnWidth(column), 320));
+
+        layout->addWidget(heading);
+        layout->addWidget(note);
+        layout->addWidget(table, 1);
+        host->shell()->addTopComponent("center", page, title,
+                                       qnesto::sdk::caps::Closeable);
+    }
+
     void ensureDebugPanel() {
         if (!host || !host->shell()) return;
         if (debugPanel && isPanelAttached(debugPanel)) return;
@@ -197,6 +292,28 @@ struct EconographController {
         QObject::connect(tree, &QTreeWidget::currentItemChanged, tree,
                          [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
             inspectorSelectionChanged(current);
+        });
+        tree->setContextMenuPolicy(Qt::CustomContextMenu);
+        QObject::connect(tree, &QTreeWidget::customContextMenuRequested, tree,
+                         [this, tree](const QPoint& pos) {
+            QTreeWidgetItem* item = tree->itemAt(pos);
+            if (!isDataFrameOutput(item)) return;
+            const int nodeId = item->data(0, Qt::UserRole).toInt();
+            const int port = item->data(0, Qt::UserRole + 1).toInt();
+            auto* menu = new QMenu(tree);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            QAction* view = menu->addAction(QStringLiteral("View DataFrame..."));
+            QObject::connect(view, &QAction::triggered, tree,
+                             [this, nodeId, port]() {
+                openDataFrameView(nodeId, port);
+            });
+            menu->popup(tree->viewport()->mapToGlobal(pos));
+        });
+        QObject::connect(tree, &QTreeWidget::itemDoubleClicked, tree,
+                         [this](QTreeWidgetItem* item, int) {
+            if (!isDataFrameOutput(item)) return;
+            openDataFrameView(item->data(0, Qt::UserRole).toInt(),
+                              item->data(0, Qt::UserRole + 1).toInt());
         });
         host->shell()->addRightWidget(panel, "Graph Debug", 1 | 2);
     }
@@ -347,9 +464,14 @@ struct EconographController {
                      node.outputs[i].kind == econograph::PortKind::Series ||
                      node.outputs[i].kind == econograph::PortKind::Json ||
                      node.outputs[i].kind == econograph::PortKind::List);
+                const bool isDataFrame =
+                    i < (int)node.outputs.size() &&
+                    node.outputs[i].kind == econograph::PortKind::DataFrame;
                 child->setToolTip(0, !hasValue ? QString()
-                                               : rich ? QStringLiteral("Select to inspect")
-                                                      : QString());
+                                               : isDataFrame
+                                                     ? QStringLiteral("Double-click or right-click to view the table")
+                                                     : rich ? QStringLiteral("Select to inspect")
+                                                            : QString());
                 child->setForeground(0, QBrush(hasValue ? QColor("#5eead4")
                                                         : QColor("#6b7280")));
             }
@@ -1271,6 +1393,8 @@ public slots:
         if (auto* canvas = qobject_cast<econograph::GraphCanvas*>(w)) {
             canvas->stopRun();
             canvas->deleteLater();
+        } else if (w && w->property("econographDataFrameView").toBool()) {
+            w->deleteLater();
         } else if (w && w->property("econographDebug").toBool()) {
             controller_.forgetDebugPanel(w);
             w->deleteLater();

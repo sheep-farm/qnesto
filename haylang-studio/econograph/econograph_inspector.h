@@ -2,12 +2,20 @@
 
 #include "econograph_engine.h"
 
+#include <QStringList>
+#include <QVector>
 #include <QWidget>
 
 class QTreeWidget;
 class QTreeWidgetItem;
 
 namespace econograph {
+
+// Tabular projection of a DataFrame port: column names and row-major display
+// cells (nulls become "null", numbers use the inspector's formatting).
+QVector<QStringList> dataFrameTable(const PortValue& value,
+                                    QStringList* columns = nullptr,
+                                    int maxRows = -1);
 
 // Hierarchical, lazy inspector for one port value. Data is loaded page by
 // page: sections expand on demand and arrays grow through "load more" items.
