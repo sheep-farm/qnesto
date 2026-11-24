@@ -956,6 +956,40 @@ void runLoadedProjectTest() {
     }
     check(clean, "loaded project runs without errors");
 
+    // Typed projects must not show invalid wires and same kinds must share
+    // the same port color.
+    int invalidWires = 0;
+    std::map<int, QColor> typeColors;
+    bool colorsConsistent = true;
+    for (QGraphicsItem* item : canvas.scene()->items()) {
+        if (auto* wire = dynamic_cast<WireItem*>(item))
+            if (wire->isInvalid()) ++invalidWires;
+        if (auto* ni = dynamic_cast<NodeItem*>(item)) {
+            for (int i = 0; i < ni->node()->nIn; ++i) {
+                if (auto* port = ni->inputPort(i)) {
+                    const PortType type = port->declaredType();
+                    if (type.kind == PortTypeKind::Any) continue;
+                    const QColor color = port->brush().color();
+                    auto it = typeColors.find((int)type.kind);
+                    if (it == typeColors.end()) typeColors[(int)type.kind] = color;
+                    else if (it->second != color) colorsConsistent = false;
+                }
+            }
+            for (int i = 0; i < ni->node()->nOut; ++i) {
+                if (auto* port = ni->outputPort(i)) {
+                    const PortType type = port->declaredType();
+                    if (type.kind == PortTypeKind::Any) continue;
+                    const QColor color = port->brush().color();
+                    auto it = typeColors.find((int)type.kind);
+                    if (it == typeColors.end()) typeColors[(int)type.kind] = color;
+                    else if (it->second != color) colorsConsistent = false;
+                }
+            }
+        }
+    }
+    check(invalidWires == 0, "typed wiring has no invalid edges");
+    check(colorsConsistent, "ports of the same type share one color");
+
     // Sidecar <project>.expected.json maps node title -> list of output
     // summaries. The same file becomes the golden baseline for the wasm
     // backend, which must produce identical results.

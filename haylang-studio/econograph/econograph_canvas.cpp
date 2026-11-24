@@ -1557,9 +1557,12 @@ bool GraphCanvas::connectionTypesCompatible(const Node& source, int sourcePort,
     if (sourceType.kind == PortTypeKind::Any || targetType.kind == PortTypeKind::Any)
         return true;
 
+    // Revalidating an existing wire must not count itself as fan-in.
     int existing = 0;
     for (const auto& edge : graph_->edges)
-        if (edge.to == target.id && edge.toPort == targetPort) ++existing;
+        if (edge.to == target.id && edge.toPort == targetPort &&
+            !(edge.from == source.id && edge.fromPort == sourcePort))
+            ++existing;
 
     const bool listContext = targetType.kind == PortTypeKind::List || existing > 0;
     PortType effective = sourceType;
