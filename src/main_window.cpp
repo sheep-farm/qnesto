@@ -1,13 +1,17 @@
 #include "main_window.h"
 
 #include <QApplication>
+#include <QColor>
 #include <QDataStream>
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPixmap>
 #include <QSplitter>
 #include <QStyle>
 #include <QToolButton>
@@ -25,6 +29,36 @@ namespace {
 const QString& centerTabMime() {
     static const QString format = QStringLiteral("application/x-qnesto-center-tab");
     return format;
+}
+
+QPixmap paneControlPixmap(bool restore, const QColor& ink) {
+    QPixmap pixmap(32, 32);
+    pixmap.setDevicePixelRatio(2.0);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QPen pen(ink, 1.15);
+    pen.setJoinStyle(Qt::MiterJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    if (restore) {
+        painter.drawRect(QRectF(6, 3, 7, 6));
+        painter.drawRect(QRectF(3, 6, 7, 6));
+    } else {
+        painter.drawRect(QRectF(3.5, 4, 9, 8));
+    }
+    painter.end();
+    return pixmap;
+}
+
+QIcon paneControlIcon(bool restore, const QColor& ink) {
+    QIcon icon;
+    icon.addPixmap(paneControlPixmap(restore, ink), QIcon::Normal);
+    icon.addPixmap(paneControlPixmap(restore, QColor(0xe6, 0xed, 0xf3)),
+                   QIcon::Active);
+    icon.addPixmap(paneControlPixmap(restore, QColor(0x4b, 0x52, 0x63)),
+                   QIcon::Disabled);
+    return icon;
 }
 
 bool decodeCenterTabMime(const QMimeData* mime, CenterTabs** source,
@@ -98,6 +132,60 @@ void CenterTabs::dropEvent(QDropEvent* event) {
         return;
     }
     QTabWidget::dropEvent(event);
+}
+
+QToolButton* CenterTabBar::makeMaximizeButton() {
+    auto* button = new QToolButton(this);
+    button->setObjectName(QStringLiteral("centerTabMaximize"));
+    button->setAutoRaise(true);
+    button->setIconSize(QSize(14, 14));
+    button->setFixedSize(18, 18);
+    button->setCursor(Qt::PointingHandCursor);
+    button->setFocusPolicy(Qt::NoFocus);
+    connect(button, &QToolButton::clicked, this, [this]() {
+        if (pane_) pane_->requestMaximizeToggle();
+    });
+    styleMaximizeButton(button);
+    return button;
+}
+
+void CenterTabBar::styleMaximizeButton(QToolButton* button) const {
+    if (!button) return;
+    button->setIcon(paneControlIcon(maximized_, maximizeInk_));
+    button->setToolTip(maximized_
+        ? QStringLiteral("Restore pane (double-click a tab)")
+        : QStringLiteral("Maximize pane (double-click a tab)"));
+    button->setAccessibleName(maximized_ ? QStringLiteral("Restore pane")
+                                         : QStringLiteral("Maximize pane"));
+    button->setEnabled(maximizeEnabled_);
+}
+
+void CenterTabBar::setMaximizeState(bool enabled, bool maximized,
+                                    const QColor& ink) {
+    maximizeEnabled_ = enabled;
+    maximized_ = maximized;
+    maximizeInk_ = ink;
+    for (int i = 0; i < count(); ++i) {
+        auto* button = qobject_cast<QToolButton*>(
+            tabButton(i, QTabBar::LeftSide));
+        if (!maximizeEnabled_) {
+            if (button) setTabButton(i, QTabBar::LeftSide, nullptr);
+            continue;
+        }
+        if (!button) {
+            button = makeMaximizeButton();
+            setTabButton(i, QTabBar::LeftSide, button);
+        } else {
+            styleMaximizeButton(button);
+        }
+    }
+}
+
+void CenterTabBar::tabInserted(int index) {
+    QTabBar::tabInserted(index);
+    if (!maximizeEnabled_) return;
+    auto* button = makeMaximizeButton();
+    setTabButton(index, QTabBar::LeftSide, button);
 }
 
 void CenterTabBar::tabRemoved(int index) {
@@ -260,27 +348,11 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
     pane->setProperty("paneActive", false);
     pane->setProperty("paneGrouped", false);
 
-    auto* maximize = new QToolButton(pane);
-    maximize->setObjectName(QStringLiteral("centerMaximize"));
-    maximize->setAutoRaise(true);
-    maximize->setText(QStringLiteral("Max"));
-    maximize->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    maximize->setFixedSize(64, 20);
-    maximize->setCursor(Qt::PointingHandCursor);
-    maximize->setToolTip(QStringLiteral("Maximize pane (double-click a tab)"));
-    maximize->setAccessibleName(QStringLiteral("Maximize pane"));
-    maximize->setEnabled(false);
-    pane->setCornerWidget(maximize, Qt::TopRightCorner);
-    maximize->show();
-    connect(maximize, &QToolButton::clicked, this,
-            [this, pane]() { toggleMaximizeCenterPane(pane); });
     connect(pane, &CenterTabs::maximizeToggleRequested, this,
             [this, pane]() { toggleMaximizeCenterPane(pane); });
 
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
         QWidget* widget = pane->widget(idx);
-        if (auto* button = pane->tabBar()->tabButton(idx, QTabBar::LeftSide))
-            button->deleteLater();
         emit tabClosed(widget);
         pane->removeTab(idx);
     });
@@ -386,24 +458,16 @@ void MainApplicationWindow::updateMaximizeButtons() {
     auto* layout = centerArea_ ? centerArea_->layout() : nullptr;
     QWidget* root = layout && layout->count() ? layout->itemAt(0)->widget()
                                               : nullptr;
+    const bool grouped = centerPanes_.size() > 1;
     for (CenterTabs* pane : centerPanes_) {
-        auto* button = pane->findChild<QToolButton*>(
-            QStringLiteral("centerMaximize"));
-        if (!button) continue;
+        auto* bar = qobject_cast<CenterTabBar*>(pane->tabBar());
+        if (!bar) continue;
         const bool maximized = pane == maximizedPane_;
-        button->setText(maximized ? QStringLiteral("Restore")
-                                  : QStringLiteral("Max"));
-        button->setProperty("restore", maximized);
-        button->style()->unpolish(button);
-        button->style()->polish(button);
-        button->setToolTip(maximized
-            ? QStringLiteral("Restore pane (double-click a tab)")
-            : QStringLiteral("Maximize pane (double-click a tab)"));
-        button->setAccessibleName(maximized ? QStringLiteral("Restore pane")
-                                            : QStringLiteral("Maximize pane"));
-        const bool can = maximized ||
-            (centerPanes_.size() > 1 && root && root != pane);
-        button->setEnabled(can);
+        const bool can = maximized || (grouped && root && root != pane);
+        QColor ink = pane == activeCenterPane_
+            ? QColor(0xd4, 0xd4, 0xd4) : QColor(0x6b, 0x72, 0x80);
+        if (maximized) ink = QColor(0xe6, 0xed, 0xf3);
+        bar->setMaximizeState(can, maximized, ink);
     }
 }
 

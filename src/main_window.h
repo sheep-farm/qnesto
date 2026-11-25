@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QList>
@@ -10,6 +11,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabBar>
+#include <QToolButton>
 #include <QTabWidget>
 #include <QWidget>
 #include <loomchannel/connection.hpp>
@@ -64,11 +66,15 @@ class CenterTabBar : public QTabBar {
     Q_OBJECT
 public:
     explicit CenterTabBar(CenterTabs* pane);
+    // Each tab carries a classic maximize/restore control on its left side;
+    // the control is removed when the pane cannot be maximized.
+    void setMaximizeState(bool enabled, bool maximized, const QColor& ink);
 
 signals:
     void pageRemoved();
 
 protected:
+    void tabInserted(int index) override;
     void tabRemoved(int index) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
@@ -78,9 +84,15 @@ protected:
     void dropEvent(QDropEvent* event) override;
 
 private:
+    QToolButton* makeMaximizeButton();
+    void styleMaximizeButton(QToolButton* button) const;
+
     CenterTabs* pane_ = nullptr;
     QPoint pressPos_;
     int pressIndex_ = -1;
+    bool maximizeEnabled_ = false;
+    bool maximized_ = false;
+    QColor maximizeInk_;
 };
 
 class MainApplicationWindow : public QMainWindow, public sdk::ShellInterface {
