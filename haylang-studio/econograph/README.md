@@ -228,9 +228,11 @@ The inspector is lazy: sections load when expanded and long values page through
 
 **DataFrame view**: right-click a DataFrame output (or double-click it) in
 the Outputs list and choose *View DataFrame...* for a read-only table or
-*View Graph...* for a line chart of its numeric columns (dates on the X axis
-when the first column looks like dates). Both are snapshots of the last run;
-large frames show the first 5000 rows and say so in the header.
+*View Graph...* for a chart of its numeric columns (dates on the X axis when
+the first column looks like dates). Auto mode draws cross-sectional data as
+points and fitted/predicted series as lines; a date axis uses lines. The
+Style selector switches Auto/Lines/Points. Both views are snapshots of the
+last run; large frames show the first 5000 rows and say so in the header.
 
 The inspector reads the envelope stored on the port and refreshes when the
 selected node runs and when a run finishes or stops. When the summary/inspect
@@ -300,7 +302,8 @@ Hayashi...`).
 - `examples/ols_demo.json` is a minimal DataFrame -> OLS graph.
 - `examples/ols_chart.json` is a small OLS whose fitted values and residuals
   come out as separate DataFrames: run it, then right-click `fit` or `resid`
-  in Graph Debug and choose *View Graph...*.
+  in Graph Debug and choose *View Graph...*. In Auto mode `y` is drawn as
+  points and `yhat` as a line, the usual econometric fit picture.
 - `examples/rich_values.json` exercises a DataFrame, a model, a model-derived
   DataFrame and a second consumer of the same DataFrame.
 

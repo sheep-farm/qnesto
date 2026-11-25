@@ -6,6 +6,7 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPen>
+#include <QRegularExpression>
 #include <QPolygonF>
 
 #include <algorithm>
@@ -62,6 +63,11 @@ DataChartView::DataChartView(QWidget* parent) : QWidget(parent) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
+void DataChartView::setSeriesMode(SeriesMode mode) {
+    mode_ = mode;
+    update();
+}
+
 void DataChartView::setData(const QString& title, const QStringList& columns,
                             const QVector<QStringList>& rows) {
     title_ = title;
@@ -98,7 +104,15 @@ void DataChartView::rebuild() {
     };
 
     int xColumn = -1;
-    if (columns_.size() > 1 && columnDates(0)) {
+    const QString firstName = columns_.first().toLower();
+    const bool timeName = firstName == QLatin1String("date") ||
+                          firstName == QLatin1String("year") ||
+                          firstName == QLatin1String("time") ||
+                          firstName == QLatin1String("period") ||
+                          firstName == QLatin1String("quarter") ||
+                          firstName == QLatin1String("month") ||
+                          firstName == QLatin1String("t");
+    if (columns_.size() > 1 && (columnDates(0) || timeName)) {
         xColumn = 0;
         xLabels_.reserve(rows_.size());
         for (const QStringList& row : rows_)
@@ -254,11 +268,52 @@ void DataChartView::paintEvent(QPaintEvent*) {
         painter.drawText(labelRect, align, label);
     }
 
-    // Series.
+    // Series. In Auto mode a cross-section (no date axis) is drawn as points,
+    // while fitted/predicted series stay as lines; a date axis is a time
+    // series and uses lines.
+    const bool timeSeries = !xLabels_.isEmpty();
+    auto isFittedName = [](const QString& name) {
+        const QString lower = name.toLower();
+        static const QRegularExpression separators(QStringLiteral("[^a-z0-9]+"));
+        const QStringList tokens = lower.split(separators, Qt::SkipEmptyParts);
+        static const QStringList fittedNames = {
+            QStringLiteral("yhat"), QStringLiteral("fitted"),
+            QStringLiteral("fit"), QStringLiteral("pred"),
+            QStringLiteral("predicted"), QStringLiteral("prediction"),
+            QStringLiteral("xb"), QStringLiteral("trend"),
+            QStringLiteral("smooth")};
+        for (const QString& token : tokens)
+            if (fittedNames.contains(token)) return true;
+        return false;
+    };
+
     const int stride = count > 4000 ? int(std::ceil(count / 3000.0)) : 1;
     for (int s = 0; s < series_.size(); ++s) {
         const Series& data = series_[s];
         const QColor color = kSeriesColors[s % kSeriesColorCount];
+        bool points = false;
+        if (mode_ == SeriesMode::Points) points = true;
+        else if (mode_ == SeriesMode::Auto)
+            points = !timeSeries && !isFittedName(data.name);
+
+        auto pointAt = [&](int i) {
+            return QPointF(plot.left() +
+                               (count <= 1 ? 0.0
+                                           : double(i) * plot.width() / (count - 1)),
+                           plot.bottom() -
+                               (data.values[i] - yMin) / (yMax - yMin) *
+                                   plot.height());
+        };
+
+        if (points) {
+            painter.setPen(QPen(color.darker(130), 0.8));
+            painter.setBrush(color);
+            for (int i = 0; i < count; i += stride)
+                if (data.valid[i])
+                    painter.drawEllipse(pointAt(i), 2.4, 2.4);
+            continue;
+        }
+
         painter.setPen(QPen(color, 1.6));
         QPolygonF segment;
         auto flush = [&painter, &segment]() {
@@ -270,11 +325,7 @@ void DataChartView::paintEvent(QPaintEvent*) {
                 flush();
                 continue;
             }
-            const double x = plot.left() +
-                (count <= 1 ? 0.0 : double(i) * plot.width() / (count - 1));
-            const double y = plot.bottom() -
-                (data.values[i] - yMin) / (yMax - yMin) * plot.height();
-            segment << QPointF(x, y);
+            segment << pointAt(i);
         }
         flush();
     }

@@ -73,9 +73,12 @@ deliberately minimal for now:
   value and its type.
 - **DataFrame view**: right-click a variable whose type is `DataFrame` (or
   double-click it) and choose *View DataFrame...* for a read-only table, or
-  *View Graph...* for a line chart of its numeric columns (dates on the X
-  axis when the first column looks like dates). The tab is a snapshot taken
-  while paused; each column is capped at 100 values by the debug adapter.
+  *View Graph...* for a chart of its numeric columns (dates on the X axis
+  when the first column looks like dates). Auto mode draws cross-sectional
+  data as points and fitted/predicted series as lines; a date axis uses
+  lines. The Style selector switches Auto/Lines/Points. The tab is a
+  snapshot taken while paused; each column is capped at 100 values by the
+  debug adapter.
 
 The call stack list and the script console were removed on purpose; they
 will come back once the minimal panel feels right.

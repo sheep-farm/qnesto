@@ -10,11 +10,15 @@
 
 class DataChartView : public QWidget {
 public:
+    enum class SeriesMode { Auto, Lines, Points };
+
     explicit DataChartView(QWidget* parent = nullptr);
 
     // rows are row-major cells, as produced by the table projections.
     void setData(const QString& title, const QStringList& columns,
                  const QVector<QStringList>& rows);
+    void setSeriesMode(SeriesMode mode);
+    SeriesMode seriesMode() const { return mode_; }
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -34,5 +38,6 @@ private:
     QVector<QStringList> rows_;
     QStringList xLabels_;   // empty: use row indices
     QVector<Series> series_;
+    SeriesMode mode_ = SeriesMode::Auto;
     bool hasData_ = false;
 };

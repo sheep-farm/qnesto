@@ -1,4 +1,5 @@
 #include <QColor>
+#include <QComboBox>
 #include <QEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -1194,8 +1195,22 @@ struct EditorFileController {
         QTableWidget* table = nullptr;
         if (graph) {
             chart = new DataChartView(page);
+            auto* styleRow = new QHBoxLayout;
+            styleRow->addWidget(new QLabel(QStringLiteral("Style:"), page));
+            auto* style = new QComboBox(page);
+            style->addItems({QStringLiteral("Auto"), QStringLiteral("Lines"),
+                             QStringLiteral("Points")});
+            styleRow->addWidget(style);
+            styleRow->addStretch();
+            layout->addLayout(styleRow);
             layout->addWidget(chart, 1);
             layout->addWidget(status);
+            QObject::connect(style, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                             chart, [chart](int index) {
+                chart->setSeriesMode(index == 1 ? DataChartView::SeriesMode::Lines
+                                     : index == 2 ? DataChartView::SeriesMode::Points
+                                                  : DataChartView::SeriesMode::Auto);
+            });
         } else {
             auto* title = new QLabel(displayTitle, page);
             QFont titleFont = title->font();
