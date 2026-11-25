@@ -61,6 +61,32 @@ QIcon paneControlIcon(bool restore, const QColor& ink) {
     return icon;
 }
 
+// A double-click on the per-tab control must not toggle twice (maximize
+// followed by restore). The first click acts; the second release is ignored.
+class PaneMaxButton : public QToolButton {
+public:
+    explicit PaneMaxButton(QWidget* parent) : QToolButton(parent) {}
+
+protected:
+    void mouseDoubleClickEvent(QMouseEvent* event) override {
+        ignoreRelease_ = true;
+        setDown(false);
+        event->accept();
+    }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        if (ignoreRelease_) {
+            ignoreRelease_ = false;
+            setDown(false);
+            event->accept();
+            return;
+        }
+        QToolButton::mouseReleaseEvent(event);
+    }
+
+private:
+    bool ignoreRelease_ = false;
+};
+
 bool decodeCenterTabMime(const QMimeData* mime, CenterTabs** source,
                         QWidget** page) {
     if (!mime || !mime->hasFormat(centerTabMime())) return false;
@@ -135,7 +161,7 @@ void CenterTabs::dropEvent(QDropEvent* event) {
 }
 
 QToolButton* CenterTabBar::makeMaximizeButton() {
-    auto* button = new QToolButton(this);
+    auto* button = new PaneMaxButton(this);
     button->setObjectName(QStringLiteral("centerTabMaximize"));
     button->setAutoRaise(true);
     button->setIconSize(QSize(14, 14));
@@ -195,11 +221,11 @@ void CenterTabBar::tabRemoved(int index) {
 
 void CenterTabBar::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton && pane_) {
+        // A tab or the empty part of the tab bar both act like a window
+        // title bar: double-click maximizes the pane.
         const int index = tabAt(event->pos());
-        if (index >= 0) {
-            pane_->setCurrentIndex(index);
-            pane_->requestMaximizeToggle();
-        }
+        if (index >= 0) pane_->setCurrentIndex(index);
+        pane_->requestMaximizeToggle();
     }
     QTabBar::mouseDoubleClickEvent(event);
 }
