@@ -70,9 +70,14 @@ struct Controller {
     QNESTO_MENU("VIEW/CONSOLE", "Toggle &Console", "", 5)
     void toggleConsole() { /* placeholder */ }
 
-    QNESTO_MENU("VIEW/SPLIT_CENTER", "Split &Center", "Ctrl+\\", 6, true)
-    void splitCenter() {
-        if (host && host->shell()) host->shell()->splitCenter();
+    QNESTO_MENU("VIEW/SPLIT_BELOW", "Split &Below", "Ctrl+\\", 6, true)
+    void splitBelow() {
+        if (host && host->shell()) host->shell()->splitCenterDown();
+    }
+
+    QNESTO_MENU("VIEW/SPLIT_RIGHT", "Split &Right", "Ctrl+Shift+\\", 7)
+    void splitRight() {
+        if (host && host->shell()) host->shell()->splitCenterRight();
     }
 
 

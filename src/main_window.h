@@ -85,7 +85,8 @@ public:
     QWidget* center() override {
         return activeCenterPane_ ? activeCenterPane_ : centerTabs_;
     }
-    void splitCenter() override;
+    void splitCenterDown() override;
+    void splitCenterRight() override;
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
@@ -102,9 +103,11 @@ private:
     CenterTabs* createCenterPane(QWidget* parent);
     void setActiveCenterPane(CenterTabs* pane);
     void notifyCenterHub();
+    void splitCenter(Qt::Orientation orientation);
     void collapseCenterPane(CenterTabs* pane);
+    CenterTabs* firstCenterLeaf(QWidget* root) const;
 
-    QSplitter* centerSplit_ = nullptr;
+    QWidget* centerArea_ = nullptr;
     QList<CenterTabs*> centerPanes_;
     CenterTabs* centerTabs_ = nullptr;      // original pane, signal hub
     CenterTabs* activeCenterPane_ = nullptr;

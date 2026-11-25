@@ -187,10 +187,13 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     auto* left = new QStackedWidget(hSplit);
     left->setMinimumWidth(120);
     left->setObjectName("leftStack");
-    centerSplit_ = new QSplitter(Qt::Horizontal, hSplit);
-    centerSplit_->setObjectName("centerSplit");
-    centerSplit_->setChildrenCollapsible(false);
-    centerTabs_ = createCenterPane(centerSplit_);
+    centerArea_ = new QWidget(hSplit);
+    centerArea_->setObjectName("centerArea");
+    auto* centerLayout = new QVBoxLayout(centerArea_);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(0);
+    centerTabs_ = createCenterPane(centerArea_);
+    centerLayout->addWidget(centerTabs_);
     centerPanes_ << centerTabs_;
     activeCenterPane_ = centerTabs_;
     rightTabs_ = new QTabWidget(hSplit);
@@ -206,7 +209,7 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     left->hide();
 
     hSplit->addWidget(left);
-    hSplit->addWidget(centerSplit_);
+    hSplit->addWidget(centerArea_);
     hSplit->addWidget(rightTabs_);
     vSplit->addWidget(hSplit);
     vSplit->addWidget(bottomTabs_);
@@ -238,6 +241,7 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
     pane->setTabsClosable(true);
     pane->setFocusPolicy(Qt::StrongFocus);
     pane->setMinimumWidth(120);
+    pane->setMinimumHeight(80);
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
         QWidget* widget = pane->widget(idx);
         if (auto* button = pane->tabBar()->tabButton(idx, QTabBar::LeftSide))
@@ -279,8 +283,16 @@ void MainApplicationWindow::setActiveCenterPane(CenterTabs* pane) {
     notifyCenterHub();
 }
 
-void MainApplicationWindow::splitCenter() {
-    if (!centerSplit_) return;
+void MainApplicationWindow::splitCenterDown() {
+    splitCenter(Qt::Vertical);
+}
+
+void MainApplicationWindow::splitCenterRight() {
+    splitCenter(Qt::Horizontal);
+}
+
+void MainApplicationWindow::splitCenter(Qt::Orientation orientation) {
+    if (!centerArea_) return;
     CenterTabs* source = activeCenterPane_;
     if (!source || source->count() < 2) {
         statusBar()->showMessage(
@@ -296,12 +308,35 @@ void MainApplicationWindow::splitCenter() {
     const QIcon icon = source->tabIcon(sourceIndex);
     const QString tooltip = source->tabToolTip(sourceIndex);
     const QVariant data = source->tabBar()->tabData(sourceIndex);
+    const int extent = orientation == Qt::Horizontal
+        ? source->width() : source->height();
 
-    const int index = centerSplit_->indexOf(source);
-    auto* pane = createCenterPane(centerSplit_);
-    centerSplit_->insertWidget(index < 0 ? centerSplit_->count() : index + 1,
-                               pane);
+    auto* pane = createCenterPane(centerArea_);
     centerPanes_ << pane;
+
+    auto* splitter = new QSplitter(orientation, centerArea_);
+    splitter->setObjectName("centerSplit");
+    splitter->setChildrenCollapsible(false);
+
+    QWidget* parentWidget = source->parentWidget();
+    if (auto* parentSplitter = qobject_cast<QSplitter*>(parentWidget)) {
+        const int index = parentSplitter->indexOf(source);
+        QWidget* removed = parentSplitter->replaceWidget(index, splitter);
+        splitter->addWidget(removed ? removed : source);
+    } else {
+        if (QLayout* layout = centerArea_->layout()) layout->removeWidget(source);
+        splitter->addWidget(source);
+        if (QLayout* layout = centerArea_->layout()) layout->addWidget(splitter);
+    }
+    splitter->addWidget(pane);
+    splitter->setStretchFactor(0, 1);
+    splitter->setStretchFactor(1, 1);
+    if (extent > 0)
+        splitter->setSizes({extent / 2, extent / 2});
+    else
+        splitter->setSizes({1, 1});
+    source->show();
+    pane->show();
 
     source->removeTab(sourceIndex);
     const int inserted = pane->addTab(page, icon, text);
@@ -311,35 +346,41 @@ void MainApplicationWindow::splitCenter() {
     pane->setFocus(Qt::OtherFocusReason);
     activeCenterPane_ = pane;
     notifyCenterHub();
+    statusBar()->showMessage(
+        orientation == Qt::Vertical ? QStringLiteral("Split below")
+                                    : QStringLiteral("Split right"),
+        2000);
+}
 
-    const int panes = centerSplit_->count();
-    int total = centerSplit_->width();
-    if (total <= 0) total = width();
-    if (total > 0) {
-        QList<int> sizes;
-        sizes.reserve(panes);
-        for (int i = 0; i < panes; ++i) sizes << total / panes;
-        centerSplit_->setSizes(sizes);
+CenterTabs* MainApplicationWindow::firstCenterLeaf(QWidget* root) const {
+    if (auto* leaf = qobject_cast<CenterTabs*>(root)) return leaf;
+    if (auto* splitter = qobject_cast<QSplitter*>(root)) {
+        for (int i = 0; i < splitter->count(); ++i)
+            if (CenterTabs* leaf = firstCenterLeaf(splitter->widget(i)))
+                return leaf;
     }
-    statusBar()->showMessage(QStringLiteral("Center split"), 2000);
+    return nullptr;
 }
 
 void MainApplicationWindow::collapseCenterPane(CenterTabs* pane) {
-    if (!pane || !centerSplit_ || !centerPanes_.contains(pane)) return;
+    if (!pane || !centerPanes_.contains(pane)) return;
     if (pane->count() > 0 || centerPanes_.size() <= 1) return;
 
-    const int index = centerSplit_->indexOf(pane);
-    CenterTabs* neighbor = nullptr;
-    if (centerSplit_->count() > 1) {
-        const int neighborIndex = index > 0 ? index - 1 : index + 1;
-        neighbor = qobject_cast<CenterTabs*>(centerSplit_->widget(neighborIndex));
+    auto* parent = qobject_cast<QSplitter*>(pane->parentWidget());
+    if (!parent) return;
+    QWidget* sibling = nullptr;
+    for (int i = 0; i < parent->count(); ++i) {
+        if (parent->widget(i) != pane) {
+            sibling = parent->widget(i);
+            break;
+        }
     }
+    if (!sibling) return;
 
     const bool wasActive = activeCenterPane_ == pane;
     centerPanes_.removeAll(pane);
     if (pane == centerTabs_) {
-        // Keep the original pane alive as the plugin signal hub, but out of
-        // the layout: the split must disappear when every tab is on one side.
+        // Keep the original pane as the signal hub, out of the layout.
         pane->hide();
         pane->setParent(this);
     } else {
@@ -348,9 +389,29 @@ void MainApplicationWindow::collapseCenterPane(CenterTabs* pane) {
         pane->deleteLater();
     }
 
+    // Promote the sibling into the parent splitter's slot, then drop the
+    // now-empty splitter. The split disappears when one side is empty.
+    sibling->hide();
+    sibling->setParent(nullptr);
+    if (auto* grand = qobject_cast<QSplitter*>(parent->parentWidget())) {
+        const int index = grand->indexOf(parent);
+        if (index >= 0)
+            grand->replaceWidget(index, sibling);
+        else
+            grand->addWidget(sibling);
+    } else if (centerArea_ && centerArea_->layout()) {
+        centerArea_->layout()->removeWidget(parent);
+        centerArea_->layout()->addWidget(sibling);
+    }
+    sibling->show();
+    parent->hide();
+    parent->setParent(nullptr);
+    parent->deleteLater();
+
+    CenterTabs* fallback = firstCenterLeaf(sibling);
     if (wasActive || !activeCenterPane_ ||
         !centerPanes_.contains(activeCenterPane_)) {
-        activeCenterPane_ = neighbor ? neighbor : centerPanes_.value(0);
+        activeCenterPane_ = fallback ? fallback : centerPanes_.value(0);
         if (activeCenterPane_)
             activeCenterPane_->setFocus(Qt::OtherFocusReason);
     }
