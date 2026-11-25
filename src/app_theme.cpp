@@ -64,16 +64,9 @@ void apply_qtcreator_theme() {
             border: 1px solid rgba(42, 130, 218, 120);
         }
         QToolButton#centerMaximize {
-            border: none; border-radius: 3px; background: transparent;
-            padding: 1px 6px; color: #6b7280; font-size: 9pt;
+            border: none; border-radius: 3px; background: transparent; padding: 0;
         }
-        QTabWidget#editorArea[paneActive="true"] QToolButton#centerMaximize {
-            color: #c9d1d9;
-        }
-        QToolButton#centerMaximize[restore="true"] { color: palette(highlight); }
-        QToolButton#centerMaximize:hover {
-            background: rgba(255, 255, 255, 26); color: #e6edf3;
-        }
+        QToolButton#centerMaximize:hover { background: rgba(255, 255, 255, 26); }
         QToolButton#centerMaximize:pressed { background: rgba(255, 255, 255, 40); }
         /* Area separators are TwoToneWidget/TwoToneHandle widgets painted
            in code: a stylesheet gradient here gets dithered by the raster

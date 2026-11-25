@@ -53,9 +53,9 @@ whole split is gone. The original center pane settles as a hidden signal hub
 if it empties.
 
 The focused pane's tabs are brighter and carry a thin accent border, while
-the other groups recede. Double-click a tab (or use the flat Max/Restore
-button at the right of its tab bar) to make that pane fill the center; the
-same action brings the split tree back. Closing or opening tabs keeps the pane maximized (closing its
+the other groups recede. Double-click a tab (or use the flat classic
+maximize/restore control at the right of its tab bar) to make that pane fill
+the center; the same action brings the split tree back. Closing or opening tabs keeps the pane maximized (closing its
 last tab collapses it); creating another split restores the tree first. The
 button is disabled when the pane already fills the center.
 
