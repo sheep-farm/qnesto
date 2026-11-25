@@ -7,8 +7,12 @@
 #include <QDropEvent>
 #include <QHBoxLayout>
 #include <QMimeData>
+#include <QIcon>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QPixmap>
 #include <QSplitter>
+#include <QToolButton>
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTabWidget>
@@ -23,6 +27,26 @@ namespace {
 const QString& centerTabMime() {
     static const QString format = QStringLiteral("application/x-qnesto-center-tab");
     return format;
+}
+
+QIcon maximizeIcon(QWidget* widget, bool restore) {
+    QPixmap pixmap(32, 32);
+    pixmap.setDevicePixelRatio(2.0);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QPen pen(widget->palette().color(QPalette::ButtonText), 1.3);
+    pen.setJoinStyle(Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    if (restore) {
+        painter.drawRect(QRectF(5, 3, 8, 8));
+        painter.drawRect(QRectF(3, 5, 8, 8));
+    } else {
+        painter.drawRect(QRectF(3, 3, 10, 10));
+    }
+    painter.end();
+    return QIcon(pixmap);
 }
 
 bool decodeCenterTabMime(const QMimeData* mime, CenterTabs** source,
@@ -101,6 +125,17 @@ void CenterTabs::dropEvent(QDropEvent* event) {
 void CenterTabBar::tabRemoved(int index) {
     QTabBar::tabRemoved(index);
     emit pageRemoved();
+}
+
+void CenterTabBar::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && pane_) {
+        const int index = tabAt(event->pos());
+        if (index >= 0) {
+            pane_->setCurrentIndex(index);
+            pane_->requestMaximizeToggle();
+        }
+    }
+    QTabBar::mouseDoubleClickEvent(event);
 }
 
 void CenterTabBar::mousePressEvent(QMouseEvent* event) {
@@ -242,6 +277,22 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
     pane->setFocusPolicy(Qt::StrongFocus);
     pane->setMinimumWidth(120);
     pane->setMinimumHeight(80);
+
+    auto* maximize = new QToolButton(pane);
+    maximize->setObjectName(QStringLiteral("centerMaximize"));
+    maximize->setAutoRaise(true);
+    maximize->setIcon(maximizeIcon(pane, false));
+    maximize->setIconSize(QSize(13, 13));
+    maximize->setFixedSize(20, 20);
+    maximize->setToolTip(QStringLiteral("Maximize pane"));
+    maximize->setEnabled(false);
+    pane->setCornerWidget(maximize, Qt::TopRightCorner);
+    maximize->show();
+    connect(maximize, &QToolButton::clicked, this,
+            [this, pane]() { toggleMaximizeCenterPane(pane); });
+    connect(pane, &CenterTabs::maximizeToggleRequested, this,
+            [this, pane]() { toggleMaximizeCenterPane(pane); });
+
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
         QWidget* widget = pane->widget(idx);
         if (auto* button = pane->tabBar()->tabButton(idx, QTabBar::LeftSide))
@@ -283,6 +334,86 @@ void MainApplicationWindow::setActiveCenterPane(CenterTabs* pane) {
     notifyCenterHub();
 }
 
+void MainApplicationWindow::toggleMaximizeCenterPane(CenterTabs* pane) {
+    if (!centerArea_ || !pane || !pane->isVisible() ||
+        !centerPanes_.contains(pane))
+        return;
+    if (maximizedPane_ == pane) {
+        restoreMaximizedPane();
+        statusBar()->showMessage(QStringLiteral("Pane restored"), 2000);
+        return;
+    }
+    if (maximizedPane_) restoreMaximizedPane();
+
+    auto* layout = centerArea_->layout();
+    QWidget* root = layout && layout->count() ? layout->itemAt(0)->widget()
+                                              : nullptr;
+    if (!root || root == pane || centerPanes_.size() <= 1) {
+        statusBar()->showMessage(
+            QStringLiteral("This pane already fills the center"), 2000);
+        return;
+    }
+
+    savedSplitters_.clear();
+    hiddenPanes_.clear();
+    QWidget* child = pane;
+    QWidget* parentWidget = pane->parentWidget();
+    while (auto* splitter = qobject_cast<QSplitter*>(parentWidget)) {
+        SavedSplitter saved;
+        saved.splitter = splitter;
+        saved.sizes = splitter->sizes();
+        savedSplitters_ << saved;
+        for (int i = 0; i < splitter->count(); ++i) {
+            QWidget* sibling = splitter->widget(i);
+            if (sibling == child) continue;
+            HiddenPane hidden;
+            hidden.widget = sibling;
+            hidden.wasVisible = sibling->isVisible();
+            hiddenPanes_ << hidden;
+            sibling->hide();
+        }
+        child = splitter;
+        parentWidget = splitter->parentWidget();
+    }
+
+    maximizedPane_ = pane;
+    activeCenterPane_ = pane;
+    pane->setFocus(Qt::OtherFocusReason);
+    updateMaximizeButtons();
+    notifyCenterHub();
+    statusBar()->showMessage(QStringLiteral("Pane maximized"), 2000);
+}
+
+void MainApplicationWindow::restoreMaximizedPane() {
+    if (!maximizedPane_) return;
+    for (const HiddenPane& hidden : hiddenPanes_)
+        if (hidden.widget && hidden.wasVisible) hidden.widget->show();
+    for (const SavedSplitter& saved : savedSplitters_)
+        if (saved.splitter) saved.splitter->setSizes(saved.sizes);
+    hiddenPanes_.clear();
+    savedSplitters_.clear();
+    maximizedPane_ = nullptr;
+    updateMaximizeButtons();
+}
+
+void MainApplicationWindow::updateMaximizeButtons() {
+    auto* layout = centerArea_ ? centerArea_->layout() : nullptr;
+    QWidget* root = layout && layout->count() ? layout->itemAt(0)->widget()
+                                              : nullptr;
+    for (CenterTabs* pane : centerPanes_) {
+        auto* button = pane->findChild<QToolButton*>(
+            QStringLiteral("centerMaximize"));
+        if (!button) continue;
+        const bool maximized = pane == maximizedPane_;
+        button->setIcon(maximizeIcon(pane, maximized));
+        button->setToolTip(maximized ? QStringLiteral("Restore pane")
+                                     : QStringLiteral("Maximize pane"));
+        const bool can = maximized ||
+            (centerPanes_.size() > 1 && root && root != pane);
+        button->setEnabled(can);
+    }
+}
+
 void MainApplicationWindow::splitCenterDown() {
     splitCenter(Qt::Vertical);
 }
@@ -299,6 +430,7 @@ void MainApplicationWindow::splitCenter(Qt::Orientation orientation) {
             QStringLiteral("Open another tab in this pane first"), 3000);
         return;
     }
+    if (maximizedPane_) restoreMaximizedPane();
     const int sourceIndex = source->currentIndex();
     if (sourceIndex < 0) return;
     QWidget* page = source->widget(sourceIndex);
@@ -346,6 +478,7 @@ void MainApplicationWindow::splitCenter(Qt::Orientation orientation) {
     pane->setFocus(Qt::OtherFocusReason);
     activeCenterPane_ = pane;
     notifyCenterHub();
+    updateMaximizeButtons();
     statusBar()->showMessage(
         orientation == Qt::Vertical ? QStringLiteral("Split below")
                                     : QStringLiteral("Split right"),
@@ -365,6 +498,7 @@ CenterTabs* MainApplicationWindow::firstCenterLeaf(QWidget* root) const {
 void MainApplicationWindow::collapseCenterPane(CenterTabs* pane) {
     if (!pane || !centerPanes_.contains(pane)) return;
     if (pane->count() > 0 || centerPanes_.size() <= 1) return;
+    if (maximizedPane_) restoreMaximizedPane();
 
     auto* parent = qobject_cast<QSplitter*>(pane->parentWidget());
     if (!parent) return;
@@ -416,6 +550,7 @@ void MainApplicationWindow::collapseCenterPane(CenterTabs* pane) {
             activeCenterPane_->setFocus(Qt::OtherFocusReason);
     }
     notifyCenterHub();
+    updateMaximizeButtons();
 }
 
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {

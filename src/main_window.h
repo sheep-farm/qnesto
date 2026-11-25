@@ -6,6 +6,7 @@
 #include <QMainWindow>
 #include <QMouseEvent>
 #include <QPoint>
+#include <QPointer>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -43,6 +44,10 @@ public:
     void notifyCurrentChanged() { emit currentChanged(currentIndex()); }
     // Moves a page from another center pane (or reorders it locally).
     void moveTabFrom(CenterTabs* source, QWidget* page, int index);
+    void requestMaximizeToggle() { emit maximizeToggleRequested(); }
+
+signals:
+    void maximizeToggleRequested();
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -66,6 +71,7 @@ signals:
 protected:
     void tabRemoved(int index) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
@@ -106,11 +112,25 @@ private:
     void splitCenter(Qt::Orientation orientation);
     void collapseCenterPane(CenterTabs* pane);
     CenterTabs* firstCenterLeaf(QWidget* root) const;
+    void toggleMaximizeCenterPane(CenterTabs* pane);
+    void restoreMaximizedPane();
+    void updateMaximizeButtons();
 
     QWidget* centerArea_ = nullptr;
     QList<CenterTabs*> centerPanes_;
     CenterTabs* centerTabs_ = nullptr;      // original pane, signal hub
     CenterTabs* activeCenterPane_ = nullptr;
+    CenterTabs* maximizedPane_ = nullptr;
+    struct SavedSplitter {
+        QPointer<QSplitter> splitter;
+        QList<int> sizes;
+    };
+    struct HiddenPane {
+        QPointer<QWidget> widget;
+        bool wasVisible = false;
+    };
+    QList<SavedSplitter> savedSplitters_;
+    QList<HiddenPane> hiddenPanes_;
     bool forwardingCenterChange_ = false;
     QTabWidget* bottomTabs_ = nullptr;
     QTabWidget* rightTabs_ = nullptr;
