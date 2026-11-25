@@ -75,10 +75,6 @@ struct Controller {
         if (host && host->shell()) host->shell()->splitCenter();
     }
 
-    QNESTO_MENU("VIEW/CLOSE_CENTER_PANE", "Close Empty Center Pane", "", 7)
-    void closeCenterPane() {
-        if (host && host->shell()) host->shell()->closeCenterPane();
-    }
 
     // Tools items (placeholders)
     QNESTO_MENU("TOOLS/OPTIONS", "&Options...", "", 0)

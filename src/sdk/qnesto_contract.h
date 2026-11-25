@@ -68,11 +68,9 @@ public:
     virtual MenuRegistry& menuRegistry() = 0;
     virtual DaemonRegistry& daemonRegistry() = 0;
     // Appended after the original surface API so existing plugin builds keep
-    // their vtable slots. First step of tiling: split the active center pane
-    // to the right and close an empty split pane; other surfaces stay as they
-    // are.
+    // their vtable slots. First step of tiling: move the active tab of the
+    // focused center pane into a new pane on the right.
     virtual void splitCenter() = 0;
-    virtual void closeCenterPane() = 0;
 };
 
 class HostContext {

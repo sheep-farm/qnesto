@@ -39,13 +39,14 @@ Plugins are discovered in `plugins/` next to the executable, via
 
 ## Center split
 
-`View → Split Center` (`Ctrl+\`) splits the active center pane to the right.
-The new pane is empty and focused, so the next file or project opens there;
-`View → Close Empty Center Pane` removes it. The left, right and bottom
-surfaces keep their existing behavior. `ShellInterface::center()` returns the
-focused center pane, so plugins continue to use the same calls; plugin-level
-menu state connected to the original center tab widget is forwarded
-automatically.
+`View → Split Center` (`Ctrl+\`) moves the active tab of the focused center
+pane into a new pane on the right; it needs at least two tabs in that pane.
+Drag tabs between center panes with the mouse. When a pane loses its last tab
+it collapses automatically, so the split disappears as soon as every tab is
+on one side. The left, right and bottom surfaces keep their existing
+behavior. `ShellInterface::center()` returns the focused center pane, so
+plugins continue to use the same calls; plugin-level menu state connected to
+the original center tab widget is forwarded automatically.
 
 ## Writing a plugin
 

@@ -1,9 +1,14 @@
 #pragma once
 
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QList>
 #include <QMainWindow>
+#include <QMouseEvent>
+#include <QPoint>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QWidget>
 #include <loomchannel/connection.hpp>
@@ -26,14 +31,50 @@ private:
     bool dark_;
 };
 
+class CenterTabBar;
+
 // QTabWidget leaf of the center split. notifyCurrentChanged() lets the shell
 // forward a synthetic currentChanged for plugin-level menu updates bound to
 // the original center widget.
 class CenterTabs : public QTabWidget {
     Q_OBJECT
 public:
-    explicit CenterTabs(QWidget* parent = nullptr) : QTabWidget(parent) {}
+    explicit CenterTabs(QWidget* parent = nullptr);
     void notifyCurrentChanged() { emit currentChanged(currentIndex()); }
+    // Moves a page from another center pane (or reorders it locally).
+    void moveTabFrom(CenterTabs* source, QWidget* page, int index);
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+
+private:
+    friend class CenterTabBar;
+};
+
+// Tab bar that starts a cross-pane drag on mouse move. QTabBar's own movable
+// flag only reorders within one bar.
+class CenterTabBar : public QTabBar {
+    Q_OBJECT
+public:
+    explicit CenterTabBar(CenterTabs* pane);
+
+signals:
+    void pageRemoved();
+
+protected:
+    void tabRemoved(int index) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+
+private:
+    CenterTabs* pane_ = nullptr;
+    QPoint pressPos_;
+    int pressIndex_ = -1;
 };
 
 class MainApplicationWindow : public QMainWindow, public sdk::ShellInterface {
@@ -45,7 +86,6 @@ public:
         return activeCenterPane_ ? activeCenterPane_ : centerTabs_;
     }
     void splitCenter() override;
-    void closeCenterPane() override;
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
@@ -62,6 +102,7 @@ private:
     CenterTabs* createCenterPane(QWidget* parent);
     void setActiveCenterPane(CenterTabs* pane);
     void notifyCenterHub();
+    void collapseCenterPane(CenterTabs* pane);
 
     QSplitter* centerSplit_ = nullptr;
     QList<CenterTabs*> centerPanes_;

@@ -1,7 +1,13 @@
 #include "main_window.h"
 
 #include <QApplication>
+#include <QDataStream>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QHBoxLayout>
+#include <QMimeData>
+#include <QMouseEvent>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabBar>
@@ -11,6 +17,163 @@
 #include <QTimer>
 
 namespace qnesto {
+
+namespace {
+
+const QString& centerTabMime() {
+    static const QString format = QStringLiteral("application/x-qnesto-center-tab");
+    return format;
+}
+
+bool decodeCenterTabMime(const QMimeData* mime, CenterTabs** source,
+                        QWidget** page) {
+    if (!mime || !mime->hasFormat(centerTabMime())) return false;
+    QByteArray payload = mime->data(centerTabMime());
+    QDataStream in(&payload, QIODevice::ReadOnly);
+    quint64 sourcePtr = 0, pagePtr = 0;
+    in >> sourcePtr >> pagePtr;
+    *source = reinterpret_cast<CenterTabs*>(quintptr(sourcePtr));
+    *page = reinterpret_cast<QWidget*>(quintptr(pagePtr));
+    return *source && *page;
+}
+
+} // namespace
+
+CenterTabs::CenterTabs(QWidget* parent) : QTabWidget(parent) {
+    setTabBar(new CenterTabBar(this));
+    setAcceptDrops(true);
+    tabBar()->setAcceptDrops(true);
+}
+
+CenterTabBar::CenterTabBar(CenterTabs* pane) : QTabBar(pane), pane_(pane) {
+    setMovable(false);   // custom drag handles both reorder and cross-pane moves
+    setAcceptDrops(true);
+}
+
+void CenterTabs::moveTabFrom(CenterTabs* source, QWidget* page, int index) {
+    if (!source || !page) return;
+    const int from = source->indexOf(page);
+    if (from < 0) return;
+    if (source == this && (index == from || index == from + 1)) return;
+
+    const QString text = source->tabText(from);
+    const QIcon icon = source->tabIcon(from);
+    const QString tip = source->tabToolTip(from);
+    const QVariant data = source->tabBar()->tabData(from);
+
+    source->removeTab(from);
+    if (source == this && index > from) --index;
+    const int to = (index < 0 || index > count()) ? count() : index;
+    const int inserted = insertTab(to, page, icon, text);
+    setTabToolTip(inserted, tip);
+    tabBar()->setTabData(inserted, data);
+    setCurrentIndex(inserted);
+    setFocus(Qt::OtherFocusReason);
+}
+
+void CenterTabs::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData() &&
+        event->mimeData()->hasFormat(centerTabMime()))
+        event->acceptProposedAction();
+    else
+        QTabWidget::dragEnterEvent(event);
+}
+
+void CenterTabs::dragMoveEvent(QDragMoveEvent* event) {
+    if (event->mimeData() &&
+        event->mimeData()->hasFormat(centerTabMime()))
+        event->acceptProposedAction();
+    else
+        QTabWidget::dragMoveEvent(event);
+}
+
+void CenterTabs::dropEvent(QDropEvent* event) {
+    CenterTabs* source = nullptr;
+    QWidget* page = nullptr;
+    if (decodeCenterTabMime(event->mimeData(), &source, &page)) {
+        moveTabFrom(source, page, count());
+        event->acceptProposedAction();
+        return;
+    }
+    QTabWidget::dropEvent(event);
+}
+
+void CenterTabBar::tabRemoved(int index) {
+    QTabBar::tabRemoved(index);
+    emit pageRemoved();
+}
+
+void CenterTabBar::mousePressEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton) {
+        pressPos_ = event->pos();
+        pressIndex_ = tabAt(event->pos());
+    }
+    QTabBar::mousePressEvent(event);
+}
+
+void CenterTabBar::mouseMoveEvent(QMouseEvent* event) {
+    if (!(event->buttons() & Qt::LeftButton) || pressIndex_ < 0) {
+        QTabBar::mouseMoveEvent(event);
+        return;
+    }
+    if ((event->pos() - pressPos_).manhattanLength() <
+        QApplication::startDragDistance()) {
+        QTabBar::mouseMoveEvent(event);
+        return;
+    }
+    QWidget* page = pane_ ? pane_->widget(pressIndex_) : nullptr;
+    if (!pane_ || !page) {
+        pressIndex_ = -1;
+        return;
+    }
+    const int index = pressIndex_;
+    pressIndex_ = -1;
+
+    QDrag drag(this);
+    auto* mime = new QMimeData;
+    QByteArray payload;
+    QDataStream out(&payload, QIODevice::WriteOnly);
+    out << quint64(reinterpret_cast<quintptr>(pane_))
+        << quint64(reinterpret_cast<quintptr>(page));
+    mime->setData(centerTabMime(), payload);
+    drag.setMimeData(mime);
+
+    const QRect rect = tabRect(index);
+    if (rect.isValid()) {
+        drag.setPixmap(grab(rect));
+        drag.setHotSpot(pressPos_ - rect.topLeft());
+    }
+    drag.exec(Qt::MoveAction);
+}
+
+void CenterTabBar::dragEnterEvent(QDragEnterEvent* event) {
+    if (event->mimeData() &&
+        event->mimeData()->hasFormat(centerTabMime()))
+        event->acceptProposedAction();
+    else
+        QTabBar::dragEnterEvent(event);
+}
+
+void CenterTabBar::dragMoveEvent(QDragMoveEvent* event) {
+    if (event->mimeData() &&
+        event->mimeData()->hasFormat(centerTabMime()))
+        event->acceptProposedAction();
+    else
+        QTabBar::dragMoveEvent(event);
+}
+
+void CenterTabBar::dropEvent(QDropEvent* event) {
+    CenterTabs* source = nullptr;
+    QWidget* page = nullptr;
+    if (pane_ && decodeCenterTabMime(event->mimeData(), &source, &page)) {
+        int index = tabAt(event->position().toPoint());
+        if (index < 0) index = count();
+        pane_->moveTabFrom(source, page, index);
+        event->acceptProposedAction();
+        return;
+    }
+    QTabBar::dropEvent(event);
+}
 
 MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("QNesto");
@@ -91,6 +254,14 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
         // state; forward changes made in other panes through that hub.
         if (pane != centerTabs_) notifyCenterHub();
     });
+    if (auto* bar = qobject_cast<CenterTabBar*>(pane->tabBar())) {
+        connect(bar, &CenterTabBar::pageRemoved, this, [this, pane]() {
+            // Defer: the removal may be part of a drag that is moving the tab
+            // into another pane.
+            QTimer::singleShot(0, this,
+                               [this, pane]() { collapseCenterPane(pane); });
+        });
+    }
     return pane;
 }
 
@@ -110,12 +281,36 @@ void MainApplicationWindow::setActiveCenterPane(CenterTabs* pane) {
 
 void MainApplicationWindow::splitCenter() {
     if (!centerSplit_) return;
-    CenterTabs* current = activeCenterPane_ ? activeCenterPane_ : centerTabs_;
-    const int index = centerSplit_->indexOf(current);
+    CenterTabs* source = activeCenterPane_;
+    if (!source || source->count() < 2) {
+        statusBar()->showMessage(
+            QStringLiteral("Open another tab in this pane first"), 3000);
+        return;
+    }
+    const int sourceIndex = source->currentIndex();
+    if (sourceIndex < 0) return;
+    QWidget* page = source->widget(sourceIndex);
+    if (!page) return;
+
+    const QString text = source->tabText(sourceIndex);
+    const QIcon icon = source->tabIcon(sourceIndex);
+    const QString tooltip = source->tabToolTip(sourceIndex);
+    const QVariant data = source->tabBar()->tabData(sourceIndex);
+
+    const int index = centerSplit_->indexOf(source);
     auto* pane = createCenterPane(centerSplit_);
     centerSplit_->insertWidget(index < 0 ? centerSplit_->count() : index + 1,
                                pane);
     centerPanes_ << pane;
+
+    source->removeTab(sourceIndex);
+    const int inserted = pane->addTab(page, icon, text);
+    pane->setTabToolTip(inserted, tooltip);
+    pane->tabBar()->setTabData(inserted, data);
+    pane->setCurrentIndex(inserted);
+    pane->setFocus(Qt::OtherFocusReason);
+    activeCenterPane_ = pane;
+    notifyCenterHub();
 
     const int panes = centerSplit_->count();
     int total = centerSplit_->width();
@@ -126,27 +321,12 @@ void MainApplicationWindow::splitCenter() {
         for (int i = 0; i < panes; ++i) sizes << total / panes;
         centerSplit_->setSizes(sizes);
     }
-
-    pane->setToolTip(QStringLiteral("Empty pane - open a file here"));
-    pane->setFocus(Qt::OtherFocusReason);
-    activeCenterPane_ = pane;
-    notifyCenterHub();
     statusBar()->showMessage(QStringLiteral("Center split"), 2000);
 }
 
-void MainApplicationWindow::closeCenterPane() {
-    CenterTabs* pane = activeCenterPane_;
-    if (!pane || !centerSplit_ || centerPanes_.size() <= 1) return;
-    if (pane == centerTabs_) {
-        statusBar()->showMessage(
-            QStringLiteral("The original center pane stays open"), 3000);
-        return;
-    }
-    if (pane->count() > 0) {
-        statusBar()->showMessage(
-            QStringLiteral("Close the tabs in this pane first"), 3000);
-        return;
-    }
+void MainApplicationWindow::collapseCenterPane(CenterTabs* pane) {
+    if (!pane || !centerSplit_ || !centerPanes_.contains(pane)) return;
+    if (pane->count() > 0 || centerPanes_.size() <= 1) return;
 
     const int index = centerSplit_->indexOf(pane);
     CenterTabs* neighbor = nullptr;
@@ -154,17 +334,27 @@ void MainApplicationWindow::closeCenterPane() {
         const int neighborIndex = index > 0 ? index - 1 : index + 1;
         neighbor = qobject_cast<CenterTabs*>(centerSplit_->widget(neighborIndex));
     }
+
+    const bool wasActive = activeCenterPane_ == pane;
     centerPanes_.removeAll(pane);
-    pane->hide();
-    // Reparent now so the splitter drops the handle immediately; deleteLater
-    // alone would keep the hidden pane in the layout until the event loop.
-    pane->setParent(nullptr);
-    pane->deleteLater();
-    activeCenterPane_ = neighbor ? neighbor : centerTabs_;
-    if (activeCenterPane_)
-        activeCenterPane_->setFocus(Qt::OtherFocusReason);
+    if (pane == centerTabs_) {
+        // Keep the original pane alive as the plugin signal hub, but out of
+        // the layout: the split must disappear when every tab is on one side.
+        pane->hide();
+        pane->setParent(this);
+    } else {
+        pane->hide();
+        pane->setParent(nullptr);
+        pane->deleteLater();
+    }
+
+    if (wasActive || !activeCenterPane_ ||
+        !centerPanes_.contains(activeCenterPane_)) {
+        activeCenterPane_ = neighbor ? neighbor : centerPanes_.value(0);
+        if (activeCenterPane_)
+            activeCenterPane_->setFocus(Qt::OtherFocusReason);
+    }
     notifyCenterHub();
-    statusBar()->showMessage(QStringLiteral("Center pane closed"), 2000);
 }
 
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {

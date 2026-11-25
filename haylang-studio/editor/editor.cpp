@@ -1427,6 +1427,19 @@ public slots:
         for (const char* id : viewItems) {
             if (auto* a = reg->action(id)) a->setEnabled(hasTabs);
         }
+        // Keep app.open on the document of the focused pane, including after
+        // a tab is dragged between center panes (the tab's own connection is
+        // bound to the pane where it was created).
+        if (isOwnDocument && current) {
+            if (auto* editor = dynamic_cast<EditorWidget*>(current)) {
+                const QString path = editor->documentPath();
+                if (!path.isEmpty() && path != lastPublished_) {
+                    lastPublished_ = path;
+                    host_->ensure_channel("app.open")
+                        ->set_content(path.toStdString());
+                }
+            }
+        }
     }
 
 public:
@@ -1483,6 +1496,7 @@ private:
     EditorFileController* controller_ = nullptr;
 #endif
     Connection open_connection_;
+    QString lastPublished_;
 };
 
 #if defined(QNESTO_STATIC_PLUGINS)
