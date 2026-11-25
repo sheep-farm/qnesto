@@ -1,17 +1,13 @@
 #include "main_window.h"
 
 #include <QApplication>
-#include <QColor>
 #include <QDataStream>
 #include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QHBoxLayout>
-#include <QIcon>
 #include <QMimeData>
 #include <QMouseEvent>
-#include <QPainter>
-#include <QPixmap>
 #include <QSplitter>
 #include <QStyle>
 #include <QToolButton>
@@ -29,36 +25,6 @@ namespace {
 const QString& centerTabMime() {
     static const QString format = QStringLiteral("application/x-qnesto-center-tab");
     return format;
-}
-
-QPixmap paneControlPixmap(bool restore, const QColor& ink) {
-    QPixmap pixmap(32, 32);
-    pixmap.setDevicePixelRatio(2.0);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    QPen pen(ink, 1.15);
-    pen.setJoinStyle(Qt::MiterJoin);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-    if (restore) {
-        painter.drawRect(QRectF(6, 3, 7, 6));
-        painter.drawRect(QRectF(3, 6, 7, 6));
-    } else {
-        painter.drawRect(QRectF(3.5, 4, 9, 8));
-    }
-    painter.end();
-    return pixmap;
-}
-
-QIcon paneControlIcon(bool restore, const QColor& ink) {
-    QIcon icon;
-    icon.addPixmap(paneControlPixmap(restore, ink), QIcon::Normal);
-    icon.addPixmap(paneControlPixmap(restore, QColor(0xe6, 0xed, 0xf3)),
-                   QIcon::Active);
-    icon.addPixmap(paneControlPixmap(restore, QColor(0x4b, 0x52, 0x63)),
-                   QIcon::Disabled);
-    return icon;
 }
 
 bool decodeCenterTabMime(const QMimeData* mime, CenterTabs** source,
@@ -297,10 +263,9 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
     auto* maximize = new QToolButton(pane);
     maximize->setObjectName(QStringLiteral("centerMaximize"));
     maximize->setAutoRaise(true);
-    maximize->setIcon(paneControlIcon(
-        false, pane->palette().color(QPalette::ButtonText)));
-    maximize->setIconSize(QSize(16, 16));
-    maximize->setFixedSize(26, 22);
+    maximize->setText(QStringLiteral("Max"));
+    maximize->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    maximize->setFixedSize(64, 20);
     maximize->setCursor(Qt::PointingHandCursor);
     maximize->setToolTip(QStringLiteral("Maximize pane (double-click a tab)"));
     maximize->setAccessibleName(QStringLiteral("Maximize pane"));
@@ -426,12 +391,11 @@ void MainApplicationWindow::updateMaximizeButtons() {
             QStringLiteral("centerMaximize"));
         if (!button) continue;
         const bool maximized = pane == maximizedPane_;
-        QColor ink = pane->palette().color(QPalette::ButtonText);
-        if (maximized)
-            ink = QColor(0xe6, 0xed, 0xf3);
-        else if (pane != activeCenterPane_)
-            ink = QColor(0x6b, 0x72, 0x80);
-        button->setIcon(paneControlIcon(maximized, ink));
+        button->setText(maximized ? QStringLiteral("Restore")
+                                  : QStringLiteral("Max"));
+        button->setProperty("restore", maximized);
+        button->style()->unpolish(button);
+        button->style()->polish(button);
         button->setToolTip(maximized
             ? QStringLiteral("Restore pane (double-click a tab)")
             : QStringLiteral("Maximize pane (double-click a tab)"));
@@ -452,8 +416,12 @@ void MainApplicationWindow::updatePaneActivity() {
         if (wasActive == active && wasGrouped == grouped) continue;
         pane->setProperty("paneActive", active);
         pane->setProperty("paneGrouped", grouped);
-        for (QWidget* widget : { static_cast<QWidget*>(pane),
-                                 static_cast<QWidget*>(pane->tabBar()) }) {
+        QList<QWidget*> widgets{static_cast<QWidget*>(pane),
+                                static_cast<QWidget*>(pane->tabBar())};
+        if (auto* button = pane->findChild<QToolButton*>(
+                QStringLiteral("centerMaximize")))
+            widgets << button;
+        for (QWidget* widget : widgets) {
             widget->style()->unpolish(widget);
             widget->style()->polish(widget);
             widget->update();
