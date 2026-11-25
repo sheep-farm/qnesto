@@ -46,6 +46,35 @@ void apply_qtcreator_theme() {
         QTabWidget#editorArea::pane { background: #262626; }
         QTabBar::tab { background: transparent; border: none; padding: 5px 14px; }
         QTabBar::tab:selected { border-bottom: 2px solid palette(highlight); }
+        /* Center panes: the focused group is bright, the others recede.
+           Flat: no gradients or boxes, only an accent underline and a hairline
+           border around the focused split group. */
+        QTabWidget#editorArea QTabBar::tab:hover { background: rgba(255, 255, 255, 12); }
+        QTabWidget#editorArea[paneActive="true"] QTabBar::tab { color: #c9d1d9; }
+        QTabWidget#editorArea[paneActive="true"] QTabBar::tab:selected {
+            color: #e6edf3;
+            border-bottom: 2px solid palette(highlight);
+        }
+        QTabWidget#editorArea[paneActive="false"] QTabBar::tab { color: #6b7280; }
+        QTabWidget#editorArea[paneActive="false"] QTabBar::tab:selected {
+            color: #9aa4b2;
+            border-bottom: 2px solid rgba(255, 255, 255, 36);
+        }
+        QTabWidget#editorArea[paneActive="true"][paneGrouped="true"]::pane {
+            border: 1px solid rgba(42, 130, 218, 120);
+        }
+        QToolButton#centerMaximize {
+            border: none; border-radius: 3px; background: transparent;
+            padding: 1px 6px; color: #6b7280; font-size: 9pt;
+        }
+        QTabWidget#editorArea[paneActive="true"] QToolButton#centerMaximize {
+            color: #c9d1d9;
+        }
+        QToolButton#centerMaximize[restore="true"] { color: palette(highlight); }
+        QToolButton#centerMaximize:hover {
+            background: rgba(255, 255, 255, 26); color: #e6edf3;
+        }
+        QToolButton#centerMaximize:pressed { background: rgba(255, 255, 255, 40); }
         /* Area separators are TwoToneWidget/TwoToneHandle widgets painted
            in code: a stylesheet gradient here gets dithered by the raster
            engine (measured: 55 = mix of 60 and 50), so the two 1px lines

@@ -7,11 +7,9 @@
 #include <QDropEvent>
 #include <QHBoxLayout>
 #include <QMimeData>
-#include <QIcon>
 #include <QMouseEvent>
-#include <QPainter>
-#include <QPixmap>
 #include <QSplitter>
+#include <QStyle>
 #include <QToolButton>
 #include <QStatusBar>
 #include <QTabBar>
@@ -27,26 +25,6 @@ namespace {
 const QString& centerTabMime() {
     static const QString format = QStringLiteral("application/x-qnesto-center-tab");
     return format;
-}
-
-QIcon maximizeIcon(QWidget* widget, bool restore) {
-    QPixmap pixmap(32, 32);
-    pixmap.setDevicePixelRatio(2.0);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    QPen pen(widget->palette().color(QPalette::ButtonText), 1.3);
-    pen.setJoinStyle(Qt::RoundJoin);
-    painter.setPen(pen);
-    painter.setBrush(Qt::NoBrush);
-    if (restore) {
-        painter.drawRect(QRectF(5, 3, 8, 8));
-        painter.drawRect(QRectF(3, 5, 8, 8));
-    } else {
-        painter.drawRect(QRectF(3, 3, 10, 10));
-    }
-    painter.end();
-    return QIcon(pixmap);
 }
 
 bool decodeCenterTabMime(const QMimeData* mime, CenterTabs** source,
@@ -254,6 +232,7 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     layout->addWidget(vSplit);
     setCentralWidget(central);
     themeObject_ = new ThemeObject(this);
+    updatePaneActivity();
     statusBar()->showMessage("QNesto ready");
 
     // The active pane follows keyboard focus; plugins keep using center()
@@ -278,13 +257,18 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
     pane->setMinimumWidth(120);
     pane->setMinimumHeight(80);
 
+    pane->setProperty("paneActive", false);
+    pane->setProperty("paneGrouped", false);
+
     auto* maximize = new QToolButton(pane);
     maximize->setObjectName(QStringLiteral("centerMaximize"));
     maximize->setAutoRaise(true);
-    maximize->setIcon(maximizeIcon(pane, false));
-    maximize->setIconSize(QSize(13, 13));
-    maximize->setFixedSize(20, 20);
-    maximize->setToolTip(QStringLiteral("Maximize pane"));
+    maximize->setText(QStringLiteral("Max"));
+    maximize->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    maximize->setFixedSize(64, 20);
+    maximize->setCursor(Qt::PointingHandCursor);
+    maximize->setToolTip(QStringLiteral("Maximize pane (double-click a tab)"));
+    maximize->setAccessibleName(QStringLiteral("Maximize pane"));
     maximize->setEnabled(false);
     pane->setCornerWidget(maximize, Qt::TopRightCorner);
     maximize->show();
@@ -308,6 +292,7 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
         // Plugins still listen to the original center tab widget for menu
         // state; forward changes made in other panes through that hub.
         if (pane != centerTabs_) notifyCenterHub();
+        updatePaneActivity();
     });
     if (auto* bar = qobject_cast<CenterTabBar*>(pane->tabBar())) {
         connect(bar, &CenterTabBar::pageRemoved, this, [this, pane]() {
@@ -332,6 +317,7 @@ void MainApplicationWindow::setActiveCenterPane(CenterTabs* pane) {
         return;
     activeCenterPane_ = pane;
     notifyCenterHub();
+    updatePaneActivity();
 }
 
 void MainApplicationWindow::toggleMaximizeCenterPane(CenterTabs* pane) {
@@ -379,7 +365,7 @@ void MainApplicationWindow::toggleMaximizeCenterPane(CenterTabs* pane) {
     maximizedPane_ = pane;
     activeCenterPane_ = pane;
     pane->setFocus(Qt::OtherFocusReason);
-    updateMaximizeButtons();
+    updatePaneActivity();
     notifyCenterHub();
     statusBar()->showMessage(QStringLiteral("Pane maximized"), 2000);
 }
@@ -393,7 +379,7 @@ void MainApplicationWindow::restoreMaximizedPane() {
     hiddenPanes_.clear();
     savedSplitters_.clear();
     maximizedPane_ = nullptr;
-    updateMaximizeButtons();
+    updatePaneActivity();
 }
 
 void MainApplicationWindow::updateMaximizeButtons() {
@@ -405,13 +391,43 @@ void MainApplicationWindow::updateMaximizeButtons() {
             QStringLiteral("centerMaximize"));
         if (!button) continue;
         const bool maximized = pane == maximizedPane_;
-        button->setIcon(maximizeIcon(pane, maximized));
-        button->setToolTip(maximized ? QStringLiteral("Restore pane")
-                                     : QStringLiteral("Maximize pane"));
+        button->setText(maximized ? QStringLiteral("Restore")
+                                  : QStringLiteral("Max"));
+        button->setProperty("restore", maximized);
+        button->style()->unpolish(button);
+        button->style()->polish(button);
+        button->setToolTip(maximized
+            ? QStringLiteral("Restore pane (double-click a tab)")
+            : QStringLiteral("Maximize pane (double-click a tab)"));
+        button->setAccessibleName(maximized ? QStringLiteral("Restore pane")
+                                            : QStringLiteral("Maximize pane"));
         const bool can = maximized ||
             (centerPanes_.size() > 1 && root && root != pane);
         button->setEnabled(can);
     }
+}
+
+void MainApplicationWindow::updatePaneActivity() {
+    const bool grouped = centerPanes_.size() > 1;
+    for (CenterTabs* pane : centerPanes_) {
+        const bool active = pane == activeCenterPane_;
+        const bool wasActive = pane->property("paneActive").toBool();
+        const bool wasGrouped = pane->property("paneGrouped").toBool();
+        if (wasActive == active && wasGrouped == grouped) continue;
+        pane->setProperty("paneActive", active);
+        pane->setProperty("paneGrouped", grouped);
+        QList<QWidget*> widgets{static_cast<QWidget*>(pane),
+                                static_cast<QWidget*>(pane->tabBar())};
+        if (auto* button = pane->findChild<QToolButton*>(
+                QStringLiteral("centerMaximize")))
+            widgets << button;
+        for (QWidget* widget : widgets) {
+            widget->style()->unpolish(widget);
+            widget->style()->polish(widget);
+            widget->update();
+        }
+    }
+    updateMaximizeButtons();
 }
 
 void MainApplicationWindow::splitCenterDown() {
@@ -478,7 +494,7 @@ void MainApplicationWindow::splitCenter(Qt::Orientation orientation) {
     pane->setFocus(Qt::OtherFocusReason);
     activeCenterPane_ = pane;
     notifyCenterHub();
-    updateMaximizeButtons();
+    updatePaneActivity();
     statusBar()->showMessage(
         orientation == Qt::Vertical ? QStringLiteral("Split below")
                                     : QStringLiteral("Split right"),

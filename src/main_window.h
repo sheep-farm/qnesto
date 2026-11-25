@@ -115,6 +115,7 @@ private:
     void toggleMaximizeCenterPane(CenterTabs* pane);
     void restoreMaximizedPane();
     void updateMaximizeButtons();
+    void updatePaneActivity();
 
     QWidget* centerArea_ = nullptr;
     QList<CenterTabs*> centerPanes_;
