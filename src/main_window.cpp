@@ -1,5 +1,6 @@
 #include "main_window.h"
 
+#include <QApplication>
 #include <QHBoxLayout>
 #include <QSplitter>
 #include <QStatusBar>
@@ -23,10 +24,12 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     auto* left = new QStackedWidget(hSplit);
     left->setMinimumWidth(120);
     left->setObjectName("leftStack");
-    centerTabs_ = new QTabWidget(hSplit);
-    centerTabs_->setObjectName("editorArea");
-    centerTabs_->setTabsClosable(true);
-    connect(centerTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = centerTabs_->widget(idx); if (auto* btn = centerTabs_->tabBar()->tabButton(idx, QTabBar::LeftSide)) btn->deleteLater(); emit tabClosed(w); centerTabs_->removeTab(idx); });
+    centerSplit_ = new QSplitter(Qt::Horizontal, hSplit);
+    centerSplit_->setObjectName("centerSplit");
+    centerSplit_->setChildrenCollapsible(false);
+    centerTabs_ = createCenterPane(centerSplit_);
+    centerPanes_ << centerTabs_;
+    activeCenterPane_ = centerTabs_;
     rightTabs_ = new QTabWidget(hSplit);
     rightTabs_->setMinimumWidth(120);
     rightTabs_->setTabsClosable(true);
@@ -40,7 +43,7 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     left->hide();
 
     hSplit->addWidget(left);
-    hSplit->addWidget(centerTabs_);
+    hSplit->addWidget(centerSplit_);
     hSplit->addWidget(rightTabs_);
     vSplit->addWidget(hSplit);
     vSplit->addWidget(bottomTabs_);
@@ -51,6 +54,117 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     setCentralWidget(central);
     themeObject_ = new ThemeObject(this);
     statusBar()->showMessage("QNesto ready");
+
+    // The active pane follows keyboard focus; plugins keep using center()
+    // and always get the pane the user is working in.
+    connect(qApp, &QApplication::focusChanged, this,
+            [this](QWidget*, QWidget* now) {
+        if (!now) return;
+        for (CenterTabs* pane : centerPanes_) {
+            if (pane == now || pane->isAncestorOf(now)) {
+                setActiveCenterPane(pane);
+                break;
+            }
+        }
+    });
+}
+
+CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
+    auto* pane = new CenterTabs(parent);
+    pane->setObjectName("editorArea");
+    pane->setTabsClosable(true);
+    pane->setFocusPolicy(Qt::StrongFocus);
+    pane->setMinimumWidth(120);
+    connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
+        QWidget* widget = pane->widget(idx);
+        if (auto* button = pane->tabBar()->tabButton(idx, QTabBar::LeftSide))
+            button->deleteLater();
+        emit tabClosed(widget);
+        pane->removeTab(idx);
+    });
+    connect(pane, &QTabWidget::currentChanged, this, [this, pane](int) {
+        // Synthetic notifications from the hub are only for plugin-level
+        // menu updates; they must not move the active pane back to the hub.
+        if (forwardingCenterChange_) return;
+        activeCenterPane_ = pane;
+        // Plugins still listen to the original center tab widget for menu
+        // state; forward changes made in other panes through that hub.
+        if (pane != centerTabs_) notifyCenterHub();
+    });
+    return pane;
+}
+
+void MainApplicationWindow::notifyCenterHub() {
+    if (!centerTabs_) return;
+    forwardingCenterChange_ = true;
+    centerTabs_->notifyCurrentChanged();
+    forwardingCenterChange_ = false;
+}
+
+void MainApplicationWindow::setActiveCenterPane(CenterTabs* pane) {
+    if (!pane || !centerPanes_.contains(pane) || activeCenterPane_ == pane)
+        return;
+    activeCenterPane_ = pane;
+    notifyCenterHub();
+}
+
+void MainApplicationWindow::splitCenter() {
+    if (!centerSplit_) return;
+    CenterTabs* current = activeCenterPane_ ? activeCenterPane_ : centerTabs_;
+    const int index = centerSplit_->indexOf(current);
+    auto* pane = createCenterPane(centerSplit_);
+    centerSplit_->insertWidget(index < 0 ? centerSplit_->count() : index + 1,
+                               pane);
+    centerPanes_ << pane;
+
+    const int panes = centerSplit_->count();
+    int total = centerSplit_->width();
+    if (total <= 0) total = width();
+    if (total > 0) {
+        QList<int> sizes;
+        sizes.reserve(panes);
+        for (int i = 0; i < panes; ++i) sizes << total / panes;
+        centerSplit_->setSizes(sizes);
+    }
+
+    pane->setToolTip(QStringLiteral("Empty pane - open a file here"));
+    pane->setFocus(Qt::OtherFocusReason);
+    activeCenterPane_ = pane;
+    notifyCenterHub();
+    statusBar()->showMessage(QStringLiteral("Center split"), 2000);
+}
+
+void MainApplicationWindow::closeCenterPane() {
+    CenterTabs* pane = activeCenterPane_;
+    if (!pane || !centerSplit_ || centerPanes_.size() <= 1) return;
+    if (pane == centerTabs_) {
+        statusBar()->showMessage(
+            QStringLiteral("The original center pane stays open"), 3000);
+        return;
+    }
+    if (pane->count() > 0) {
+        statusBar()->showMessage(
+            QStringLiteral("Close the tabs in this pane first"), 3000);
+        return;
+    }
+
+    const int index = centerSplit_->indexOf(pane);
+    CenterTabs* neighbor = nullptr;
+    if (centerSplit_->count() > 1) {
+        const int neighborIndex = index > 0 ? index - 1 : index + 1;
+        neighbor = qobject_cast<CenterTabs*>(centerSplit_->widget(neighborIndex));
+    }
+    centerPanes_.removeAll(pane);
+    pane->hide();
+    // Reparent now so the splitter drops the handle immediately; deleteLater
+    // alone would keep the hidden pane in the layout until the event loop.
+    pane->setParent(nullptr);
+    pane->deleteLater();
+    activeCenterPane_ = neighbor ? neighbor : centerTabs_;
+    if (activeCenterPane_)
+        activeCenterPane_->setFocus(Qt::OtherFocusReason);
+    notifyCenterHub();
+    statusBar()->showMessage(QStringLiteral("Center pane closed"), 2000);
 }
 
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {
@@ -84,7 +198,10 @@ void MainApplicationWindow::addRightWidget(QWidget* w, const QString& title, int
 
 void MainApplicationWindow::closeTab(QWidget* widget) {
     if (!widget) return;
-    for (QTabWidget* tabs : {centerTabs_, bottomTabs_, rightTabs_}) {
+    QList<QTabWidget*> panes;
+    for (CenterTabs* pane : centerPanes_) panes << pane;
+    panes << bottomTabs_ << rightTabs_;
+    for (QTabWidget* tabs : panes) {
         int idx = tabs->indexOf(widget);
         if (idx >= 0) {
             // Clean up any QLabel tab button (used for bold/normal font)
@@ -109,8 +226,9 @@ void MainApplicationWindow::addTopComponent(const QString& area, QWidget* widget
             stack->show();
         }
     } else if (area == "center") {
-        centerTabs_->addTab(widget, title);
-        centerTabs_->setCurrentWidget(widget);
+        CenterTabs* target = activeCenterPane_ ? activeCenterPane_ : centerTabs_;
+        target->addTab(widget, title);
+        target->setCurrentWidget(widget);
     } else if (area == "bottom") {
         addBottomWidget(widget, title, caps);
     } else if (area == "right") {
@@ -126,7 +244,10 @@ void MainApplicationWindow::add_plugin_top_component(sdk::TopComponentInterface*
             stack->addWidget(widget);
             stack->show();
         }
-    } else if (area == "center") centerTabs_->addTab(widget, ext->title());
+    } else if (area == "center") {
+        CenterTabs* target = activeCenterPane_ ? activeCenterPane_ : centerTabs_;
+        target->addTab(widget, ext->title());
+    }
     else if (area == "bottom") addBottomWidget(widget, ext->title(), ext->caps());
     else if (area == "right") addRightWidget(widget, ext->title(), ext->caps());
 }

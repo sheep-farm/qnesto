@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QMainWindow>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -25,12 +26,26 @@ private:
     bool dark_;
 };
 
+// QTabWidget leaf of the center split. notifyCurrentChanged() lets the shell
+// forward a synthetic currentChanged for plugin-level menu updates bound to
+// the original center widget.
+class CenterTabs : public QTabWidget {
+    Q_OBJECT
+public:
+    explicit CenterTabs(QWidget* parent = nullptr) : QTabWidget(parent) {}
+    void notifyCurrentChanged() { emit currentChanged(currentIndex()); }
+};
+
 class MainApplicationWindow : public QMainWindow, public sdk::ShellInterface {
     Q_OBJECT
 public:
     explicit MainApplicationWindow(QWidget* parent = nullptr);
     QMainWindow* window() override { return this; }
-    QWidget* center() override { return centerTabs_; }
+    QWidget* center() override {
+        return activeCenterPane_ ? activeCenterPane_ : centerTabs_;
+    }
+    void splitCenter() override;
+    void closeCenterPane() override;
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
@@ -44,7 +59,15 @@ signals:
     void tabClosed(QWidget* widget);
 
 private:
-    QTabWidget* centerTabs_ = nullptr;
+    CenterTabs* createCenterPane(QWidget* parent);
+    void setActiveCenterPane(CenterTabs* pane);
+    void notifyCenterHub();
+
+    QSplitter* centerSplit_ = nullptr;
+    QList<CenterTabs*> centerPanes_;
+    CenterTabs* centerTabs_ = nullptr;      // original pane, signal hub
+    CenterTabs* activeCenterPane_ = nullptr;
+    bool forwardingCenterChange_ = false;
     QTabWidget* bottomTabs_ = nullptr;
     QTabWidget* rightTabs_ = nullptr;
     QSplitter* horizontalSplit_ = nullptr;

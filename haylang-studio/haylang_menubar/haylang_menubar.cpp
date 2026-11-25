@@ -70,6 +70,16 @@ struct Controller {
     QNESTO_MENU("VIEW/CONSOLE", "Toggle &Console", "", 5)
     void toggleConsole() { /* placeholder */ }
 
+    QNESTO_MENU("VIEW/SPLIT_CENTER", "Split &Center", "Ctrl+\\", 6, true)
+    void splitCenter() {
+        if (host && host->shell()) host->shell()->splitCenter();
+    }
+
+    QNESTO_MENU("VIEW/CLOSE_CENTER_PANE", "Close Empty Center Pane", "", 7)
+    void closeCenterPane() {
+        if (host && host->shell()) host->shell()->closeCenterPane();
+    }
+
     // Tools items (placeholders)
     QNESTO_MENU("TOOLS/OPTIONS", "&Options...", "", 0)
     void options() { /* placeholder */ }

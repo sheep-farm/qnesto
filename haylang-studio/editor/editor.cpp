@@ -360,6 +360,11 @@ public:
                 QObject::connect(tabs, &QTabWidget::currentChanged, this,
                                  [this, tabs](int) {
                     if (tabs->currentWidget() != this) return;
+                    // Another center pane may be the active one; only the
+                    // focused pane publishes the current document.
+                    if (!host_ || !host_->shell() ||
+                        host_->shell()->center() != tabs)
+                        return;
                     if (!host_ || !host_->shell()) return;
                     host_->ensure_channel("app.open")
                         ->set_content(current_file_.toStdString());
