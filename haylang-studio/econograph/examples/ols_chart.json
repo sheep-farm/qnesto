@@ -1,0 +1,66 @@
+{
+  "edges": [
+    {
+      "feedback": false,
+      "from": 1,
+      "fromPort": 0,
+      "to": 2,
+      "toPort": 0
+    }
+  ],
+  "maxIterations": 64,
+  "nextId": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 80,
+      "y": 80,
+      "type": 1,
+      "title": "Data",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "data"
+      ],
+      "inTypes": [],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "// Simple OLS demo: y rises with x plus noise.\ninput df x y\n1 3.4\n2 5.2\n3 7.1\n4 7.9\n5 10.3\n6 11.1\n7 12.6\n8 15.2\n9 15.9\n10 16.4\n11 18.9\n12 19.2\n13 21.6\n14 22.1\n15 24.8\n16 25.2\n17 27.7\n18 28.0\n19 30.9\n20 31.3\n21 33.6\n22 34.8\n23 36.1\n24 38.4\nend\n@OUT[data,1,DataFrame] = df"
+    },
+    {
+      "id": 2,
+      "x": 80,
+      "y": 320,
+      "type": 1,
+      "title": "OLS fit",
+      "pluginType": "",
+      "nIn": 1,
+      "nOut": 3,
+      "inDefaults": [
+        0
+      ],
+      "inLabels": [
+        "data"
+      ],
+      "outLabels": [
+        "fit",
+        "resid",
+        "model"
+      ],
+      "inTypes": [
+        "DataFrame"
+      ],
+      "outTypes": [
+        "DataFrame",
+        "DataFrame",
+        "Model"
+      ],
+      "script": "@IN[data,1,DataFrame]\n\nlet df = @IN[data,1]\nlet m = ols(y ~ x, df)\n\npredict df yhat = m\npredict df resid = m, \"residuals\"\n\nlet fit = keep(df, y, yhat)\nlet res = keep(df, resid)\n\n// View Graph on 'fit' shows actual vs fitted; on 'resid', the residuals.\n@OUT[fit,1,DataFrame] = fit\n@OUT[resid,2,DataFrame] = res\n@OUT[model,3,Model] = m"
+    }
+  ],
+  "tolerance": 1e-06
+}

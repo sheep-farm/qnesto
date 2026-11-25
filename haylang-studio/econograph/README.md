@@ -298,6 +298,9 @@ Hayashi...`).
 - `tests/build_wasm.sh` rebuilds the Hayashi wasm module and compares its
   results with `hay-server`.
 - `examples/ols_demo.json` is a minimal DataFrame -> OLS graph.
+- `examples/ols_chart.json` is a small OLS whose fitted values and residuals
+  come out as separate DataFrames: run it, then right-click `fit` or `resid`
+  in Graph Debug and choose *View Graph...*.
 - `examples/rich_values.json` exercises a DataFrame, a model, a model-derived
   DataFrame and a second consumer of the same DataFrame.
 

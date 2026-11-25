@@ -1,0 +1,8 @@
+{
+  "Data": ["DataFrame 24x2"],
+  "OLS fit": [
+    "DataFrame 24x2",
+    "DataFrame 24x1",
+    "OLS(k=2, n=24), R2=0.9973"
+  ]
+}
