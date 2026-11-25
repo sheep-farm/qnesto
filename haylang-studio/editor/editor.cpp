@@ -52,6 +52,7 @@
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_menu.h"
 #include "hay_dap_client.h"
+#include "../common/data_chart.h"
 #include "sdk/qnesto_plugin.h"
 #include "sdk/qnesto_shell.h"
 
@@ -687,7 +688,9 @@ struct EditorFileController {
     struct DataFrameView {
         QPointer<QWidget> page;
         QPointer<QTableWidget> table;
+        QPointer<DataChartView> chart;
         QPointer<QLabel> status;
+        QString displayTitle;
     };
     QHash<int, DataFrameView> dataViews_;
     QMetaObject::Connection debugEditorDestroyed_;
@@ -839,10 +842,17 @@ struct EditorFileController {
             const QString summary = item->text(1);
             auto* menu = new QMenu(debugVariables_);
             menu->setAttribute(Qt::WA_DeleteOnClose);
-            QAction* view = menu->addAction(QStringLiteral("View DataFrame..."));
-            QObject::connect(view, &QAction::triggered, page,
+            QAction* tableAction =
+                menu->addAction(QStringLiteral("View DataFrame..."));
+            QAction* chartAction =
+                menu->addAction(QStringLiteral("View Graph..."));
+            QObject::connect(tableAction, &QAction::triggered, page,
                              [this, page, reference, name, summary]() {
-                openDataFrameView(reference, name, summary);
+                openDataFrameView(reference, name, summary, false);
+            });
+            QObject::connect(chartAction, &QAction::triggered, page,
+                             [this, page, reference, name, summary]() {
+                openDataFrameView(reference, name, summary, true);
             });
             menu->popup(debugVariables_->viewport()->mapToGlobal(pos));
         });
@@ -966,9 +976,10 @@ struct EditorFileController {
             fillVariables(reference, variables);
         });
         QObject::connect(dap_, &HayDapClient::dataFrameReady, debugPage_,
-                         [this](int token, const QString&, const QStringList& columns,
+                         [this](int token, const QString& name,
+                                const QStringList& columns,
                                 const QVector<QStringList>& rows) {
-            applyDataFrame(token, columns, rows);
+            applyDataFrame(token, name, columns, rows);
         });
         QObject::connect(dap_, &HayDapClient::dataFrameFailed, debugPage_,
                          [this](int token, const QString& message) {
@@ -1128,7 +1139,7 @@ struct EditorFileController {
                           variable.value(QStringLiteral("value")).toString());
             if (isDataFrameItem(item))
                 item->setToolTip(0, QStringLiteral(
-                    "Double-click or right-click to view the table"));
+                    "Double-click for the table; right-click for table or graph"));
             const int childRef = (int)variable.value(QStringLiteral("variablesReference")).toDouble();
             if (childRef > 0) {
                 item->setData(0, Qt::UserRole, childRef);
@@ -1163,56 +1174,80 @@ struct EditorFileController {
     void openDataFrameView(QTreeWidgetItem* item) {
         if (!item) return;
         openDataFrameView(item->data(0, Qt::UserRole).toInt(),
-                          item->text(0), item->text(1));
+                          item->text(0), item->text(1), false);
     }
 
     void openDataFrameView(int reference, const QString& name,
-                           const QString& summary) {
+                           const QString& summary, bool graph) {
         if (!dap_ || !host || !host->shell() || reference <= 0) return;
 
         auto* page = new QWidget;
         page->setProperty("hayDataFrameView", true);
         auto* layout = new QVBoxLayout(page);
         layout->setContentsMargins(6, 6, 6, 6);
-        auto* title = new QLabel(
-            QStringLiteral("%1  ·  %2").arg(name, summary), page);
-        QFont titleFont = title->font();
-        titleFont.setBold(true);
-        title->setFont(titleFont);
         auto* status = new QLabel(QStringLiteral("Loading…"), page);
         status->setObjectName(QStringLiteral("hayDataFrameStatus"));
-        auto* table = new QTableWidget(page);
-        table->setObjectName(QStringLiteral("hayDataFrameTable"));
-        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table->setAlternatingRowColors(true);
-        table->setSelectionBehavior(QAbstractItemView::SelectItems);
-        table->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        table->verticalHeader()->setVisible(false);
-        layout->addWidget(title);
-        layout->addWidget(status);
-        layout->addWidget(table, 1);
+        const QString displayTitle =
+            QStringLiteral("%1  ·  %2").arg(name, summary);
 
-        host->shell()->addTopComponent(
-            "center", page,
-            name.isEmpty() ? QStringLiteral("DataFrame") : name,
-            qnesto::sdk::caps::Closeable);
+        DataChartView* chart = nullptr;
+        QTableWidget* table = nullptr;
+        if (graph) {
+            chart = new DataChartView(page);
+            layout->addWidget(chart, 1);
+            layout->addWidget(status);
+        } else {
+            auto* title = new QLabel(displayTitle, page);
+            QFont titleFont = title->font();
+            titleFont.setBold(true);
+            title->setFont(titleFont);
+            table = new QTableWidget(page);
+            table->setObjectName(QStringLiteral("hayDataFrameTable"));
+            table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+            table->setAlternatingRowColors(true);
+            table->setSelectionBehavior(QAbstractItemView::SelectItems);
+            table->setSelectionMode(QAbstractItemView::ExtendedSelection);
+            table->verticalHeader()->setVisible(false);
+            layout->addWidget(title);
+            layout->addWidget(status);
+            layout->addWidget(table, 1);
+        }
+
+        QString tabTitle = name.isEmpty() ? QStringLiteral("DataFrame") : name;
+        if (graph) tabTitle += QStringLiteral(" (graph)");
+        host->shell()->addTopComponent("center", page, tabTitle,
+                                       qnesto::sdk::caps::Closeable);
 
         const int token = dap_->fetchDataFrame(reference, name);
         DataFrameView view;
         view.page = page;
         view.table = table;
+        view.chart = chart;
         view.status = status;
+        view.displayTitle = displayTitle;
         dataViews_.insert(token, view);
     }
 
-    void applyDataFrame(int token, const QStringList& columns,
+    void applyDataFrame(int token, const QString&,
+                        const QStringList& columns,
                         const QVector<QStringList>& rows) {
         auto it = dataViews_.find(token);
         if (it == dataViews_.end()) return;
-        QTableWidget* table = it->table.data();
         QLabel* status = it->status.data();
-        if (!table || !status) return;
+        QString note = QStringLiteral("%1 rows × %2 columns — snapshot while paused")
+                           .arg(rows.size()).arg(columns.size());
+        if (rows.size() >= 100)
+            note += QStringLiteral(" (adapter cap: 100 rows per column)");
 
+        if (DataChartView* chart = it->chart.data()) {
+            chart->setData(it->displayTitle, columns, rows);
+            if (status) status->setText(note);
+            dataViews_.remove(token);
+            return;
+        }
+
+        QTableWidget* table = it->table.data();
+        if (!table || !status) return;
         table->setColumnCount(columns.size());
         table->setHorizontalHeaderLabels(columns);
         table->setRowCount(rows.size());
@@ -1233,10 +1268,6 @@ struct EditorFileController {
         for (int column = 0; column < columns.size(); ++column)
             table->setColumnWidth(column,
                                   qMin(table->columnWidth(column), 320));
-        QString note = QStringLiteral("%1 rows × %2 columns — snapshot while paused")
-                           .arg(rows.size()).arg(columns.size());
-        if (rows.size() >= 100)
-            note += QStringLiteral(" (adapter cap: 100 rows per column)");
         status->setText(note);
         dataViews_.remove(token); // the tab now owns its data
     }

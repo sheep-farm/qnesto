@@ -72,9 +72,10 @@ deliberately minimal for now:
 - **Evaluate**: one expression in the innermost frame; the result shows the
   value and its type.
 - **DataFrame view**: right-click a variable whose type is `DataFrame` (or
-  double-click it) and choose *View DataFrame...*. It opens a read-only
-  table tab with the columns and values as a snapshot taken while paused.
-  Each column is capped at 100 values by the debug adapter.
+  double-click it) and choose *View DataFrame...* for a read-only table, or
+  *View Graph...* for a line chart of its numeric columns (dates on the X
+  axis when the first column looks like dates). The tab is a snapshot taken
+  while paused; each column is capped at 100 values by the debug adapter.
 
 The call stack list and the script console were removed on purpose; they
 will come back once the minimal panel feels right.

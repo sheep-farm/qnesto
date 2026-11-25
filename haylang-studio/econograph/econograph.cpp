@@ -46,6 +46,7 @@
 
 #include "econograph_engine.h"
 #include "econograph_inspector.h"
+#include "../common/data_chart.h"
 #include "econograph_canvas.h"
 
 using qnesto::sdk::HostContext;
@@ -231,6 +232,44 @@ struct EconographController {
                                        qnesto::sdk::caps::Closeable);
     }
 
+    void openDataFrameGraph(int nodeId, int port) {
+        if (!host || !host->shell() || !debugSource) return;
+        auto* graph = debugSource->graph();
+        auto* node = graph ? graph->find(nodeId) : nullptr;
+        if (!node || port < 0 || port >= (int)node->outputs.size()) return;
+        const econograph::PortValue& value = node->outputs[port];
+        if (!value.hasValue || value.kind != econograph::PortKind::DataFrame)
+            return;
+
+        QStringList columns;
+        constexpr int kMaxViewRows = 5000;
+        const QVector<QStringList> rows =
+            econograph::dataFrameTable(value, &columns, kMaxViewRows);
+        const int totalRows = qMax(value.rich.value(QStringLiteral("n")).toInt(),
+                                  (int)rows.size());
+        const QString title = outputTitle(*node, port);
+
+        auto* page = new QWidget;
+        page->setProperty("econographDataFrameView", true);
+        auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(6, 6, 6, 6);
+        auto* chart = new DataChartView(page);
+        chart->setData(QStringLiteral("%1  ·  DataFrame %2 × %3")
+                           .arg(title).arg(totalRows).arg(columns.size()),
+                       columns, rows);
+        QString noteText = QStringLiteral("Snapshot of the last run");
+        if (totalRows > rows.size())
+            noteText += QStringLiteral("  ·  showing the first %1 rows")
+                            .arg(rows.size());
+        auto* note = new QLabel(noteText, page);
+        note->setStyleSheet("QLabel { color: #8b949e; }");
+        layout->addWidget(chart, 1);
+        layout->addWidget(note);
+        host->shell()->addTopComponent("center", page,
+                                       title + QStringLiteral(" (graph)"),
+                                       qnesto::sdk::caps::Closeable);
+    }
+
     void ensureDebugPanel() {
         if (!host || !host->shell()) return;
         if (debugPanel && isPanelAttached(debugPanel)) return;
@@ -301,10 +340,17 @@ struct EconographController {
             const int port = item->data(0, Qt::UserRole + 1).toInt();
             auto* menu = new QMenu(tree);
             menu->setAttribute(Qt::WA_DeleteOnClose);
-            QAction* view = menu->addAction(QStringLiteral("View DataFrame..."));
-            QObject::connect(view, &QAction::triggered, tree,
+            QAction* tableAction =
+                menu->addAction(QStringLiteral("View DataFrame..."));
+            QAction* chartAction =
+                menu->addAction(QStringLiteral("View Graph..."));
+            QObject::connect(tableAction, &QAction::triggered, tree,
                              [this, nodeId, port]() {
                 openDataFrameView(nodeId, port);
+            });
+            QObject::connect(chartAction, &QAction::triggered, tree,
+                             [this, nodeId, port]() {
+                openDataFrameGraph(nodeId, port);
             });
             menu->popup(tree->viewport()->mapToGlobal(pos));
         });
@@ -468,7 +514,7 @@ struct EconographController {
                     node.outputs[i].kind == econograph::PortKind::DataFrame;
                 child->setToolTip(0, !hasValue ? QString()
                                                : isDataFrame
-                                                     ? QStringLiteral("Double-click or right-click to view the table")
+                                                     ? QStringLiteral("Double-click for the table; right-click for table or graph")
                                                      : rich ? QStringLiteral("Select to inspect")
                                                             : QString());
                 child->setForeground(0, QBrush(hasValue ? QColor("#5eead4")

@@ -227,9 +227,10 @@ The inspector is lazy: sections load when expanded and long values page through
 - **Text / JSON**: full text (with tooltip) or a nested object tree.
 
 **DataFrame view**: right-click a DataFrame output (or double-click it) in
-the Outputs list and choose *View DataFrame...*. It opens a read-only table
-tab with the columns and values from the last run; large frames show the
-first 5000 rows and say so in the header.
+the Outputs list and choose *View DataFrame...* for a read-only table or
+*View Graph...* for a line chart of its numeric columns (dates on the X axis
+when the first column looks like dates). Both are snapshots of the last run;
+large frames show the first 5000 rows and say so in the header.
 
 The inspector reads the envelope stored on the port and refreshes when the
 selected node runs and when a run finishes or stops. When the summary/inspect
