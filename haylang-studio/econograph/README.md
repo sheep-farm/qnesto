@@ -326,9 +326,9 @@ desktop can load a ggplot2-style engine without making it a hard dependency.
 
 `haylang-studio/ggnative` is the seed backend: it currently supports points,
 lines, OLS smooths, bars/cols, error bars, reference lines, text labels,
-`facet_wrap` with shared ranges, and base-10 log axes, with a dark/light
-surface. `facet_grid` and the full native grammar still fall
-back to the native renderer when unsupported. It is the extension point for a
+`facet_wrap`/`facet_grid` with shared ranges, and base-10 log axes, with a
+dark/light surface. Unsupported native features (for example `coord_flip`)
+still fall back to the native renderer. It is the extension point for a
 fuller grammar engine, not yet a ggplot2 replacement.
 
 ## Performance expectations
@@ -406,6 +406,8 @@ Hayashi...`).
   `facet_wrap(by = female, ncol = 2)`.
 - `examples/graph_backend.json` selects the optional `ggnative` backend with
   `@GRAPH(fit, backend = "ggnative")`.
+- `examples/graph_grid.json` exercises `facet_grid` with the `ggnative`
+  backend.
 - `examples/rich_values.json` exercises a DataFrame, a model, a model-derived
   DataFrame and a second consumer of the same DataFrame.
 

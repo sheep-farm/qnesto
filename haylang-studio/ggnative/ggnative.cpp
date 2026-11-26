@@ -348,8 +348,106 @@ public:
             }
             return out;
         }
+        if (facetType == QLatin1String("grid")) {
+            const QString rowName = facetSpec.value(QStringLiteral("rows")).toString();
+            const QString colName = facetSpec.value(QStringLiteral("cols")).toString();
+            const QJsonArray sourceColumns = data.value(QStringLiteral("columns")).toArray();
+            auto sourceValues = [&](const QString& name) {
+                for (const QJsonValue& entry : sourceColumns) {
+                    const QJsonObject column = entry.toObject();
+                    if (column.value(QStringLiteral("name")).toString() == name)
+                        return column.value(QStringLiteral("values")).toArray();
+                }
+                return QJsonArray();
+            };
+            const QJsonArray rowValues = sourceValues(rowName);
+            const QJsonArray colValues = sourceValues(colName);
+            if ((!rowName.isEmpty() && rowValues.isEmpty()) ||
+                (!colName.isEmpty() && colValues.isEmpty()) ||
+                (rowName.isEmpty() && colName.isEmpty()))
+                return fail(QStringLiteral("ggnative: facet_grid columns not found"));
+            QStringList rowKeys, colKeys;
+            QVector<QString> rowOf, colOf;
+            const int rowCount = int(std::max(rowValues.size(), colValues.size()));
+            for (int i = 0; i < rowCount; ++i) {
+                const QString rowKey = rowName.isEmpty() || i >= rowValues.size()
+                    ? QString() : rowValues.at(i).toVariant().toString();
+                const QString colKey = colName.isEmpty() || i >= colValues.size()
+                    ? QString() : colValues.at(i).toVariant().toString();
+                rowOf << rowKey; colOf << colKey;
+                if (!rowName.isEmpty() && !rowKeys.contains(rowKey)) rowKeys << rowKey;
+                if (!colName.isEmpty() && !colKeys.contains(colKey)) colKeys << colKey;
+            }
+            if (rowKeys.isEmpty()) rowKeys << QString();
+            if (colKeys.isEmpty()) colKeys << QString();
+
+            QStringList orderedKeys;
+            QHash<QString, QVector<int>> selections;
+            for (const QString& rowKey : rowKeys) {
+                for (const QString& colKey : colKeys) {
+                    QString label;
+                    if (!rowName.isEmpty() && !colName.isEmpty())
+                        label = rowKey + QStringLiteral(" / ") + colKey;
+                    else if (!rowName.isEmpty()) label = rowKey;
+                    else label = colKey;
+                    QVector<int> selected;
+                    for (int i = 0; i < rowOf.size(); ++i) {
+                        if (rowOf[i] != rowKey) continue;
+                        if (!colName.isEmpty() && colOf[i] != colKey) continue;
+                        selected << i;
+                    }
+                    if (selected.isEmpty()) continue;
+                    orderedKeys << label;
+                    selections[label] = selected;
+                }
+            }
+            if (orderedKeys.isEmpty())
+                return fail(QStringLiteral("ggnative: facet_grid has no rows"));
+
+            QString keyColumn = rowName.isEmpty() ? colName
+                : colName.isEmpty() ? rowName
+                : rowName + QStringLiteral(" / ") + colName;
+            if (keyColumn.isEmpty()) keyColumn = QStringLiteral("facet");
+            while (true) {
+                bool collision = false;
+                for (const QJsonValue& entry : sourceColumns)
+                    if (entry.toObject().value(QStringLiteral("name")).toString() == keyColumn)
+                        collision = true;
+                if (!collision) break;
+                keyColumn += QStringLiteral("_");
+            }
+            QJsonArray columns;
+            QVector<int> order;
+            for (const QString& key : orderedKeys)
+                order += selections.value(key);
+            for (const QJsonValue& entry : sourceColumns) {
+                const QJsonObject source = entry.toObject();
+                const QJsonArray values = source.value(QStringLiteral("values")).toArray();
+                QJsonArray projected;
+                for (int index : order)
+                    if (index >= 0 && index < values.size())
+                        projected.append(values.at(index));
+                QJsonObject column = source;
+                column[QStringLiteral("values")] = projected;
+                columns.append(column);
+            }
+            QJsonArray keyValues;
+            for (const QString& key : orderedKeys)
+                for (int i = 0; i < selections.value(key).size(); ++i)
+                    keyValues.append(key);
+            columns.append(QJsonObject{{"name", keyColumn}, {"type", "string"},
+                                       {"values", keyValues}});
+            QJsonObject subData{{"kind", "dataframe"}, {"n", order.size()},
+                                {"columns", columns}};
+            QJsonObject subSpec = spec;
+            subSpec[QStringLiteral("facet")] = QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("wrap")},
+                {QStringLiteral("by"), keyColumn},
+                {QStringLiteral("ncol"), colName.isEmpty() ? 1 : colKeys.size()}};
+            return render(subSpec, subData, size, dark, error);
+        }
         if (!facetType.isEmpty())
-            return fail(QStringLiteral("ggnative: facet_grid is not supported yet"));
+            return fail(QStringLiteral("ggnative: unknown facet type"));
 
         const QJsonObject aes = spec.value(QStringLiteral("aes")).toObject();
         const QString xName = columnName(aes, "x");
