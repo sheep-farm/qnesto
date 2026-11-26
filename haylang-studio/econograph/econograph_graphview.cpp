@@ -21,6 +21,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 
 namespace econograph {
@@ -504,12 +505,39 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         return groupIndex.value(key);
     };
 
+    bool categoricalX = false;
+    QStringList xCategories;
+    QHash<QString, int> xCategoryIndex;
+    if (!xDate) {
+        int total = 0, numeric = 0;
+        for (const QStringList& raw : rawRows) {
+            const QString text = valueOf(raw, xColumn);
+            if (text.isEmpty()) continue;
+            ++total;
+            double value = 0.0;
+            if (toNumber(text, &value)) ++numeric;
+        }
+        categoricalX = total > 0 && numeric * 2 < total;
+    }
+    if (categoricalX && xTrans == 1) {
+        drawMessage(QStringLiteral("A categorical x axis cannot be logarithmic"),
+                    QColor("#f0a35e"));
+        return;
+    }
+
     for (const QStringList& raw : rawRows) {
         double x = 0.0, y = 0.0;
         const QString xText = valueOf(raw, xColumn);
         const QString yText = valueOf(raw, yColumn);
         if (xDate) {
             if (!parseDateValue(xText, &x)) continue;
+        } else if (categoricalX) {
+            if (xText.isEmpty()) continue;
+            if (!xCategoryIndex.contains(xText)) {
+                xCategoryIndex[xText] = xCategories.size();
+                xCategories << xText;
+            }
+            x = xCategoryIndex.value(xText);
         } else if (!toNumber(xText, &x)) {
             continue;
         }
@@ -607,6 +635,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             xMin = std::min(xMin, transformed); xMax = std::max(xMax, transformed);
         }
     }
+    if (categoricalX) {
+        xMin = -0.5;
+        xMax = qMax(0.5, xCategories.size() - 0.5);
+    }
     if (hasBar && yTrans == 0) {
         yMin = std::min(yMin, 0.0);
         yMax = std::max(yMax, 0.0);
@@ -638,8 +670,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         *hi = std::max(low, high);
         return true;
     };
-    const bool xLimited = xDate ? applyDateLimits(spec_.xScale, &xMin, &xMax)
-                                : applyLimits(spec_.xScale, xTrans, &xMin, &xMax);
+    const bool xLimited = categoricalX
+        ? false
+        : (xDate ? applyDateLimits(spec_.xScale, &xMin, &xMax)
+                 : applyLimits(spec_.xScale, xTrans, &xMin, &xMax));
     const bool yLimited = yDate ? applyDateLimits(spec_.yScale, &yMin, &yMax)
                                 : applyLimits(spec_.yScale, yTrans, &yMin, &yMax);
     auto pad = [](double* lo, double* hi, bool limited) {
@@ -649,7 +683,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         *lo -= span * 0.05;
         *hi += span * 0.05;
     };
-    pad(&xMin, &xMax, xLimited);
+    if (!categoricalX) pad(&xMin, &xMax, xLimited);
     pad(&yMin, &yMax, yLimited);
     if (xMin == xMax) { xMin -= 1.0; xMax += 1.0; }
     if (yMin == yMax) { yMin -= 1.0; yMax += 1.0; }
@@ -691,12 +725,24 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             labels << axisLabel(value, kind, ticks.last() - ticks.first());
         return labels;
     };
-    const QVector<double> xTicks = xDate ? dateTicks(spec_.xScale, xMin, xMax)
-                                        : tickValues(spec_.xScale, xTrans, xMin, xMax);
+    QVector<double> xTicks = xDate ? dateTicks(spec_.xScale, xMin, xMax)
+                                   : tickValues(spec_.xScale, xTrans, xMin, xMax);
     const QVector<double> yTicks = yDate ? dateTicks(spec_.yScale, yMin, yMax)
                                         : tickValues(spec_.yScale, yTrans, yMin, yMax);
-    QStringList xTickLabels = xDate ? QStringList() : tickLabels(spec_.xScale, xTrans, xTicks);
+    if (categoricalX) {
+        xTicks.clear();
+        for (int i = 0; i < xCategories.size(); ++i) xTicks << i;
+    }
+    QStringList xTickLabels = (xDate || categoricalX) ? QStringList()
+                                                      : tickLabels(spec_.xScale, xTrans, xTicks);
     QStringList yTickLabels = yDate ? QStringList() : tickLabels(spec_.yScale, yTrans, yTicks);
+    if (categoricalX) {
+        const QJsonArray configured = spec_.xScale.value(QStringLiteral("labels")).toArray();
+        for (int i = 0; i < xCategories.size(); ++i)
+            xTickLabels << (configured.size() == xCategories.size()
+                                ? configured.at(i).toString()
+                                : xCategories[i]);
+    }
     if (xDate) {
         const QJsonArray configured = spec_.xScale.value(QStringLiteral("labels")).toArray();
         for (double tick : xTicks)
@@ -944,6 +990,92 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     painter.setPen(QPen(color.darker(125), 0.8));
                     painter.setBrush(color);
                     painter.drawEllipse(mapPoint(row.x, row.y, plot), size / 2.0, size / 2.0);
+                }
+            } else if (layer.geom == "boxplot") {
+                std::map<double, QVector<int>> boxes;
+                for (int index : panel.rows) boxes[rows[index].x] << index;
+                if (boxes.empty()) continue;
+                double boxWidth = 0.8;
+                if (!categoricalX) {
+                    double step = 0.0;
+                    auto previous = boxes.begin();
+                    for (auto it = std::next(previous); it != boxes.end(); ++it) {
+                        const double delta = it->first - previous->first;
+                        if (delta > 0.0 && (step == 0.0 || delta < step)) step = delta;
+                        previous = it;
+                    }
+                    boxWidth = step > 0.0
+                        ? std::clamp(step * 0.7, (xMax - xMin) / 200.0,
+                                     (xMax - xMin) / 3.0)
+                        : std::clamp((xMax - xMin) / 20.0,
+                                     (xMax - xMin) / 200.0,
+                                     (xMax - xMin) / 3.0);
+                }
+                auto quantile = [](const QVector<double>& sorted, double p) {
+                    if (sorted.isEmpty()) return 0.0;
+                    const double position = (sorted.size() - 1) * p;
+                    const int lower = int(std::floor(position));
+                    const int upper = int(std::ceil(position));
+                    return sorted[lower] + (sorted[upper] - sorted[lower]) *
+                                               (position - lower);
+                };
+                for (const auto& entry : boxes) {
+                    QVector<double> values;
+                    for (int index : entry.second) values << rows[index].y;
+                    std::sort(values.begin(), values.end());
+                    if (values.isEmpty()) continue;
+                    const double q1 = quantile(values, 0.25);
+                    const double median = quantile(values, 0.5);
+                    const double q3 = quantile(values, 0.75);
+                    const double iqr = q3 - q1;
+                    const double fenceLow = q1 - 1.5 * iqr;
+                    const double fenceHigh = q3 + 1.5 * iqr;
+                    double whiskerLow = values.first();
+                    double whiskerHigh = values.last();
+                    for (double value : values) {
+                        if (value >= fenceLow) { whiskerLow = value; break; }
+                    }
+                    for (int i = values.size() - 1; i >= 0; --i) {
+                        if (values[i] <= fenceHigh) { whiskerHigh = values[i]; break; }
+                    }
+                    const int firstIndex = entry.second.first();
+                    QColor color = continuousColor
+                        ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                        colorMinimum, colorMaximum, colorScale)
+                        : fixedOrPalette(layer, rows[firstIndex].group,
+                                         layer.params.contains(QStringLiteral("fill"))
+                                             ? "fill" : "color");
+                    const QColor line = color.darker(135);
+                    painter.setPen(QPen(line, 1.1));
+                    QColor fill = color;
+                    fill.setAlphaF(0.55);
+                    painter.setBrush(fill);
+                    const double left = mapX(entry.first - boxWidth / 2.0, plot);
+                    const double right = mapX(entry.first + boxWidth / 2.0, plot);
+                    const double top = mapY(q3, plot);
+                    const double bottom = mapY(q1, plot);
+                    painter.drawRect(QRectF(QPointF(left, std::min(top, bottom)),
+                                            QPointF(right, std::max(top, bottom))));
+                    painter.setPen(QPen(line, 1.6));
+                    painter.drawLine(QPointF(left, mapY(median, plot)),
+                                     QPointF(right, mapY(median, plot)));
+                    const double center = mapX(entry.first, plot);
+                    const double cap = (right - left) / 4.0;
+                    painter.setPen(QPen(line, 1.1));
+                    painter.drawLine(QPointF(center, mapY(q3, plot)),
+                                     QPointF(center, mapY(whiskerHigh, plot)));
+                    painter.drawLine(QPointF(center, mapY(q1, plot)),
+                                     QPointF(center, mapY(whiskerLow, plot)));
+                    painter.drawLine(QPointF(center - cap, mapY(whiskerHigh, plot)),
+                                     QPointF(center + cap, mapY(whiskerHigh, plot)));
+                    painter.drawLine(QPointF(center - cap, mapY(whiskerLow, plot)),
+                                     QPointF(center + cap, mapY(whiskerLow, plot)));
+                    painter.setBrush(color);
+                    painter.setPen(QPen(line, 0.8));
+                    for (double value : values) {
+                        if (value >= fenceLow && value <= fenceHigh) continue;
+                        painter.drawEllipse(QPointF(center, mapY(value, plot)), 2.2, 2.2);
+                    }
                 }
             } else if (layer.geom == "line" || layer.geom == "path" ||
                        layer.geom == "step") {

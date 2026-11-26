@@ -363,6 +363,7 @@ Per-layer `aes(...)` mappings are not implemented yet; use the global
 | `geom_bar` / `geom_col` | Bars from zero/baseline | `x` numeric, `y` |
 | `geom_area` | Filled area to zero/baseline | `x`, `y` |
 | `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
+| `geom_boxplot` | Box/whiskers/outliers by x group | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
@@ -443,7 +444,7 @@ theme_dark()
 `theme_dark` uses a dark surface. `base_size` controls the base font.
 
 `coord_flip` is parsed but not supported yet and is reported as an error.
-Categorical x axes are also not implemented.
+Character x columns are supported as ordered categories.
 
 ### Unsupported input
 
@@ -531,6 +532,17 @@ Date axis:
   scale_x_date(title = "Date")
   labs(title = "Monthly series")
   theme_minimal()
+}
+```
+
+Categorical boxplot:
+
+```hay
+@GRAPH(fit) {
+  aes(x = region, y = wage)
+  geom_boxplot(alpha = 0.6, fill = "#4e79a7")
+  labs(title = "Wage by region", x = "Region", y = "Wage")
+  theme_classic()
 }
 ```
 
@@ -671,9 +683,8 @@ work.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
 - One `hay-server` per project; projects do not share sessions.
-- `@GRAPH` does not support: `coord_flip`, categorical x axes,
-  boxplot/violin, per-layer aesthetic mappings, or continuous color in
-  `ggnative` facets.
+- `@GRAPH` does not support: `coord_flip`, violin plots, per-layer aesthetic
+  mappings, or continuous color in `ggnative` facets.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 

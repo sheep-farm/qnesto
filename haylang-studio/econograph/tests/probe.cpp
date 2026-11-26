@@ -1290,6 +1290,20 @@ void runGraphSpecTest() {
               backendNode.outGraphs[0].backend == "ggnative",
           "@GRAPH carries an optional backend id");
 
+    Node boxGraph;
+    boxGraph.type = NodeType::Script;
+    boxGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                      "@GRAPH(fit) {\n"
+                      "  aes(x = group, y = value)\n"
+                      "  geom_boxplot()\n"
+                      "}\n";
+    graph.setupHayScriptNode(boxGraph);
+    check(boxGraph.outGraphs.size() == 1 &&
+              boxGraph.outGraphs[0].error.isEmpty() &&
+              boxGraph.outGraphs[0].layers.size() == 1 &&
+              boxGraph.outGraphs[0].layers[0].geom == "boxplot",
+          "@GRAPH parses boxplots");
+
     Node dateGraph;
     dateGraph.type = NodeType::Script;
     dateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1407,6 +1421,26 @@ void runGraphSpecTest() {
     const QImage gradientImage = gradientPlot.grab().toImage();
     check(!gradientImage.isNull() && gradientPlot.error().isEmpty(),
           "continuous color renders with a gradient legend");
+
+    QJsonArray boxColumns;
+    boxColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                  {"values", QJsonArray{"A", "A", "A", "A",
+                                                        "B", "B", "B", "B"}}});
+    boxColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                  {"values", QJsonArray{1, 2, 3, 4,
+                                                        2, 4, 5, 9}}});
+    PortValue boxFrame;
+    boxFrame.kind = PortKind::DataFrame;
+    boxFrame.hasValue = true;
+    boxFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
+                                {"columns", boxColumns}};
+    GrammarPlot boxPlot;
+    boxPlot.resize(420, 320);
+    boxPlot.setSpec(boxGraph.outGraphs[0]);
+    boxPlot.setFrame(boxFrame);
+    const QImage boxImage = boxPlot.grab().toImage();
+    check(!boxImage.isNull() && boxPlot.error().isEmpty(),
+          "boxplots render with a categorical x axis");
 
     QJsonArray dateColumns;
     dateColumns.append(QJsonObject{{"name", "date"}, {"type", "date"},
