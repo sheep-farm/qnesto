@@ -529,6 +529,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             else if (key == "limits") scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "trans") scale[QStringLiteral("trans")] = parseGraphValue(raw, error);
             else if (key == "breaks") scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
+            else if (key == "labels") scale[QStringLiteral("labels")] = parseGraphValue(raw, error);
         }
         return;
     }

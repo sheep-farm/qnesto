@@ -23,7 +23,7 @@ sudo pacman -S qt6-base qt6-declarative gcc cmake
 ```bash
 cd qnesto
 mkdir -p build && cd build && qmake6 ../qnesto.pro && make -j$(nproc)
-cd ../plugins && ./build.sh
+cd ../haylang-studio && ./build.sh
 ```
 
 Requires Qt 6.12+, GCC 16+ with `-freflection`.
@@ -36,6 +36,28 @@ Requires Qt 6.12+, GCC 16+ with `-freflection`.
 
 Plugins are discovered in `plugins/` next to the executable, via
 `--plugins-dir`/`--plugin-dir`, or in XDG data dirs.
+
+## Model graphs
+
+The `econograph` plugin turns Hayashi workflows into a node graph with typed
+ports, persistent sessions, incremental runs, a lazy value inspector, live
+DataFrame tables and declarative `@GRAPH` views:
+
+```hay
+@OUT[fit, 1, DataFrame] = fit
+
+@GRAPH(fit) {
+  aes(x = educ, y = lwage, color = factor(female))
+  geom_point(alpha = 0.3)
+  geom_smooth(method = ols, se = false)
+  facet_wrap(by = female, ncol = 2)
+  theme_minimal()
+}
+```
+
+The full guide — node model, directives, execution, `@GRAPH` grammar, live
+panels, plot backends, examples and troubleshooting — is in
+[`haylang-studio/econograph/README.md`](haylang-studio/econograph/README.md).
 
 ## Center split
 

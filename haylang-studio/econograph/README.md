@@ -1,265 +1,296 @@
 # Econograph
 
-Node-graph plugin for QNesto. A project is a `GraphCanvas` with a `Graph` of
-script nodes; each canvas owns one Hayashi session and two nodes are never
-called directly: values travel along graph edges and are evaluated by the
-session.
+Econograph is the model-graph plugin for QNesto. It turns a Hayashi workflow
+into a canvas of nodes, ports and wires, keeps the data in a persistent
+session, and gives the results table, inspector and live graph views.
 
-On the desktop the session is a persistent `hay-server` process per canvas. If
-the server is not installed, the canvas falls back to one-shot `hay` processes
-(no rich objects in that mode). In the browser the session is the Hayashi wasm
-module exposed by the host page.
+This document is both a tutorial and a reference. Start with *Quick start*;
+then use the grammar section when you are writing an `@GRAPH` block.
 
-Session variables are namespaced per node: `__n<id>_in_<port>`,
-`__n<id>_inlist_<port>` and `__n<id>_out_<port>`. That keeps one node from
-overwriting another node's values.
+---
+
+## The mental model
+
+```text
+QNesto shell
+  └── GraphCanvas (a project tab)
+        ├── Graph
+        │     ├── Node  ── script + ports + outputs
+        │     └── Edge  ── value/reference between ports
+        ├── Hayashi session (hay-server / hay / wasm)
+        ├── ModelRuntime (clock, versions, coalesced runs)
+        └── Views
+              ├── DataFrame table
+              ├── @GRAPH panel
+              └── Graph Debug inspector
+```
+
+| Concept | Meaning |
+| --- | --- |
+| **Project** | One `GraphCanvas` tab, its graph and its session |
+| **Graph** | Nodes, edges, feedback flags and iteration settings |
+| **Node** | A computation with input/output ports and a script |
+| **Port** | A typed value slot; outputs can feed several inputs |
+| **Session** | The Hayashi runtime holding DataFrames, models and refs |
+| **Dirty node** | A node that must run in the next incremental run |
+| **View** | A table or graph attached to an output, not a new port |
+| **Plot backend** | An optional renderer plugin, selected per `@GRAPH` |
+
+The graph is **dataflow**, not an imperative script. A node never calls
+another node directly. Values travel along edges; the engine evaluates nodes
+in topological order.
+
+---
+
+## Quick start
+
+Build the shell and the plugins:
+
+```bash
+cd qnesto
+mkdir -p build && cd build
+qmake6 ../qnesto.pro
+make -j"$(nproc)"
+cd ../haylang-studio
+./build.sh
+cd ..
+```
+
+Run:
+
+```bash
+./build/qnesto --plugins-dir haylang-studio
+```
+
+Open `examples/graph_macro.json` from `haylang-studio/econograph/examples/`
+(`File → Open Project...`), then:
+
+1. Press **F5** to run the graph.
+2. Open the **Graph Debug** panel on the right.
+3. Double-click the `fit` output to open its declared `@GRAPH` view.
+4. Choose a refresh policy in the graph header: `Off`, `1 s`, `2 s`, etc.
+5. Press **Refresh** after a manual run, or set an interval to make the view
+   live.
+
+In the browser, the same graph runs on the Hayashi wasm module; there is no
+`hay-server`, so rich objects are limited to the wasm data plane.
+
+---
+
+## Projects and sessions
+
+A project is a JSON file containing nodes, edges and scripts. The script is the
+source of truth: when the project is loaded, econograph reparses `@IN`,
+`@OUT`, `@GRAPH` and the other directives.
+
+On desktop the canvas uses a **persistent `hay-server` process**. That is where
+DataFrames, models and other rich objects live. If `hay-server` is unavailable,
+the canvas falls back to one-shot `hay` processes; scalar scripts still run,
+but rich objects cannot be kept between nodes.
+
+Session variables are namespaced per node:
+
+```text
+__n<id>_in_<port>
+__n<id>_inlist_<port>
+__n<id>_out_<port>
+```
+
+so one node cannot overwrite another node's values.
+
+A node passes a rich object to a downstream node by **reference**, not by
+serializing the DataFrame. Feedback edges are different: they carry a JSON
+snapshot because they represent the previous iteration.
+
+> A live view is attached to its canvas. Closing the source project invalidates
+> its views instead of keeping a model running in the background. Moving the
+> session and scheduler to a project daemon is the next architectural step.
+
+---
+
+## Nodes and ports
+
+A script node has a Hayashi script. Its `@IN` lines create inputs and its
+`@OUT` lines create outputs. Dedicated nodes are pass-through nodes; they are
+useful for wiring and layout.
+
+```hay
+@IN[data, 1, DataFrame]
+@OUT[fit, 1, DataFrame]
+@OUT[model, 2, Model]
+
+let m = ols(lwage ~ educ + tenure, data)
+let fit = keep(data, lwage, educ)
+
+@OUT[fit, 1] = fit
+@OUT[model, 2] = m
+```
+
+A port declaration can include a label, a one-based cardinal, a default and a
+type:
+
+```hay
+@IN[data, 1, DataFrame]       // type only
+@IN[x, 1, 0, Number]          // numeric default + type
+@OUT[model, 1, Model]
+@INLIST[models, 1, Model]     // always a list
+```
+
+Supported types are `Any`, `Number`, `Bool`, `Text`, `List`, `Matrix`,
+`DataFrame`, `Series`, `Model` and `Json`. `Any` is compatible with everything.
+`List<T>` accepts a single value and wraps it into a one-element list;
+`@INLIST` is the explicit form. Nested lists are rejected.
+
+Ports of the same type share a color; incompatible ports are dimmed while
+wiring and refuse the connection. Incompatible existing wires are red and
+block the run.
+
+### Fan-in
+
+Numeric fan-in on one input becomes a numeric list. Fan-in of rich objects
+needs reference lists and is refused for now.
+
+### Feedback
+
+Closing a cycle automatically marks the closing edge as a feedback edge (a
+unit delay). Feedback graphs iterate until the largest output change is below
+the tolerance or the iteration limit is reached. Models cannot cross feedback
+edges because they cannot be reconstructed from a JSON snapshot.
+
+---
 
 ## Script directives
 
 | Directive | Meaning |
 | --- | --- |
-| `@IN[label,cardinal[,default][,type]]` | input port; inside the script it expands to the current input value |
-| `@INLIST[label,cardinal[,type]]` | input port always exposed as a list (type is the element type) |
-| `@OUT[label,cardinal[,type]] = expr` | output port; assigns `expr` to a session variable |
-| `@INIT[port,value]` | seed an output before the first iteration |
-| `@TRACE` / `@TRACE(selector, ...)` | see *Console output* |
-| `@LOG(label, expr)` | log `label = value` |
-| `@SHOW(expr)` | print `expr` at the position of the directive |
-| `@STOP(cond, "message")` | stop the run when `cond` is true |
-| `@PAUSE(cond)` | pause after this node in a debug run |
-| `@ASSERT(cond, "message")` | stop the run with an assertion failure |
-| `@SEED(n)` | seed the node's random generator |
+| `@IN[label,cardinal[,default][,type]]` | Input port; inside the script it expands to the current input value |
+| `@INLIST[label,cardinal[,type]]` | Input port always exposed as a list |
+| `@OUT[label,cardinal[,type]] = expr` | Output port; assigns `expr` to a session variable |
+| `@INIT[port,value]` | Seed an output before the first iteration |
+| `@TRACE` / `@TRACE(selector, ...)` | Trace ports or expressions |
+| `@LOG(label, expr)` | Log `label = value` |
+| `@SHOW(expr)` | Print `expr` at the directive position |
+| `@STOP(cond, "message")` | Stop the run when `cond` is true |
+| `@PAUSE(cond)` | Pause after this node in a debug run |
+| `@ASSERT(cond, "message")` | Stop with an assertion failure |
+| `@SEED(n)` | Seed this node's random generator |
+| `@GRAPH(output[, backend]) { ... }` | Declare a graph for an output |
 
-The third `@IN` argument is a numeric default. A non-numeric third argument is
-read as a type, so both `@IN[x,1,0,Number]` (default + type) and
-`@IN[x,1,Number]` (type only) work. An `@OUT[...]` line without `= expr` only
-declares the port; it is stripped before the script runs.
+### `@IN` is immutable
 
-## Value transport
+Everything passed through `@IN` is read-only. The binding is a name for the
+producer's value in the same session, shared through Hayashi's copy-on-write
+values.
 
-- Scalars and lists travel as values.
-- DataFrames, Series and models stay inside the session. A direct edge sends
-  only the variable name: `{"ref": "__n<id>_out_<port>"}`; the runtime binds it
-  with `set_ref`, which clones an `Arc` (a reference, not the data).
-- **Feedback edges** carry a snapshot (`{"value": <envelope>}`), a real
-  serialization/copy. Models are rejected on feedback edges because they
-  cannot be reconstructed from JSON.
-- **Numeric fan-in** on one input becomes a numeric list. Fan-in of rich
-  objects needs reference lists (see *Known limits*) and is refused at
-  connection time.
-- The UI still receives a serialized envelope of each output for the debug
-  panel and the value inspector. That copy is for inspection only; it is not
-  the transport between nodes.
+```hay
+@IN[data, 1]
 
-## `@IN` is immutable
-
-**Contract: everything passed through `@IN` is read-only.** The binding is a
-name for the producer's value in the same session, shared through Hayashi's
-copy-on-write (COW) values.
-
-- Reading is free. A write through the binding never reaches the producer.
-- Hayashi values are COW, so a write through the binding detaches a private
-  copy and charges that copy to the **consuming node**.
-- To change a DataFrame, make the copy explicit in the node, so the cost is
-  visible and owned by that node:
-
-```stata
-@IN[data,1]
-
-let local = @IN[data,1]
-generate local z = x + y      // the copy happens here
-
-@OUT[rows,1] = nrow(local)
+let local = @IN[data, 1]
+generate local z = x + y      // the copy is charged to this node
 ```
 
-- The same input can feed several consumers (a diamond) without any of them
-  seeing another's changes.
-- This is a semantic contract backed by COW, not a type-system restriction:
-  the language has no `const`. The invariant is covered by a regression test
-  (`mutating an @IN binding leaves the producer unchanged`).
+Reading is free. A write through the binding never reaches the producer. To
+change a DataFrame, make the copy explicit so its cost is visible.
 
-## Typed ports
-
-Ports may declare a contract; undeclared ports are `Any` and behave exactly
-as before.
-
-```stata
-@IN[data,1,DataFrame]            // type, no default
-@IN[x,1,0,Number]                // numeric default then type
-@OUT[model,1,Model]
-@INLIST[models,1,Model]          // always a list of Model
-```
-
-Types: `Any`, `Number`, `Bool`, `Text`, `List`, `Matrix`, `DataFrame`,
-`Series`, `Model`, `Json`. Names are case-insensitive. `List<T>` declares the
-element type; nested lists are rejected. `List` without an argument means
-`List<Any>`. Declared types are written to the project JSON.
-
-Same kinds always share one color; `Any` is neutral gray:
-
-| Type | Color | Type | Color |
-| --- | --- | --- | --- |
-| `DataFrame` | green | `Number` | blue |
-| `Model` | amber | `Bool` | purple |
-| `Series` | cyan | `Text` | slate |
-| `List` / `Matrix` | teal | `Json` | pink |
-
-- **Connection time**: incompatible ports are dimmed while wiring and refuse
-  the connection; only `Any` and compatible types are accepted. Port colors
-  follow the declared type. An incompatible wire that already exists (after
-  editing types or loading an old project) is drawn in red and blocks the run.
-- **Run time**: a value that does not match a declared input stops the run
-  before the node executes; a mismatching output marks the node with an error,
-  keeps its values for inspection, and stops the run.
-- A `List<T>` input wraps a single value into a one-element list (`@INLIST` is
-  the explicit form). A declared input with no value and no default is a run-time
-  type error instead of silently reading zero. Lists of rich objects in a fan-in need reference lists,
-  which are not implemented yet; such connections are refused with an explicit
-  message.
-- Inline uses such as `@IN[x,1]` inside an expression do not erase a type
-  declared elsewhere in the same script.
+---
 
 ## Running and debugging
 
 | Action | Shortcut | Behavior |
 | --- | --- | --- |
-| Run All (Rebuild) | `F5` | clears every output and executes the whole graph |
-| Run Changed | `F6` | executes only dirty nodes and their descendants |
-| Debug Graph | `Ctrl+F5` | executes everything, stopping at breakpoints |
-| Step Node | `F10` | executes one node |
-| Stop Graph | `Shift+F5` | stops the session |
-| Toggle Breakpoint | `F9` | breakpoint on the selected node |
-| Reset Graph | `Ctrl+Shift+F5` | clears values, errors and highlights; keeps nodes, wires, scripts and breakpoints |
+| Run All (Rebuild) | `F5` | Clears outputs and executes the whole graph |
+| Run Changed | `F6` | Executes only dirty nodes and descendants |
+| Debug Graph | `Ctrl+F5` | Executes everything and stops at breakpoints |
+| Step Node | `F10` | Executes one node |
+| Stop Graph | `Shift+F5` | Stops the session |
+| Toggle Breakpoint | `F9` | Breakpoint on the selected node |
+| Reset Graph | `Ctrl+Shift+F5` | Clears values, errors and highlights; keeps structure |
 
-When a session is paused at a breakpoint, `F5` resumes it instead of starting
-a new run; `F6` stops the paused session first. `Run Changed` is disabled when
-nothing is dirty and while a run or paused session is active.
-
-A breakpoint pauses **before** the node runs. `@PAUSE` pauses after the node
-and only in a debug run. The canvas highlights the executing node and the last
-executed node, and the debug header reports node, iteration and step.
+A breakpoint pauses **before** the node runs. `@PAUSE` pauses **after** the
+node and only in a debug run. A paused session can be resumed with `F5`; `F6`
+stops it before starting an incremental run.
 
 ### Incremental runs
 
-A node is dirty when its script or ports change, when its wiring changes, when
-a wire or an upstream node is deleted, when the project is reset, or when
-feedback settings change. Clean nodes keep their outputs, and the debug panel
-keeps showing them, so a small edit does not re-run the whole graph.
+A node is dirty when:
 
-- Full and debug runs execute every node and clear the dirty flags on success.
-- A node that fails stays dirty, so the next incremental run retries it.
-- Graphs with feedback are conservative: an incremental run executes the whole
-  graph and says so in the log.
-- Incremental execution cannot see dependencies on session globals, random
-  draws or external files. Use `@IN` for data dependencies; a run manifest and
-  a disk cache will cover the rest later.
+- its script, ports or wiring change;
+- an upstream node or wire changes;
+- a feedback setting changes;
+- the project is reset.
 
-### Feedback and convergence
+Clean nodes keep their outputs. A failed node stays dirty and is retried on
+the next incremental run. Feedback graphs are conservative: an incremental run
+executes the whole graph and says so in the log.
 
-Closing a cycle automatically marks the closing edge as a feedback edge (a
-unit delay); it is drawn dashed. Feedback graphs iterate until the largest
-output change is below the tolerance or the iteration limit is reached.
-`Graph → Simulation Settings...` changes both values.
+Incremental execution cannot see dependencies on session globals, random draws
+or external files. Use `@IN` for data dependencies.
 
-## Export to Hayashi
+### Console and traces
 
-`File → Export to Hayashi...` (`Ctrl+Alt+E`) writes the whole graph as one
-standalone `.hay` script. Node outputs become variables
-(`n<id>_out_<port>`), inputs are bound in dependency order
-(`n<id>_in_<port>`), and unconnected inputs keep their declared defaults (or
-zero). The end of the file lists every exported output variable.
-
-The export keeps the computation, not the debugger:
-
-- `@SHOW`, `@LOG` and expression `@TRACE` become `print` calls; a
-  port-selector `@TRACE` has no single-script equivalent and is dropped.
-- `@PAUSE` is debug-only and is dropped.
-- `@STOP` and `@ASSERT` become `assert(...)`, so a stop fails the script
-  instead of ending a graph run gracefully.
-- `@SEED` is kept; `@INIT` only matters for feedback and is dropped.
-
-Limits: feedback graphs are refused (there is no single-script convergence
-loop yet) and non-numeric fan-in is refused (the canvas would flatten it to
-text). Numeric fan-in exports as a list; `@INLIST` wraps a non-list source.
-Plugin imports and API keys stay inside the node scripts, so the target
-machine needs the same Hayashi plugins. The script runs silently unless a
-node uses `@SHOW`, `@LOG` or an expression `@TRACE`; the exported output
-variables are listed at the end for inspection.
-
-## Console output
-
-Every line a script prints reaches the Graph log under the node title:
-`print`, `display`, `summarize`, `describe`, `esttab`, warnings and errors.
-Only the internal `ECONO_*` control lines are filtered.
+Every line printed by a script reaches the **Graph** log under the node title:
+`print`, `summarize`, `display`, warnings and errors. Internal `ECONO_*` lines
+are filtered.
 
 `@TRACE` has two forms:
 
-- port selectors (`all`, `in`, `out`, a port label, or a cardinal number)
-  produce a concise summary before/after the node, built by the canvas;
-- anything else is an expression and is displayed at that point in the script
-  with the language's formatting:
+- port selectors (`all`, `in`, `out`, a label or a cardinal) produce a concise
+  port summary;
+- any other expression is printed where the directive sits.
 
-```stata
-@TRACE(df)        // prints the DataFrame table where the line sits
-@TRACE(model)     // port label: prints "out: model = OLS(...)" instead
-```
+---
 
-`@LOG(label, expr)` logs a labelled value; `@SHOW(expr)` is an explicit
-`print`. Neither is required to see output.
+## Graph Debug
 
-## Graph Debug panel
+The right-hand **Graph Debug** panel has outputs and an inspector.
 
-The right-hand panel has two areas in a vertical splitter:
-
-- **Outputs**: one row per node output, with its summary, selection and
-  statuses (paused, last executed, executed).
-- **Inspector**: selecting an output shows it below, with a title and the
-  value tree.
-
-The inspector is lazy: sections load when expanded and long values page through
-"load more" rows (200 values per page) instead of truncating.
-
-- **DataFrame**: row/column counts and one expandable node per column, with
-  type, value count, missing count and indexed values.
-- **Model**: fit statistics, a coefficients table (estimate, standard error,
-  t, p, confidence interval), residuals, fitted values and intervals.
-- **Series / List / Matrix**: indexed values, paged.
-- **Text / JSON**: full text (with tooltip) or a nested object tree.
-
-**DataFrame view**: right-click a DataFrame output (or double-click it) in
-the Outputs list and choose *View DataFrame...* for a read-only table. Graphs
-are declared in the script with `@GRAPH` (next section), not chosen from a
-DataFrame popup: an output with a spec opens its graph on double-click. Large
-frames show the first 5000 rows and say so in the header.
+- **Outputs** lists each node output with summary and execution status.
+- **Inspector** shows the selected value below it.
+- **DataFrame** outputs can open a read-only table.
+- Outputs with an `@GRAPH` spec open their graph on double-click.
+- The inspector is lazy: sections load on expansion and long values page
+  through 200 rows at a time.
 
 The inspector reads the envelope stored on the port and refreshes when the
-selected node runs and when a run finishes or stops. When the summary/inspect
-protocol lands, the same tree will fetch pages from the session on demand.
+selected node runs or the run finishes/stops. Large DataFrames still pay the
+inspection copy per run.
 
-## Live panels
+### DataFrame view
 
-DataFrame and `@GRAPH` views opened from Graph Debug are live: the header
-exposes a refresh policy (Off, 1–60 s) and a *Refresh* button. Each run publishes a monotonic
-version through `ModelRuntime`; the open table or chart reads the current
-output only when that version changes. The table is a `QAbstractTableModel`,
-so a refresh updates cells through `dataChanged` instead of rebuilding a
-`QTableWidget`; the chart keeps its widget and replaces the projected series.
+Right-click a DataFrame output and choose **View DataFrame...** for a read-only
+table. The table:
 
-The runtime coalesces refresh requests: if a run is in progress, one follow-up
-run is scheduled after the current version publishes. A failed node or a
-stopped run leaves the last good version visible and marks the panel with the
-error; `@STOP` publishes the outputs it reached.
+- keeps content-width columns, capped at 320 px;
+- does not stretch the last column;
+- shows the first 5000 rows and says so in the header.
+
+### Live panels
+
+DataFrame and `@GRAPH` views are live. The header exposes an **Off / 1–60 s**
+policy and a **Refresh** button.
+
+Each run publishes a monotonic version through `ModelRuntime`. A view reads its
+output only when the version changes:
+
+- `Off`: manual panels stay on their snapshot; if another run publishes, the
+  status shows `Behind · latest vN`.
+- `1–60 s`: the panel requests a run at the chosen cadence.
+- Requests made while a run is active are coalesced into one follow-up run.
+- A failed run keeps the last good version visible and marks the status with
+  the error.
+- `@STOP` publishes the outputs it reached.
 
 The refresh policy is stored per view in `QSettings`, keyed by project path,
-node and port. This first host is canvas-bound: closing the source project
-invalidates its panels. Moving the session and scheduler into a project
-daemon is the next step, so panels survive their canvas tab.
+node and port. Backend images are cached per spec/data/size and invalidated by
+a new publication or a resize.
 
-## Declarative graphs (`@GRAPH`)
+---
 
-A graph is declared in the script and attached to a named output. `@GRAPH`
-is studio metadata, not Hayashi code: the econograph parser removes the block
-before executing the script.
+## Declarative graphs: `@GRAPH`
+
+A graph is declared in the script and attached to a named output. `@GRAPH` is
+**studio metadata**, not Hayashi code: econograph parses the block, attaches a
+`GraphSpec` to the output and strips the block before executing the script.
 
 ```hay
 let fit = keep(df, educ, lwage, yhat)
@@ -270,45 +301,231 @@ let fit = keep(df, educ, lwage, yhat)
   geom_point(alpha = 0.3, size = 2)
   geom_smooth(method = ols, se = false, color = "#e45756")
   labs(title = "Wage and education",
-       x = "Years of education", y = "Log wage")
+       x = "Years of education",
+       y = "Log wage")
   theme_minimal(base_size = 11)
 }
 ```
 
-The macro points at the output label (`fit`) or its one-based index. The
-output must be a DataFrame. Double-click the output in Graph Debug to open
-its declared graph; the old generic DataFrame graph popup is gone. The panel
-honours the same Off/1–60 s refresh policy as the table and updates through
-`ModelRuntime`.
+The argument points at the output label (`fit`) or its one-based index
+(`@GRAPH(1)`). The output must be a `DataFrame`. Multiple outputs can have
+their own graphs:
 
-Current grammar subset:
+```hay
+@GRAPH(fit) { ... }
+@GRAPH(resid) { ... }
+```
 
-- aesthetics: global `x`, `y`, `color`, `fill`, `group`, `label`, `ymin`,
-  `ymax`; fixed per-layer `color`, `fill`, `size`, `alpha`,
-  `linewidth`, `linetype`, `se`, `method`, `width`, `label`;
-- layers: `geom_point`, `geom_line`, `geom_path`, `geom_step`,
-  `geom_smooth` (OLS with optional CI band), `geom_bar`, `geom_col`,
-  `geom_area`, `geom_ribbon`, `geom_errorbar`, `geom_hline`,
-  `geom_vline`, `geom_text`;
-- scales: linear and base-10 log axes (`scale_x_log10` / `scale_y_log10`),
-  `title`, `limits`, `breaks`, `labels`; `scale_color_brewer` (`Dark2`,
-  `Set1`, `Set2`, `Paired`), `scale_color_manual` / `scale_fill_manual`, and
-  continuous gradients (`scale_color_gradient`, `scale_color_viridis`);
-- facets: `facet_wrap(by = ..., ncol = ...)` and
-  `facet_grid(rows = ..., cols = ...)`;
-- `labs`, `theme_minimal`, `theme_classic`, `theme_dark` and `base_size`.
+A block is a sequence of calls, one per line. Calls may span lines while their
+parentheses are open. Leading/trailing `+` composition markers and trailing
+commas are tolerated.
 
-Bars, areas, ribbons and error bars currently require a numeric x axis. Not
-implemented yet: `coord_flip`, date axes, categorical x axes, boxplots and
-per-layer aesthetic mappings. These are reported as errors instead of being
-silently ignored.
+### Aesthetics
 
-`examples/graph_macro.json` is the reference example.
+Global `aes(...)` applies to all layers:
+
+```hay
+aes(x = educ,
+    y = lwage,
+    color = factor(region),
+    fill = region,
+    group = region,
+    label = name,
+    ymin = lower,
+    ymax = upper)
+```
+
+- Bare names map to DataFrame columns.
+- `factor(column)` marks a categorical mapping; the renderer keeps the values
+  as categories.
+- `color` and `fill` are used for grouping and color. For points, `fill` falls
+  back to `color`.
+- `label` feeds `geom_text`.
+- `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
+
+Per-layer fixed aesthetics override the global mapping:
+
+```hay
+geom_point(alpha = 0.4, size = 2, color = "#4e79a7")
+```
+
+Per-layer `aes(...)` mappings are not implemented yet; use the global
+`aes(...)`.
+
+### Layers
+
+| Function | What it draws | Required data |
+| --- | --- | --- |
+| `geom_point` | Points | `x`, `y` |
+| `geom_line` | Polyline sorted by x | `x`, `y` |
+| `geom_path` | Polyline in data order | `x`, `y` |
+| `geom_step` | Step polyline | `x`, `y` |
+| `geom_bar` / `geom_col` | Bars from zero/baseline | `x` numeric, `y` |
+| `geom_area` | Filled area to zero/baseline | `x`, `y` |
+| `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
+| `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
+| `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
+| `geom_hline` | Horizontal reference line | `yintercept` |
+| `geom_vline` | Vertical reference line | `xintercept` |
+| `geom_text` | Text labels | `x`, `y`, `label` |
+
+Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
+`linetype`, `width`, `se`, `method`, `label`.
+
+`geom_smooth` currently supports `method = ols` (the default). `se = true`
+draws the confidence band.
+
+### Scales
+
+```hay
+scale_x_continuous(title = "Education",
+                   limits = [0, 20],
+                   breaks = [0, 5, 10, 15, 20],
+                   labels = ["0", "5", "10", "15", "20"])
+
+scale_y_continuous(limits = [0, 50])
+
+scale_x_log10()
+scale_y_log10()
+```
+
+- Linear scales are the default.
+- `log10` is supported for x and/or y; non-positive rows are skipped.
+- `limits` are expressed in the original units, even for log scales.
+- Custom `breaks` and `labels` are supported.
+- Continuous color:
+
+```hay
+scale_color_gradient(low = "#132b43", high = "#56b1f7")
+scale_color_gradient(low = "#440154", mid = "#21918c", high = "#fde725")
+scale_color_viridis()
+```
+
+Categorical palettes:
+
+```hay
+scale_color_brewer(palette = "Dark2")
+scale_color_manual(values = ["#1f78b4", "#e31a1c"])
+scale_fill_manual(values = ["#4e79a7", "#f28e2b"])
+```
+
+### Facets
+
+```hay
+facet_wrap(by = region, ncol = 3)
+facet_wrap(region)                 // positional form
+facet_grid(rows = region, cols = year)
+```
+
+- `facet_wrap` lays panels out left-to-right, top-to-bottom.
+- `facet_grid` lays panels in a row/column matrix.
+- Panels share x/y ranges by default.
+- Native strips show the facet column and value.
+- `facet_wrap`/`facet_grid` require the named columns to exist.
+
+### Labels, themes, coordinates
+
+```hay
+labs(title = "Wage equation",
+     subtitle = "Wooldridge wage1",
+     x = "Years of education",
+     y = "Log wage",
+     caption = "Source: wage1")
+
+theme_minimal(base_size = 11)
+theme_classic()
+theme_dark()
+```
+
+`theme_minimal` uses grid lines; `theme_classic` removes the grid;
+`theme_dark` uses a dark surface. `base_size` controls the base font.
+
+`coord_flip` is parsed but not supported yet and is reported as an error.
+Date axes and categorical x axes are also not implemented.
+
+### Unsupported input
+
+Errors are explicit rather than silent:
+
+- missing output label or port index;
+- output that is not a `DataFrame`;
+- missing x/y columns;
+- unsupported geom, scale or function;
+- missing `ymin`/`ymax` for `errorbar`/`ribbon`;
+- per-layer `aes`;
+- `facet_grid` without rows/cols;
+- `coord_flip`, date scales, boxplots/violin, categorical x.
+
+If a graph panel is open when the spec is wrong, it shows the error text.
+
+### Graph examples
+
+Scatter with an OLS smooth:
+
+```hay
+@GRAPH(fit) {
+  aes(x = educ, y = lwage)
+  geom_point(alpha = 0.3, size = 2)
+  geom_smooth(method = ols, se = false)
+  labs(title = "Wage and education")
+  theme_minimal()
+}
+```
+
+Fit with a confidence ribbon:
+
+```hay
+@GRAPH(fit) {
+  aes(x = year, y = yhat, ymin = lower, ymax = upper)
+  geom_ribbon(alpha = 0.25, fill = "#e45756")
+  geom_line(color = "#e45756")
+  labs(title = "Fitted path", x = "Year", y = "Value")
+  theme_minimal()
+}
+```
+
+Bars with error bars and a reference line (numeric x):
+
+```hay
+@GRAPH(fit) {
+  aes(x = year, y = mean, ymin = lower, ymax = upper)
+  geom_col(alpha = 0.8)
+  geom_errorbar(width = 4)
+  geom_hline(yintercept = 0)
+  labs(title = "Group means", x = "Year")
+  theme_classic()
+}
+```
+
+Faceted and log-scaled:
+
+```hay
+@GRAPH(fit) {
+  aes(x = year, y = value, color = factor(region))
+  geom_line()
+  scale_y_log10()
+  facet_wrap(by = region, ncol = 2)
+  theme_minimal()
+}
+```
+
+Numeric color gradient:
+
+```hay
+@GRAPH(fit) {
+  aes(x = educ, y = lwage, color = experience)
+  geom_point(alpha = 0.8)
+  scale_color_gradient(low = "#132b43", high = "#56b1f7")
+  theme_minimal()
+}
+```
+
+---
 
 ## Plot backends
 
-The native grammar renderer is the default. An optional backend can be
-selected per graph:
+The **native grammar renderer** is the default. A graph can select an optional
+backend:
 
 ```hay
 @GRAPH(fit, backend = "ggnative") {
@@ -318,100 +535,220 @@ selected per graph:
 }
 ```
 
-A plugin implements `qnesto::sdk::PlotBackendInterface`, registers itself on
-`ShellInterface::plotBackends()`, and receives `GraphSpec::toJson()` plus
-`portValueEnvelope()` as a raster request. If the backend is missing, returns
-a null image, or does not understand the spec, the native renderer takes over.
-The backend is deliberately optional: wasm keeps the native path, and the
-desktop can load a ggplot2-style engine without making it a hard dependency.
+The backend receives `GraphSpec::toJson()` and `portValueEnvelope()` and
+returns a raster image. If the backend is missing, returns a null image, or
+does not understand the spec, the native renderer takes over.
 
-`haylang-studio/ggnative` is the seed backend: it currently supports points,
-lines, OLS smooths, bars/cols, error bars, reference lines, text labels,
-`facet_wrap`/`facet_grid` with shared ranges, base-10 log axes, and a
-dark/light surface. Continuous color gradients and unsupported native features
-(for example `coord_flip`) still fall back to the native renderer. It is the extension point for a
-fuller grammar engine, not yet a ggplot2 replacement.
+The backend panel status shows the active backend id, or `backend missing`.
 
-## Performance expectations
+### `ggnative`
 
-The interpreter is the same one the console uses; the graph adds transport and
-inspection costs. Representative numbers (release build, this machine):
+`haylang-studio/ggnative` is the seed backend. It supports:
 
-- OLS on 200k rows: ~27 ms inside a node; on 1M rows: ~84 ms.
-- A node that only reads a DataFrame by reference (`nrow`, `mean`): ~0.2 ms at
-  1M rows. The binding itself is free.
-- Protocol overhead per node: ~0.03 ms.
-- A DataFrame output is serialized for the panel and inspector: ~95 ms at
-  200k x 2 (~8 MB) and ~400 ms at 1M x 2 (~40 MB), including the canvas parse.
-- Model outputs are a few KB and effectively free.
+- points, lines/path/step, OLS smooths with confidence bands;
+- bars/cols, areas, ribbons, error bars, reference lines and text labels;
+- `facet_wrap` and `facet_grid`, with shared ranges;
+- base-10 log axes and custom limits;
+- dark/light surfaces;
+- cached images in the panel.
 
-So scalar and model nodes run at console speed; DataFrame-heavy nodes pay the
-inspection copy. The summary/inspect protocol in *Known limits* removes that
-cost.
+It does **not** yet support continuous color gradients or native features such
+as `coord_flip`; those specs fall back to the native renderer.
 
-## Practical use
+### Backend API
 
-Good fit today:
+A plugin implements `qnesto::sdk::PlotBackendInterface`:
 
-- cross-sectional econometrics with several specifications sharing one
-  dataset (robustness tables, specification curves, estimator comparisons);
-- medium datasets (tens of thousands to a few hundred thousand rows);
-- work where the structure matters and outputs must be inspected side by side.
+```cpp
+class MyBackend : public qnesto::sdk::PlotBackendInterface {
+public:
+    QString id() const override { return "mybackend"; }
+    QString title() const override { return "My backend"; }
 
-Not yet a good fit:
+    QImage render(const QJsonObject& spec,
+                  const QJsonObject& data,
+                  const QSize& size,
+                  bool dark,
+                  QString* error) override;
+};
+```
 
-- millions of rows flowing through many DataFrame nodes;
-- long cleaning pipelines split into micro-nodes (keep the deep cleaning in
-  one script node);
-- iterative estimators that refine a model across feedback edges;
-- archival reproducibility, CI, headless batch runs or multi-user sharing.
+and registers it during `PluginInterface::initialize`:
 
-Testing with real projects: pick two or three analyses with a concrete
-deliverable, keep a friction log, version the project JSON in git, record the
-Hayashi version and seeds, and add a `<project>.expected.json` sidecar so the
-built-in probe can catch regressions. Keeping the same analysis reproducible
-as a single Hayashi script is a useful escape hatch (`File → Export to
-Hayashi...`).
+```cpp
+if (host && host->shell())
+    host->shell()->plotBackends().add(backend);
+```
+
+The API lives in `src/sdk/qnesto_plot.h`. Backends run in-process; a backend
+with a crash can take the UI down. The next isolation step is a separate
+process with a file/Arrow data path.
+
+The native renderer and `ggnative` are original implementations. The grammar
+is inspired by ggplot2, which is MIT-licensed; no R or ggplot2 runtime is
+required.
+
+---
+
+## Export and project files
+
+### Export to Hayashi
+
+`File → Export to Hayashi...` (`Ctrl+Alt+E`) writes the graph as a standalone
+`.hay` script. Node outputs become `n<id>_out_<port>` variables, inputs are
+bound in dependency order, and unconnected inputs keep their defaults.
+
+The export keeps the computation, not the debugger:
+
+- `@SHOW`, `@LOG` and expression `@TRACE` become prints;
+- port-selector `@TRACE` is dropped;
+- `@PAUSE` is dropped;
+- `@STOP`/`@ASSERT` become `assert(...)`;
+- `@SEED` is kept.
+- `@GRAPH` blocks are stripped: the exported script is computation only.
+
+Feedback graphs and non-numeric fan-in are refused.
+
+### Project persistence
+
+The project JSON holds nodes, edges and scripts. `@GRAPH` specs, ports and
+types are re-derived from the scripts when the project loads. The graph block
+is part of the script, so it is versioned with the project.
+
+The live-view refresh policy is stored separately in `QSettings`, keyed by
+project path, node and port. Layout of the shell (console height, Debug width)
+is also stored in `QSettings`.
+
+---
+
+## Performance
+
+The interpreter is the same one the console uses. Representative numbers
+(release build, this machine):
+
+| Operation | Cost |
+| --- | --- |
+| OLS on 200k rows | ~27 ms |
+| OLS on 1M rows | ~84 ms |
+| `nrow` / `mean` on a 1M-row DataFrame | ~0.2 ms |
+| Protocol overhead per node | ~0.03 ms |
+| DataFrame envelope for inspection at 200k×2 | ~95 ms |
+| DataFrame envelope for inspection at 1M×2 | ~400 ms |
+
+Scalar and model nodes run at console speed. DataFrame-heavy nodes pay the
+inspection copy. The view projects the envelope to at most 5000 rows; the full
+transport is still the session reference.
+
+For large live data, use fewer DataFrame nodes and choose a sensible refresh
+interval. Server-side windowing, decimation and Arrow transport are future
+work.
+
+---
 
 ## Known limits
 
-- Rich lists (`List<DataFrame>`, `List<Model>`) are only supported when the
-  list already exists in the session. Fan-in of rich objects needs reference
-  lists and is refused for now.
-- Models cannot cross feedback edges yet; feedback values are snapshots.
+- Rich lists (`List<DataFrame>`, `List<Model>`) only work when the list already
+  exists in the session; fan-in of rich objects needs reference lists.
+- Models cannot cross feedback edges.
 - Nested lists are rejected.
-- There is no session persistence, run manifest or headless CLI yet; reopening
-  a project starts from the scripts.
-- The inspector consumes the in-memory envelope, so large DataFrames still pay
-  the inspection copy per run. Live panels also project the current envelope
-  (up to 5000 rows); server-side windowing/decimation is not implemented yet.
-- Live panels are tied to the canvas that owns the graph session. Closing that
-  canvas invalidates the panel instead of keeping the model running.
-- One `hay-server` process per project; projects do not share sessions.
+- No session persistence, run manifest or headless CLI yet.
+- The inspector consumes the in-memory envelope; large frames pay the copy per
+  run.
+- Live panels are tied to the canvas that owns the session; closing the canvas
+  invalidates them.
+- One `hay-server` per project; projects do not share sessions.
+- `@GRAPH` does not support: `coord_flip`, date axes, categorical x axes,
+  boxplot/violin, per-layer aesthetic mappings, continuous color in
+  `ggnative`.
+- `ggnative` runs in-process; a crashing backend can crash the UI.
+- Export refuses feedback graphs and non-numeric fan-in.
+
+---
 
 ## Tests and examples
 
-- `tests/run.sh [project.json]` builds a probe plugin and runs the engine,
-  data-plane, typing and canvas checks; an extra project is run and compared
-  with its `<project>.expected.json` sidecar.
-- `tests/build_wasm.sh` rebuilds the Hayashi wasm module and compares its
-  results with `hay-server`.
-- `examples/ols_demo.json` is a minimal DataFrame -> OLS graph.
-- `examples/ols_chart.json` is a small OLS whose fitted values and residuals
-  come out as separate DataFrames: run it, then open `fit` or `resid` from
-  Graph Debug to inspect the table. Add an `@GRAPH(fit) { ... }` block to
-  declare its graph.
-- `examples/graph_macro.json` declares a point cloud plus an OLS smooth for
-  Wooldridge `wage1` and is the reference for `@GRAPH`.
-- `examples/graph_facets.json` is the same idea split by sex with
-  `facet_wrap(by = female, ncol = 2)`.
-- `examples/graph_backend.json` selects the optional `ggnative` backend with
-  `@GRAPH(fit, backend = "ggnative")`.
-- `examples/graph_grid.json` exercises `facet_grid` with the `ggnative`
-  backend.
-- `examples/rich_values.json` exercises a DataFrame, a model, a model-derived
-  DataFrame and a second consumer of the same DataFrame.
+Run the plugin checks:
 
-Build the plugin with `haylang-studio/build.sh` (from the repository root).
-The wasm build lives in the root `wasm/` directory (`wasm/build.sh` and
-`wasm/test.sh`).
+```bash
+./build/qnesto --plugins-dir haylang-studio --check-plugins
+```
+
+Run the econograph probe:
+
+```bash
+cd haylang-studio/econograph/tests
+./run.sh
+./run.sh ../examples/graph_macro.json
+```
+
+The probe builds a plugin that exercises the engine, data plane, typing,
+canvas, runtime, live table, grammar parser and renderer. With
+`ECONOGRAPH_GGNATIVE=/path/to/libggnative.so`, it also renders the project's
+`@GRAPH` spec through the optional backend.
+
+Examples:
+
+| File | What it shows |
+| --- | --- |
+| `ols_demo.json` | Minimal DataFrame → OLS |
+| `ols_chart.json` | OLS fit/residual DataFrames |
+| `graph_macro.json` | Point cloud + OLS smooth |
+| `graph_facets.json` | `facet_wrap` by sex |
+| `graph_grid.json` | `facet_grid` through `ggnative` |
+| `graph_backend.json` | Backend selection |
+| `rich_values.json` | DataFrame, model and downstream consumers |
+
+The wasm build lives in the root `wasm/` directory:
+
+```bash
+cd wasm
+./build.sh
+./test.sh
+```
+
+---
+
+## Troubleshooting
+
+**The graph does not open.**
+Check that the output has an `@GRAPH` spec and that the output is a
+`DataFrame`. Double-click the output in Graph Debug. If the spec has an error,
+the panel shows the error.
+
+**A graph looks like the native renderer although I selected `ggnative`.**
+The backend either is not loaded, returned a null image, or does not support
+the spec. The status shows `backend missing` or the active backend id. Fix the
+spec or use the native renderer.
+
+**Nothing updates in a live panel.**
+The policy is `Off` by default. Choose an interval or press **Refresh**. If the
+source project was closed, the panel is intentionally stale.
+
+**A run fails after editing a type.**
+Existing wires may now be incompatible; they turn red and block the run.
+Reconnect them or fix the declared type.
+
+**`hay-server` is missing.**
+Scalar scripts still run through one-shot `hay`, but rich objects cannot be
+kept between nodes. Install `hay-server` for full DataFrame/model graphs.
+
+**The UI crashes after changing a plugin header.**
+Rebuild all plugins; `haylang-studio/build.sh` now runs `qmake_all` so header
+dependencies are refreshed. If an old object tree is suspect, remove
+`haylang-studio/build` and rebuild once.
+
+**A graph or project is slow.**
+Reduce DataFrame-heavy nodes, lower the refresh frequency, or inspect fewer
+rows. The current view caps at 5000 rows and still serializes the output
+envelope for inspection.
+
+---
+
+## License
+
+Econograph is part of QNesto and is distributed under the GNU General Public
+License, version 3 or later (`GPL-3.0-or-later`).
+
+The graph grammar is inspired by ggplot2, which is distributed under the MIT
+license. Econograph does not link or embed ggplot2; `ggnative` and the native
+renderer are independent C++ implementations.
