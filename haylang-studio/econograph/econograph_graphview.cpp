@@ -237,24 +237,42 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         drawMessage(QStringLiteral("coord_flip is not supported yet"), QColor("#f0a35e"));
         return;
     }
-    const QString xTrans = jsonString(spec_.xScale, "trans").toLower();
-    const QString yTrans = jsonString(spec_.yScale, "trans").toLower();
-    auto supportedTrans = [](const QString& trans) {
+    auto validTrans = [](const QString& trans) {
         return trans.isEmpty() || trans == QLatin1String("linear") ||
-               trans == QLatin1String("identity");
+               trans == QLatin1String("identity") || trans == QLatin1String("log") ||
+               trans == QLatin1String("log10");
     };
-    if (!supportedTrans(xTrans) || !supportedTrans(yTrans)) {
-        drawMessage(QStringLiteral("Only linear scales are supported yet"),
-                    QColor("#f0a35e"));
+    if (!validTrans(jsonString(spec_.xScale, "trans").toLower()) ||
+        !validTrans(jsonString(spec_.yScale, "trans").toLower())) {
+        drawMessage(QStringLiteral("Unsupported scale transformation"), QColor("#f0a35e"));
         return;
     }
+    auto transKind = [](const QJsonObject& scale) {
+        const QString trans = jsonString(scale, "trans").toLower();
+        return (trans == QLatin1String("log") || trans == QLatin1String("log10")) ? 1 : 0;
+    };
+    const int xTrans = transKind(spec_.xScale);
+    const int yTrans = transKind(spec_.yScale);
+    auto transform = [](double value, int kind) {
+        return kind == 1 ? std::log10(value) : value;
+    };
+    auto untransform = [](double value, int kind) {
+        return kind == 1 ? std::pow(10.0, value) : value;
+    };
+    auto axisLabel = [&](double value, int kind, double span) {
+        if (kind == 1) {
+            const double original = untransform(value, kind);
+            return QString::number(original, 'g', 4);
+        }
+        return formatTick(value, span);
+    };
     if (!value_.hasValue || value_.kind != PortKind::DataFrame) {
         drawMessage(QStringLiteral("Run the node to produce a DataFrame"), text);
         return;
     }
 
     QStringList columns;
-    const QVector<QStringList> rows =
+    const QVector<QStringList> rawRows =
         dataFrameTable(value_, &columns, kMaxPlotRows);
     const int xColumn = columnIndex(columns, QString::fromStdString(spec_.aes.x));
     const int yColumn = columnIndex(columns, QString::fromStdString(spec_.aes.y));
@@ -269,8 +287,62 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (colorColumn < 0)
         colorColumn = columnIndex(columns, QString::fromStdString(spec_.aes.fill));
     const int groupColumn = columnIndex(columns, QString::fromStdString(spec_.aes.group));
+    const int yminColumn = columnIndex(columns, QString::fromStdString(spec_.aes.ymin));
+    const int ymaxColumn = columnIndex(columns, QString::fromStdString(spec_.aes.ymax));
+    const int xminColumn = columnIndex(columns, QString::fromStdString(spec_.aes.xmin));
+    const int xmaxColumn = columnIndex(columns, QString::fromStdString(spec_.aes.xmax));
+    const int labelColumn = columnIndex(columns, QString::fromStdString(spec_.aes.label));
 
-    QVector<PlotPoint> points;
+    const QString facetType = spec_.facet.value(QStringLiteral("type")).toString();
+    const QString facetBy = spec_.facet.value(QStringLiteral("by")).toString();
+    const QString facetRows = spec_.facet.value(QStringLiteral("rows")).toString();
+    const QString facetCols = spec_.facet.value(QStringLiteral("cols")).toString();
+    const int facetByColumn = columnIndex(columns, facetBy);
+    const int facetRowColumn = columnIndex(columns, facetRows);
+    const int facetColColumn = columnIndex(columns, facetCols);
+    const bool faceted = !facetType.isEmpty();
+    if (faceted && facetType == QLatin1String("wrap") && facetByColumn < 0) {
+        drawMessage(QStringLiteral("facet_wrap column '%1' not found").arg(facetBy),
+                    QColor("#f0a35e"));
+        return;
+    }
+    if (faceted && facetType == QLatin1String("grid") &&
+        facetRowColumn < 0 && facetColColumn < 0) {
+        drawMessage(QStringLiteral("facet_grid needs existing rows/cols columns"),
+                    QColor("#f0a35e"));
+        return;
+    }
+
+    // Validate bounds before doing layout, so an error does not leave a
+    // half-drawn chart behind.
+    for (const GraphLayer& layer : spec_.layers) {
+        if (layer.geom == "errorbar" &&
+            (yminColumn < 0 || ymaxColumn < 0)) {
+            drawMessage(QStringLiteral("geom_errorbar needs aes(ymin = ..., ymax = ...)"),
+                        QColor("#f0a35e"));
+            return;
+        }
+        if (layer.geom == "text" && labelColumn < 0 &&
+            !layer.params.contains(QStringLiteral("label"))) {
+            drawMessage(QStringLiteral("geom_text needs aes(label = ...)"),
+                        QColor("#f0a35e"));
+            return;
+        }
+    }
+
+    struct RowData {
+        double x = 0.0;
+        double y = 0.0;
+        double lo = 0.0;
+        double hi = 0.0;
+        bool hasLo = false;
+        bool hasHi = false;
+        QString label;
+        int group = -1;
+        QString facetA;
+        QString facetB;
+    };
+    QVector<RowData> rows;
     QStringList groupNames;
     QHash<QString, int> groupIndex;
     auto groupFor = [&](const QStringList& row) {
@@ -284,14 +356,39 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         return groupIndex.value(key);
     };
 
-    for (const QStringList& row : rows) {
+    for (const QStringList& raw : rawRows) {
         double x = 0.0, y = 0.0;
-        if (!toNumber(valueOf(row, xColumn), &x) ||
-            !toNumber(valueOf(row, yColumn), &y))
+        if (!toNumber(valueOf(raw, xColumn), &x) ||
+            !toNumber(valueOf(raw, yColumn), &y))
             continue;
-        points.push_back({x, y, groupFor(row)});
+        if ((xTrans == 1 && x <= 0.0) || (yTrans == 1 && y <= 0.0))
+            continue;
+        RowData row;
+        row.x = transform(x, xTrans);
+        row.y = transform(y, yTrans);
+        row.group = groupFor(raw);
+        row.label = valueOf(raw, labelColumn);
+        if (yminColumn >= 0 && ymaxColumn >= 0) {
+            double lo = 0.0, hi = 0.0;
+            if (toNumber(valueOf(raw, yminColumn), &lo) &&
+                toNumber(valueOf(raw, ymaxColumn), &hi) &&
+                !(yTrans == 1 && (lo <= 0.0 || hi <= 0.0))) {
+                row.lo = transform(lo, yTrans);
+                row.hi = transform(hi, yTrans);
+                row.hasLo = row.hasHi = true;
+            }
+        }
+        if (faceted) {
+            if (facetType == QLatin1String("wrap"))
+                row.facetA = valueOf(raw, facetByColumn);
+            else {
+                row.facetA = valueOf(raw, facetRowColumn);
+                row.facetB = valueOf(raw, facetColColumn);
+            }
+        }
+        rows << row;
     }
-    if (points.isEmpty()) {
+    if (rows.isEmpty()) {
         drawMessage(QStringLiteral("No numeric rows for x/y"), text);
         return;
     }
@@ -302,17 +399,58 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         colorScale = spec_.scales.value(QStringLiteral("fill")).toObject();
     if (colorScale.value(QStringLiteral("type")).toString() == QLatin1String("brewer"))
         palette = namedPalette(colorScale.value(QStringLiteral("palette")).toString());
+    else if (colorScale.value(QStringLiteral("type")).toString() == QLatin1String("manual")) {
+        QVector<QColor> manual;
+        for (const QJsonValue& value : colorScale.value(QStringLiteral("values")).toArray()) {
+            const QColor color(value.toString());
+            if (color.isValid()) manual << color;
+        }
+        if (!manual.isEmpty()) palette = manual;
+    }
     if (palette.isEmpty()) palette << QColor("#4e79a7");
 
-    double xMin = points.first().x, xMax = xMin;
-    double yMin = points.first().y, yMax = yMin;
-    for (const PlotPoint& p : points) {
-        xMin = std::min(xMin, p.x); xMax = std::max(xMax, p.x);
-        yMin = std::min(yMin, p.y); yMax = std::max(yMax, p.y);
+    double xMin = rows.first().x, xMax = rows.first().x;
+    double yMin = rows.first().y, yMax = rows.first().y;
+    bool hasBar = false;
+    for (const RowData& row : rows) {
+        xMin = std::min(xMin, row.x); xMax = std::max(xMax, row.x);
+        yMin = std::min(yMin, row.y); yMax = std::max(yMax, row.y);
+        if (row.hasLo) yMin = std::min(yMin, row.lo);
+        if (row.hasHi) yMax = std::max(yMax, row.hi);
     }
-    bool xLimited = false, yLimited = false;
-    addLimit(spec_.xScale, &xMin, &xMax, &xLimited);
-    addLimit(spec_.yScale, &yMin, &yMax, &yLimited);
+    for (const GraphLayer& layer : spec_.layers) {
+        if (layer.geom == "bar" || layer.geom == "col") hasBar = true;
+        if (layer.geom == "hline") {
+            const double value = layer.params.value(QStringLiteral("yintercept")).toDouble();
+            const double transformed = transform(value, yTrans);
+            yMin = std::min(yMin, transformed); yMax = std::max(yMax, transformed);
+        } else if (layer.geom == "vline") {
+            const double value = layer.params.value(QStringLiteral("xintercept")).toDouble();
+            const double transformed = transform(value, xTrans);
+            xMin = std::min(xMin, transformed); xMax = std::max(xMax, transformed);
+        }
+    }
+    if (hasBar && yTrans == 0) {
+        yMin = std::min(yMin, 0.0);
+        yMax = std::max(yMax, 0.0);
+    }
+
+    auto applyLimits = [&](const QJsonObject& scale, int kind,
+                           double* lo, double* hi) {
+        const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+        if (limits.size() < 2) return false;
+        double low = limits.at(0).toDouble();
+        double high = limits.at(1).toDouble();
+        if (kind == 1 && (low <= 0.0 || high <= 0.0)) return false;
+        low = transform(low, kind);
+        high = transform(high, kind);
+        if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;
+        *lo = std::min(low, high);
+        *hi = std::max(low, high);
+        return true;
+    };
+    const bool xLimited = applyLimits(spec_.xScale, xTrans, &xMin, &xMax);
+    const bool yLimited = applyLimits(spec_.yScale, yTrans, &yMin, &yMax);
     auto pad = [](double* lo, double* hi, bool limited) {
         if (limited) return;
         double span = *hi - *lo;
@@ -325,12 +463,142 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (xMin == xMax) { xMin -= 1.0; xMax += 1.0; }
     if (yMin == yMax) { yMin -= 1.0; yMax += 1.0; }
 
+    auto tickValues = [&](const QJsonObject& scale, int kind,
+                          double lo, double hi) {
+        QVector<double> ticks;
+        const QJsonArray breaks = scale.value(QStringLiteral("breaks")).toArray();
+        if (breaks.size() >= 2) {
+            for (const QJsonValue& entry : breaks) {
+                double value = entry.toDouble();
+                if (kind == 1 && value <= 0.0) continue;
+                value = transform(value, kind);
+                if (value >= lo && value <= hi) ticks << value;
+            }
+            if (ticks.size() >= 2) return ticks;
+        }
+        if (kind == 1) {
+            const int first = int(std::ceil(lo));
+            const int last = int(std::floor(hi));
+            for (int i = first; i <= last; ++i) ticks << i;
+            if (ticks.size() >= 2) return ticks;
+        }
+        ticks.clear();
+        const int count = 5;
+        for (int i = 0; i <= count; ++i)
+            ticks << lo + (hi - lo) * i / count;
+        return ticks;
+    };
+    auto tickLabels = [&](const QJsonObject& scale, int kind,
+                          const QVector<double>& ticks) {
+        QStringList labels;
+        const QJsonArray configured = scale.value(QStringLiteral("labels")).toArray();
+        if (configured.size() == ticks.size()) {
+            for (const QJsonValue& value : configured) labels << value.toString();
+            return labels;
+        }
+        for (double value : ticks)
+            labels << axisLabel(value, kind, ticks.last() - ticks.first());
+        return labels;
+    };
+    const QVector<double> xTicks = tickValues(spec_.xScale, xTrans, xMin, xMax);
+    const QVector<double> yTicks = tickValues(spec_.yScale, yTrans, yMin, yMax);
+    const QStringList xTickLabels = tickLabels(spec_.xScale, xTrans, xTicks);
+    const QStringList yTickLabels = tickLabels(spec_.yScale, yTrans, yTicks);
+
+    // Facet panels.
+    struct PanelData {
+        QString label;
+        QVector<int> rows;
+        int row = 0;
+        int col = 0;
+    };
+    QVector<PanelData> panels;
+    int panelCols = 1, panelRows = 1;
+    if (faceted && facetType == QLatin1String("wrap")) {
+        QStringList keys;
+        QHash<QString, int> keyIndex;
+        for (int i = 0; i < rows.size(); ++i) {
+            const QString key = rows[i].facetA;
+            if (!keyIndex.contains(key)) {
+                keyIndex[key] = keys.size();
+                keys << key;
+            }
+        }
+        panelCols = spec_.facet.value(QStringLiteral("ncol")).toInt(0);
+        if (panelCols <= 0)
+            panelCols = qMax(1, int(std::ceil(std::sqrt(double(keys.size())))));
+        panelRows = qMax(1, (keys.size() + panelCols - 1) / panelCols);
+        for (int i = 0; i < keys.size(); ++i) {
+            PanelData panel;
+            panel.label = facetBy.isEmpty() ? keys[i]
+                                            : facetBy + QStringLiteral(": ") + keys[i];
+            panel.row = i / panelCols;
+            panel.col = i % panelCols;
+            panels << panel;
+        }
+        for (int i = 0; i < rows.size(); ++i)
+            panels[keyIndex.value(rows[i].facetA)].rows << i;
+    } else if (faceted && facetType == QLatin1String("grid")) {
+        QStringList rowKeys, colKeys;
+        QHash<QString, int> rowIndex, colIndex;
+        if (facetRowColumn >= 0) {
+            for (const RowData& row : rows) {
+                if (rowIndex.contains(row.facetA)) continue;
+                rowIndex[row.facetA] = rowKeys.size();
+                rowKeys << row.facetA;
+            }
+        }
+        if (facetColColumn >= 0) {
+            for (const RowData& row : rows) {
+                if (colIndex.contains(row.facetB)) continue;
+                colIndex[row.facetB] = colKeys.size();
+                colKeys << row.facetB;
+            }
+        }
+        if (rowKeys.isEmpty()) rowKeys << QString();
+        if (colKeys.isEmpty()) colKeys << QString();
+        panelRows = rowKeys.size();
+        panelCols = colKeys.size();
+        QHash<QString, int> panelIndex;
+        for (int r = 0; r < panelRows; ++r) {
+            for (int c = 0; c < panelCols; ++c) {
+                PanelData panel;
+                panel.row = r;
+                panel.col = c;
+                if (facetRowColumn >= 0 && facetColColumn >= 0)
+                    panel.label = rowKeys.value(r) + QStringLiteral(" / ") +
+                                  colKeys.value(c);
+                else if (facetRowColumn >= 0)
+                    panel.label = rowKeys.value(r);
+                else
+                    panel.label = colKeys.value(c);
+                panelIndex[QString::number(r) + QLatin1Char('/') +
+                           QString::number(c)] = panels.size();
+                panels << panel;
+            }
+        }
+        for (int i = 0; i < rows.size(); ++i) {
+            const int r = facetRowColumn >= 0 ? rowIndex.value(rows[i].facetA) : 0;
+            const int c = facetColColumn >= 0 ? colIndex.value(rows[i].facetB) : 0;
+            const QString key = QString::number(r) + QLatin1Char('/') +
+                                QString::number(c);
+            if (panelIndex.contains(key)) panels[panelIndex[key]].rows << i;
+        }
+    } else {
+        PanelData panel;
+        panel.rows.reserve(rows.size());
+        for (int i = 0; i < rows.size(); ++i) panel.rows << i;
+        panels << panel;
+    }
+
     const QString title = spec_.labs.value(QStringLiteral("title")).toString();
     const QString subtitle = spec_.labs.value(QStringLiteral("subtitle")).toString();
     const QString xTitle = spec_.xScale.value(QStringLiteral("title")).toString().isEmpty()
-        ? spec_.labs.value(QStringLiteral("x")).toString() : spec_.xScale.value(QStringLiteral("title")).toString();
+        ? spec_.labs.value(QStringLiteral("x")).toString()
+        : spec_.xScale.value(QStringLiteral("title")).toString();
     const QString yTitle = spec_.yScale.value(QStringLiteral("title")).toString().isEmpty()
-        ? spec_.labs.value(QStringLiteral("y")).toString() : spec_.yScale.value(QStringLiteral("title")).toString();
+        ? spec_.labs.value(QStringLiteral("y")).toString()
+        : spec_.yScale.value(QStringLiteral("title")).toString();
     const QString xLabel = xTitle.isEmpty() ? QString::fromStdString(spec_.aes.x) : xTitle;
     const QString yLabel = yTitle.isEmpty() ? QString::fromStdString(spec_.aes.y) : yTitle;
     QString legendTitle = spec_.labs.value(QStringLiteral("color")).toString();
@@ -339,7 +607,6 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.group);
     const bool hasLegend = (colorColumn >= 0 || groupColumn >= 0) &&
                            groupNames.size() > 1;
-
     const int legendWidth = hasLegend ? qMin(150, width() / 3) : 0;
     const int top = 8 + (title.isEmpty() ? 0 : metrics.height() + 8) +
                     (subtitle.isEmpty() ? 0 : metrics.height() + 2);
@@ -348,151 +615,275 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     const int tickSpace = metrics.horizontalAdvance(QStringLiteral("000000")) + 10;
     const int left = 8 + yTitleSpace + tickSpace + 8;
     const int right = 12 + legendWidth;
-    QRectF plot(rect().left() + left, rect().top() + top,
-                rect().width() - left - right,
-                rect().height() - top - bottom);
-    if (plot.width() < 40 || plot.height() < 40) {
+    const QRectF area(rect().left() + left, rect().top() + top,
+                      rect().width() - left - right,
+                      rect().height() - top - bottom);
+    if (area.width() < 80 || area.height() < 60) {
         drawMessage(QStringLiteral("Panel too small for a graph"), text);
         return;
     }
-    painter.fillRect(plot, base);
-
-    int yTicks = 5;
-    for (int i = 0; i <= yTicks; ++i) {
-        const double value = yMax - (yMax - yMin) * i / yTicks;
-        const double y = plot.top() + plot.height() * i / yTicks;
-        if (drawGrid) {
-            painter.setPen(QPen(grid, 1, Qt::DotLine));
-            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-        }
-        painter.setPen(text);
-        painter.drawText(QRectF(rect().left() + 4 + yTitleSpace,
-                                y - metrics.height() / 2.0,
-                                left - 6 - (4 + yTitleSpace),
-                                metrics.height()),
-                         Qt::AlignRight | Qt::AlignVCenter,
-                         formatTick(value, yMax - yMin));
-    }
-    const int xTicks = 5;
-    for (int i = 0; i <= xTicks; ++i) {
-        const double value = xMin + (xMax - xMin) * i / xTicks;
-        const double x = plot.left() + plot.width() * i / xTicks;
-        if (drawGrid) {
-            painter.setPen(QPen(grid, 1, Qt::DotLine));
-            painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-        }
-        painter.setPen(text);
-        painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100, metrics.height()),
-                         Qt::AlignHCenter | Qt::AlignTop,
-                         formatTick(value, xMax - xMin));
+    const int gap = 8;
+    const int stripHeight = faceted ? metrics.height() + 4 : 0;
+    const double panelWidth = (area.width() - gap * (panelCols - 1)) / panelCols;
+    const double panelHeight = (area.height() - gap * (panelRows - 1)) / panelRows;
+    if (panelWidth < 50 || panelHeight < 50) {
+        drawMessage(QStringLiteral("Panel too small for facets"), text);
+        return;
     }
 
-    auto mapX = [&](double x) {
-        return plot.left() + (x - xMin) / (xMax - xMin) * plot.width();
+    auto mapX = [&](double x, const QRectF& rect) {
+        return rect.left() + (x - xMin) / (xMax - xMin) * rect.width();
     };
-    auto mapY = [&](double y) {
-        return plot.bottom() - (y - yMin) / (yMax - yMin) * plot.height();
+    auto mapY = [&](double y, const QRectF& rect) {
+        return rect.bottom() - (y - yMin) / (yMax - yMin) * rect.height();
+    };
+    auto mapPoint = [&](double x, double y, const QRectF& rect) {
+        return QPointF(mapX(x, rect), mapY(y, rect));
+    };
+    auto paletteColor = [&](int group) {
+        return palette[(group < 0 ? 0 : group) % palette.size()];
+    };
+    auto fixedOrPalette = [&](const GraphLayer& layer, int group,
+                              const char* key = "color") {
+        QColor color = paletteColor(group);
+        const QString fixed = jsonString(layer.params, key);
+        if (!fixed.isEmpty()) {
+            const QColor candidate(fixed);
+            if (candidate.isValid()) color = candidate;
+        }
+        return color;
+    };
+    auto penStyle = [](const GraphLayer& layer) {
+        const QString lineType = jsonString(layer.params, "linetype").toLower();
+        if (lineType == QLatin1String("dashed")) return Qt::DashLine;
+        if (lineType == QLatin1String("dotted")) return Qt::DotLine;
+        return Qt::SolidLine;
     };
 
-    auto pointFor = [&](double x, double y) {
-        return QPointF(mapX(x), mapY(y));
-    };
+    for (const PanelData& panel : panels) {
+        const QRectF frame(area.left() + panel.col * (panelWidth + gap),
+                           area.top() + panel.row * (panelHeight + gap),
+                           panelWidth, panelHeight);
+        const QRectF plot = frame.adjusted(0, stripHeight, 0, 0);
+        if (plot.width() < 20 || plot.height() < 20) continue;
+        painter.fillRect(plot, base);
 
-    painter.save();
-    painter.setClipRect(plot);
-    for (const GraphLayer& layer : spec_.layers) {
+        if (faceted) {
+            QColor strip = base.lighter(spec_.theme == QLatin1String("dark") ? 125 : 108);
+            painter.fillRect(QRectF(frame.left(), frame.top(), frame.width(),
+                                    stripHeight), strip);
+            painter.setPen(text);
+            painter.drawText(QRectF(frame.left() + 4, frame.top(),
+                                    frame.width() - 8, stripHeight),
+                             Qt::AlignLeft | Qt::AlignVCenter, panel.label);
+        }
+
+        for (double tick : yTicks) {
+            const double y = mapY(tick, plot);
+            if (drawGrid) {
+                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+            }
+            if (panel.col == 0) {
+                painter.setPen(text);
+                painter.drawText(QRectF(area.left() - tickSpace - 4,
+                                        y - metrics.height() / 2.0,
+                                        tickSpace, metrics.height()),
+                                 Qt::AlignRight | Qt::AlignVCenter,
+                                 yTickLabels.value(yTicks.indexOf(tick)));
+            }
+        }
+        for (double tick : xTicks) {
+            const double x = mapX(tick, plot);
+            if (drawGrid) {
+                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+            }
+            if (panel.row == panelRows - 1) {
+                painter.setPen(text);
+                painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100, metrics.height()),
+                                 Qt::AlignHCenter | Qt::AlignTop,
+                                 xTickLabels.value(xTicks.indexOf(tick)));
+            }
+        }
+        painter.setPen(QPen(QColor(text.red(), text.green(), text.blue(), 90), 1));
+        painter.drawLine(plot.bottomLeft(), plot.bottomRight());
+        painter.drawLine(plot.topLeft(), plot.bottomLeft());
+
+        painter.save();
+        painter.setClipRect(plot);
         QVector<QVector<PlotPoint>> grouped(groupNames.size());
-        for (const PlotPoint& p : points)
-            if (p.group >= 0 && p.group < grouped.size()) grouped[p.group] << p;
-
-        if (layer.geom == "point") {
-            const double size = std::clamp(jsonNumber(layer.params, "size", 4.0), 1.0, 14.0);
-            const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
-            for (const PlotPoint& p : points) {
-                QColor color = palette[(p.group < 0 ? 0 : p.group) % palette.size()];
-                if (layer.params.contains(QStringLiteral("color")))
-                    color = colorFromParam(layer.params, color);
-                color.setAlphaF(alpha);
-                painter.setPen(QPen(color.darker(125), 0.8));
-                painter.setBrush(color);
-                painter.drawEllipse(pointFor(p.x, p.y), size / 2.0, size / 2.0);
-            }
-        } else if (layer.geom == "line" || layer.geom == "path" ||
-                   layer.geom == "step") {
-            const double width = std::clamp(jsonNumber(layer.params, "linewidth", 1.6),
-                                            0.5, 6.0);
-            for (int group = 0; group < grouped.size(); ++group) {
-                QVector<PlotPoint> line = grouped[group];
-                if (line.size() < 2) continue;
-                if (layer.geom != "path")
-                    std::sort(line.begin(), line.end(),
-                              [](const PlotPoint& a, const PlotPoint& b) {
-                                  return a.x < b.x;
-                              });
-                QColor color = palette[group % palette.size()];
-                if (layer.params.contains(QStringLiteral("color")))
-                    color = colorFromParam(layer.params, color);
-                painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap,
-                                    Qt::RoundJoin));
-                QPainterPath path;
-                path.moveTo(pointFor(line[0].x, line[0].y));
-                for (int i = 1; i < line.size(); ++i) {
-                    if (layer.geom == "step") {
-                        path.lineTo(pointFor(line[i].x, line[i - 1].y));
-                        path.lineTo(pointFor(line[i].x, line[i].y));
-                    } else {
-                        path.lineTo(pointFor(line[i].x, line[i].y));
-                    }
+        for (int index : panel.rows) {
+            const RowData& row = rows[index];
+            PlotPoint point;
+            point.x = row.x; point.y = row.y; point.group = row.group;
+            if (point.group >= 0 && point.group < grouped.size())
+                grouped[point.group] << point;
+        }
+        for (const GraphLayer& layer : spec_.layers) {
+            if (layer.geom == "point") {
+                const double size = std::clamp(jsonNumber(layer.params, "size", 4.0), 1.0, 14.0);
+                const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
+                for (int index : panel.rows) {
+                    const RowData& row = rows[index];
+                    QColor color = fixedOrPalette(layer, row.group);
+                    color.setAlphaF(alpha);
+                    painter.setPen(QPen(color.darker(125), 0.8));
+                    painter.setBrush(color);
+                    painter.drawEllipse(mapPoint(row.x, row.y, plot), size / 2.0, size / 2.0);
                 }
-                painter.drawPath(path);
-            }
-        } else if (layer.geom == "smooth") {
-            const bool byGroup = (colorColumn >= 0 || groupColumn >= 0) &&
-                                 groupNames.size() > 1;
-            const int groups = byGroup ? grouped.size() : 1;
-            for (int group = 0; group < groups; ++group) {
-                QVector<PlotPoint> set = byGroup ? grouped[group] : points;
-                const OLSFit fit = fitOls(set);
-                if (!fit.valid) continue;
-                QColor color = palette[group % palette.size()];
-                if (layer.params.contains(QStringLiteral("color")))
-                    color = colorFromParam(layer.params, color);
-                const bool se = jsonBool(layer.params, "se", true);
-                if (se && fit.n > 2) {
-                    QPainterPath band;
-                    const int steps = 80;
-                    QVector<QPointF> lower, upper;
-                    lower.reserve(steps + 1); upper.reserve(steps + 1);
-                    for (int i = 0; i <= steps; ++i) {
-                        const double x = xMin + (xMax - xMin) * i / steps;
-                        const double y = fit.at(x);
-                        const double bandWidth = 1.96 * fit.seAt(x);
-                        lower << pointFor(x, y - bandWidth);
-                        upper << pointFor(x, y + bandWidth);
+            } else if (layer.geom == "line" || layer.geom == "path" ||
+                       layer.geom == "step") {
+                const double width = std::clamp(jsonNumber(layer.params, "linewidth", 1.6),
+                                                0.5, 6.0);
+                for (int group = 0; group < grouped.size(); ++group) {
+                    QVector<PlotPoint> line = grouped[group];
+                    if (line.size() < 2) continue;
+                    if (layer.geom != "path")
+                        std::sort(line.begin(), line.end(),
+                                  [](const PlotPoint& a, const PlotPoint& b) {
+                                      return a.x < b.x;
+                                  });
+                    QColor color = fixedOrPalette(layer, group);
+                    painter.setPen(QPen(color, width, penStyle(layer),
+                                        Qt::RoundCap, Qt::RoundJoin));
+                    QPainterPath path;
+                    path.moveTo(mapPoint(line[0].x, line[0].y, plot));
+                    for (int i = 1; i < line.size(); ++i) {
+                        if (layer.geom == "step") {
+                            path.lineTo(mapPoint(line[i].x, line[i - 1].y, plot));
+                            path.lineTo(mapPoint(line[i].x, line[i].y, plot));
+                        } else {
+                            path.lineTo(mapPoint(line[i].x, line[i].y, plot));
+                        }
                     }
-                    band.moveTo(lower.first());
-                    for (int i = 1; i < lower.size(); ++i) band.lineTo(lower[i]);
-                    for (int i = upper.size() - 1; i >= 0; --i) band.lineTo(upper[i]);
-                    band.closeSubpath();
-                    QColor fill = color;
-                    fill.setAlpha(42);
-                    painter.setPen(Qt::NoPen);
-                    painter.setBrush(fill);
-                    painter.drawPath(band);
+                    painter.drawPath(path);
                 }
+            } else if (layer.geom == "smooth") {
+                const bool byGroup = (colorColumn >= 0 || groupColumn >= 0) &&
+                                     groupNames.size() > 1;
+                const int groups = byGroup ? grouped.size() : 1;
+                for (int group = 0; group < groups; ++group) {
+                    QVector<PlotPoint> set = byGroup ? grouped[group] : QVector<PlotPoint>();
+                    if (!byGroup)
+                        for (int index : panel.rows) {
+                            const RowData& row = rows[index];
+                            set << PlotPoint{row.x, row.y, row.group};
+                        }
+                    const OLSFit fit = fitOls(set);
+                    if (!fit.valid) continue;
+                    QColor color = fixedOrPalette(layer, group);
+                    const bool se = jsonBool(layer.params, "se", true);
+                    if (se && fit.n > 2) {
+                        QPainterPath band;
+                        const int steps = 60;
+                        QVector<QPointF> lower, upper;
+                        for (int i = 0; i <= steps; ++i) {
+                            const double x = xMin + (xMax - xMin) * i / steps;
+                            const double y = fit.at(x);
+                            const double width = 1.96 * fit.seAt(x);
+                            lower << mapPoint(x, y - width, plot);
+                            upper << mapPoint(x, y + width, plot);
+                        }
+                        band.moveTo(lower.first());
+                        for (int i = 1; i < lower.size(); ++i) band.lineTo(lower[i]);
+                        for (int i = upper.size() - 1; i >= 0; --i) band.lineTo(upper[i]);
+                        band.closeSubpath();
+                        QColor fill = color;
+                        fill.setAlpha(42);
+                        painter.setPen(Qt::NoPen);
+                        painter.setBrush(fill);
+                        painter.drawPath(band);
+                    }
+                    painter.setPen(QPen(color, std::clamp(
+                        jsonNumber(layer.params, "linewidth", 2.0), 0.5, 6.0),
+                        penStyle(layer), Qt::RoundCap));
+                    painter.drawLine(mapPoint(xMin, fit.at(xMin), plot),
+                                     mapPoint(xMax, fit.at(xMax), plot));
+                }
+            } else if (layer.geom == "bar" || layer.geom == "col") {
+                QVector<double> xs;
+                for (int index : panel.rows) xs << rows[index].x;
+                std::sort(xs.begin(), xs.end());
+                double step = 0.0;
+                for (int i = 1; i < xs.size(); ++i) {
+                    const double delta = xs[i] - xs[i - 1];
+                    if (delta > 0.0 && (step == 0.0 || delta < step)) step = delta;
+                }
+                double width = step > 0.0 ? step * 0.8 : (xMax - xMin) / 20.0;
+                width = std::clamp(width, (xMax - xMin) / 200.0, (xMax - xMin) / 3.0);
+                const double baseline = (yTrans == 0 && yMin <= 0.0 && yMax >= 0.0)
+                    ? 0.0 : yMin;
+                const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
+                for (int index : panel.rows) {
+                    const RowData& row = rows[index];
+                    QColor color = fixedOrPalette(layer, row.group,
+                                                  layer.params.contains(QStringLiteral("fill"))
+                                                      ? "fill" : "color");
+                    color.setAlphaF(alpha);
+                    const double x0 = mapX(row.x - width / 2.0, plot);
+                    const double x1 = mapX(row.x + width / 2.0, plot);
+                    const double y0 = mapY(baseline, plot);
+                    const double y1 = mapY(row.y, plot);
+                    painter.setPen(QPen(color.darker(120), 0.8));
+                    painter.setBrush(color);
+                    painter.drawRect(QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
+                                            QPointF(std::max(x0, x1), std::max(y0, y1))));
+                }
+            } else if (layer.geom == "errorbar") {
+                const double width = std::clamp(jsonNumber(layer.params, "width", 5.0), 1.0, 16.0);
+                for (int index : panel.rows) {
+                    const RowData& row = rows[index];
+                    if (!row.hasLo || !row.hasHi) continue;
+                    QColor color = fixedOrPalette(layer, row.group);
+                    painter.setPen(QPen(color, std::clamp(
+                        jsonNumber(layer.params, "linewidth", 1.2), 0.5, 4.0),
+                        penStyle(layer)));
+                    const QPointF top = mapPoint(row.x, row.hi, plot);
+                    const QPointF bottom = mapPoint(row.x, row.lo, plot);
+                    painter.drawLine(top, bottom);
+                    painter.drawLine(QPointF(top.x() - width, top.y()),
+                                     QPointF(top.x() + width, top.y()));
+                    painter.drawLine(QPointF(bottom.x() - width, bottom.y()),
+                                     QPointF(bottom.x() + width, bottom.y()));
+                }
+            } else if (layer.geom == "hline" || layer.geom == "vline") {
+                const bool horizontal = layer.geom == "hline";
+                const double raw = horizontal
+                    ? layer.params.value(QStringLiteral("yintercept")).toDouble()
+                    : layer.params.value(QStringLiteral("xintercept")).toDouble();
+                if ((horizontal ? yTrans : xTrans) == 1 && raw <= 0.0) continue;
+                const double value = transform(raw, horizontal ? yTrans : xTrans);
+                QColor color = fixedOrPalette(layer, 0);
                 painter.setPen(QPen(color, std::clamp(
-                    jsonNumber(layer.params, "linewidth", 2.0), 0.5, 6.0),
-                    Qt::SolidLine, Qt::RoundCap));
-                painter.drawLine(pointFor(xMin, fit.at(xMin)),
-                                 pointFor(xMax, fit.at(xMax)));
+                    jsonNumber(layer.params, "linewidth", 1.2), 0.5, 4.0),
+                    penStyle(layer)));
+                if (horizontal)
+                    painter.drawLine(QPointF(plot.left(), mapY(value, plot)),
+                                     QPointF(plot.right(), mapY(value, plot)));
+                else
+                    painter.drawLine(QPointF(mapX(value, plot), plot.top()),
+                                     QPointF(mapX(value, plot), plot.bottom()));
+            } else if (layer.geom == "text") {
+                const double size = std::clamp(jsonNumber(layer.params, "size", 9.0), 6.0, 24.0);
+                QFont textFont = baseFont;
+                textFont.setPointSizeF(size);
+                painter.setFont(textFont);
+                for (int index : panel.rows) {
+                    const RowData& row = rows[index];
+                    QString label = row.label;
+                    if (label.isEmpty())
+                        label = jsonString(layer.params, "label");
+                    if (label.isEmpty()) continue;
+                    painter.setPen(fixedOrPalette(layer, row.group));
+                    painter.drawText(mapPoint(row.x, row.y, plot) + QPointF(4, -4),
+                                     label);
+                }
+                painter.setFont(baseFont);
             }
         }
+        painter.restore();
     }
-    painter.restore();
-
-    painter.setPen(QPen(QColor(text.red(), text.green(), text.blue(), 90), 1));
-    painter.drawLine(plot.bottomLeft(), plot.bottomRight());
-    painter.drawLine(plot.topLeft(), plot.bottomLeft());
 
     if (!title.isEmpty()) {
         QFont titleFont = baseFont;
@@ -513,24 +904,24 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                          Qt::AlignLeft | Qt::AlignVCenter, subtitle);
     }
     painter.setPen(text);
-    painter.drawText(QRectF(plot.left(), plot.bottom() + 4 + metrics.height(),
-                            plot.width(), metrics.height()),
+    painter.drawText(QRectF(area.left(), area.bottom() + 4 + metrics.height(),
+                            area.width(), metrics.height()),
                      Qt::AlignHCenter | Qt::AlignTop, xLabel);
     if (!yLabel.isEmpty()) {
         painter.save();
-        painter.translate(rect().left() + 2, plot.center().y());
+        painter.translate(rect().left() + 2, area.center().y());
         painter.rotate(-90);
         const QString visible = metrics.elidedText(
-            yLabel, Qt::ElideRight, int(plot.height()));
-        painter.drawText(QRectF(-plot.height() / 2.0, 0,
-                                plot.height(), yTitleSpace - 2),
+            yLabel, Qt::ElideRight, int(area.height()));
+        painter.drawText(QRectF(-area.height() / 2.0, 0,
+                                area.height(), yTitleSpace - 2),
                          Qt::AlignCenter, visible);
         painter.restore();
     }
 
     if (hasLegend) {
-        const int x = qRound(plot.right() + 12);
-        int y = qRound(plot.top());
+        const int x = qRound(area.right() + 12);
+        int y = qRound(area.top());
         painter.setPen(text);
         QFont legendFont = baseFont;
         legendFont.setBold(true);

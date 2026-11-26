@@ -1263,6 +1263,81 @@ void runGraphSpecTest() {
     check(!image.isNull() && image.width() == 420 && plot.error().isEmpty(),
           "the grammar renderer draws a valid @GRAPH");
 
+    Node grid;
+    grid.type = NodeType::Script;
+    grid.script = "@OUT[fit,1,DataFrame] = 1\n"
+                  "@GRAPH(fit) {\n"
+                  "  aes(x = x, y = y)\n"
+                  "  geom_point()\n"
+                  "  facet_grid(rows = region, cols = year)\n"
+                  "}\n";
+    graph.setupHayScriptNode(grid);
+    check(grid.outGraphs.size() == 1 &&
+              grid.outGraphs[0].error.isEmpty() &&
+              grid.outGraphs[0].facet.value("type").toString() == "grid" &&
+              grid.outGraphs[0].facet.value("rows").toString() == "region" &&
+              grid.outGraphs[0].facet.value("cols").toString() == "year",
+          "@GRAPH parses facet_grid rows and columns");
+
+    Node advanced;
+    advanced.type = NodeType::Script;
+    advanced.script =
+        "@OUT[fit,1,DataFrame] = 1\n"
+        "@GRAPH(fit) {\n"
+        "  aes(x = x, y = y, ymin = lo, ymax = hi, label = lab, color = region)\n"
+        "  geom_col(fill = \"#4e79a7\")\n"
+        "  geom_errorbar(width = 4)\n"
+        "  geom_hline(yintercept = 1)\n"
+        "  geom_text(size = 8)\n"
+        "  facet_wrap(by = region, ncol = 2)\n"
+        "  scale_y_log10()\n"
+        "  scale_color_manual(values = [\"#1f78b4\", \"#e31a1c\"])\n"
+        "}\n";
+    graph.setupHayScriptNode(advanced);
+    check(advanced.outGraphs.size() == 1 &&
+              advanced.outGraphs[0].error.isEmpty() &&
+              advanced.outGraphs[0].facet.value("type").toString() == "wrap" &&
+              advanced.outGraphs[0].layers.size() == 4 &&
+              advanced.outGraphs[0].scales.value("color").toObject()
+                      .value("type").toString() == "manual",
+          "@GRAPH parses facets, annotations and manual palettes");
+
+    PortValue advancedFrame;
+    advancedFrame.kind = PortKind::DataFrame;
+    advancedFrame.hasValue = true;
+    QJsonArray advancedColumns;
+    advancedColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 3, 4}}});
+    advancedColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                       {"values", QJsonArray{2, 3, 5, 7}}});
+    advancedColumns.append(QJsonObject{{"name", "lo"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 4, 6}}});
+    advancedColumns.append(QJsonObject{{"name", "hi"}, {"type", "float"},
+                                       {"values", QJsonArray{3, 4, 6, 8}}});
+    advancedColumns.append(QJsonObject{{"name", "lab"}, {"type", "string"},
+                                       {"values", QJsonArray{"a", "b", "c", "d"}}});
+    advancedColumns.append(QJsonObject{{"name", "region"}, {"type", "string"},
+                                       {"values", QJsonArray{"A", "B", "A", "B"}}});
+    advancedColumns.append(QJsonObject{{"name", "year"}, {"type", "int"},
+                                       {"values", QJsonArray{2020, 2020, 2021, 2021}}});
+    advancedFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                     {"columns", advancedColumns}};
+    GrammarPlot advancedPlot;
+    advancedPlot.resize(520, 360);
+    advancedPlot.setSpec(advanced.outGraphs[0]);
+    advancedPlot.setFrame(advancedFrame);
+    const QImage advancedImage = advancedPlot.grab().toImage();
+    check(!advancedImage.isNull() && advancedPlot.error().isEmpty(),
+          "facets, bars, errorbars, annotations and log scales render");
+
+    GrammarPlot gridPlot;
+    gridPlot.resize(520, 360);
+    gridPlot.setSpec(grid.outGraphs[0]);
+    gridPlot.setFrame(advancedFrame);
+    const QImage gridImage = gridPlot.grab().toImage();
+    check(!gridImage.isNull() && gridPlot.error().isEmpty(),
+          "facet_grid renders rows and columns");
+
     auto* liveGraph = new Graph;
     const int liveId = liveGraph->addNode(0, 0, NodeType::Dedicated);
     Node* liveNode = liveGraph->find(liveId);

@@ -447,6 +447,10 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
         else if (name == "fill") aes.fill = text.toStdString();
         else if (name == "group") aes.group = text.toStdString();
         else if (name == "label") aes.label = text.toStdString();
+        else if (name == "ymin") aes.ymin = text.toStdString();
+        else if (name == "ymax") aes.ymax = text.toStdString();
+        else if (name == "xmin") aes.xmin = text.toStdString();
+        else if (name == "xmax") aes.xmax = text.toStdString();
         else {
             *error = QStringLiteral("unsupported aesthetic '%1'").arg(QString::fromStdString(name));
             return false;
@@ -541,14 +545,73 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.scales[key] = value;
         return;
     }
+    if (name == "scale_x_log10" || name == "scale_y_log10") {
+        QJsonObject& scale = name == "scale_x_log10" ? spec.xScale : spec.yScale;
+        scale[QStringLiteral("trans")] = QStringLiteral("log10");
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "title" || key == "name")
+                scale[QStringLiteral("title")] = parseGraphValue(raw, error);
+            else if (key == "limits")
+                scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
+        }
+        return;
+    }
+    if (name == "scale_color_manual" || name == "scale_fill_manual" ||
+        name == "scale_colour_manual") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("manual")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "values") value[QStringLiteral("values")] = parseGraphValue(raw, error);
+        }
+        spec.scales[name == "scale_fill_manual" ? QStringLiteral("fill")
+                                                : QStringLiteral("color")] = value;
+        return;
+    }
     if (name == "facet_wrap" || name == "facet_grid") {
-        *error = QStringLiteral("line %1: %2 is not supported yet")
-                     .arg(lineNumber).arg(QString::fromStdString(name));
+        QJsonObject facet{{QStringLiteral("type"),
+                           name == "facet_wrap" ? QStringLiteral("wrap")
+                                                : QStringLiteral("grid")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (splitNamedGraphArg(arg, &key, &raw)) {
+                QJsonValue value = parseGraphValue(raw, error);
+                if (key == "by" || key == "rows" || key == "cols" ||
+                    key == "ncol" || key == "nrow")
+                    facet[QString::fromStdString(key)] = value;
+            } else if (!arg.empty()) {
+                facet[QStringLiteral("by")] = parseGraphValue(arg, error);
+            }
+        }
+        if (name == "facet_grid" && !facet.contains(QStringLiteral("rows")) &&
+            !facet.contains(QStringLiteral("cols")) &&
+            facet.contains(QStringLiteral("by"))) {
+            facet[QStringLiteral("rows")] = facet.value(QStringLiteral("by"));
+            facet.remove(QStringLiteral("by"));
+        }
+        if (name == "facet_wrap" && !facet.contains(QStringLiteral("by"))) {
+            if (facet.contains(QStringLiteral("rows")))
+                facet[QStringLiteral("by")] = facet.value(QStringLiteral("rows"));
+            else if (facet.contains(QStringLiteral("cols")))
+                facet[QStringLiteral("by")] = facet.value(QStringLiteral("cols"));
+        }
+        if (!facet.contains(QStringLiteral("by")) &&
+            !facet.contains(QStringLiteral("rows")) &&
+            !facet.contains(QStringLiteral("cols"))) {
+            *error = QStringLiteral("line %1: %2 needs a column (by/rows/cols)")
+                         .arg(lineNumber).arg(QString::fromStdString(name));
+            return;
+        }
+        spec.facet = facet;
         return;
     }
 
     static const std::set<std::string> geoms = {
-        "geom_point", "geom_line", "geom_path", "geom_step", "geom_smooth"};
+        "geom_point", "geom_line", "geom_path", "geom_step", "geom_smooth",
+        "geom_bar", "geom_col", "geom_errorbar", "geom_hline", "geom_vline",
+        "geom_text"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
@@ -570,6 +633,13 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                              .arg(lineNumber);
                 return;
             }
+        }
+        if ((layer.geom == "hline" || layer.geom == "vline") &&
+            !layer.params.contains(QStringLiteral("yintercept")) &&
+            !layer.params.contains(QStringLiteral("xintercept"))) {
+            *error = QStringLiteral("line %1: %2 needs an intercept")
+                         .arg(lineNumber).arg(QString::fromStdString(name));
+            return;
         }
         spec.layers.push_back(std::move(layer));
         return;
@@ -704,6 +774,10 @@ QJsonObject graphAesJson(const GraphAes& aes) {
     if (!aes.fill.empty()) out[QStringLiteral("fill")] = QString::fromStdString(aes.fill);
     if (!aes.group.empty()) out[QStringLiteral("group")] = QString::fromStdString(aes.group);
     if (!aes.label.empty()) out[QStringLiteral("label")] = QString::fromStdString(aes.label);
+    if (!aes.ymin.empty()) out[QStringLiteral("ymin")] = QString::fromStdString(aes.ymin);
+    if (!aes.ymax.empty()) out[QStringLiteral("ymax")] = QString::fromStdString(aes.ymax);
+    if (!aes.xmin.empty()) out[QStringLiteral("xmin")] = QString::fromStdString(aes.xmin);
+    if (!aes.xmax.empty()) out[QStringLiteral("xmax")] = QString::fromStdString(aes.xmax);
     return out;
 }
 
@@ -727,6 +801,7 @@ QJsonObject GraphSpec::toJson() const {
     out[QStringLiteral("xScale")] = xScale;
     out[QStringLiteral("yScale")] = yScale;
     out[QStringLiteral("scales")] = scales;
+    out[QStringLiteral("facet")] = facet;
     out[QStringLiteral("coord")] = coord;
     out[QStringLiteral("theme")] = theme;
     out[QStringLiteral("baseSize")] = baseSize;

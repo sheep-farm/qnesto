@@ -77,6 +77,10 @@ struct GraphAes {
     std::string fill;
     std::string group;
     std::string label;
+    std::string ymin;
+    std::string ymax;
+    std::string xmin;
+    std::string xmax;
 };
 
 struct GraphLayer {
@@ -94,6 +98,7 @@ struct GraphSpec {
     QJsonObject xScale;      // title, limits, trans
     QJsonObject yScale;
     QJsonObject scales;      // color/fill palette settings
+    QJsonObject facet;       // wrap/grid settings
     QString coord = QStringLiteral("cartesian");
     QString theme = QStringLiteral("minimal");
     int baseSize = 11;

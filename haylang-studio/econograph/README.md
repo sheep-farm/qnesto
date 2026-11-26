@@ -283,17 +283,23 @@ honours the same Off/1–60 s refresh policy as the table and updates through
 
 Current grammar subset:
 
-- aesthetics: global `x`, `y`, `color`, `fill`, `group`, `label`; fixed
-  per-layer `color`, `size`, `alpha`, `linewidth`, `se`, `method`;
+- aesthetics: global `x`, `y`, `color`, `fill`, `group`, `label`, `ymin`,
+  `ymax`; fixed per-layer `color`, `fill`, `size`, `alpha`,
+  `linewidth`, `linetype`, `se`, `method`, `width`, `label`;
 - layers: `geom_point`, `geom_line`, `geom_path`, `geom_step`,
-  `geom_smooth` (OLS with optional CI band);
-- scales: `scale_x_continuous` / `scale_y_continuous` with `title` and
-  `limits`; `scale_color_brewer` with `Dark2`, `Set1`, `Set2`, `Paired`;
+  `geom_smooth` (OLS with optional CI band), `geom_bar`, `geom_col`,
+  `geom_errorbar`, `geom_hline`, `geom_vline`, `geom_text`;
+- scales: linear and base-10 log axes (`scale_x_log10` / `scale_y_log10`),
+  `title`, `limits`, `breaks`, `labels`; `scale_color_brewer` (`Dark2`,
+  `Set1`, `Set2`, `Paired`) and `scale_color_manual` / `scale_fill_manual`;
+- facets: `facet_wrap(by = ..., ncol = ...)` and
+  `facet_grid(rows = ..., cols = ...)`;
 - `labs`, `theme_minimal`, `theme_classic`, `theme_dark` and `base_size`.
 
-Not implemented yet: facets, `coord_flip`, log/date scales, bars/ribbons/
-error bars, and per-layer aesthetics beyond color. These are reported as
-errors instead of being silently ignored.
+Bars and error bars currently require a numeric x axis. Not implemented yet:
+`coord_flip`, date axes, categorical x axes, ribbons/areas, boxplots and
+per-layer aesthetic mappings. These are reported as errors instead of being
+silently ignored.
 
 `examples/graph_macro.json` is the reference example.
 
@@ -368,6 +374,8 @@ Hayashi...`).
   declare its graph.
 - `examples/graph_macro.json` declares a point cloud plus an OLS smooth for
   Wooldridge `wage1` and is the reference for `@GRAPH`.
+- `examples/graph_facets.json` is the same idea split by sex with
+  `facet_wrap(by = female, ncol = 2)`.
 - `examples/rich_values.json` exercises a DataFrame, a model, a model-derived
   DataFrame and a second consumer of the same DataFrame.
 
