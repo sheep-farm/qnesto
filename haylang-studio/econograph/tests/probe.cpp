@@ -1315,6 +1315,8 @@ void runGraphSpecTest() {
         "  geom_col(fill = \"#4e79a7\")\n"
         "  geom_errorbar(width = 4)\n"
         "  geom_hline(yintercept = 1)\n"
+        "  geom_ribbon(alpha = 0.25)\n"
+        "  geom_area(alpha = 0.2)\n"
         "  geom_text(size = 8)\n"
         "  facet_wrap(by = region, ncol = 2)\n"
         "  scale_y_log10()\n"
@@ -1324,7 +1326,7 @@ void runGraphSpecTest() {
     check(advanced.outGraphs.size() == 1 &&
               advanced.outGraphs[0].error.isEmpty() &&
               advanced.outGraphs[0].facet.value("type").toString() == "wrap" &&
-              advanced.outGraphs[0].layers.size() == 4 &&
+              advanced.outGraphs[0].layers.size() == 6 &&
               advanced.outGraphs[0].scales.value("color").toObject()
                       .value("type").toString() == "manual",
           "@GRAPH parses facets, annotations and manual palettes");

@@ -355,9 +355,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     // Validate bounds before doing layout, so an error does not leave a
     // half-drawn chart behind.
     for (const GraphLayer& layer : spec_.layers) {
-        if (layer.geom == "errorbar" &&
+        if ((layer.geom == "errorbar" || layer.geom == "ribbon") &&
             (yminColumn < 0 || ymaxColumn < 0)) {
-            drawMessage(QStringLiteral("geom_errorbar needs aes(ymin = ..., ymax = ...)"),
+            drawMessage(QStringLiteral("geom_%1 needs aes(ymin = ..., ymax = ...)")
+                            .arg(QString::fromStdString(layer.geom)),
                         QColor("#f0a35e"));
             return;
         }
@@ -797,6 +798,42 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                         }
                     }
                     painter.drawPath(path);
+                }
+            } else if (layer.geom == "area" || layer.geom == "ribbon") {
+                const bool ribbon = layer.geom == "ribbon";
+                const double baseline = (yTrans == 0 && yMin <= 0.0 && yMax >= 0.0)
+                    ? 0.0 : yMin;
+                const double alpha = std::clamp(
+                    jsonNumber(layer.params, "alpha", 0.35), 0.05, 1.0);
+                const bool byGroup = (colorColumn >= 0 || groupColumn >= 0) &&
+                                     groupNames.size() > 1;
+                const int groups = byGroup ? int(groupNames.size()) : 1;
+                for (int group = 0; group < groups; ++group) {
+                    QVector<int> indices;
+                    for (int index : panel.rows) {
+                        if (byGroup && rows[index].group != group) continue;
+                        if (ribbon && (!rows[index].hasLo || !rows[index].hasHi)) continue;
+                        indices << index;
+                    }
+                    std::sort(indices.begin(), indices.end(),
+                              [&](int a, int b) { return rows[a].x < rows[b].x; });
+                    if (indices.size() < 2) continue;
+                    QPolygonF polygon;
+                    for (int index : indices)
+                        polygon << mapPoint(rows[index].x,
+                                            ribbon ? rows[index].hi : rows[index].y,
+                                            plot);
+                    for (int i = indices.size() - 1; i >= 0; --i) {
+                        const RowData& row = rows[indices[i]];
+                        polygon << mapPoint(row.x, ribbon ? row.lo : baseline, plot);
+                    }
+                    QColor color = fixedOrPalette(layer, group,
+                                                  layer.params.contains(QStringLiteral("fill"))
+                                                      ? "fill" : "color");
+                    color.setAlphaF(alpha);
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(color);
+                    painter.drawPolygon(polygon);
                 }
             } else if (layer.geom == "smooth") {
                 const bool byGroup = (colorColumn >= 0 || groupColumn >= 0) &&

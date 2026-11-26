@@ -16,6 +16,7 @@
 #include <QJsonObject>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPolygonF>
 #include <QStringList>
 #include <QtMath>
 
@@ -585,6 +586,34 @@ public:
                         }
                     }
                     painter.drawPath(path);
+                }
+            } else if (geom == QLatin1String("area") || geom == QLatin1String("ribbon")) {
+                const bool ribbon = geom == QLatin1String("ribbon");
+                const double baseline = (yTransKind == 0 && yMin <= 0.0 && yMax >= 0.0)
+                    ? 0.0 : yMin;
+                const double alpha = std::clamp(
+                    params.value(QStringLiteral("alpha")).toDouble(0.35), 0.05, 1.0);
+                QVector<QVector<Point>> grouped(groups.size());
+                for (const Point& point : points) {
+                    if (ribbon && (!point.hasLo || !point.hasHi)) continue;
+                    grouped[point.group] << point;
+                }
+                for (int group = 0; group < grouped.size(); ++group) {
+                    QVector<Point> line = grouped[group];
+                    if (line.size() < 2) continue;
+                    std::sort(line.begin(), line.end(),
+                              [](const Point& a, const Point& b) { return a.x < b.x; });
+                    QPolygonF polygon;
+                    for (const Point& point : line)
+                        polygon << at(point.x, ribbon ? point.hi : point.y);
+                    for (int i = line.size() - 1; i >= 0; --i)
+                        polygon << at(line[i].x, ribbon ? line[i].lo : baseline);
+                    QColor color = fixed.isValid() ? fixed
+                                                   : palette[group % palette.size()];
+                    color.setAlphaF(alpha);
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(color);
+                    painter.drawPolygon(polygon);
                 }
             } else if (geom == QLatin1String("smooth")) {
                 QVector<QVector<Point>> grouped(groups.size());

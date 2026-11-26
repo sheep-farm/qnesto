@@ -288,7 +288,8 @@ Current grammar subset:
   `linewidth`, `linetype`, `se`, `method`, `width`, `label`;
 - layers: `geom_point`, `geom_line`, `geom_path`, `geom_step`,
   `geom_smooth` (OLS with optional CI band), `geom_bar`, `geom_col`,
-  `geom_errorbar`, `geom_hline`, `geom_vline`, `geom_text`;
+  `geom_area`, `geom_ribbon`, `geom_errorbar`, `geom_hline`,
+  `geom_vline`, `geom_text`;
 - scales: linear and base-10 log axes (`scale_x_log10` / `scale_y_log10`),
   `title`, `limits`, `breaks`, `labels`; `scale_color_brewer` (`Dark2`,
   `Set1`, `Set2`, `Paired`) and `scale_color_manual` / `scale_fill_manual`;
@@ -296,8 +297,8 @@ Current grammar subset:
   `facet_grid(rows = ..., cols = ...)`;
 - `labs`, `theme_minimal`, `theme_classic`, `theme_dark` and `base_size`.
 
-Bars and error bars currently require a numeric x axis. Not implemented yet:
-`coord_flip`, date axes, categorical x axes, ribbons/areas, boxplots and
+Bars, areas, ribbons and error bars currently require a numeric x axis. Not
+implemented yet: `coord_flip`, date axes, categorical x axes, boxplots and
 per-layer aesthetic mappings. These are reported as errors instead of being
 silently ignored.
 
@@ -326,7 +327,7 @@ desktop can load a ggplot2-style engine without making it a hard dependency.
 `haylang-studio/ggnative` is the seed backend: it currently supports points,
 lines, OLS smooths, bars/cols, error bars, reference lines, text labels,
 `facet_wrap` with shared ranges, and base-10 log axes, with a dark/light
-surface. `facet_grid`, ribbons/areas and the full native grammar still fall
+surface. `facet_grid` and the full native grammar still fall
 back to the native renderer when unsupported. It is the extension point for a
 fuller grammar engine, not yet a ggplot2 replacement.
 
