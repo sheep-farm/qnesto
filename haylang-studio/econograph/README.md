@@ -227,12 +227,10 @@ The inspector is lazy: sections load when expanded and long values page through
 - **Text / JSON**: full text (with tooltip) or a nested object tree.
 
 **DataFrame view**: right-click a DataFrame output (or double-click it) in
-the Outputs list and choose *View DataFrame...* for a read-only table or
-*View Graph...* for a chart of its numeric columns (dates on the X axis when
-the first column looks like dates). Auto mode draws cross-sectional data as
-points and fitted/predicted series as lines; a date axis uses lines. The
-Style selector switches Auto/Lines/Points. Both views are snapshots of the
-last run; large frames show the first 5000 rows and say so in the header.
+the Outputs list and choose *View DataFrame...* for a read-only table. Graphs
+are declared in the script with `@GRAPH` (next section), not chosen from a
+DataFrame popup: an output with a spec opens its graph on double-click. Large
+frames show the first 5000 rows and say so in the header.
 
 The inspector reads the envelope stored on the port and refreshes when the
 selected node runs and when a run finishes or stops. When the summary/inspect
@@ -240,8 +238,8 @@ protocol lands, the same tree will fetch pages from the session on demand.
 
 ## Live panels
 
-DataFrame views opened from Graph Debug are live: the header exposes a refresh
-policy (Off, 1–60 s) and a *Refresh* button. Each run publishes a monotonic
+DataFrame and `@GRAPH` views opened from Graph Debug are live: the header
+exposes a refresh policy (Off, 1–60 s) and a *Refresh* button. Each run publishes a monotonic
 version through `ModelRuntime`; the open table or chart reads the current
 output only when that version changes. The table is a `QAbstractTableModel`,
 so a refresh updates cells through `dataChanged` instead of rebuilding a
@@ -256,6 +254,48 @@ The refresh policy is stored per view in `QSettings`, keyed by project path,
 node and port. This first host is canvas-bound: closing the source project
 invalidates its panels. Moving the session and scheduler into a project
 daemon is the next step, so panels survive their canvas tab.
+
+## Declarative graphs (`@GRAPH`)
+
+A graph is declared in the script and attached to a named output. `@GRAPH`
+is studio metadata, not Hayashi code: the econograph parser removes the block
+before executing the script.
+
+```hay
+let fit = keep(df, educ, lwage, yhat)
+@OUT[fit, 1, DataFrame] = fit
+
+@GRAPH(fit) {
+  aes(x = educ, y = lwage, color = factor(region))
+  geom_point(alpha = 0.3, size = 2)
+  geom_smooth(method = ols, se = false, color = "#e45756")
+  labs(title = "Wage and education",
+       x = "Years of education", y = "Log wage")
+  theme_minimal(base_size = 11)
+}
+```
+
+The macro points at the output label (`fit`) or its one-based index. The
+output must be a DataFrame. Double-click the output in Graph Debug to open
+its declared graph; the old generic DataFrame graph popup is gone. The panel
+honours the same Off/1–60 s refresh policy as the table and updates through
+`ModelRuntime`.
+
+Current grammar subset:
+
+- aesthetics: global `x`, `y`, `color`, `fill`, `group`, `label`; fixed
+  per-layer `color`, `size`, `alpha`, `linewidth`, `se`, `method`;
+- layers: `geom_point`, `geom_line`, `geom_path`, `geom_step`,
+  `geom_smooth` (OLS with optional CI band);
+- scales: `scale_x_continuous` / `scale_y_continuous` with `title` and
+  `limits`; `scale_color_brewer` with `Dark2`, `Set1`, `Set2`, `Paired`;
+- `labs`, `theme_minimal`, `theme_classic`, `theme_dark` and `base_size`.
+
+Not implemented yet: facets, `coord_flip`, log/date scales, bars/ribbons/
+error bars, and per-layer aesthetics beyond color. These are reported as
+errors instead of being silently ignored.
+
+`examples/graph_macro.json` is the reference example.
 
 ## Performance expectations
 
@@ -323,9 +363,11 @@ Hayashi...`).
   results with `hay-server`.
 - `examples/ols_demo.json` is a minimal DataFrame -> OLS graph.
 - `examples/ols_chart.json` is a small OLS whose fitted values and residuals
-  come out as separate DataFrames: run it, then right-click `fit` or `resid`
-  in Graph Debug and choose *View Graph...*. In Auto mode `y` is drawn as
-  points and `yhat` as a line, the usual econometric fit picture.
+  come out as separate DataFrames: run it, then open `fit` or `resid` from
+  Graph Debug to inspect the table. Add an `@GRAPH(fit) { ... }` block to
+  declare its graph.
+- `examples/graph_macro.json` declares a point cloud plus an OLS smooth for
+  Wooldridge `wage1` and is the reference for `@GRAPH`.
 - `examples/rich_values.json` exercises a DataFrame, a model, a model-derived
   DataFrame and a second consumer of the same DataFrame.
 

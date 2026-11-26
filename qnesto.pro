@@ -72,6 +72,7 @@ wasm {
         haylang-studio/econograph/econograph_inspector.cpp \
         haylang-studio/econograph/econograph_runtime.cpp \
         haylang-studio/econograph/econograph_liveview.cpp \
+        haylang-studio/econograph/econograph_graphview.cpp \
         haylang-studio/econograph/econograph_haywasm.cpp
     HEADERS += \
         src/host/static_plugins.h \
@@ -84,6 +85,7 @@ wasm {
         haylang-studio/econograph/econograph_inspector.h \
         haylang-studio/econograph/econograph_runtime.h \
         haylang-studio/econograph/econograph_liveview.h \
+        haylang-studio/econograph/econograph_graphview.h \
         haylang-studio/econograph/econograph_haywasm.h \
         haylang-studio/econograph/econograph_hayclient.h
 }

@@ -115,6 +115,7 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     : QWidget(parent), source_(source), nodeId_(nodeId), port_(port),
       title_(title), chartMode_(chart) {
     setProperty("econographDataFrameView", true);
+    if (source_) setProperty("econographCanvas", QVariant::fromValue<QObject*>(source_));
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(6, 6, 6, 6);
@@ -225,6 +226,7 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     if (source_) {
         connect(source_, &QObject::destroyed, this, [this]() {
             source_ = nullptr;
+            setProperty("econographCanvas", QVariant());
             if (timer_) timer_->stop();
             updateStatus();
         });

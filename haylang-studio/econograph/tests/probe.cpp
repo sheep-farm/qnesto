@@ -11,6 +11,7 @@
 #include "econograph_inspector.h"
 #include "econograph_runtime.h"
 #include "econograph_liveview.h"
+#include "econograph_graphview.h"
 
 #include <QJsonDocument>
 #include <QEventLoop>
@@ -20,6 +21,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QTableView>
+#include <QImage>
 #include <QComboBox>
 #include <QLabel>
 #include <QPushButton>
@@ -1163,6 +1165,118 @@ void runLiveRuntimeTest() {
           "DataFrame model emits dataChanged for an incremental update");
 }
 
+void runGraphSpecTest() {
+    using namespace econograph;
+    Graph graph;
+    Node node;
+    node.type = NodeType::Script;
+    node.script =
+        "@IN[data,1,DataFrame]\n"
+        "@OUT[fit,1,DataFrame] = @IN[data,1]\n"
+        "@GRAPH(fit) {\n"
+        "  aes(x = educ, y = yhat, color = factor(region))\n"
+        "  geom_point(alpha = 0.4, size = 2)\n"
+        "  geom_smooth(method = ols, se = false, color = \"#e45756\")\n"
+        "  labs(title = \"Fitted values\", x = \"Education\", y = \"Fitted wage\")\n"
+        "  scale_color_brewer(palette = \"Dark2\")\n"
+        "  scale_x_continuous(limits = [0, 20])\n"
+        "  theme_minimal(base_size = 12)\n"
+        "}\n";
+    graph.setupHayScriptNode(node);
+    check(node.nOut == 1 && node.outGraphs.size() == 1 &&
+              node.outGraphs[0].present && node.outGraphs[0].error.isEmpty(),
+          "@GRAPH binds to the named output");
+    if (node.outGraphs.size() == 1) {
+        const GraphSpec& spec = node.outGraphs[0];
+        check(spec.aes.x == "educ" && spec.aes.y == "yhat" &&
+                  spec.aes.color == "region",
+              "@GRAPH parses global aesthetics and factor()");
+        check(spec.layers.size() == 2 && spec.layers[0].geom == "point" &&
+                  spec.layers[1].geom == "smooth" &&
+                  spec.layers[1].params.value("method").toString() == "ols" &&
+                  spec.layers[1].params.value("se").toBool() == false,
+              "@GRAPH parses layers and parameters");
+        check(spec.labs.value("title").toString() == "Fitted values" &&
+                  spec.theme == "minimal" && spec.baseSize == 12,
+              "@GRAPH parses labs and theme");
+        check(spec.scales.value("color").toObject().value("palette").toString() == "Dark2" &&
+                  spec.xScale.value("limits").toArray().size() == 2 &&
+                  spec.toJson().value("layers").toArray().size() == 2,
+              "@GRAPH parses scales and exports its spec");
+    }
+    const std::string program = graph.scriptProgram(node);
+    const std::string bound = graph.scriptProgramBound(
+        node, "__in_", "__inlist_", "__out_");
+    check(program.find("@GRAPH") == std::string::npos &&
+              program.find("geom_point") == std::string::npos &&
+              bound.find("@GRAPH") == std::string::npos,
+          "@GRAPH is stripped before Hayashi runs");
+
+    Node bad;
+    bad.type = NodeType::Script;
+    bad.script = "@OUT[fit,1,DataFrame] = 1\n"
+                 "@GRAPH(missing) { aes(x = a, y = b) geom_point() }";
+    graph.setupHayScriptNode(bad);
+    check(!bad.graphError.isEmpty(), "@GRAPH reports an unknown output");
+
+    Node literal;
+    literal.type = NodeType::Script;
+    literal.script = "@OUT[fit,1,DataFrame] = 1\n"
+                     "print(\"@GRAPH(fake) { not a graph }\")\n";
+    graph.setupHayScriptNode(literal);
+    check(literal.graphError.isEmpty() &&
+              (literal.outGraphs.empty() || !literal.outGraphs[0].present),
+          "@GRAPH inside a string is not parsed as a block");
+
+    Node unsupported;
+    unsupported.type = NodeType::Script;
+    unsupported.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) { aes(x = a, y = b) geom_boxplot() }";
+    graph.setupHayScriptNode(unsupported);
+    check(unsupported.outGraphs.size() == 1 &&
+              unsupported.outGraphs[0].present &&
+              !unsupported.outGraphs[0].error.isEmpty(),
+          "@GRAPH reports an unsupported geom");
+
+    // A tiny grammar render should not crash and should respect the spec.
+    PortValue frame;
+    frame.kind = PortKind::DataFrame;
+    frame.hasValue = true;
+    QJsonArray columns;
+    columns.append(QJsonObject{{"name", "educ"}, {"type", "float"},
+                               {"values", QJsonArray{8, 12, 16}}});
+    columns.append(QJsonObject{{"name", "yhat"}, {"type", "float"},
+                               {"values", QJsonArray{1.0, 2.0, 2.8}}});
+    columns.append(QJsonObject{{"name", "region"}, {"type", "string"},
+                               {"values", QJsonArray{"A", "B", "A"}}});
+    frame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                             {"columns", columns}};
+    GraphSpec spec = node.outGraphs[0];
+    GrammarPlot plot;
+    plot.resize(420, 320);
+    plot.setSpec(spec);
+    plot.setFrame(frame);
+    const QImage image = plot.grab().toImage();
+    check(!image.isNull() && image.width() == 420 && plot.error().isEmpty(),
+          "the grammar renderer draws a valid @GRAPH");
+
+    auto* liveGraph = new Graph;
+    const int liveId = liveGraph->addNode(0, 0, NodeType::Dedicated);
+    Node* liveNode = liveGraph->find(liveId);
+    liveNode->title = "Live grammar";
+    liveNode->nOut = 1;
+    liveNode->outLabels = {"fit"};
+    liveNode->outTypes = {PortType{PortTypeKind::DataFrame}};
+    liveNode->outputs.assign(1, frame);
+    liveNode->outGraphs.assign(1, spec);
+    GraphCanvas canvas(liveGraph);
+    LiveGraphView view(&canvas, liveId, 0);
+    view.resize(420, 320);
+    const QImage liveImage = view.grab().toImage();
+    check(!liveImage.isNull() && liveImage.width() == 420,
+          "the live graph panel renders an @GRAPH output");
+}
+
 void runLiveViewTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -1253,6 +1367,15 @@ void runLoadedProjectTest() {
                      outNames.join(", ").toUtf8().constData());
     }
     check(declarationsOk, "project port declarations are valid");
+    bool expectsGraph = false;
+    bool hasGraph = false;
+    for (const Node& node : graph->nodes) {
+        if (node.script.find("@GRAPH") != std::string::npos) expectsGraph = true;
+        for (const GraphSpec& spec : node.outGraphs)
+            if (spec.present) hasGraph = true;
+    }
+    if (expectsGraph)
+        check(hasGraph, "loaded project exposes its @GRAPH specs");
 
     if (qEnvironmentVariableIsSet("ECONOGRAPH_VALIDATE_ONLY")) {
         GraphCanvas canvas(graph);
@@ -1423,6 +1546,7 @@ public:
         runCanvasIncrementalTest();
         runLiveRuntimeTest();
         runLiveViewTest();
+        runGraphSpecTest();
         runTypeErrorStopsRunTest();
         runCanvasShowTest();
         runLoadedProjectTest();

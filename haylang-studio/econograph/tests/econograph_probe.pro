@@ -13,6 +13,7 @@ SOURCES += probe.cpp \
            ../econograph_inspector.cpp \
            ../econograph_runtime.cpp \
            ../econograph_liveview.cpp \
+           ../econograph_graphview.cpp \
            ../../common/data_chart.cpp
 HEADERS += ../econograph_engine.h \
            ../econograph_hayserver.h \
@@ -20,5 +21,6 @@ HEADERS += ../econograph_engine.h \
            ../econograph_inspector.h \
            ../econograph_runtime.h \
            ../econograph_liveview.h \
+           ../econograph_graphview.h \
            ../../common/data_chart.h
 DISTFILES += probe.json

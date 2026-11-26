@@ -1,0 +1,73 @@
+#pragma once
+
+// Declarative grammar renderer and its live panel.
+//
+// The engine attaches a GraphSpec to a DataFrame output through an @GRAPH
+// block. GrammarPlot draws that spec; LiveGraphView follows ModelRuntime
+// versions and updates the existing plot instead of recreating the widget.
+
+#include "econograph_engine.h"
+
+#include <QPointer>
+#include <QWidget>
+
+class QComboBox;
+class QLabel;
+class QPushButton;
+class QTimer;
+
+namespace econograph {
+
+class GraphCanvas;
+class ModelRuntime;
+
+class GrammarPlot : public QWidget {
+public:
+    explicit GrammarPlot(QWidget* parent = nullptr);
+
+    void setSpec(const GraphSpec& spec);
+    void setFrame(const PortValue& value);
+    void setDataError(const QString& error);
+    QString title() const;
+    QString error() const;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    GraphSpec spec_;
+    PortValue value_;
+    QString dataError_;
+};
+
+class LiveGraphView : public QWidget {
+public:
+    LiveGraphView(GraphCanvas* source, int nodeId, int port,
+                  QWidget* parent = nullptr);
+
+private:
+    void applyFrame();
+    void updateStatus();
+    void setInterval(int milliseconds);
+    void loadInterval();
+    void saveInterval(int milliseconds) const;
+    QString settingsKey() const;
+    QString graphTitle(const GraphSpec& spec) const;
+
+    QPointer<GraphCanvas> source_;
+    QPointer<ModelRuntime> runtime_;
+    QPointer<QTimer> timer_;
+    int nodeId_ = -1;
+    int port_ = 0;
+    int intervalMs_ = 0;
+    quint64 lastVersion_ = 0;
+    bool manualPending_ = false;
+
+    QLabel* heading_ = nullptr;
+    QLabel* status_ = nullptr;
+    QComboBox* intervalBox_ = nullptr;
+    QPushButton* refreshButton_ = nullptr;
+    GrammarPlot* plot_ = nullptr;
+};
+
+} // namespace econograph

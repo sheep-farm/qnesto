@@ -46,7 +46,7 @@
 #include "econograph_engine.h"
 #include "econograph_inspector.h"
 #include "econograph_liveview.h"
-#include "../common/data_chart.h"
+#include "econograph_graphview.h"
 #include "econograph_canvas.h"
 
 using qnesto::sdk::HostContext;
@@ -163,6 +163,21 @@ struct EconographController {
                node->outputs[index].kind == econograph::PortKind::DataFrame;
     }
 
+    bool graphSpecFor(QTreeWidgetItem* item, econograph::GraphSpec* out = nullptr) const {
+        if (!item || !debugSource) return false;
+        const QVariant nodeId = item->data(0, Qt::UserRole);
+        const QVariant port = item->data(0, Qt::UserRole + 1);
+        if (!nodeId.isValid() || !port.isValid()) return false;
+        auto* graph = debugSource->graph();
+        const econograph::Node* node = graph ? graph->find(nodeId.toInt()) : nullptr;
+        const int index = port.toInt();
+        if (!node || index < 0 || index >= (int)node->outGraphs.size() ||
+            !node->outGraphs[index].present)
+            return false;
+        if (out) *out = node->outGraphs[index];
+        return true;
+    }
+
     void openDataFrameView(int nodeId, int port) {
         if (!host || !host->shell() || !debugSource) return;
         auto* graph = debugSource->graph();
@@ -179,18 +194,17 @@ struct EconographController {
                                        qnesto::sdk::caps::Closeable);
     }
 
-    void openDataFrameGraph(int nodeId, int port) {
+    void openGraphView(int nodeId, int port) {
         if (!host || !host->shell() || !debugSource) return;
         auto* graph = debugSource->graph();
         auto* node = graph ? graph->find(nodeId) : nullptr;
-        if (!node || port < 0 || port >= (int)node->outputs.size()) return;
-        const econograph::PortValue& value = node->outputs[port];
-        if (!value.hasValue || value.kind != econograph::PortKind::DataFrame)
+        if (!node || port < 0 || port >= (int)node->outGraphs.size() ||
+            !node->outGraphs[port].present)
             return;
-
-        const QString title = outputTitle(*node, port);
-        auto* page = new econograph::LiveDataFrameView(
-            debugSource, nodeId, port, title, true);
+        const econograph::GraphSpec& spec = node->outGraphs[port];
+        QString title = spec.labs.value(QStringLiteral("title")).toString();
+        if (title.isEmpty()) title = outputTitle(*node, port);
+        auto* page = new econograph::LiveGraphView(debugSource, nodeId, port);
         host->shell()->addTopComponent("center", page,
                                        title + QStringLiteral(" (graph)"),
                                        qnesto::sdk::caps::Closeable);
@@ -261,30 +275,41 @@ struct EconographController {
         QObject::connect(tree, &QTreeWidget::customContextMenuRequested, tree,
                          [this, tree](const QPoint& pos) {
             QTreeWidgetItem* item = tree->itemAt(pos);
-            if (!isDataFrameOutput(item)) return;
+            const bool hasTable = isDataFrameOutput(item);
+            const bool hasGraph = graphSpecFor(item);
+            if (!hasTable && !hasGraph) return;
             const int nodeId = item->data(0, Qt::UserRole).toInt();
             const int port = item->data(0, Qt::UserRole + 1).toInt();
             auto* menu = new QMenu(tree);
             menu->setAttribute(Qt::WA_DeleteOnClose);
-            QAction* tableAction =
-                menu->addAction(QStringLiteral("View DataFrame..."));
-            QAction* chartAction =
-                menu->addAction(QStringLiteral("View Graph..."));
-            QObject::connect(tableAction, &QAction::triggered, tree,
-                             [this, nodeId, port]() {
-                openDataFrameView(nodeId, port);
-            });
-            QObject::connect(chartAction, &QAction::triggered, tree,
-                             [this, nodeId, port]() {
-                openDataFrameGraph(nodeId, port);
-            });
+            if (hasGraph) {
+                QAction* graphAction =
+                    menu->addAction(QStringLiteral("Open graph"));
+                QObject::connect(graphAction, &QAction::triggered, tree,
+                                 [this, nodeId, port]() {
+                    openGraphView(nodeId, port);
+                });
+            }
+            if (hasTable) {
+                QAction* tableAction =
+                    menu->addAction(QStringLiteral("View DataFrame..."));
+                QObject::connect(tableAction, &QAction::triggered, tree,
+                                 [this, nodeId, port]() {
+                    openDataFrameView(nodeId, port);
+                });
+            }
             menu->popup(tree->viewport()->mapToGlobal(pos));
         });
         QObject::connect(tree, &QTreeWidget::itemDoubleClicked, tree,
                          [this](QTreeWidgetItem* item, int) {
-            if (!isDataFrameOutput(item)) return;
-            openDataFrameView(item->data(0, Qt::UserRole).toInt(),
+            if (graphSpecFor(item)) {
+                openGraphView(item->data(0, Qt::UserRole).toInt(),
                               item->data(0, Qt::UserRole + 1).toInt());
+                return;
+            }
+            if (isDataFrameOutput(item))
+                openDataFrameView(item->data(0, Qt::UserRole).toInt(),
+                                  item->data(0, Qt::UserRole + 1).toInt());
         });
         host->shell()->addRightWidget(panel, "Graph Debug", 1 | 2);
     }
@@ -406,7 +431,10 @@ struct EconographController {
                 title = QStringLiteral("\u23f8 ") + title;
             else if (node.id == last) title = QStringLiteral("\u25b8 ") + title;
             else if (node.executed) title = QStringLiteral("\u2713 ") + title;
+            if (!node.graphError.isEmpty())
+                title += QStringLiteral("  \u00b7 graph error");
             item->setText(0, title);
+            item->setToolTip(0, node.graphError);
             item->setForeground(0, QBrush(node.id == last ? QColor("#5eead4")
                                                           : QColor("#e2e8f0")));
             QFont font = item->font(0);
@@ -419,6 +447,9 @@ struct EconographController {
                 QString label = QStringLiteral("output %1").arg(i + 1);
                 if (i < (int)node.outLabels.size() && !node.outLabels[i].empty())
                     label += QStringLiteral(" (%1)").arg(QString::fromStdString(node.outLabels[i]));
+                const bool hasGraphSpec = i < (int)node.outGraphs.size() &&
+                                          node.outGraphs[i].present;
+                if (hasGraphSpec) label += QStringLiteral("  \u00b7 graph");
                 QString value;
                 if (i < (int)node.outputs.size() && node.outputs[i].hasValue)
                     value = econograph::portValueText(node.outputs[i]);
@@ -438,11 +469,15 @@ struct EconographController {
                 const bool isDataFrame =
                     i < (int)node.outputs.size() &&
                     node.outputs[i].kind == econograph::PortKind::DataFrame;
+                const bool graphSpec = i < (int)node.outGraphs.size() &&
+                                       node.outGraphs[i].present;
                 child->setToolTip(0, !hasValue ? QString()
-                                               : isDataFrame
-                                                     ? QStringLiteral("Double-click for the table; right-click for table or graph")
-                                                     : rich ? QStringLiteral("Select to inspect")
-                                                            : QString());
+                                               : graphSpec
+                                                     ? QStringLiteral("Double-click for the @GRAPH view; right-click for graph or table")
+                                                     : isDataFrame
+                                                           ? QStringLiteral("Double-click for the table")
+                                                           : rich ? QStringLiteral("Select to inspect")
+                                                                  : QString());
                 child->setForeground(0, QBrush(hasValue ? QColor("#5eead4")
                                                         : QColor("#6b7280")));
             }
@@ -1405,6 +1440,8 @@ public slots:
         if (auto* canvas = qobject_cast<econograph::GraphCanvas*>(w)) {
             canvas->stopRun();
             canvas->deleteLater();
+        } else if (w && w->property("econographGraphView").toBool()) {
+            w->deleteLater();
         } else if (w && w->property("econographDataFrameView").toBool()) {
             w->deleteLater();
         } else if (w && w->property("econographDebug").toBool()) {

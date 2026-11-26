@@ -219,7 +219,486 @@ std::string rewriteTraceExpressions(const Node& node, std::string text) {
     return text;
 }
 
+
+// ── @GRAPH block parser ────────────────────────────────────────────────────
+// The block is studio metadata, not Hayashi code. It is parsed here and
+// stripped from the program before the interpreter sees it.
+
+size_t findGraphBrace(const std::string& text, size_t openIndex) {
+    int depth = 0;
+    bool quoted = false;
+    bool lineComment = false;
+    bool blockComment = false;
+    for (size_t i = openIndex; i < text.size(); ++i) {
+        const char c = text[i];
+        if (lineComment) {
+            if (c == '\n') lineComment = false;
+            continue;
+        }
+        if (blockComment) {
+            if (c == '*' && i + 1 < text.size() && text[i + 1] == '/') {
+                blockComment = false;
+                ++i;
+            }
+            continue;
+        }
+        if (quoted) {
+            if (c == '\\') { ++i; continue; }
+            if (c == '"') quoted = false;
+            continue;
+        }
+        if (c == '"') { quoted = true; continue; }
+        if (c == '#' || (c == '/' && i + 1 < text.size() && text[i + 1] == '/')) {
+            lineComment = true;
+            if (c == '/') ++i;
+            continue;
+        }
+        if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+            blockComment = true;
+            ++i;
+            continue;
+        }
+        if (c == '{') ++depth;
+        else if (c == '}' && --depth == 0) return i;
+    }
+    return std::string::npos;
+}
+
+size_t findGraphToken(const std::string& text, size_t from) {
+    bool quoted = false;
+    bool lineComment = false;
+    bool blockComment = false;
+    for (size_t i = from; i < text.size(); ++i) {
+        const char c = text[i];
+        if (lineComment) {
+            if (c == '\n') lineComment = false;
+            continue;
+        }
+        if (blockComment) {
+            if (c == '*' && i + 1 < text.size() && text[i + 1] == '/') {
+                blockComment = false;
+                ++i;
+            }
+            continue;
+        }
+        if (quoted) {
+            if (c == '\\') { ++i; continue; }
+            if (c == '"') quoted = false;
+            continue;
+        }
+        if (c == '"') { quoted = true; continue; }
+        if (c == '#' || (c == '/' && i + 1 < text.size() && text[i + 1] == '/')) {
+            lineComment = true;
+            if (c == '/') ++i;
+            continue;
+        }
+        if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+            blockComment = true;
+            ++i;
+            continue;
+        }
+        if (c == '@' && text.compare(i, 6, "@GRAPH") == 0) {
+            const size_t after = i + 6;
+            if (after >= text.size() ||
+                (!std::isalnum((unsigned char)text[after]) && text[after] != '_'))
+                return i;
+        }
+    }
+    return std::string::npos;
+}
+
+bool scanGraphBlock(const std::string& text, size_t from, size_t& begin,
+                    size_t& end, std::string& selector, std::string& body,
+                    std::string& error) {
+    begin = end = std::string::npos;
+    error.clear();
+    const size_t pos = findGraphToken(text, from);
+    if (pos == std::string::npos) return false;
+    begin = pos;
+    size_t cursor = pos + 6;
+    while (cursor < text.size() &&
+           (text[cursor] == ' ' || text[cursor] == '\t'))
+        ++cursor;
+    if (cursor < text.size() && text[cursor] == '(') {
+        const size_t close = findClosing(text, cursor);
+        if (close == std::string::npos) {
+            end = text.size();
+            error = "@GRAPH selector is not closed";
+            return true;
+        }
+        selector = trimCopy(text.substr(cursor + 1, close - cursor - 1));
+        cursor = close + 1;
+    } else {
+        error = "@GRAPH needs an output selector, e.g. @GRAPH(fit)";
+    }
+    while (cursor < text.size() &&
+           (text[cursor] == ' ' || text[cursor] == '\t' ||
+            text[cursor] == '\r' || text[cursor] == '\n'))
+        ++cursor;
+    if (cursor >= text.size() || text[cursor] != '{') {
+        end = cursor;
+        if (error.empty()) error = "@GRAPH must be followed by a { ... } block";
+        return true;
+    }
+    const size_t close = findGraphBrace(text, cursor);
+    if (close == std::string::npos) {
+        body = text.substr(cursor + 1);
+        end = text.size();
+        if (error.empty()) error = "@GRAPH block is not closed";
+        return true;
+    }
+    body = text.substr(cursor + 1, close - cursor - 1);
+    end = close + 1;
+    return true;
+}
+
+std::string stripGraphBlocks(std::string text) {
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, body, error;
+    while (scanGraphBlock(text, from, begin, end, selector, body, error)) {
+        if (begin == std::string::npos) break;
+        int newlines = 0;
+        for (size_t i = begin; i < end && i < text.size(); ++i)
+            if (text[i] == '\n') ++newlines;
+        text.replace(begin, end - begin, std::string(newlines, '\n'));
+        from = begin + newlines;
+    }
+    return text;
+}
+
+QJsonValue parseGraphValue(const std::string& raw, QString* error) {
+    const std::string value = trimCopy(raw);
+    if (value.empty()) return QJsonValue();
+    if (value.size() >= 2 && value.front() == '"' && value.back() == '"')
+        return QJsonValue(QString::fromStdString(unquoteCopy(value)));
+    if (value.size() >= 2 && value.front() == '\'' && value.back() == '\'')
+        return QJsonValue(QString::fromStdString(value.substr(1, value.size() - 2)));
+    auto innerOf = [&value](const char* name) -> std::string {
+        const std::string prefix = std::string(name) + "(";
+        if (value.rfind(prefix, 0) != 0 || value.back() != ')') return {};
+        return value.substr(prefix.size(), value.size() - prefix.size() - 1);
+    };
+    for (const char* fn : {"factor", "as.factor", "as_factor"}) {
+        const std::string inner = innerOf(fn);
+        if (!inner.empty()) return parseGraphValue(inner, error);
+    }
+    if (const std::string inner = innerOf("c"); !inner.empty()) {
+        QJsonArray array;
+        for (const std::string& item : splitArguments(inner))
+            array.append(parseGraphValue(item, error));
+        return array;
+    }
+    if (value.size() >= 2 && value.front() == '[' && value.back() == ']') {
+        QJsonArray array;
+        for (const std::string& item :
+             splitArguments(value.substr(1, value.size() - 2)))
+            array.append(parseGraphValue(item, error));
+        return array;
+    }
+    if (value == "true") return true;
+    if (value == "false") return false;
+    bool numeric = false;
+    const double number = QString::fromStdString(value).toDouble(&numeric);
+    if (numeric) return number;
+    return QJsonValue(QString::fromStdString(value));
+}
+
+bool splitNamedGraphArg(const std::string& raw, std::string* key,
+                        std::string* value) {
+    const std::string text = trimCopy(raw);
+    int paren = 0, bracket = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\') { ++i; continue; }
+            if (c == '"' || c == '\'') quoted = false;
+            continue;
+        }
+        if (c == '"' || c == '\'') { quoted = true; continue; }
+        if (c == '(') ++paren;
+        else if (c == ')') --paren;
+        else if (c == '[') ++bracket;
+        else if (c == ']') --bracket;
+        else if (c == '=' && paren == 0 && bracket == 0) {
+            *key = trimCopy(text.substr(0, i));
+            *value = trimCopy(text.substr(i + 1));
+            return !key->empty() && !value->empty();
+        }
+    }
+    return false;
+}
+
+bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
+    for (const std::string& arg : splitArguments(content)) {
+        std::string key, raw;
+        if (!splitNamedGraphArg(arg, &key, &raw)) {
+            *error = QStringLiteral("aes() expects name = column arguments");
+            return false;
+        }
+        const QJsonValue value = parseGraphValue(raw, error);
+        const QString text = value.isString() ? value.toString()
+                                                : value.toVariant().toString();
+        const std::string name = trimCopy(key);
+        if (name == "x") aes.x = text.toStdString();
+        else if (name == "y") aes.y = text.toStdString();
+        else if (name == "color" || name == "colour") aes.color = text.toStdString();
+        else if (name == "fill") aes.fill = text.toStdString();
+        else if (name == "group") aes.group = text.toStdString();
+        else if (name == "label") aes.label = text.toStdString();
+        else {
+            *error = QStringLiteral("unsupported aesthetic '%1'").arg(QString::fromStdString(name));
+            return false;
+        }
+    }
+    return true;
+}
+
+std::string stripGraphComment(const std::string& line) {
+    bool quoted = false;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (quoted) {
+            if (c == '\\') { ++i; continue; }
+            if (c == '"') quoted = false;
+            continue;
+        }
+        if (c == '"') { quoted = true; continue; }
+        if (c == '#') return trimCopy(line.substr(0, i));
+        if (c == '/' && i + 1 < line.size() && line[i + 1] == '/')
+            return trimCopy(line.substr(0, i));
+    }
+    return trimCopy(line);
+}
+
+void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
+                    int lineNumber) {
+    std::string line = trimCopy(rawLine);
+    while (!line.empty() && line.front() == '+') line = trimCopy(line.substr(1));
+    if (line.empty()) return;
+    const size_t open = line.find('(');
+    if (open == std::string::npos || line.back() != ')') {
+        *error = QStringLiteral("line %1: expected a call like geom_point(...)").arg(lineNumber);
+        return;
+    }
+    const std::string name = trimCopy(line.substr(0, open));
+    const std::string content = line.substr(open + 1, line.size() - open - 2);
+    const std::vector<std::string> args = splitArguments(content);
+
+    if (name == "aes") {
+        parseGraphAes(content, spec.aes, error);
+        return;
+    }
+    if (name == "labs") {
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            spec.labs[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        return;
+    }
+    if (name == "theme_minimal" || name == "theme_classic" ||
+        name == "theme_dark") {
+        spec.theme = QString::fromStdString(name.substr(6));
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "base_size" || key == "baseSize")
+                spec.baseSize = qMax(6, QJsonValue(parseGraphValue(raw, error)).toInt(11));
+        }
+        return;
+    }
+    if (name == "coord_flip") {
+        spec.coord = QStringLiteral("flip");
+        return;
+    }
+    if (name == "scale_x_continuous" || name == "scale_y_continuous") {
+        QJsonObject& scale = name == "scale_x_continuous" ? spec.xScale : spec.yScale;
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "title" || key == "name") scale[QStringLiteral("title")] = parseGraphValue(raw, error);
+            else if (key == "limits") scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
+            else if (key == "trans") scale[QStringLiteral("trans")] = parseGraphValue(raw, error);
+            else if (key == "breaks") scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
+        }
+        return;
+    }
+    if (name == "scale_color_brewer" || name == "scale_fill_brewer" ||
+        name == "scale_colour_brewer") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("brewer")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "palette") value[QStringLiteral("palette")] = parseGraphValue(raw, error);
+        }
+        const QString key = name == "scale_fill_brewer" ? QStringLiteral("fill")
+                                                         : QStringLiteral("color");
+        spec.scales[key] = value;
+        return;
+    }
+    if (name == "facet_wrap" || name == "facet_grid") {
+        *error = QStringLiteral("line %1: %2 is not supported yet")
+                     .arg(lineNumber).arg(QString::fromStdString(name));
+        return;
+    }
+
+    static const std::set<std::string> geoms = {
+        "geom_point", "geom_line", "geom_path", "geom_step", "geom_smooth"};
+    if (geoms.count(name)) {
+        GraphLayer layer;
+        layer.geom = name.substr(5);
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (arg.rfind("aes(", 0) == 0 && arg.back() == ')') {
+                *error = QStringLiteral("line %1: per-layer aes() is not supported yet; use the global aes()")
+                             .arg(lineNumber);
+                return;
+            }
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            layer.params[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        if (layer.geom == "smooth") {
+            const QString method = layer.params.value(QStringLiteral("method")).toString();
+            if (!method.isEmpty() && method != QLatin1String("ols") &&
+                method != QLatin1String("lm")) {
+                *error = QStringLiteral("line %1: geom_smooth only supports method = ols")
+                             .arg(lineNumber);
+                return;
+            }
+        }
+        spec.layers.push_back(std::move(layer));
+        return;
+    }
+    *error = QStringLiteral("line %1: unsupported @GRAPH function '%2'")
+                 .arg(lineNumber).arg(QString::fromStdString(name));
+}
+
+void parseGraphBody(const std::string& body, GraphSpec& spec) {
+    if (!spec.error.isEmpty()) return;
+    QString error;
+    int lineNumber = 0;
+    QStringList lines = QString::fromStdString(body).split(QLatin1Char('\n'));
+    for (const QString& raw : lines) {
+        ++lineNumber;
+        const std::string line = stripGraphComment(raw.toStdString());
+        if (line.empty()) continue;
+        parseGraphCall(line, spec, &error, lineNumber);
+        if (!error.isEmpty()) {
+            spec.error = error;
+            return;
+        }
+    }
+    if (spec.layers.empty()) {
+        spec.error = QStringLiteral("@GRAPH needs at least one geom_* layer");
+        return;
+    }
+    if (spec.aes.x.empty() || spec.aes.y.empty()) {
+        spec.error = QStringLiteral("@GRAPH needs aes(x = ..., y = ...)");
+        return;
+    }
+}
+
+int resolveGraphPort(const Node& node, const std::string& rawSelector,
+                     QString* error) {
+    QString selector = QString::fromStdString(trimCopy(rawSelector));
+    if (selector.size() >= 2 && selector.startsWith('"') && selector.endsWith('"'))
+        selector = selector.mid(1, selector.size() - 2);
+    if (selector.trimmed().isEmpty()) {
+        *error = QStringLiteral("@GRAPH needs an output label or port index");
+        return -1;
+    }
+    bool numeric = false;
+    const int index = selector.toInt(&numeric);
+    if (numeric && index >= 1 && index <= node.nOut) return index - 1;
+    int found = -1;
+    for (int i = 0; i < (int)node.outLabels.size() && i < node.nOut; ++i) {
+        if (QString::fromStdString(node.outLabels[i]) != selector) continue;
+        if (found >= 0) {
+            *error = QStringLiteral("@GRAPH selector '%1' matches more than one output")
+                         .arg(selector);
+            return -1;
+        }
+        found = i;
+    }
+    if (found < 0)
+        *error = QStringLiteral("@GRAPH refers to unknown output '%1'").arg(selector);
+    return found;
+}
+
+void parseGraphSpecs(Node& node) {
+    node.outGraphs.assign(node.nOut, GraphSpec{});
+    node.graphError.clear();
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, body, scanError;
+    while (scanGraphBlock(node.script, from, begin, end, selector, body, scanError)) {
+        if (begin == std::string::npos) break;
+        if (!scanError.empty()) {
+            node.graphError = QString::fromStdString(scanError);
+            break;
+        }
+        QString error;
+        const int port = resolveGraphPort(node, selector, &error);
+        if (port < 0) {
+            node.graphError = error;
+        } else if (node.outGraphs[port].present) {
+            node.graphError = QStringLiteral("more than one @GRAPH for output '%1'")
+                                  .arg(QString::fromStdString(selector));
+        } else {
+            GraphSpec spec;
+            spec.present = true;
+            spec.port = port;
+            parseGraphBody(body, spec);
+            if (spec.error.isEmpty() && port < (int)node.outTypes.size() &&
+                node.outTypes[port].kind != PortTypeKind::Any &&
+                node.outTypes[port].kind != PortTypeKind::DataFrame) {
+                spec.error = QStringLiteral("@GRAPH output must be a DataFrame");
+            }
+            node.outGraphs[port] = std::move(spec);
+        }
+        from = end;
+    }
+}
+
+QJsonObject graphAesJson(const GraphAes& aes) {
+    QJsonObject out;
+    if (!aes.x.empty()) out[QStringLiteral("x")] = QString::fromStdString(aes.x);
+    if (!aes.y.empty()) out[QStringLiteral("y")] = QString::fromStdString(aes.y);
+    if (!aes.color.empty()) out[QStringLiteral("color")] = QString::fromStdString(aes.color);
+    if (!aes.fill.empty()) out[QStringLiteral("fill")] = QString::fromStdString(aes.fill);
+    if (!aes.group.empty()) out[QStringLiteral("group")] = QString::fromStdString(aes.group);
+    if (!aes.label.empty()) out[QStringLiteral("label")] = QString::fromStdString(aes.label);
+    return out;
+}
+
 } // namespace
+
+QJsonObject GraphSpec::toJson() const {
+    QJsonObject out;
+    out[QStringLiteral("present")] = present;
+    out[QStringLiteral("port")] = port;
+    out[QStringLiteral("aes")] = graphAesJson(aes);
+    QJsonArray layerArray;
+    for (const GraphLayer& layer : layers) {
+        QJsonObject object;
+        object[QStringLiteral("geom")] = QString::fromStdString(layer.geom);
+        object[QStringLiteral("aes")] = graphAesJson(layer.aes);
+        object[QStringLiteral("params")] = layer.params;
+        layerArray.append(object);
+    }
+    out[QStringLiteral("layers")] = layerArray;
+    out[QStringLiteral("labs")] = labs;
+    out[QStringLiteral("xScale")] = xScale;
+    out[QStringLiteral("yScale")] = yScale;
+    out[QStringLiteral("scales")] = scales;
+    out[QStringLiteral("coord")] = coord;
+    out[QStringLiteral("theme")] = theme;
+    out[QStringLiteral("baseSize")] = baseSize;
+    if (!error.isEmpty()) out[QStringLiteral("error")] = error;
+    return out;
+}
 
 QString portValueText(const PortValue& value) {
     if (!value.hasValue) return {};
@@ -1190,12 +1669,14 @@ void Graph::setupHayScriptNode(Node& node) {
         from = call.end;
     }
 
+    parseGraphSpecs(node);
+
     // Scripts are executed asynchronously by the canvas, never inside step().
     node.execute = nullptr;
 }
 
 std::string Graph::scriptProgram(const Node& node) const {
-    std::string processed = node.script;
+    std::string processed = stripGraphBlocks(node.script);
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");
@@ -1387,7 +1868,7 @@ std::string Graph::scriptProgramBound(const Node& node,
                                       const std::string& inputListPrefix,
                                       const std::string& outputPrefix,
                                       BoundMacroStyle style) const {
-    std::string processed = node.script;
+    std::string processed = stripGraphBlocks(node.script);
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");

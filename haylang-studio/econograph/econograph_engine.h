@@ -67,6 +67,41 @@ QJsonObject portValueEnvelope(const PortValue& value);
 // Human-readable rendering of a port value (empty when it has no value).
 QString portValueText(const PortValue& value);
 
+// Declarative graph attached to a DataFrame output by an @GRAPH block.
+// The script text remains the source of truth; this structure is derived by
+// setupHayScriptNode() and consumed by the grammar renderer.
+struct GraphAes {
+    std::string x;
+    std::string y;
+    std::string color;
+    std::string fill;
+    std::string group;
+    std::string label;
+};
+
+struct GraphLayer {
+    std::string geom;        // point, line, path, step, smooth
+    GraphAes aes;            // per-layer overrides on top of GraphSpec::aes
+    QJsonObject params;      // fixed aesthetics and options
+};
+
+struct GraphSpec {
+    bool present = false;
+    int port = -1;           // zero-based output port
+    GraphAes aes;
+    std::vector<GraphLayer> layers;
+    QJsonObject labs;        // title, subtitle, x, y, caption, ...
+    QJsonObject xScale;      // title, limits, trans
+    QJsonObject yScale;
+    QJsonObject scales;      // color/fill palette settings
+    QString coord = QStringLiteral("cartesian");
+    QString theme = QStringLiteral("minimal");
+    int baseSize = 11;
+    QString error;           // parse/semantic error for this graph
+
+    QJsonObject toJson() const;
+};
+
 enum class NodeType { Dedicated = 0, Script = 1, Scope = 2, Mux = 3 };
 
 // Runtime signals produced by graph macros embedded in a script.
@@ -101,6 +136,8 @@ struct Node {
     std::string script;
     std::string scriptError;
     std::vector<PortValue> initialOutputs;   // @INIT seeds, sized to nOut
+    std::vector<GraphSpec> outGraphs;        // @GRAPH views, sized to nOut
+    QString graphError;                       // bad @GRAPH selector/block
     bool traceAll = false;                    // @TRACE without a filter
     std::vector<std::string> traceTokens;     // @TRACE(in1, out2, ...)
     bool hasSeed = false;                     // @SEED(n)
