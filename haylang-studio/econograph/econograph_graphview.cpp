@@ -178,22 +178,26 @@ GrammarPlot::GrammarPlot(QWidget* parent) : QWidget(parent) {
 
 void GrammarPlot::setSpec(const GraphSpec& spec) {
     spec_ = spec;
+    backendImageValid_ = false;
     update();
 }
 
 void GrammarPlot::setFrame(const PortValue& value) {
     value_ = value;
+    backendImageValid_ = false;
     update();
 }
 
 void GrammarPlot::setDataError(const QString& error) {
     dataError_ = error;
+    backendImageValid_ = false;
     update();
 }
 
 void GrammarPlot::setBackend(qnesto::sdk::PlotBackendInterface* backend) {
     if (backend_ == backend) return;
     backend_ = backend;
+    backendImageValid_ = false;
     update();
 }
 
@@ -278,9 +282,14 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         return;
     }
     if (backend_) {
-        QString backendError;
         const bool dark = spec_.theme == QLatin1String("dark") ||
                           palette().color(QPalette::Window).lightness() < 128;
+        if (backendImageValid_ && backendImageSize_ == size() &&
+            backendImageDark_ == dark) {
+            painter.drawImage(rect(), backendImage_);
+            return;
+        }
+        QString backendError;
         QImage image;
         try {
             image = backend_->render(spec_.toJson(), portValueEnvelope(value_),
@@ -289,11 +298,16 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             image = QImage();
         }
         if (!image.isNull()) {
+            backendImage_ = image;
+            backendImageSize_ = size();
+            backendImageDark_ = dark;
+            backendImageValid_ = true;
             painter.drawImage(rect(), image);
             return;
         }
         // A backend that cannot draw this spec falls back to the native
         // grammar; backendError is intentionally not fatal.
+        backendImageValid_ = false;
     }
 
     QStringList columns;
@@ -1109,8 +1123,13 @@ void LiveGraphView::applyFrame() {
     }
     const GraphSpec& spec = node->outGraphs[port_];
     qnesto::sdk::PlotBackendInterface* backend = nullptr;
-    if (!spec.backend.isEmpty() && source_->host() && source_->host()->shell())
-        backend = source_->host()->shell()->plotBackends().find(spec.backend);
+    backendMissing_ = false;
+    if (!spec.backend.isEmpty()) {
+        if (source_->host() && source_->host()->shell())
+            backend = source_->host()->shell()->plotBackends().find(spec.backend);
+        backendMissing_ = backend == nullptr;
+    }
+    backendId_ = backend ? spec.backend : QString();
     plot_->setBackend(backend);
     plot_->setSpec(spec);
     heading_->setText(graphTitle(spec));
@@ -1157,6 +1176,10 @@ void LiveGraphView::updateStatus() {
         state = QStringLiteral("Live %1s \u00b7 %2").arg(intervalMs_ / 1000).arg(state);
     else
         state = QStringLiteral("Manual \u00b7 %1").arg(state);
+    if (!backendId_.isEmpty())
+        state += QStringLiteral(" \u00b7 %1").arg(backendId_);
+    else if (backendMissing_)
+        state += QStringLiteral(" \u00b7 backend missing");
     status_->setText(state);
     status_->setToolTip(state);
     status_->setStyleSheet(plotError.isEmpty() && runtime_->lastError().isEmpty()

@@ -324,8 +324,11 @@ The backend is deliberately optional: wasm keeps the native path, and the
 desktop can load a ggplot2-style engine without making it a hard dependency.
 
 `haylang-studio/ggnative` is the seed backend: it currently supports points,
-lines and OLS smooths, with axes, labels and a dark/light surface. It is the
-extension point for a fuller grammar engine, not yet a ggplot2 replacement.
+lines, OLS smooths and `facet_wrap` composed from ordinary panel renders, with
+axes, labels and a dark/light surface. `facet_grid`, bars, error bars and log
+axes still fall back to the native renderer. `ggnative` facet panels are
+composed with free scales; the native renderer uses shared scales. It is the extension point for a
+fuller grammar engine, not yet a ggplot2 replacement.
 
 ## Performance expectations
 

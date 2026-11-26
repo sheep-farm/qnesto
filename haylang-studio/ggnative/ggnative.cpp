@@ -130,13 +130,88 @@ public:
             return fail(QStringLiteral("ggnative: panel too small"));
         if (spec.value(QStringLiteral("coord")).toString() == QLatin1String("flip"))
             return fail(QStringLiteral("ggnative: coord_flip is not supported"));
-        if (spec.value(QStringLiteral("facet")).toObject()
-                .value(QStringLiteral("type")).toString().size())
-            return fail(QStringLiteral("ggnative: facets are not supported yet"));
         if (!spec.value(QStringLiteral("present")).toBool())
             return fail(QStringLiteral("ggnative: no graph spec"));
         if (data.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe"))
             return fail(QStringLiteral("ggnative: needs a DataFrame"));
+
+        // facet_wrap is composed from ordinary panel renders. That keeps the
+        // seed backend small while giving useful small multiples; facet_grid
+        // still falls back to the native renderer.
+        const QJsonObject facetSpec = spec.value(QStringLiteral("facet")).toObject();
+        const QString facetType = facetSpec.value(QStringLiteral("type")).toString();
+        if (facetType == QLatin1String("wrap")) {
+            const QString by = facetSpec.value(QStringLiteral("by")).toString();
+            const QJsonArray sourceColumns = data.value(QStringLiteral("columns")).toArray();
+            QJsonArray facetValues;
+            for (const QJsonValue& entry : sourceColumns) {
+                const QJsonObject column = entry.toObject();
+                if (column.value(QStringLiteral("name")).toString() == by) {
+                    facetValues = column.value(QStringLiteral("values")).toArray();
+                    break;
+                }
+            }
+            if (facetValues.isEmpty())
+                return fail(QStringLiteral("ggnative: facet column '%1' not found").arg(by));
+            QStringList keys;
+            QHash<QString, QVector<int>> selections;
+            for (int i = 0; i < facetValues.size(); ++i) {
+                const QString key = facetValues.at(i).toVariant().toString();
+                if (!selections.contains(key)) keys << key;
+                selections[key] << i;
+            }
+            int ncol = facetSpec.value(QStringLiteral("ncol")).toInt(0);
+            if (ncol <= 0)
+                ncol = qMax(1, int(std::ceil(std::sqrt(double(keys.size())))));
+            const int nrow = qMax(1, (keys.size() + ncol - 1) / ncol);
+            const int gap = 6;
+            const int panelWidth = (size.width() - gap * (ncol - 1)) / ncol;
+            const int panelHeight = (size.height() - gap * (nrow - 1)) / nrow;
+            if (panelWidth < 80 || panelHeight < 60)
+                return fail(QStringLiteral("ggnative: facets need a larger panel"));
+            QImage out(size, QImage::Format_ARGB32_Premultiplied);
+            out.fill(dark ? QColor("#1e1e1e") : QColor("#ffffff"));
+            QPainter outPainter(&out);
+            for (int index = 0; index < keys.size(); ++index) {
+                const QString& key = keys[index];
+                const QVector<int>& selected = selections[key];
+                QJsonArray columns;
+                for (const QJsonValue& entry : sourceColumns) {
+                    const QJsonObject source = entry.toObject();
+                    const QJsonArray values = source.value(QStringLiteral("values")).toArray();
+                    QJsonArray projected;
+                    for (int row : selected) {
+                        if (row >= 0 && row < values.size()) projected.append(values.at(row));
+                    }
+                    QJsonObject column = source;
+                    column[QStringLiteral("values")] = projected;
+                    columns.append(column);
+                }
+                QJsonObject subData{{"kind", "dataframe"}, {"n", selected.size()},
+                                    {"columns", columns}};
+                QJsonObject subSpec = spec;
+                subSpec.remove(QStringLiteral("facet"));
+                QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
+                labs[QStringLiteral("title")] = by + QStringLiteral(": ") + key;
+                labs.remove(QStringLiteral("subtitle"));
+                subSpec[QStringLiteral("labs")] = labs;
+                QString panelError;
+                const QImage panel = render(subSpec, subData,
+                                            QSize(panelWidth, panelHeight),
+                                            dark, &panelError);
+                if (panel.isNull()) {
+                    if (error) *error = panelError;
+                    return QImage();
+                }
+                const int col = index % ncol;
+                const int row = index / ncol;
+                outPainter.drawImage(col * (panelWidth + gap),
+                                     row * (panelHeight + gap), panel);
+            }
+            return out;
+        }
+        if (!facetType.isEmpty())
+            return fail(QStringLiteral("ggnative: facet_grid is not supported yet"));
 
         const QJsonObject aes = spec.value(QStringLiteral("aes")).toObject();
         const QString xName = columnName(aes, "x");

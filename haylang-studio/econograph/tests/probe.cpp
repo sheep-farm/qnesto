@@ -39,6 +39,20 @@ namespace {
 
 int failures = 0;
 
+class CountingPlotBackend : public qnesto::sdk::PlotBackendInterface {
+public:
+    mutable int renders = 0;
+    QString id() const override { return QStringLiteral("counting"); }
+    QString title() const override { return QStringLiteral("Counting"); }
+    QImage render(const QJsonObject&, const QJsonObject&, const QSize& size,
+                  bool, QString*) override {
+        ++renders;
+        QImage image(size, QImage::Format_ARGB32_Premultiplied);
+        image.fill(QColor("#334155"));
+        return image;
+    }
+};
+
 void check(bool condition, const char* name) {
     if (condition) {
         std::fprintf(stderr, "[PASS] %s\n", name);
@@ -1341,6 +1355,21 @@ void runGraphSpecTest() {
     const QImage advancedImage = advancedPlot.grab().toImage();
     check(!advancedImage.isNull() && advancedPlot.error().isEmpty(),
           "facets, bars, errorbars, annotations and log scales render");
+
+    CountingPlotBackend counting;
+    GrammarPlot cachedPlot;
+    cachedPlot.resize(420, 320);
+    cachedPlot.setSpec(spec);
+    cachedPlot.setFrame(frame);
+    cachedPlot.setBackend(&counting);
+    cachedPlot.grab();
+    cachedPlot.grab();
+    check(counting.renders == 1,
+          "backend renders are cached until the data or size changes");
+    cachedPlot.setFrame(frame);
+    cachedPlot.grab();
+    check(counting.renders == 2,
+          "a new frame invalidates the backend image cache");
 
     GrammarPlot gridPlot;
     gridPlot.resize(520, 360);

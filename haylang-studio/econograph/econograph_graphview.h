@@ -42,6 +42,10 @@ private:
     PortValue value_;
     QString dataError_;
     qnesto::sdk::PlotBackendInterface* backend_ = nullptr;
+    QImage backendImage_;
+    QSize backendImageSize_;
+    bool backendImageDark_ = false;
+    bool backendImageValid_ = false;
 };
 
 class LiveGraphView : public QWidget {
@@ -66,6 +70,8 @@ private:
     int intervalMs_ = 0;
     quint64 lastVersion_ = 0;
     bool manualPending_ = false;
+    QString backendId_;
+    bool backendMissing_ = false;
 
     QLabel* heading_ = nullptr;
     QLabel* status_ = nullptr;
