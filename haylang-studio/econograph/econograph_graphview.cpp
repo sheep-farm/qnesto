@@ -1077,6 +1077,90 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                         painter.drawEllipse(QPointF(center, mapY(value, plot)), 2.2, 2.2);
                     }
                 }
+            } else if (layer.geom == "violin") {
+                std::map<double, QVector<int>> groups;
+                for (int index : panel.rows) groups[rows[index].x] << index;
+                if (groups.empty()) continue;
+                double width = 0.8;
+                if (!categoricalX) {
+                    double step = 0.0;
+                    auto previous = groups.begin();
+                    for (auto it = std::next(previous); it != groups.end(); ++it) {
+                        const double delta = it->first - previous->first;
+                        if (delta > 0.0 && (step == 0.0 || delta < step)) step = delta;
+                        previous = it;
+                    }
+                    width = step > 0.0
+                        ? std::clamp(step * 0.8, (xMax - xMin) / 200.0,
+                                     (xMax - xMin) / 3.0)
+                        : std::clamp((xMax - xMin) / 20.0,
+                                     (xMax - xMin) / 200.0,
+                                     (xMax - xMin) / 3.0);
+                }
+                const double alpha = std::clamp(
+                    jsonNumber(layer.params, "alpha", 0.45), 0.05, 1.0);
+                for (const auto& entry : groups) {
+                    QVector<double> values;
+                    for (int index : entry.second) values << rows[index].y;
+                    if (values.size() < 2) continue;
+                    std::sort(values.begin(), values.end());
+                    double sum = 0.0;
+                    for (double value : values) sum += value;
+                    const double mean = sum / values.size();
+                    double variance = 0.0;
+                    for (double value : values) variance += (value - mean) * (value - mean);
+                    variance /= std::max(1, int(values.size()) - 1);
+                    double bandwidth = 1.06 * std::sqrt(variance) *
+                                       std::pow(double(values.size()), -0.2);
+                    if (!(bandwidth > 0.0))
+                        bandwidth = std::max(1e-9, (values.last() - values.first()) / 5.0);
+                    double low = values.first() - 2.0 * bandwidth;
+                    double high = values.last() + 2.0 * bandwidth;
+                    if (low == high) { low -= 1.0; high += 1.0; }
+                    const int steps = 64;
+                    QVector<double> density(steps + 1);
+                    double maximum = 0.0;
+                    for (int i = 0; i <= steps; ++i) {
+                        const double y = low + (high - low) * i / steps;
+                        double sumDensity = 0.0;
+                        for (double value : values) {
+                            const double z = (y - value) / bandwidth;
+                            sumDensity += std::exp(-0.5 * z * z);
+                        }
+                        density[i] = sumDensity /
+                                     (values.size() * bandwidth * 2.50662827463);
+                        maximum = std::max(maximum, density[i]);
+                    }
+                    if (maximum <= 0.0) continue;
+                    const int firstIndex = entry.second.first();
+                    QColor color = continuousColor
+                        ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                        colorMinimum, colorMaximum, colorScale)
+                        : fixedOrPalette(layer, rows[firstIndex].group,
+                                         layer.params.contains(QStringLiteral("fill"))
+                                             ? "fill" : "color");
+                    QPolygonF polygon;
+                    const double center = mapX(entry.first, plot);
+                    const double half = std::abs(mapX(entry.first + width / 2.0, plot) -
+                                                 center);
+                    for (int i = 0; i <= steps; ++i) {
+                        const double y = low + (high - low) * i / steps;
+                        polygon << QPointF(center + half * density[i] / maximum,
+                                           mapY(y, plot));
+                    }
+                    for (int i = steps; i >= 0; --i) {
+                        const double y = low + (high - low) * i / steps;
+                        polygon << QPointF(center - half * density[i] / maximum,
+                                           mapY(y, plot));
+                    }
+                    QColor fill = color;
+                    fill.setAlphaF(alpha);
+                    painter.setPen(QPen(color.darker(135),
+                                        std::clamp(jsonNumber(layer.params, "linewidth", 1.0),
+                                                   0.5, 4.0)));
+                    painter.setBrush(fill);
+                    painter.drawPolygon(polygon);
+                }
             } else if (layer.geom == "line" || layer.geom == "path" ||
                        layer.geom == "step") {
                 const double width = std::clamp(jsonNumber(layer.params, "linewidth", 1.6),

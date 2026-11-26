@@ -364,6 +364,7 @@ Per-layer `aes(...)` mappings are not implemented yet; use the global
 | `geom_area` | Filled area to zero/baseline | `x`, `y` |
 | `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
 | `geom_boxplot` | Box/whiskers/outliers by x group | `x`, `y` |
+| `geom_violin` | Kernel-density violin by x group | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
@@ -546,6 +547,17 @@ Categorical boxplot:
 }
 ```
 
+Categorical violin:
+
+```hay
+@GRAPH(fit) {
+  aes(x = region, y = wage)
+  geom_violin(alpha = 0.45, fill = "#4e79a7")
+  labs(title = "Wage distribution by region")
+  theme_minimal()
+}
+```
+
 ---
 
 ## Plot backends
@@ -683,8 +695,8 @@ work.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
 - One `hay-server` per project; projects do not share sessions.
-- `@GRAPH` does not support: `coord_flip`, violin plots, per-layer aesthetic
-  mappings, or continuous color in `ggnative` facets.
+- `@GRAPH` does not support: `coord_flip`, per-layer aesthetic mappings, or
+  continuous color in `ggnative` facets.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 

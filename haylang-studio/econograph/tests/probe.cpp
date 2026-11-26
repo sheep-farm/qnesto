@@ -1290,6 +1290,20 @@ void runGraphSpecTest() {
               backendNode.outGraphs[0].backend == "ggnative",
           "@GRAPH carries an optional backend id");
 
+    Node violinGraph;
+    violinGraph.type = NodeType::Script;
+    violinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = group, y = value)\n"
+                         "  geom_violin()\n"
+                         "}\n";
+    graph.setupHayScriptNode(violinGraph);
+    check(violinGraph.outGraphs.size() == 1 &&
+              violinGraph.outGraphs[0].error.isEmpty() &&
+              violinGraph.outGraphs[0].layers.size() == 1 &&
+              violinGraph.outGraphs[0].layers[0].geom == "violin",
+          "@GRAPH parses violin plots");
+
     Node boxGraph;
     boxGraph.type = NodeType::Script;
     boxGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1441,6 +1455,14 @@ void runGraphSpecTest() {
     const QImage boxImage = boxPlot.grab().toImage();
     check(!boxImage.isNull() && boxPlot.error().isEmpty(),
           "boxplots render with a categorical x axis");
+
+    GrammarPlot violinPlot;
+    violinPlot.resize(420, 320);
+    violinPlot.setSpec(violinGraph.outGraphs[0]);
+    violinPlot.setFrame(boxFrame);
+    const QImage violinImage = violinPlot.grab().toImage();
+    check(!violinImage.isNull() && violinPlot.error().isEmpty(),
+          "violins render with a categorical x axis");
 
     QJsonArray dateColumns;
     dateColumns.append(QJsonObject{{"name", "date"}, {"type", "date"},
