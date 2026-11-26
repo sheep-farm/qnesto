@@ -49,6 +49,32 @@ QString columnName(const QJsonObject& aes, const char* key) {
     return aes.value(QString::fromLatin1(key)).toString();
 }
 
+QColor gradientColor(double value, double minimum, double maximum,
+                     const QJsonObject& scale) {
+    const QColor low(scale.value(QStringLiteral("low")).toString());
+    const QColor high(scale.value(QStringLiteral("high")).toString());
+    const QColor mid(scale.value(QStringLiteral("mid")).toString());
+    const QColor lowColor = low.isValid() ? low : QColor("#132b43");
+    const QColor highColor = high.isValid() ? high : QColor("#56b1f7");
+    if (maximum <= minimum) return lowColor;
+    const double t = std::clamp((value - minimum) / (maximum - minimum), 0.0, 1.0);
+    if (mid.isValid()) {
+        if (t <= 0.5) {
+            const double u = t * 2.0;
+            return QColor::fromRgbF(lowColor.redF() * (1 - u) + mid.redF() * u,
+                                    lowColor.greenF() * (1 - u) + mid.greenF() * u,
+                                    lowColor.blueF() * (1 - u) + mid.blueF() * u);
+        }
+        const double u = (t - 0.5) * 2.0;
+        return QColor::fromRgbF(mid.redF() * (1 - u) + highColor.redF() * u,
+                                mid.greenF() * (1 - u) + highColor.greenF() * u,
+                                mid.blueF() * (1 - u) + highColor.blueF() * u);
+    }
+    return QColor::fromRgbF(lowColor.redF() * (1 - t) + highColor.redF() * t,
+                            lowColor.greenF() * (1 - t) + highColor.greenF() * t,
+                            lowColor.blueF() * (1 - t) + highColor.blueF() * t);
+}
+
 QString format(double value, double span) {
     if (std::abs(value) < 1e-10) return QStringLiteral("0");
     const int digits = span < 1.0 ? 3 : span < 10.0 ? 2 : span < 100.0 ? 1 : 0;
@@ -118,6 +144,8 @@ struct Point {
     double hi = 0.0;
     bool hasLo = false;
     bool hasHi = false;
+    double colorValue = 0.0;
+    bool hasColor = false;
     int group = -1;
     QString label;
 };
@@ -194,15 +222,18 @@ public:
             return fail(QStringLiteral("ggnative: coord_flip is not supported"));
         if (!spec.value(QStringLiteral("present")).toBool())
             return fail(QStringLiteral("ggnative: no graph spec"));
-        const QJsonObject colorScale = spec.value(QStringLiteral("scales")).toObject()
-                                           .value(QStringLiteral("color")).toObject();
-        const QJsonObject fillScale = spec.value(QStringLiteral("scales")).toObject()
-                                          .value(QStringLiteral("fill")).toObject();
-        if (colorScale.value(QStringLiteral("type")).toString() == QLatin1String("gradient") ||
-            fillScale.value(QStringLiteral("type")).toString() == QLatin1String("gradient"))
-            return fail(QStringLiteral("ggnative: continuous color falls back to native"));
         if (data.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe"))
             return fail(QStringLiteral("ggnative: needs a DataFrame"));
+        const QJsonObject preColor = spec.value(QStringLiteral("scales")).toObject()
+                                         .value(QStringLiteral("color")).toObject();
+        const QJsonObject preFill = spec.value(QStringLiteral("scales")).toObject()
+                                        .value(QStringLiteral("fill")).toObject();
+        const QString facetKind = spec.value(QStringLiteral("facet")).toObject()
+                                      .value(QStringLiteral("type")).toString();
+        if ((preColor.value(QStringLiteral("type")).toString() == QLatin1String("gradient") ||
+             preFill.value(QStringLiteral("type")).toString() == QLatin1String("gradient")) &&
+            !facetKind.isEmpty())
+            return fail(QStringLiteral("ggnative: continuous color with facets falls back to native"));
 
         // facet_wrap is composed from ordinary panel renders. That keeps the
         // seed backend small while giving useful small multiples; facet_grid
@@ -482,6 +513,15 @@ public:
             spec.value(QStringLiteral("xScale")).toObject());
         const int yTransKind = transKind(
             spec.value(QStringLiteral("yScale")).toObject());
+        QJsonObject scale = spec.value(QStringLiteral("scales")).toObject()
+                                .value(QStringLiteral("color")).toObject();
+        if (scale.isEmpty())
+            scale = spec.value(QStringLiteral("scales")).toObject()
+                        .value(QStringLiteral("fill")).toObject();
+        const bool continuousColor =
+            scale.value(QStringLiteral("type")).toString() == QLatin1String("gradient");
+        if (continuousColor && !facetType.isEmpty())
+            return fail(QStringLiteral("ggnative: continuous color with facets falls back to native"));
 
         QStringList groups;
         QHash<QString, int> groupIndex;
@@ -494,14 +534,23 @@ public:
             Point point;
             point.x = transform(x, xTransKind);
             point.y = transform(y, yTransKind);
-            QString key;
-            if (!colorValues.isEmpty()) key = colorValues.at(i).toVariant().toString();
-            else if (!groupValues.isEmpty()) key = groupValues.at(i).toVariant().toString();
-            if (!groupIndex.contains(key)) {
-                groupIndex[key] = groups.size();
-                groups << key;
+            if (continuousColor) {
+                double colorValue = 0.0;
+                if (!colorValues.isEmpty() && number(colorValues.at(i), &colorValue)) {
+                    point.colorValue = colorValue;
+                    point.hasColor = true;
+                }
+                point.group = 0;
+            } else {
+                QString key;
+                if (!colorValues.isEmpty()) key = colorValues.at(i).toVariant().toString();
+                else if (!groupValues.isEmpty()) key = groupValues.at(i).toVariant().toString();
+                if (!groupIndex.contains(key)) {
+                    groupIndex[key] = groups.size();
+                    groups << key;
+                }
+                point.group = groupIndex.value(key);
             }
-            point.group = groupIndex.value(key);
             if (!yminValues.isEmpty() && !ymaxValues.isEmpty()) {
                 double lo = 0.0, hi = 0.0;
                 if (number(yminValues.at(i), &lo) && number(ymaxValues.at(i), &hi) &&
@@ -517,13 +566,24 @@ public:
         }
         if (points.isEmpty())
             return fail(QStringLiteral("ggnative: no numeric x/y rows"));
+        if (continuousColor)
+            groups = QStringList{QString()};
+        double colorMinimum = 0.0, colorMaximum = 1.0;
+        if (continuousColor) {
+            bool first = true;
+            for (const Point& point : points) {
+                if (!point.hasColor) continue;
+                if (first) {
+                    colorMinimum = colorMaximum = point.colorValue;
+                    first = false;
+                } else {
+                    colorMinimum = std::min(colorMinimum, point.colorValue);
+                    colorMaximum = std::max(colorMaximum, point.colorValue);
+                }
+            }
+        }
 
         QVector<QColor> palette(kPalette, kPalette + kPaletteCount);
-        QJsonObject scale = spec.value(QStringLiteral("scales")).toObject()
-                                .value(QStringLiteral("color")).toObject();
-        if (scale.isEmpty())
-            scale = spec.value(QStringLiteral("scales")).toObject()
-                        .value(QStringLiteral("fill")).toObject();
         if (scale.value(QStringLiteral("type")).toString() == QLatin1String("manual")) {
             QVector<QColor> manual;
             for (const QJsonValue& value : scale.value(QStringLiteral("values")).toArray()) {
@@ -599,7 +659,8 @@ public:
         const int top = 10 + (title.isEmpty() ? 0 : metrics.height() + 7) +
                         (subtitle.isEmpty() ? 0 : metrics.height() + 2);
         const int left = 58 + metrics.height();
-        const int right = (groups.size() > 1 ? qMin(140, size.width() / 3) : 12);
+        const int right = (continuousColor || groups.size() > 1)
+            ? qMin(140, size.width() / 3) : 12;
         const int bottom = 16 + 2 * metrics.height();
         const QRectF plot(left, top, size.width() - left - right,
                           size.height() - top - bottom);
@@ -612,6 +673,11 @@ public:
             return plot.bottom() - (y - yMin) / (yMax - yMin) * plot.height();
         };
         auto at = [&](double x, double y) { return QPointF(mx(x), my(y)); };
+        auto pointColor = [&](const Point& point) {
+            if (continuousColor && point.hasColor)
+                return gradientColor(point.colorValue, colorMinimum, colorMaximum, scale);
+            return palette[(point.group < 0 ? 0 : point.group) % palette.size()];
+        };
 
         const QVector<double> xTicks = ticksFor(
             spec.value(QStringLiteral("xScale")).toObject(), xTransKind, xMin, xMax);
@@ -660,8 +726,7 @@ public:
             if (geom == QLatin1String("point")) {
                 const double radius = params.value(QStringLiteral("size")).toDouble(4.0) / 2.0;
                 for (const Point& point : points) {
-                    QColor color = fixed.isValid() ? fixed
-                                                   : palette[point.group % palette.size()];
+                    QColor color = fixed.isValid() ? fixed : pointColor(point);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color.darker(125), 0.8));
                     painter.setBrush(color);
@@ -678,7 +743,11 @@ public:
                     if (geom != QLatin1String("path"))
                         std::sort(line.begin(), line.end(),
                                   [](const Point& a, const Point& b) { return a.x < b.x; });
-                    QColor color = fixed.isValid() ? fixed : palette[group % palette.size()];
+                    QColor color = fixed.isValid() ? fixed
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
                     painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap));
                     QPainterPath path;
                     path.moveTo(at(line[0].x, line[0].y));
@@ -714,7 +783,10 @@ public:
                     for (int i = line.size() - 1; i >= 0; --i)
                         polygon << at(line[i].x, ribbon ? line[i].lo : baseline);
                     QColor color = fixed.isValid() ? fixed
-                                                   : palette[group % palette.size()];
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
                     color.setAlphaF(alpha);
                     painter.setPen(Qt::NoPen);
                     painter.setBrush(color);
@@ -729,7 +801,11 @@ public:
                     const QVector<Point> set = byGroup ? grouped[group] : points;
                     const Fit result = fit(set);
                     if (!result.valid) continue;
-                    QColor color = fixed.isValid() ? fixed : palette[group % palette.size()];
+                    QColor color = fixed.isValid() ? fixed
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
                     const bool se = params.value(QStringLiteral("se")).toBool(true);
                     if (se && result.n > 2) {
                         QPainterPath band;
@@ -769,8 +845,7 @@ public:
                 const double baseline = (yTransKind == 0 && yMin <= 0.0 && yMax >= 0.0)
                     ? 0.0 : yMin;
                 for (const Point& point : points) {
-                    QColor color = fixed.isValid() ? fixed
-                                                   : palette[point.group % palette.size()];
+                    QColor color = fixed.isValid() ? fixed : pointColor(point);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     const double x0 = mx(point.x - width / 2.0);
                     const double x1 = mx(point.x + width / 2.0);
@@ -786,8 +861,7 @@ public:
                     params.value(QStringLiteral("width")).toDouble(5.0), 1.0, 16.0);
                 for (const Point& point : points) {
                     if (!point.hasLo || !point.hasHi) continue;
-                    QColor color = fixed.isValid() ? fixed
-                                                   : palette[point.group % palette.size()];
+                    QColor color = fixed.isValid() ? fixed : pointColor(point);
                     painter.setPen(QPen(color, std::clamp(
                         params.value(QStringLiteral("linewidth")).toDouble(1.2), 0.5, 4.0),
                         lineStyle()));
@@ -825,8 +899,7 @@ public:
                     QString label = point.label;
                     if (label.isEmpty()) label = params.value(QStringLiteral("label")).toString();
                     if (label.isEmpty()) continue;
-                    QColor color = fixed.isValid() ? fixed
-                                                   : palette[point.group % palette.size()];
+                    QColor color = fixed.isValid() ? fixed : pointColor(point);
                     painter.setPen(color);
                     painter.drawText(at(point.x, point.y) + QPointF(4, -4), label);
                 }
@@ -865,7 +938,25 @@ public:
                          Qt::AlignCenter, yLabel);
         painter.restore();
 
-        if (groups.size() > 1) {
+        if (continuousColor) {
+            const int x = int(plot.right() + 12);
+            const int y = int(plot.top());
+            const int barHeight = qMin(120, int(plot.height() / 2));
+            for (int i = 0; i < barHeight; ++i) {
+                const double t = 1.0 - double(i) / qMax(1, barHeight - 1);
+                painter.setPen(gradientColor(colorMinimum + (colorMaximum - colorMinimum) * t,
+                                             colorMinimum, colorMaximum, scale));
+                painter.drawLine(QPointF(x, y + i), QPointF(x + 10, y + i));
+            }
+            painter.setPen(ink);
+            painter.drawText(QRectF(x + 16, y, right - 20, metrics.height()),
+                             Qt::AlignLeft | Qt::AlignVCenter,
+                             format(colorMaximum, colorMaximum - colorMinimum));
+            painter.drawText(QRectF(x + 16, y + barHeight - metrics.height(),
+                                    right - 20, metrics.height()),
+                             Qt::AlignLeft | Qt::AlignVCenter,
+                             format(colorMinimum, colorMaximum - colorMinimum));
+        } else if (groups.size() > 1) {
             int x = int(plot.right() + 12);
             int y = int(plot.top());
             painter.setPen(ink);

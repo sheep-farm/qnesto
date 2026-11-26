@@ -658,8 +658,8 @@ work.
   invalidates them.
 - One `hay-server` per project; projects do not share sessions.
 - `@GRAPH` does not support: `coord_flip`, date axes, categorical x axes,
-  boxplot/violin, per-layer aesthetic mappings, continuous color in
-  `ggnative`.
+  boxplot/violin, per-layer aesthetic mappings, or continuous color in
+  `ggnative` facets.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
