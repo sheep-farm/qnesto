@@ -40,6 +40,7 @@ HEADERS += \
     src/sdk/qnesto_contract.h \
     src/sdk/qnesto_plugin.h \
     src/sdk/qnesto_menu.h \
+    src/sdk/qnesto_plot.h \
 
 wasm {
     DEFINES += QNESTO_STATIC_PLUGINS

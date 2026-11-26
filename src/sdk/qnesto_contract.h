@@ -4,6 +4,8 @@
 #include <QString>
 #include <QWidget>
 
+#include "qnesto_plot.h"
+
 #include <any>
 #include <functional>
 #include <memory>
@@ -72,6 +74,8 @@ public:
     // center pane into a new pane below or to the right of that same pane.
     virtual void splitCenterDown() = 0;
     virtual void splitCenterRight() = 0;
+    // Appended for plot backend plugins (native, ggplot2-style, ...).
+    virtual PlotBackendRegistry& plotBackends() = 0;
 };
 
 class HostContext {

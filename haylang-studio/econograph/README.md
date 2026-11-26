@@ -303,6 +303,30 @@ silently ignored.
 
 `examples/graph_macro.json` is the reference example.
 
+## Plot backends
+
+The native grammar renderer is the default. An optional backend can be
+selected per graph:
+
+```hay
+@GRAPH(fit, backend = "ggnative") {
+  aes(x = educ, y = lwage)
+  geom_point()
+  geom_smooth(method = ols)
+}
+```
+
+A plugin implements `qnesto::sdk::PlotBackendInterface`, registers itself on
+`ShellInterface::plotBackends()`, and receives `GraphSpec::toJson()` plus
+`portValueEnvelope()` as a raster request. If the backend is missing, returns
+a null image, or does not understand the spec, the native renderer takes over.
+The backend is deliberately optional: wasm keeps the native path, and the
+desktop can load a ggplot2-style engine without making it a hard dependency.
+
+`haylang-studio/ggnative` is the seed backend: it currently supports points,
+lines and OLS smooths, with axes, labels and a dark/light surface. It is the
+extension point for a fuller grammar engine, not yet a ggplot2 replacement.
+
 ## Performance expectations
 
 The interpreter is the same one the console uses; the graph adds transport and
@@ -376,6 +400,8 @@ Hayashi...`).
   Wooldridge `wage1` and is the reference for `@GRAPH`.
 - `examples/graph_facets.json` is the same idea split by sex with
   `facet_wrap(by = female, ncol = 2)`.
+- `examples/graph_backend.json` selects the optional `ggnative` backend with
+  `@GRAPH(fit, backend = "ggnative")`.
 - `examples/rich_values.json` exercises a DataFrame, a model, a model-derived
   DataFrame and a second consumer of the same DataFrame.
 

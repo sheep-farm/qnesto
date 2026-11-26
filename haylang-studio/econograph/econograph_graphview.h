@@ -16,6 +16,8 @@ class QLabel;
 class QPushButton;
 class QTimer;
 
+namespace qnesto::sdk { class PlotBackendInterface; }
+
 namespace econograph {
 
 class GraphCanvas;
@@ -28,6 +30,7 @@ public:
     void setSpec(const GraphSpec& spec);
     void setFrame(const PortValue& value);
     void setDataError(const QString& error);
+    void setBackend(qnesto::sdk::PlotBackendInterface* backend);
     QString title() const;
     QString error() const;
 
@@ -38,6 +41,7 @@ private:
     GraphSpec spec_;
     PortValue value_;
     QString dataError_;
+    qnesto::sdk::PlotBackendInterface* backend_ = nullptr;
 };
 
 class LiveGraphView : public QWidget {

@@ -1263,6 +1263,18 @@ void runGraphSpecTest() {
     check(!image.isNull() && image.width() == 420 && plot.error().isEmpty(),
           "the grammar renderer draws a valid @GRAPH");
 
+    Node backendNode;
+    backendNode.type = NodeType::Script;
+    backendNode.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit, backend = \"ggnative\") {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point()\n"
+                         "}\n";
+    graph.setupHayScriptNode(backendNode);
+    check(backendNode.outGraphs.size() == 1 &&
+              backendNode.outGraphs[0].backend == "ggnative",
+          "@GRAPH carries an optional backend id");
+
     Node grid;
     grid.type = NodeType::Script;
     grid.script = "@OUT[fit,1,DataFrame] = 1\n"

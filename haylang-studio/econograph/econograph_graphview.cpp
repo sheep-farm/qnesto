@@ -3,6 +3,7 @@
 #include "econograph_canvas.h"
 #include "econograph_inspector.h"
 #include "econograph_runtime.h"
+#include "sdk/qnesto_plot.h"
 
 #include <QComboBox>
 #include <QDateTime>
@@ -190,6 +191,12 @@ void GrammarPlot::setDataError(const QString& error) {
     update();
 }
 
+void GrammarPlot::setBackend(qnesto::sdk::PlotBackendInterface* backend) {
+    if (backend_ == backend) return;
+    backend_ = backend;
+    update();
+}
+
 QString GrammarPlot::title() const {
     return spec_.labs.value(QStringLiteral("title")).toString();
 }
@@ -269,6 +276,24 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (!value_.hasValue || value_.kind != PortKind::DataFrame) {
         drawMessage(QStringLiteral("Run the node to produce a DataFrame"), text);
         return;
+    }
+    if (backend_) {
+        QString backendError;
+        const bool dark = spec_.theme == QLatin1String("dark") ||
+                          palette().color(QPalette::Window).lightness() < 128;
+        QImage image;
+        try {
+            image = backend_->render(spec_.toJson(), portValueEnvelope(value_),
+                                     size(), dark, &backendError);
+        } catch (...) {
+            image = QImage();
+        }
+        if (!image.isNull()) {
+            painter.drawImage(rect(), image);
+            return;
+        }
+        // A backend that cannot draw this spec falls back to the native
+        // grammar; backendError is intentionally not fatal.
     }
 
     QStringList columns;
@@ -1077,11 +1102,16 @@ void LiveGraphView::applyFrame() {
     Node* node = graph ? graph->find(nodeId_) : nullptr;
     if (!node || port_ < 0 || port_ >= (int)node->outGraphs.size() ||
         !node->outGraphs[port_].present) {
+        plot_->setBackend(nullptr);
         plot_->setSpec(GraphSpec{});
         plot_->setDataError(QStringLiteral("@GRAPH specification not found"));
         return;
     }
     const GraphSpec& spec = node->outGraphs[port_];
+    qnesto::sdk::PlotBackendInterface* backend = nullptr;
+    if (!spec.backend.isEmpty() && source_->host() && source_->host()->shell())
+        backend = source_->host()->shell()->plotBackends().find(spec.backend);
+    plot_->setBackend(backend);
     plot_->setSpec(spec);
     heading_->setText(graphTitle(spec));
     if (!spec.error.isEmpty()) {

@@ -99,6 +99,7 @@ struct GraphSpec {
     QJsonObject yScale;
     QJsonObject scales;      // color/fill palette settings
     QJsonObject facet;       // wrap/grid settings
+    QString backend;         // optional plot backend id, e.g. "ggnative"
     QString coord = QStringLiteral("cartesian");
     QString theme = QStringLiteral("minimal");
     int baseSize = 11;

@@ -744,7 +744,17 @@ void parseGraphSpecs(Node& node) {
             break;
         }
         QString error;
-        const int port = resolveGraphPort(node, selector, &error);
+        const std::vector<std::string> selectorArgs = splitArguments(selector);
+        const std::string portSelector = selectorArgs.empty()
+            ? selector : selectorArgs.front();
+        QString backend;
+        for (size_t i = 1; i < selectorArgs.size(); ++i) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(selectorArgs[i], &key, &raw)) continue;
+            if (key == "backend")
+                backend = parseGraphValue(raw, &error).toString();
+        }
+        const int port = resolveGraphPort(node, portSelector, &error);
         if (port < 0) {
             node.graphError = error;
         } else if (node.outGraphs[port].present) {
@@ -754,6 +764,7 @@ void parseGraphSpecs(Node& node) {
             GraphSpec spec;
             spec.present = true;
             spec.port = port;
+            spec.backend = backend;
             parseGraphBody(body, spec);
             if (spec.error.isEmpty() && port < (int)node.outTypes.size() &&
                 node.outTypes[port].kind != PortTypeKind::Any &&
@@ -802,6 +813,7 @@ QJsonObject GraphSpec::toJson() const {
     out[QStringLiteral("yScale")] = yScale;
     out[QStringLiteral("scales")] = scales;
     out[QStringLiteral("facet")] = facet;
+    if (!backend.isEmpty()) out[QStringLiteral("backend")] = backend;
     out[QStringLiteral("coord")] = coord;
     out[QStringLiteral("theme")] = theme;
     out[QStringLiteral("baseSize")] = baseSize;

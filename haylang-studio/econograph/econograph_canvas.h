@@ -117,6 +117,7 @@ public:
     void setProjectPath(const QString& path) { projectPath_ = path; }
     PortItem* connectingFrom() const;
     void setHost(qnesto::sdk::HostContext* host);
+    qnesto::sdk::HostContext* host() const { return host_; }
     // Host/clock for live views. It is created lazily and parented to the
     // canvas, so a closed project invalidates its panels instead of running
     // a session that no longer has an owner.
