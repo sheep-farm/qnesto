@@ -67,8 +67,10 @@ pane, whatever the tab's plugin. Closing or opening tabs keeps the pane
 maximized (closing its last tab collapses it); creating another split
 restores the tree first.
 
-The left, right and bottom surfaces keep their existing behavior.
-`ShellInterface::center()` returns the focused center pane, so plugins
+The left, right and bottom surfaces keep their existing behavior. The bottom
+console height and the right Debug width are remembered across runs and
+reapplied when a plugin brings the panel back. `ShellInterface::center()`
+returns the focused center pane, so plugins
 continue to use the same calls; plugin-level menu state connected to the
 original center tab widget is forwarded automatically.
 

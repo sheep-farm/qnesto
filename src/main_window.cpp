@@ -14,6 +14,7 @@
 #include <QPixmap>
 #include <QSplitter>
 #include <QStyle>
+#include <QSettings>
 #include <QToolButton>
 #include <QStatusBar>
 #include <QTabBar>
@@ -380,8 +381,11 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
 
     auto* central = new QWidget(this);
     auto* vSplit = new QSplitter(Qt::Vertical, central);
+    vSplit->setObjectName(QStringLiteral("mainVerticalSplit"));
     auto* hSplit = new QSplitter(Qt::Horizontal, vSplit);
+    hSplit->setObjectName(QStringLiteral("mainHorizontalSplit"));
     horizontalSplit_ = hSplit;
+    verticalSplit_ = vSplit;
 
     auto* left = new QStackedWidget(hSplit);
     left->setMinimumWidth(120);
@@ -398,11 +402,11 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     rightTabs_ = new QTabWidget(hSplit);
     rightTabs_->setMinimumWidth(120);
     rightTabs_->setTabsClosable(true);
-    connect(rightTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = rightTabs_->widget(idx); emit tabClosed(w); rightTabs_->removeTab(idx); if (rightTabs_->count()==0) rightTabs_->hide(); });
+    connect(rightTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = rightTabs_->widget(idx); emit tabClosed(w); rightTabs_->removeTab(idx); if (rightTabs_->count()==0) { rememberPanelSizes(); rightTabs_->hide(); } });
     bottomTabs_ = new QTabWidget(vSplit);
     bottomTabs_->setMinimumHeight(100);
     bottomTabs_->setTabsClosable(true);
-    connect(bottomTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = bottomTabs_->widget(idx); emit tabClosed(w); bottomTabs_->removeTab(idx); if (bottomTabs_->count()==0) bottomTabs_->hide(); });
+    connect(bottomTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = bottomTabs_->widget(idx); emit tabClosed(w); bottomTabs_->removeTab(idx); if (bottomTabs_->count()==0) { rememberPanelSizes(); bottomTabs_->hide(); } });
     bottomTabs_->hide();
     rightTabs_->hide();
     left->hide();
@@ -417,6 +421,29 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(vSplit);
     setCentralWidget(central);
+
+    // Panel sizes are user interface state, not project state. Keep the last
+    // visible height/width and reapply them when a plugin brings the panel
+    // back (the panels start hidden and empty).
+    QSettings layoutSettings(QStringLiteral("QNEsto"), QStringLiteral("QNesto"));
+    savedBottomHeight_ = layoutSettings.value(
+        QStringLiteral("layout/bottomHeight"), 0).toInt();
+    savedRightWidth_ = layoutSettings.value(
+        QStringLiteral("layout/debugWidth"), 0).toInt();
+    panelSizeSaveTimer_ = new QTimer(this);
+    panelSizeSaveTimer_->setSingleShot(true);
+    panelSizeSaveTimer_->setInterval(400);
+    connect(panelSizeSaveTimer_, &QTimer::timeout, this,
+            [this]() { savePanelSizes(); });
+    connect(vSplit, &QSplitter::splitterMoved, this, [this]() {
+        rememberPanelSizes();
+        schedulePanelSizeSave();
+    });
+    connect(hSplit, &QSplitter::splitterMoved, this, [this]() {
+        rememberPanelSizes();
+        schedulePanelSizeSave();
+    });
+
     themeObject_ = new ThemeObject(this);
     updatePaneActivity();
     statusBar()->showMessage("QNesto ready");
@@ -733,10 +760,85 @@ void MainApplicationWindow::collapseCenterPane(CenterTabs* pane) {
     updateMaximizeButtons();
 }
 
+MainApplicationWindow::~MainApplicationWindow() {
+    rememberPanelSizes();
+    savePanelSizes();
+}
+
+void MainApplicationWindow::applyBottomPanelHeight() {
+    if (!verticalSplit_ || !bottomTabs_ || bottomTabs_->isHidden() ||
+        verticalSplit_->count() != 2)
+        return;
+    int total = verticalSplit_->height();
+    if (total <= 0) total = height();
+    if (total <= 0) return;
+    const int minimum = qMax(100, bottomTabs_->minimumHeight());
+    const int maximum = qMax(minimum, total - 200);
+    int bottom = savedBottomHeight_ > 0
+        ? savedBottomHeight_ : qBound(160, total / 4, 280);
+    bottom = qBound(minimum, bottom, maximum);
+    QList<int> sizes = verticalSplit_->sizes();
+    sizes[1] = bottom;
+    sizes[0] = qMax(120, total - bottom);
+    verticalSplit_->setSizes(sizes);
+}
+
+void MainApplicationWindow::applyRightPanelWidth() {
+    if (!horizontalSplit_ || !rightTabs_ || !centerArea_ ||
+        rightTabs_->isHidden() || horizontalSplit_->count() != 3)
+        return;
+    int total = horizontalSplit_->width();
+    if (total <= 0) total = width();
+    if (total <= 0) return;
+    QList<int> sizes = horizontalSplit_->sizes();
+    if (sizes.size() < 3) return;
+    const int minimum = qMax(120, rightTabs_->minimumWidth());
+    const int centerMinimum = qMax(120, centerArea_->minimumWidth());
+    const int maximum = qMax(minimum, total - sizes[0] - centerMinimum);
+    int right = savedRightWidth_ > 0
+        ? savedRightWidth_ : qBound(220, total / 4, 320);
+    right = qBound(minimum, right, maximum);
+    sizes[2] = right;
+    sizes[1] = qMax(centerMinimum, total - sizes[0] - right);
+    horizontalSplit_->setSizes(sizes);
+}
+
+void MainApplicationWindow::rememberPanelSizes() {
+    if (verticalSplit_ && bottomTabs_ && bottomTabs_->isVisible() &&
+        bottomTabs_->count() > 0 && verticalSplit_->count() == 2) {
+        const int height = verticalSplit_->sizes().value(1, 0);
+        if (height > 0) savedBottomHeight_ = height;
+    }
+    if (horizontalSplit_ && rightTabs_ && rightTabs_->isVisible() &&
+        rightTabs_->count() > 0 && horizontalSplit_->count() == 3) {
+        const int width = horizontalSplit_->sizes().value(2, 0);
+        if (width > 0) savedRightWidth_ = width;
+    }
+}
+
+void MainApplicationWindow::schedulePanelSizeSave() {
+    if (panelSizeSaveTimer_) panelSizeSaveTimer_->start();
+}
+
+void MainApplicationWindow::savePanelSizes() {
+    QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("QNesto"));
+    if (savedBottomHeight_ > 0)
+        settings.setValue(QStringLiteral("layout/bottomHeight"),
+                          savedBottomHeight_);
+    if (savedRightWidth_ > 0)
+        settings.setValue(QStringLiteral("layout/debugWidth"),
+                          savedRightWidth_);
+}
+
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {
     Q_UNUSED(caps);
+    const bool wasHidden = bottomTabs_->isHidden();
     bottomTabs_->addTab(w, title);
     bottomTabs_->show();
+    if (wasHidden) {
+        // The splitter has its final geometry only after the first layout.
+        QTimer::singleShot(50, this, [this]() { applyBottomPanelHeight(); });
+    }
 }
 
 void MainApplicationWindow::addRightWidget(QWidget* w, const QString& title, int caps) {
@@ -744,22 +846,10 @@ void MainApplicationWindow::addRightWidget(QWidget* w, const QString& title, int
     const bool wasHidden = rightTabs_->isHidden();
     rightTabs_->addTab(w, title);
     rightTabs_->show();
-    // A side panel is a helper, not an equal half of the window.
-    if (wasHidden && horizontalSplit_ && horizontalSplit_->count() == 3) {
-        // Wait for the freshly shown panel to be laid out, otherwise the
-        // splitter redistributes the requested sizes on its first resize.
-        QTimer::singleShot(50, this, [this]() {
-            if (!horizontalSplit_ || horizontalSplit_->count() != 3) return;
-            int total = horizontalSplit_->width();
-            if (total < 500) total = width();
-            if (total <= 0) return;
-            QList<int> sizes = horizontalSplit_->sizes();
-            const int right = qBound(220, total / 4, 320);
-            sizes[2] = right;
-            sizes[1] = qMax(120, total - sizes[0] - right);
-            horizontalSplit_->setSizes(sizes);
-        });
-    }
+    // A side panel is a helper, not an equal half of the window. Apply the
+    // saved width once the freshly shown panel has been laid out.
+    if (wasHidden)
+        QTimer::singleShot(50, this, [this]() { applyRightPanelWidth(); });
 }
 
 void MainApplicationWindow::closeTab(QWidget* widget) {
@@ -777,7 +867,10 @@ void MainApplicationWindow::closeTab(QWidget* widget) {
             tabs->removeTab(idx);
             detachClosedTab(widget);
             if (tabs == bottomTabs_ || tabs == rightTabs_) {
-                if (tabs->count() == 0) tabs->hide();
+                if (tabs->count() == 0) {
+                    rememberPanelSizes();
+                    tabs->hide();
+                }
             }
             return;
         }

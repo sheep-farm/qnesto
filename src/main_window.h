@@ -14,6 +14,7 @@
 #include <QTabBar>
 #include <QToolButton>
 #include <QTabWidget>
+#include <QTimer>
 #include <QWidget>
 #include <loomchannel/connection.hpp>
 #include "sdk/qnesto_contract.h"
@@ -108,6 +109,7 @@ class MainApplicationWindow : public QMainWindow, public sdk::ShellInterface {
     Q_OBJECT
 public:
     explicit MainApplicationWindow(QWidget* parent = nullptr);
+    ~MainApplicationWindow() override;
     QMainWindow* window() override { return this; }
     QWidget* center() override {
         return activeCenterPane_ ? activeCenterPane_ : centerTabs_;
@@ -138,6 +140,11 @@ private:
     void updateMaximizeButtons();
     void updatePaneActivity();
     void detachClosedTab(QWidget* widget);
+    void applyBottomPanelHeight();
+    void applyRightPanelWidth();
+    void rememberPanelSizes();
+    void schedulePanelSizeSave();
+    void savePanelSizes();
 
     QWidget* centerArea_ = nullptr;
     QList<CenterTabs*> centerPanes_;
@@ -158,6 +165,10 @@ private:
     QTabWidget* bottomTabs_ = nullptr;
     QTabWidget* rightTabs_ = nullptr;
     QSplitter* horizontalSplit_ = nullptr;
+    QSplitter* verticalSplit_ = nullptr;
+    QTimer* panelSizeSaveTimer_ = nullptr;
+    int savedBottomHeight_ = 0;
+    int savedRightWidth_ = 0;
     sdk::MenuRegistry menuRegistry_;
     sdk::DaemonRegistry daemonRegistry_;
     ThemeObject* themeObject_ = nullptr;
