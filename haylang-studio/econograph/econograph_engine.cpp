@@ -476,6 +476,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     int lineNumber) {
     std::string line = trimCopy(rawLine);
     while (!line.empty() && line.front() == '+') line = trimCopy(line.substr(1));
+    while (!line.empty() && (line.back() == ',' || line.back() == ';'))
+        line.pop_back();
+    line = trimCopy(line);
     if (line.empty()) return;
     const size_t open = line.find('(');
     if (open == std::string::npos || line.back() != ')') {
@@ -575,20 +578,51 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                  .arg(lineNumber).arg(QString::fromStdString(name));
 }
 
+int graphCallBalance(const std::string& text) {
+    int depth = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (quoted) {
+            if (c == '\\') { ++i; continue; }
+            if (c == '"') quoted = false;
+            continue;
+        }
+        if (c == '"') { quoted = true; continue; }
+        if (c == '(' || c == '[') ++depth;
+        else if (c == ')' || c == ']') --depth;
+    }
+    return depth;
+}
+
 void parseGraphBody(const std::string& body, GraphSpec& spec) {
     if (!spec.error.isEmpty()) return;
     QString error;
     int lineNumber = 0;
-    QStringList lines = QString::fromStdString(body).split(QLatin1Char('\n'));
+    int callLine = 0;
+    std::string pending;
+    const QStringList lines = QString::fromStdString(body).split(QLatin1Char('\n'));
     for (const QString& raw : lines) {
         ++lineNumber;
-        const std::string line = stripGraphComment(raw.toStdString());
-        if (line.empty()) continue;
-        parseGraphCall(line, spec, &error, lineNumber);
+        std::string line = stripGraphComment(raw.toStdString());
+        if (line.empty() && pending.empty()) continue;
+        while (!line.empty() && line.front() == '+') line = trimCopy(line.substr(1));
+        while (!line.empty() && (line.back() == ';' || line.back() == '+'))
+            line.pop_back();
+        if (pending.empty()) callLine = lineNumber;
+        if (!pending.empty()) pending += '\n';
+        pending += line;
+        if (graphCallBalance(pending) > 0) continue;
+        parseGraphCall(pending, spec, &error, callLine);
+        pending.clear();
         if (!error.isEmpty()) {
             spec.error = error;
             return;
         }
+    }
+    if (!pending.empty()) {
+        spec.error = QStringLiteral("line %1: @GRAPH call is not closed").arg(callLine);
+        return;
     }
     if (spec.layers.empty()) {
         spec.error = QStringLiteral("@GRAPH needs at least one geom_* layer");
