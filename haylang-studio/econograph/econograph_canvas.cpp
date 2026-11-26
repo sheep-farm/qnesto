@@ -1694,6 +1694,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                 if (ok && !newName.isEmpty()) {
                     n->title = newName.toStdString();
                     nodeItem->update();
+                    emit nodeTitleChanged(n->id, newName);
                 }
             }
         }

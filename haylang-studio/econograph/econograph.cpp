@@ -1119,6 +1119,10 @@ public:
                          [this, canvas](int nodeId) { openScriptEditor(canvas, nodeId); });
         QObject::connect(canvas, &econograph::GraphCanvas::saveRequested,
                          [this, canvas]() { saveProjectFor(canvas); });
+        QObject::connect(canvas, &econograph::GraphCanvas::nodeTitleChanged,
+                         [this, canvas](int nodeId, const QString& title) {
+            retitleScriptEditors(canvas, nodeId, title);
+        });
         QObject::connect(canvas, &econograph::GraphCanvas::logMessage,
                          [this, canvas](const QString& text) {
             appendGraphLog(projectLabel(canvas) + QStringLiteral(" › ") + text);
@@ -1221,6 +1225,34 @@ public:
         return canvas;
     }
 
+    QString scriptTabLabel(const econograph::Node& node) const {
+        if (!node.title.empty()) return QString::fromStdString(node.title);
+        return node.type == econograph::NodeType::Script
+            ? QStringLiteral("script_%1").arg(node.id)
+            : QStringLiteral("node_%1").arg(node.id);
+    }
+
+    // Updates every open editor for (canvas, node), wherever the tab was
+    // dragged. The node name is the tab label; the id stays in the tooltip.
+    void retitleScriptEditors(econograph::GraphCanvas* canvas, int nodeId,
+                              const QString& label) {
+        if (!host || !host->shell()) return;
+        for (QTabWidget* tabs :
+             host->shell()->window()->findChildren<QTabWidget*>()) {
+            for (int i = 0; i < tabs->count(); ++i) {
+                QWidget* page = tabs->widget(i);
+                if (!page) continue;
+                if (page->property("econographCanvas").value<QObject*>() == canvas &&
+                    page->property("econographNodeId").toInt() == nodeId) {
+                    tabs->setTabText(i, label);
+                    tabs->setTabToolTip(
+                        i, QStringLiteral("%1 \u00b7 node %2")
+                               .arg(label).arg(nodeId));
+                }
+            }
+        }
+    }
+
     // Opens (or focuses) the script editor tab for a node of a given canvas.
     void openScriptEditor(econograph::GraphCanvas* canvas, int nodeId) {
         if (!canvas || !host || !host->shell()) return;
@@ -1231,14 +1263,20 @@ public:
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
         if (!tabs) return;
 
-        // One editor per (canvas, node): focus it when already open.
-        for (int i = 0; i < tabs->count(); ++i) {
-            QWidget* w = tabs->widget(i);
-            if (!w) continue;
-            if (w->property("econographCanvas").value<QObject*>() == canvas &&
-                w->property("econographNodeId").toInt() == nodeId) {
-                tabs->setCurrentIndex(i);
-                return;
+        // One editor per (canvas, node), even after the tab was dragged to
+        // another center pane: focus the existing page instead of cloning it.
+        for (QTabWidget* owner :
+             host->shell()->window()->findChildren<QTabWidget*>()) {
+            for (int i = 0; i < owner->count(); ++i) {
+                QWidget* w = owner->widget(i);
+                if (!w) continue;
+                if (w->property("econographCanvas").value<QObject*>() == canvas &&
+                    w->property("econographNodeId").toInt() == nodeId) {
+                    owner->setCurrentIndex(i);
+                    owner->setFocus(Qt::OtherFocusReason);
+                    w->setFocus(Qt::OtherFocusReason);
+                    return;
+                }
             }
         }
 
@@ -1247,7 +1285,10 @@ public:
         editor->setProperty("econographNodeId", nodeId);
         editor->setPlainText(QString::fromStdString(node->script));
         new HayashiHighlighter(editor->document());
-        int idx = tabs->addTab(editor, QString("script_%1").arg(nodeId));
+        const QString label = scriptTabLabel(*node);
+        int idx = tabs->addTab(editor, label);
+        tabs->setTabToolTip(idx, QStringLiteral("%1 \u00b7 node %2")
+                                    .arg(label).arg(nodeId));
         tabs->setCurrentIndex(idx);
 
         QPointer<econograph::GraphCanvas> canvasGuard(canvas);

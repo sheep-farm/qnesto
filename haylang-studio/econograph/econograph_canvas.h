@@ -168,6 +168,7 @@ signals:
     void dirtyStateChanged(bool hasDirty);
     void debugFinished();
     void debugStopped();
+    void nodeTitleChanged(int nodeId, const QString& title);
 protected:
     void wheelEvent(QWheelEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
