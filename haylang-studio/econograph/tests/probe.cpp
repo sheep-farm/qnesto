@@ -9,6 +9,8 @@
 #include "econograph_hayserver.h"
 #include "econograph_canvas.h"
 #include "econograph_inspector.h"
+#include "econograph_runtime.h"
+#include "econograph_liveview.h"
 
 #include <QJsonDocument>
 #include <QEventLoop>
@@ -17,6 +19,10 @@
 #include <QJsonObject>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
+#include <QTableView>
+#include <QComboBox>
+#include <QLabel>
+#include <QPushButton>
 #include <QDir>
 #include <QProcess>
 #include <QStandardPaths>
@@ -1060,6 +1066,164 @@ void runCanvasRichValueTest() {
           "canvas passes a DataFrame by reference into OLS");
 }
 
+void runLiveRuntimeTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int source = graph->addNode(0, 0, NodeType::Dedicated);
+    Node* node = graph->find(source);
+    node->title = "Live source";
+    node->nOut = 1;
+    node->outputs.assign(1, PortValue{});
+
+    GraphCanvas canvas(graph);
+    ModelRuntime runtime(&canvas);
+    int runs = 0;
+    node->execute = [&runs, &runtime](Node& n) {
+        ++runs;
+        if (runs == 1) runtime.refreshNow();   // request during a run
+        PortValue value;
+        value.kind = PortKind::Number;
+        value.number = runs;
+        value.hasValue = true;
+        n.outputs[0] = value;
+    };
+
+    int publishes = 0;
+    quint64 lastVersion = 0;
+    QObject::connect(&runtime, &ModelRuntime::published,
+                     [&publishes, &lastVersion](quint64 version) {
+                         ++publishes;
+                         lastVersion = version;
+                     });
+
+    runtime.refreshNow();
+    check(publishes == 1 && lastVersion == 1 && runs == 1 &&
+              runtime.version() == 1 && !canvas.hasDirtyNodes(),
+          "runtime publishes the first version");
+    check(runtime.updatedAt().isValid() && runtime.lastError().isEmpty(),
+          "runtime records a clean publication");
+
+    QCoreApplication::processEvents();
+    check(publishes == 2 && lastVersion == 2 && runs == 2 &&
+              runtime.version() == 2,
+          "a refresh requested during a run is coalesced and published next");
+
+    const int goodPublishes = publishes;
+    const quint64 goodVersion = runtime.version();
+    node->execute = [](Node& n) { n.scriptError = "boom"; };
+    runtime.refreshNow();
+    check(publishes == goodPublishes && runtime.version() == goodVersion &&
+              !runtime.lastError().isEmpty(),
+          "a failed run keeps the last good version and reports the error");
+
+    node->execute = [](Node& n) {
+        n.scriptError.clear();
+        PortValue value;
+        value.kind = PortKind::Number;
+        value.number = 7;
+        value.hasValue = true;
+        n.outputs[0] = value;
+    };
+    runtime.refreshNow();
+    check(publishes == goodPublishes + 1 &&
+              runtime.version() == goodVersion + 1 &&
+              runtime.lastError().isEmpty(),
+          "a clean run publishes again and clears the error");
+
+    // The table follows versions incrementally instead of rebuilding cells.
+    PortValue frame;
+    frame.kind = PortKind::DataFrame;
+    frame.hasValue = true;
+    QJsonArray columns;
+    QJsonArray x{{1}, {2}};
+    QJsonArray y{{10}, {20}};
+    columns.append(QJsonObject{{"name", "x"}, {"type", "float"}, {"values", x}});
+    columns.append(QJsonObject{{"name", "y"}, {"type", "float"}, {"values", y}});
+    frame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 2},
+                             {"columns", columns}};
+
+    DataFrameTableModel model;
+    int changes = 0;
+    QObject::connect(&model, &QAbstractItemModel::dataChanged,
+                     [&changes](const QModelIndex&, const QModelIndex&,
+                                const QList<int>&) { ++changes; });
+    model.setFrame(frame, 10);
+    check(model.rowCount() == 2 && model.columnCount() == 2 &&
+              model.data(model.index(1, 1)).toString() == QStringLiteral("20"),
+          "DataFrame model exposes the projected table");
+
+    QJsonArray changedY{{11}, {21}};
+    columns[1] = QJsonObject{{"name", "y"}, {"type", "float"},
+                             {"values", changedY}};
+    frame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 2},
+                             {"columns", columns}};
+    model.setFrame(frame, 10);
+    check(changes > 0 &&
+              model.data(model.index(1, 1)).toString() == QStringLiteral("21"),
+          "DataFrame model emits dataChanged for an incremental update");
+}
+
+void runLiveViewTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int source = graph->addNode(0, 0, NodeType::Dedicated);
+    Node* node = graph->find(source);
+    node->title = "Live table";
+    node->nOut = 1;
+    node->outputs.assign(1, PortValue{});
+    int runs = 0;
+    node->execute = [&runs](Node& n) {
+        ++runs;
+        const int rows = 1 + runs;
+        PortValue frame;
+        frame.kind = PortKind::DataFrame;
+        frame.hasValue = true;
+        QJsonArray values;
+        for (int i = 0; i < rows; ++i) values.append(i * 10);
+        frame.rich = QJsonObject{
+            {"kind", "dataframe"},
+            {"n", rows},
+            {"columns", QJsonArray{QJsonObject{{"name", "x"},
+                                               {"type", "float"},
+                                               {"values", values}}}}};
+        n.outputs[0] = frame;
+    };
+
+    GraphCanvas canvas(graph);
+    canvas.liveRuntime()->refreshNow();
+    LiveDataFrameView view(&canvas, source, 0, QStringLiteral("Live table"),
+                           false);
+    auto* table = view.findChild<QTableView*>(
+        QStringLiteral("econographDataFrameTable"));
+    auto* combo = view.findChild<QComboBox*>(
+        QStringLiteral("econographLiveInterval"));
+    check(view.property("econographDataFrameView").toBool() && table &&
+              table->model() && table->model()->rowCount() == 2,
+          "live view starts from the current model output");
+    check(combo && combo->count() >= 5 &&
+              combo->itemData(1).toInt() == 1000,
+          "live view exposes a refresh policy");
+
+    auto* status = view.findChild<QLabel*>(
+        QStringLiteral("econographLiveStatus"));
+    auto* refresh = view.findChild<QPushButton*>(
+        QStringLiteral("econographLiveRefresh"));
+    canvas.liveRuntime()->refreshNow();
+    check(table && table->model() && table->model()->rowCount() == 2 &&
+              status && status->text().contains(QStringLiteral("Behind")),
+          "an Off panel stays on its snapshot while another run publishes");
+    if (refresh) refresh->click();
+    check(table && table->model() && table->model()->rowCount() == 4,
+          "Refresh updates a manual panel after the next published version");
+
+    LiveDataFrameView chartView(&canvas, source, 0,
+                                QStringLiteral("Live chart"), true);
+    auto* style = chartView.findChild<QComboBox*>(
+        QStringLiteral("econographChartStyle"));
+    check(style && style->count() == 3,
+          "chart panels keep the Auto/Lines/Points selector");
+}
+
 void runLoadedProjectTest() {
     const QByteArray path = qgetenv("ECONOGRAPH_PROJECT");
     if (path.isEmpty()) return;
@@ -1257,6 +1421,8 @@ public:
         runTypedPortsTest();
         runInspectorTest();
         runCanvasIncrementalTest();
+        runLiveRuntimeTest();
+        runLiveViewTest();
         runTypeErrorStopsRunTest();
         runCanvasShowTest();
         runLoadedProjectTest();

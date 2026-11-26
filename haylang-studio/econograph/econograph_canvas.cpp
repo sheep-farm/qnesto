@@ -1,5 +1,6 @@
 #include "econograph_canvas.h"
 #include "econograph_hayclient.h"
+#include "econograph_runtime.h"
 
 #include <QGraphicsSceneMouseEvent>
 #include <QJsonArray>
@@ -1437,6 +1438,12 @@ void GraphCanvas::launchScript(Node& node) {
 }
 
 PortItem* GraphCanvas::connectingFrom() const { return connectingFrom_; }
+
+ModelRuntime* GraphCanvas::liveRuntime() {
+    auto* runtime = findChild<ModelRuntime*>(QString(), Qt::FindDirectChildrenOnly);
+    if (!runtime) runtime = new ModelRuntime(this, this);
+    return runtime;
+}
 
 void GraphCanvas::setHost(qnesto::sdk::HostContext* host) {
     host_ = host;

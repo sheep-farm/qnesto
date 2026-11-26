@@ -238,6 +238,25 @@ The inspector reads the envelope stored on the port and refreshes when the
 selected node runs and when a run finishes or stops. When the summary/inspect
 protocol lands, the same tree will fetch pages from the session on demand.
 
+## Live panels
+
+DataFrame views opened from Graph Debug are live: the header exposes a refresh
+policy (Off, 1–60 s) and a *Refresh* button. Each run publishes a monotonic
+version through `ModelRuntime`; the open table or chart reads the current
+output only when that version changes. The table is a `QAbstractTableModel`,
+so a refresh updates cells through `dataChanged` instead of rebuilding a
+`QTableWidget`; the chart keeps its widget and replaces the projected series.
+
+The runtime coalesces refresh requests: if a run is in progress, one follow-up
+run is scheduled after the current version publishes. A failed node or a
+stopped run leaves the last good version visible and marks the panel with the
+error; `@STOP` publishes the outputs it reached.
+
+The refresh policy is stored per view in `QSettings`, keyed by project path,
+node and port. This first host is canvas-bound: closing the source project
+invalidates its panels. Moving the session and scheduler into a project
+daemon is the next step, so panels survive their canvas tab.
+
 ## Performance expectations
 
 The interpreter is the same one the console uses; the graph adds transport and
@@ -289,7 +308,10 @@ Hayashi...`).
 - There is no session persistence, run manifest or headless CLI yet; reopening
   a project starts from the scripts.
 - The inspector consumes the in-memory envelope, so large DataFrames still pay
-  the inspection copy per run.
+  the inspection copy per run. Live panels also project the current envelope
+  (up to 5000 rows); server-side windowing/decimation is not implemented yet.
+- Live panels are tied to the canvas that owns the graph session. Closing that
+  canvas invalidates the panel instead of keeping the model running.
 - One `hay-server` process per project; projects do not share sessions.
 
 ## Tests and examples

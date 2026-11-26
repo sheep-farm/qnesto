@@ -24,6 +24,7 @@ namespace econograph {
 class NodeItem;
 class PortItem;
 class WireItem;
+class ModelRuntime;
 class PortItem : public QGraphicsEllipseItem {
 public:
     PortItem(bool isOutput, int index, NodeItem* parent, const QString& label = QString());
@@ -116,6 +117,10 @@ public:
     void setProjectPath(const QString& path) { projectPath_ = path; }
     PortItem* connectingFrom() const;
     void setHost(qnesto::sdk::HostContext* host);
+    // Host/clock for live views. It is created lazily and parented to the
+    // canvas, so a closed project invalidates its panels instead of running
+    // a session that no longer has an owner.
+    ModelRuntime* liveRuntime();
     QUndoStack* undoStack() { return &undoStack_; }
     void addNode(NodeType type, float x, float y);
     void rebuildFromGraph();

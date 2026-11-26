@@ -1,7 +1,6 @@
 #include <QMainWindow>
 #include <QWidget>
 #include <QVBoxLayout>
-#include <QComboBox>
 #include <QGridLayout>
 #include <QScrollBar>
 #include <map>
@@ -34,7 +33,6 @@
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QSpinBox>
-#include <QTableWidget>
 #include <set>
 #include <QVariant>
 #include <any>
@@ -47,6 +45,7 @@
 
 #include "econograph_engine.h"
 #include "econograph_inspector.h"
+#include "econograph_liveview.h"
 #include "../common/data_chart.h"
 #include "econograph_canvas.h"
 
@@ -173,62 +172,9 @@ struct EconographController {
         if (!value.hasValue || value.kind != econograph::PortKind::DataFrame)
             return;
 
-        QStringList columns;
-        constexpr int kMaxViewRows = 5000;
-        const QVector<QStringList> rows =
-            econograph::dataFrameTable(value, &columns, kMaxViewRows);
-        const int totalRows = qMax(value.rich.value(QStringLiteral("n")).toInt(),
-                                  (int)rows.size());
         const QString title = outputTitle(*node, port);
-
-        auto* page = new QWidget;
-        page->setProperty("econographDataFrameView", true);
-        auto* layout = new QVBoxLayout(page);
-        layout->setContentsMargins(6, 6, 6, 6);
-        auto* heading = new QLabel(
-            QStringLiteral("%1  \u00b7  DataFrame %2 \u00d7 %3")
-                .arg(title).arg(totalRows).arg(columns.size()), page);
-        QFont headingFont = heading->font();
-        headingFont.setBold(true);
-        heading->setFont(headingFont);
-        QString noteText = QStringLiteral("Snapshot of the last run");
-        if (totalRows > rows.size())
-            noteText += QStringLiteral("  \u00b7  showing the first %1 rows")
-                            .arg(rows.size());
-        auto* note = new QLabel(noteText, page);
-        note->setStyleSheet("QLabel { color: #8b949e; }");
-
-        auto* table = new QTableWidget(page);
-        table->setObjectName(QStringLiteral("econographDataFrameTable"));
-        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table->setAlternatingRowColors(true);
-        table->setSelectionBehavior(QAbstractItemView::SelectItems);
-        table->setSelectionMode(QAbstractItemView::ExtendedSelection);
-        table->verticalHeader()->setVisible(false);
-        table->setColumnCount(columns.size());
-        table->setHorizontalHeaderLabels(columns);
-        table->setRowCount(rows.size());
-        for (int row = 0; row < rows.size(); ++row) {
-            for (int column = 0; column < columns.size(); ++column) {
-                const QString text = column < rows[row].size()
-                    ? rows[row][column] : QString();
-                auto* cell = new QTableWidgetItem(text);
-                bool numeric = false;
-                if (!text.isEmpty()) text.toDouble(&numeric);
-                cell->setTextAlignment(numeric
-                    ? (Qt::AlignRight | Qt::AlignVCenter)
-                    : (Qt::AlignLeft | Qt::AlignVCenter));
-                table->setItem(row, column, cell);
-            }
-        }
-        table->resizeColumnsToContents();
-        for (int column = 0; column < columns.size(); ++column)
-            table->setColumnWidth(column,
-                                  qMin(table->columnWidth(column), 320));
-
-        layout->addWidget(heading);
-        layout->addWidget(note);
-        layout->addWidget(table, 1);
+        auto* page = new econograph::LiveDataFrameView(
+            debugSource, nodeId, port, title, false);
         host->shell()->addTopComponent("center", page, title,
                                        qnesto::sdk::caps::Closeable);
     }
@@ -242,44 +188,9 @@ struct EconographController {
         if (!value.hasValue || value.kind != econograph::PortKind::DataFrame)
             return;
 
-        QStringList columns;
-        constexpr int kMaxViewRows = 5000;
-        const QVector<QStringList> rows =
-            econograph::dataFrameTable(value, &columns, kMaxViewRows);
-        const int totalRows = qMax(value.rich.value(QStringLiteral("n")).toInt(),
-                                  (int)rows.size());
         const QString title = outputTitle(*node, port);
-
-        auto* page = new QWidget;
-        page->setProperty("econographDataFrameView", true);
-        auto* layout = new QVBoxLayout(page);
-        layout->setContentsMargins(6, 6, 6, 6);
-        auto* chart = new DataChartView(page);
-        chart->setData(QStringLiteral("%1  ·  DataFrame %2 × %3")
-                           .arg(title).arg(totalRows).arg(columns.size()),
-                       columns, rows);
-        auto* styleRow = new QHBoxLayout;
-        styleRow->addWidget(new QLabel(QStringLiteral("Style:"), page));
-        auto* style = new QComboBox(page);
-        style->addItems({QStringLiteral("Auto"), QStringLiteral("Lines"),
-                         QStringLiteral("Points")});
-        styleRow->addWidget(style);
-        styleRow->addStretch();
-        QObject::connect(style, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                         chart, [chart](int index) {
-            chart->setSeriesMode(index == 1 ? DataChartView::SeriesMode::Lines
-                                 : index == 2 ? DataChartView::SeriesMode::Points
-                                              : DataChartView::SeriesMode::Auto);
-        });
-        QString noteText = QStringLiteral("Snapshot of the last run");
-        if (totalRows > rows.size())
-            noteText += QStringLiteral("  ·  showing the first %1 rows")
-                            .arg(rows.size());
-        auto* note = new QLabel(noteText, page);
-        note->setStyleSheet("QLabel { color: #8b949e; }");
-        layout->addLayout(styleRow);
-        layout->addWidget(chart, 1);
-        layout->addWidget(note);
+        auto* page = new econograph::LiveDataFrameView(
+            debugSource, nodeId, port, title, true);
         host->shell()->addTopComponent("center", page,
                                        title + QStringLiteral(" (graph)"),
                                        qnesto::sdk::caps::Closeable);
