@@ -54,10 +54,71 @@ QString format(double value, double span) {
     return QString::number(value, 'f', digits);
 }
 
+int transKind(const QJsonObject& scale) {
+    const QString trans = scale.value(QStringLiteral("trans")).toString().toLower();
+    return (trans == QLatin1String("log") || trans == QLatin1String("log10")) ? 1 : 0;
+}
+
+double transform(double value, int kind) {
+    return kind == 1 ? std::log10(value) : value;
+}
+
+double untransform(double value, int kind) {
+    return kind == 1 ? std::pow(10.0, value) : value;
+}
+
+QString axisText(double value, int kind, double span) {
+    if (kind == 1) return QString::number(untransform(value, kind), 'g', 4);
+    return format(value, span);
+}
+
+QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo, double hi) {
+    QVector<double> ticks;
+    const QJsonArray breaks = scale.value(QStringLiteral("breaks")).toArray();
+    if (breaks.size() >= 2) {
+        for (const QJsonValue& entry : breaks) {
+            double value = entry.toDouble();
+            if (kind == 1 && value <= 0.0) continue;
+            value = transform(value, kind);
+            if (value >= lo && value <= hi) ticks << value;
+        }
+        if (ticks.size() >= 2) return ticks;
+    }
+    if (kind == 1) {
+        const int first = int(std::ceil(lo));
+        const int last = int(std::floor(hi));
+        for (int i = first; i <= last; ++i) ticks << i;
+        if (ticks.size() >= 2) return ticks;
+    }
+    ticks.clear();
+    for (int i = 0; i <= 5; ++i)
+        ticks << lo + (hi - lo) * i / 5;
+    return ticks;
+}
+
+bool limitsFor(const QJsonObject& scale, int kind, double* lo, double* hi) {
+    const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+    if (limits.size() < 2) return false;
+    double low = limits.at(0).toDouble();
+    double high = limits.at(1).toDouble();
+    if (kind == 1 && (low <= 0.0 || high <= 0.0)) return false;
+    low = transform(low, kind);
+    high = transform(high, kind);
+    if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;
+    *lo = std::min(low, high);
+    *hi = std::max(low, high);
+    return true;
+}
+
 struct Point {
     double x = 0.0;
     double y = 0.0;
+    double lo = 0.0;
+    double hi = 0.0;
+    bool hasLo = false;
+    bool hasHi = false;
     int group = -1;
+    QString label;
 };
 
 struct Fit {
@@ -160,6 +221,68 @@ public:
                 if (!selections.contains(key)) keys << key;
                 selections[key] << i;
             }
+            // Share ranges across panels unless the spec set explicit limits.
+            const QJsonObject sharedAes = spec.value(QStringLiteral("aes")).toObject();
+            const QString sharedX = columnName(sharedAes, "x");
+            const QString sharedY = columnName(sharedAes, "y");
+            const QJsonObject xScale = spec.value(QStringLiteral("xScale")).toObject();
+            const QJsonObject yScale = spec.value(QStringLiteral("yScale")).toObject();
+            const int sharedXTrans = transKind(xScale);
+            const int sharedYTrans = transKind(yScale);
+            double sharedXMin = 0.0, sharedXMax = 0.0;
+            double sharedYMin = 0.0, sharedYMax = 0.0;
+            bool haveSharedX = false, haveSharedY = false;
+            auto sourceValues = [&](const QString& name) {
+                for (const QJsonValue& entry : sourceColumns) {
+                    const QJsonObject column = entry.toObject();
+                    if (column.value(QStringLiteral("name")).toString() == name)
+                        return column.value(QStringLiteral("values")).toArray();
+                }
+                return QJsonArray();
+            };
+            const QJsonArray sharedXValues = sourceValues(sharedX);
+            const QJsonArray sharedYValues = sourceValues(sharedY);
+            const QJsonArray sharedYMinValues = sourceValues(columnName(sharedAes, "ymin"));
+            const QJsonArray sharedYMaxValues = sourceValues(columnName(sharedAes, "ymax"));
+            for (int i = 0; i < sharedXValues.size() && i < sharedYValues.size(); ++i) {
+                double x = 0.0, y = 0.0;
+                if (!number(sharedXValues.at(i), &x) || !number(sharedYValues.at(i), &y))
+                    continue;
+                if ((sharedXTrans == 1 && x <= 0.0) || (sharedYTrans == 1 && y <= 0.0))
+                    continue;
+                x = transform(x, sharedXTrans);
+                y = transform(y, sharedYTrans);
+                if (!haveSharedX) { sharedXMin = sharedXMax = x; haveSharedX = true; }
+                else { sharedXMin = std::min(sharedXMin, x); sharedXMax = std::max(sharedXMax, x); }
+                if (!haveSharedY) { sharedYMin = sharedYMax = y; haveSharedY = true; }
+                else { sharedYMin = std::min(sharedYMin, y); sharedYMax = std::max(sharedYMax, y); }
+                double lo = 0.0, hi = 0.0;
+                if (i < sharedYMinValues.size() && i < sharedYMaxValues.size() &&
+                    number(sharedYMinValues.at(i), &lo) &&
+                    number(sharedYMaxValues.at(i), &hi) &&
+                    !(sharedYTrans == 1 && (lo <= 0.0 || hi <= 0.0))) {
+                    sharedYMin = std::min(sharedYMin, transform(lo, sharedYTrans));
+                    sharedYMax = std::max(sharedYMax, transform(hi, sharedYTrans));
+                }
+            }
+            bool sharedBars = false;
+            for (const QJsonValue& entry : spec.value(QStringLiteral("layers")).toArray()) {
+                const QString geom = entry.toObject().value(QStringLiteral("geom")).toString();
+                if (geom == QLatin1String("bar") || geom == QLatin1String("col"))
+                    sharedBars = true;
+            }
+            if (sharedBars && sharedYTrans == 0 && haveSharedY) {
+                sharedYMin = std::min(sharedYMin, 0.0);
+                sharedYMax = std::max(sharedYMax, 0.0);
+            }
+            auto sharedPad = [](double* lo, double* hi) {
+                double span = *hi - *lo;
+                if (span <= 0.0) span = std::max(1.0, std::abs(*hi) * 0.1);
+                *lo -= span * 0.05; *hi += span * 0.05;
+            };
+            if (haveSharedX) sharedPad(&sharedXMin, &sharedXMax);
+            if (haveSharedY) sharedPad(&sharedYMin, &sharedYMax);
+
             int ncol = facetSpec.value(QStringLiteral("ncol")).toInt(0);
             if (ncol <= 0)
                 ncol = qMax(1, int(std::ceil(std::sqrt(double(keys.size())))));
@@ -191,6 +314,20 @@ public:
                                     {"columns", columns}};
                 QJsonObject subSpec = spec;
                 subSpec.remove(QStringLiteral("facet"));
+                if (haveSharedX && !xScale.contains(QStringLiteral("limits"))) {
+                    QJsonObject scale = xScale;
+                    scale[QStringLiteral("limits")] = QJsonArray{
+                        untransform(sharedXMin, sharedXTrans),
+                        untransform(sharedXMax, sharedXTrans)};
+                    subSpec[QStringLiteral("xScale")] = scale;
+                }
+                if (haveSharedY && !yScale.contains(QStringLiteral("limits"))) {
+                    QJsonObject scale = yScale;
+                    scale[QStringLiteral("limits")] = QJsonArray{
+                        untransform(sharedYMin, sharedYTrans),
+                        untransform(sharedYMax, sharedYTrans)};
+                    subSpec[QStringLiteral("yScale")] = scale;
+                }
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
                 labs[QStringLiteral("title")] = by + QStringLiteral(": ") + key;
                 labs.remove(QStringLiteral("subtitle"));
@@ -232,6 +369,13 @@ public:
         const QJsonArray yValues = values.value(yName);
         const QJsonArray colorValues = values.value(colorName);
         const QJsonArray groupValues = values.value(groupName);
+        const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
+        const QJsonArray ymaxValues = values.value(columnName(aes, "ymax"));
+        const QJsonArray labelValues = values.value(columnName(aes, "label"));
+        const int xTransKind = transKind(
+            spec.value(QStringLiteral("xScale")).toObject());
+        const int yTransKind = transKind(
+            spec.value(QStringLiteral("yScale")).toObject());
 
         QStringList groups;
         QHash<QString, int> groupIndex;
@@ -239,6 +383,11 @@ public:
         for (int i = 0; i < xValues.size() && i < yValues.size(); ++i) {
             double x = 0.0, y = 0.0;
             if (!number(xValues.at(i), &x) || !number(yValues.at(i), &y)) continue;
+            if ((xTransKind == 1 && x <= 0.0) || (yTransKind == 1 && y <= 0.0))
+                continue;
+            Point point;
+            point.x = transform(x, xTransKind);
+            point.y = transform(y, yTransKind);
             QString key;
             if (!colorValues.isEmpty()) key = colorValues.at(i).toVariant().toString();
             else if (!groupValues.isEmpty()) key = groupValues.at(i).toVariant().toString();
@@ -246,7 +395,19 @@ public:
                 groupIndex[key] = groups.size();
                 groups << key;
             }
-            points.push_back({x, y, groupIndex.value(key)});
+            point.group = groupIndex.value(key);
+            if (!yminValues.isEmpty() && !ymaxValues.isEmpty()) {
+                double lo = 0.0, hi = 0.0;
+                if (number(yminValues.at(i), &lo) && number(ymaxValues.at(i), &hi) &&
+                    !(yTransKind == 1 && (lo <= 0.0 || hi <= 0.0))) {
+                    point.lo = transform(lo, yTransKind);
+                    point.hi = transform(hi, yTransKind);
+                    point.hasLo = point.hasHi = true;
+                }
+            }
+            if (!labelValues.isEmpty())
+                point.label = labelValues.at(i).toVariant().toString();
+            points << point;
         }
         if (points.isEmpty())
             return fail(QStringLiteral("ggnative: no numeric x/y rows"));
@@ -269,16 +430,47 @@ public:
 
         double xMin = points.first().x, xMax = xMin;
         double yMin = points.first().y, yMax = yMin;
+        bool hasBar = false;
         for (const Point& point : points) {
             xMin = std::min(xMin, point.x); xMax = std::max(xMax, point.x);
             yMin = std::min(yMin, point.y); yMax = std::max(yMax, point.y);
+            if (point.hasLo) yMin = std::min(yMin, point.lo);
+            if (point.hasHi) yMax = std::max(yMax, point.hi);
         }
-        auto pad = [](double* lo, double* hi) {
+        const QJsonArray layerArray = spec.value(QStringLiteral("layers")).toArray();
+        for (const QJsonValue& entry : layerArray) {
+            const QJsonObject layer = entry.toObject();
+            const QString geom = layer.value(QStringLiteral("geom")).toString();
+            if (geom == QLatin1String("bar") || geom == QLatin1String("col"))
+                hasBar = true;
+            if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
+                const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
+                if (geom == QLatin1String("hline")) {
+                    const double value = transform(
+                        params.value(QStringLiteral("yintercept")).toDouble(), yTransKind);
+                    yMin = std::min(yMin, value); yMax = std::max(yMax, value);
+                } else {
+                    const double value = transform(
+                        params.value(QStringLiteral("xintercept")).toDouble(), xTransKind);
+                    xMin = std::min(xMin, value); xMax = std::max(xMax, value);
+                }
+            }
+        }
+        if (hasBar && yTransKind == 0) {
+            yMin = std::min(yMin, 0.0);
+            yMax = std::max(yMax, 0.0);
+        }
+        const bool xLimited = limitsFor(spec.value(QStringLiteral("xScale")).toObject(),
+                                        xTransKind, &xMin, &xMax);
+        const bool yLimited = limitsFor(spec.value(QStringLiteral("yScale")).toObject(),
+                                        yTransKind, &yMin, &yMax);
+        auto pad = [](double* lo, double* hi, bool limited) {
+            if (limited) return;
             double span = *hi - *lo;
             if (span <= 0.0) span = std::max(1.0, std::abs(*hi) * 0.1);
             *lo -= span * 0.05; *hi += span * 0.05;
         };
-        pad(&xMin, &xMax); pad(&yMin, &yMax);
+        pad(&xMin, &xMax, xLimited); pad(&yMin, &yMax, yLimited);
 
         QImage image(size, QImage::Format_ARGB32_Premultiplied);
         image.fill(dark ? QColor("#1e1e1e") : QColor("#ffffff"));
@@ -315,23 +507,28 @@ public:
         };
         auto at = [&](double x, double y) { return QPointF(mx(x), my(y)); };
 
-        for (int i = 0; i <= 5; ++i) {
-            const double value = yMax - (yMax - yMin) * i / 5;
-            const double y = plot.top() + plot.height() * i / 5;
+        const QVector<double> xTicks = ticksFor(
+            spec.value(QStringLiteral("xScale")).toObject(), xTransKind, xMin, xMax);
+        const QVector<double> yTicks = ticksFor(
+            spec.value(QStringLiteral("yScale")).toObject(), yTransKind, yMin, yMax);
+        for (double tick : yTicks) {
+            const double y = my(tick);
             painter.setPen(QPen(grid, 1, Qt::DotLine));
             painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
             painter.setPen(ink);
             painter.drawText(QRectF(4, y - metrics.height() / 2.0,
                                     left - 12, metrics.height()),
                              Qt::AlignRight | Qt::AlignVCenter,
-                             format(value, yMax - yMin));
+                             axisText(tick, yTransKind, yMax - yMin));
+        }
+        for (double tick : xTicks) {
+            const double x = mx(tick);
             painter.setPen(QPen(grid, 1, Qt::DotLine));
-            const double x = plot.left() + plot.width() * i / 5;
             painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
             painter.setPen(ink);
             painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100, metrics.height()),
                              Qt::AlignHCenter | Qt::AlignTop,
-                             format(xMin + (xMax - xMin) * i / 5, xMax - xMin));
+                             axisText(tick, xTransKind, xMax - xMin));
         }
         painter.setPen(QPen(ink, 1));
         painter.drawLine(plot.bottomLeft(), plot.bottomRight());
@@ -344,8 +541,16 @@ public:
             const QJsonObject layer = entry.toObject();
             const QString geom = layer.value(QStringLiteral("geom")).toString();
             const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
-            const QColor fixed(params.value(QStringLiteral("color")).toString());
+            QColor fixed(params.value(QStringLiteral("color")).toString());
+            if (!fixed.isValid())
+                fixed = QColor(params.value(QStringLiteral("fill")).toString());
             const double alpha = params.value(QStringLiteral("alpha")).toDouble(0.85);
+            auto lineStyle = [&]() {
+                const QString style = params.value(QStringLiteral("linetype")).toString().toLower();
+                if (style == QLatin1String("dashed")) return Qt::DashLine;
+                if (style == QLatin1String("dotted")) return Qt::DotLine;
+                return Qt::SolidLine;
+            };
             if (geom == QLatin1String("point")) {
                 const double radius = params.value(QStringLiteral("size")).toDouble(4.0) / 2.0;
                 for (const Point& point : points) {
@@ -391,10 +596,107 @@ public:
                     const Fit result = fit(set);
                     if (!result.valid) continue;
                     QColor color = fixed.isValid() ? fixed : palette[group % palette.size()];
+                    const bool se = params.value(QStringLiteral("se")).toBool(true);
+                    if (se && result.n > 2) {
+                        QPainterPath band;
+                        QVector<QPointF> lower, upper;
+                        for (int i = 0; i <= 60; ++i) {
+                            const double x = xMin + (xMax - xMin) * i / 60.0;
+                            const double y = result.at(x);
+                            const double width = 1.96 * result.se(x);
+                            lower << at(x, y - width);
+                            upper << at(x, y + width);
+                        }
+                        band.moveTo(lower.first());
+                        for (int i = 1; i < lower.size(); ++i) band.lineTo(lower[i]);
+                        for (int i = upper.size() - 1; i >= 0; --i) band.lineTo(upper[i]);
+                        band.closeSubpath();
+                        QColor fill = color;
+                        fill.setAlpha(42);
+                        painter.setPen(Qt::NoPen);
+                        painter.setBrush(fill);
+                        painter.drawPath(band);
+                    }
                     painter.setPen(QPen(color, params.value(QStringLiteral("linewidth")).toDouble(2.0),
                                         Qt::SolidLine, Qt::RoundCap));
                     painter.drawLine(at(xMin, result.at(xMin)), at(xMax, result.at(xMax)));
                 }
+            } else if (geom == QLatin1String("bar") || geom == QLatin1String("col")) {
+                QVector<double> xs;
+                for (const Point& point : points) xs << point.x;
+                std::sort(xs.begin(), xs.end());
+                double step = 0.0;
+                for (int i = 1; i < xs.size(); ++i) {
+                    const double delta = xs[i] - xs[i - 1];
+                    if (delta > 0.0 && (step == 0.0 || delta < step)) step = delta;
+                }
+                double width = step > 0.0 ? step * 0.8 : (xMax - xMin) / 20.0;
+                width = std::clamp(width, (xMax - xMin) / 200.0, (xMax - xMin) / 3.0);
+                const double baseline = (yTransKind == 0 && yMin <= 0.0 && yMax >= 0.0)
+                    ? 0.0 : yMin;
+                for (const Point& point : points) {
+                    QColor color = fixed.isValid() ? fixed
+                                                   : palette[point.group % palette.size()];
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    const double x0 = mx(point.x - width / 2.0);
+                    const double x1 = mx(point.x + width / 2.0);
+                    const double y0 = my(baseline);
+                    const double y1 = my(point.y);
+                    painter.setPen(QPen(color.darker(120), 0.8));
+                    painter.setBrush(color);
+                    painter.drawRect(QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
+                                            QPointF(std::max(x0, x1), std::max(y0, y1))));
+                }
+            } else if (geom == QLatin1String("errorbar")) {
+                const double width = std::clamp(
+                    params.value(QStringLiteral("width")).toDouble(5.0), 1.0, 16.0);
+                for (const Point& point : points) {
+                    if (!point.hasLo || !point.hasHi) continue;
+                    QColor color = fixed.isValid() ? fixed
+                                                   : palette[point.group % palette.size()];
+                    painter.setPen(QPen(color, std::clamp(
+                        params.value(QStringLiteral("linewidth")).toDouble(1.2), 0.5, 4.0),
+                        lineStyle()));
+                    const QPointF top = at(point.x, point.hi);
+                    const QPointF bottom = at(point.x, point.lo);
+                    painter.drawLine(top, bottom);
+                    painter.drawLine(QPointF(top.x() - width, top.y()),
+                                     QPointF(top.x() + width, top.y()));
+                    painter.drawLine(QPointF(bottom.x() - width, bottom.y()),
+                                     QPointF(bottom.x() + width, bottom.y()));
+                }
+            } else if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
+                const bool horizontal = geom == QLatin1String("hline");
+                const double raw = horizontal
+                    ? params.value(QStringLiteral("yintercept")).toDouble()
+                    : params.value(QStringLiteral("xintercept")).toDouble();
+                if ((horizontal ? yTransKind : xTransKind) == 1 && raw <= 0.0) continue;
+                const double value = transform(raw, horizontal ? yTransKind : xTransKind);
+                QColor color = fixed.isValid() ? fixed : palette[0];
+                painter.setPen(QPen(color, std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.2), 0.5, 4.0),
+                    lineStyle()));
+                if (horizontal)
+                    painter.drawLine(QPointF(plot.left(), my(value)),
+                                     QPointF(plot.right(), my(value)));
+                else
+                    painter.drawLine(QPointF(mx(value), plot.top()),
+                                     QPointF(mx(value), plot.bottom()));
+            } else if (geom == QLatin1String("text")) {
+                QFont textFont = font;
+                textFont.setPointSizeF(std::clamp(
+                    params.value(QStringLiteral("size")).toDouble(9.0), 6.0, 24.0));
+                painter.setFont(textFont);
+                for (const Point& point : points) {
+                    QString label = point.label;
+                    if (label.isEmpty()) label = params.value(QStringLiteral("label")).toString();
+                    if (label.isEmpty()) continue;
+                    QColor color = fixed.isValid() ? fixed
+                                                   : palette[point.group % palette.size()];
+                    painter.setPen(color);
+                    painter.drawText(at(point.x, point.y) + QPointF(4, -4), label);
+                }
+                painter.setFont(font);
             } else {
                 return fail(QStringLiteral("ggnative: unsupported geom '%1'").arg(geom));
             }
