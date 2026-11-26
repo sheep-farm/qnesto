@@ -453,6 +453,7 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
         QWidget* widget = pane->widget(idx);
         emit tabClosed(widget);
         pane->removeTab(idx);
+        detachClosedTab(widget);
     });
     connect(pane, &QTabWidget::currentChanged, this, [this, pane](int) {
         // Synthetic notifications from the hub are only for plugin-level
@@ -774,12 +775,22 @@ void MainApplicationWindow::closeTab(QWidget* widget) {
                 btn->deleteLater();
             emit tabClosed(widget);
             tabs->removeTab(idx);
+            detachClosedTab(widget);
             if (tabs == bottomTabs_ || tabs == rightTabs_) {
                 if (tabs->count() == 0) tabs->hide();
             }
             return;
         }
     }
+}
+
+void MainApplicationWindow::detachClosedTab(QWidget* widget) {
+    if (!widget) return;
+    // Closing the last tab of a split collapses and destroys that pane. The
+    // page would die with it before queued tabClosed listeners run, leaving
+    // them a dangling pointer; detach it first and let its plugin delete it.
+    widget->hide();
+    widget->setParent(this);
 }
 
 void MainApplicationWindow::addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps, const QString& viewId, const QString& iconId) {

@@ -137,6 +137,7 @@ private:
     void restoreMaximizedPane();
     void updateMaximizeButtons();
     void updatePaneActivity();
+    void detachClosedTab(QWidget* widget);
 
     QWidget* centerArea_ = nullptr;
     QList<CenterTabs*> centerPanes_;

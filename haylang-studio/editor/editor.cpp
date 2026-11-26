@@ -1309,6 +1309,10 @@ struct EditorFileController {
         if ((debugPage_ && widget == (QWidget*)debugPage_) ||
             (debugEditor_ && widget == (QWidget*)debugEditor_))
             stopDebugSession();
+        // The shell detaches a closed page from its pane so queued listeners
+        // still see a live widget; the editor owns and frees its pages.
+        if (widget->property("hayEditor").toBool())
+            widget->deleteLater();
     }
 
     QNESTO_MENU("DEBUG", "&Debug", "", 4)
