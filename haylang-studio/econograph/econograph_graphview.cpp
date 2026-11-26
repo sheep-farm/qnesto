@@ -344,7 +344,9 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     const int top = 8 + (title.isEmpty() ? 0 : metrics.height() + 8) +
                     (subtitle.isEmpty() ? 0 : metrics.height() + 2);
     const int bottom = 12 + metrics.height() * 2 + 8;
-    const int left = 12 + metrics.horizontalAdvance(QStringLiteral("000000")) + 14;
+    const int yTitleSpace = yLabel.isEmpty() ? 0 : metrics.height() + 6;
+    const int tickSpace = metrics.horizontalAdvance(QStringLiteral("000000")) + 10;
+    const int left = 8 + yTitleSpace + tickSpace + 8;
     const int right = 12 + legendWidth;
     QRectF plot(rect().left() + left, rect().top() + top,
                 rect().width() - left - right,
@@ -364,8 +366,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
         }
         painter.setPen(text);
-        painter.drawText(QRectF(rect().left() + 4, y - metrics.height() / 2.0,
-                                left - 10, metrics.height()),
+        painter.drawText(QRectF(rect().left() + 4 + yTitleSpace,
+                                y - metrics.height() / 2.0,
+                                left - 6 - (4 + yTitleSpace),
+                                metrics.height()),
                          Qt::AlignRight | Qt::AlignVCenter,
                          formatTick(value, yMax - yMin));
     }
@@ -512,13 +516,17 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     painter.drawText(QRectF(plot.left(), plot.bottom() + 4 + metrics.height(),
                             plot.width(), metrics.height()),
                      Qt::AlignHCenter | Qt::AlignTop, xLabel);
-    painter.save();
-    painter.translate(rect().left() + 4, plot.center().y());
-    painter.rotate(-90);
-    painter.drawText(QRectF(-plot.height() / 2.0, -metrics.height(),
-                            plot.height(), metrics.height()),
-                     Qt::AlignCenter, yLabel);
-    painter.restore();
+    if (!yLabel.isEmpty()) {
+        painter.save();
+        painter.translate(rect().left() + 2, plot.center().y());
+        painter.rotate(-90);
+        const QString visible = metrics.elidedText(
+            yLabel, Qt::ElideRight, int(plot.height()));
+        painter.drawText(QRectF(-plot.height() / 2.0, 0,
+                                plot.height(), yTitleSpace - 2),
+                         Qt::AlignCenter, visible);
+        painter.restore();
+    }
 
     if (hasLegend) {
         const int x = qRound(plot.right() + 12);
