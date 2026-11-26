@@ -209,6 +209,9 @@ public:
 
     QString id() const override { return QStringLiteral("ggnative"); }
     QString title() const override { return QStringLiteral("ggnative"); }
+    // The shell writes the DataFrame once per frame version; renderFile()
+    // then reads the columnar snapshot instead of an inline JSON envelope.
+    bool prefersDataFile() const override { return true; }
 
     QImage render(const QJsonObject& spec, const QJsonObject& data,
                   const QSize& size, bool dark, QString* error) override {

@@ -603,6 +603,15 @@ The backend receives `GraphSpec::toJson()` and `portValueEnvelope()` and
 returns a raster image. If the backend is missing, returns a null image, or
 does not understand the spec, the native renderer takes over.
 
+A backend can opt into the **data-file transport** with
+`prefersDataFile() == true`. The shell then writes the DataFrame once per
+frame version as a compact columnar snapshot (`QNSTDF1`: column names, types
+and float64/string values) and calls `renderFile(spec, path, ...)`. This keeps
+large frames out of the per-paint JSON envelope and is the path a future
+out-of-process backend or project daemon will use. `readDataFile()` in
+`src/sdk/qnesto_plot.h` turns the snapshot back into a column envelope;
+backends can also stream it directly. `ggnative` opts in.
+
 The graph panel also has a **backend selector** in its header. `Native` forces
 the built-in renderer for that view; otherwise the view follows the script's
 `backend = ...` or the backend chosen locally. The override is stored per view

@@ -21,6 +21,8 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <QDir>
+#include <QStandardPaths>
 #include <map>
 #include <set>
 #include <utility>
@@ -272,15 +274,21 @@ GrammarPlot::GrammarPlot(QWidget* parent) : QWidget(parent) {
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
+GrammarPlot::~GrammarPlot() {
+    if (!backendDataPath_.isEmpty()) QFile::remove(backendDataPath_);
+}
+
 void GrammarPlot::setSpec(const GraphSpec& spec) {
     spec_ = spec;
     backendImageValid_ = false;
+    backendDataValid_ = false;
     update();
 }
 
 void GrammarPlot::setFrame(const PortValue& value) {
     value_ = value;
     backendImageValid_ = false;
+    backendDataValid_ = false;
     update();
 }
 
@@ -390,9 +398,26 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         }
         QString backendError;
         QImage image;
+        if (backend_->prefersDataFile() && backendDataPath_.isEmpty()) {
+            const QString directory =
+                QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+            if (!directory.isEmpty())
+                backendDataPath_ = QDir(directory).filePath(
+                    QStringLiteral("qnesto-plot-%1.qdf")
+                        .arg(reinterpret_cast<quintptr>(this), 0, 16));
+        }
+        const bool useDataFile = backend_->prefersDataFile() &&
+                                 !backendDataPath_.isEmpty();
+        if (useDataFile && !backendDataValid_)
+            backendDataValid_ = qnesto::sdk::writeDataFile(
+                portValueEnvelope(value_), backendDataPath_, &backendError);
         try {
-            image = backend_->render(spec_.toJson(), portValueEnvelope(value_),
-                                     size(), dark, &backendError);
+            if (useDataFile && backendDataValid_)
+                image = backend_->renderFile(spec_.toJson(), backendDataPath_,
+                                             size(), dark, &backendError);
+            else
+                image = backend_->render(spec_.toJson(), portValueEnvelope(value_),
+                                         size(), dark, &backendError);
         } catch (...) {
             image = QImage();
         }

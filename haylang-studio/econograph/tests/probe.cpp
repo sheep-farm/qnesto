@@ -54,6 +54,30 @@ public:
     }
 };
 
+class FilePlotBackend : public qnesto::sdk::PlotBackendInterface {
+public:
+    mutable QString lastPath;
+    mutable bool fileExisted = false;
+    mutable int rows = 0;
+    QString id() const override { return QStringLiteral("filebackend"); }
+    QString title() const override { return QStringLiteral("File backend"); }
+    bool prefersDataFile() const override { return true; }
+    QImage render(const QJsonObject&, const QJsonObject&, const QSize& size,
+                  bool, QString*) override {
+        QImage image(size, QImage::Format_ARGB32_Premultiplied);
+        image.fill(QColor("#0f172a"));
+        return image;
+    }
+    QImage renderFile(const QJsonObject&, const QString& dataPath,
+                      const QSize& size, bool dark, QString* error) override {
+        lastPath = dataPath;
+        fileExisted = QFile::exists(dataPath);
+        const QJsonObject data = qnesto::sdk::readDataFile(dataPath, error);
+        rows = data.value(QStringLiteral("n")).toInt();
+        return render(QJsonObject(), data, size, dark, error);
+    }
+};
+
 void check(bool condition, const char* name) {
     if (condition) {
         std::fprintf(stderr, "[PASS] %s\n", name);
@@ -1577,6 +1601,18 @@ void runGraphSpecTest() {
     cachedPlot.grab();
     check(counting.renders == 2,
           "a new frame invalidates the backend image cache");
+
+    FilePlotBackend fileBackend;
+    GrammarPlot filePlot;
+    filePlot.resize(420, 320);
+    filePlot.setSpec(spec);
+    filePlot.setFrame(frame);
+    filePlot.setBackend(&fileBackend);
+    const QImage fileImage = filePlot.grab().toImage();
+    check(!fileImage.isNull() && fileBackend.fileExisted &&
+              fileBackend.lastPath.endsWith(QStringLiteral(".qdf")) &&
+              fileBackend.rows > 0,
+          "backends that prefer a data file receive a columnar snapshot");
 
     GrammarPlot gridPlot;
     gridPlot.resize(520, 360);

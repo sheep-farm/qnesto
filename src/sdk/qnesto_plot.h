@@ -12,13 +12,122 @@
 // spec is GraphSpec::toJson() and data is portValueEnvelope(); the backend
 // returns a raster image, while the shell keeps ownership of the panel.
 
+#include <QByteArray>
+#include <QDataStream>
+#include <QFile>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QList>
 #include <QSize>
 #include <QString>
 
 namespace qnesto::sdk {
+
+// Compact columnar snapshot of a DataFrame envelope, used by the optional
+// data-file transport. Backends that return true from prefersDataFile()
+// receive a path to this file instead of an inline JSON envelope, so the
+// render request does not duplicate large column arrays in memory.
+//
+// Layout (QDataStream, Qt_6_0):
+//   "QNSTDF1" | quint32 columnCount
+//   per column: QString name, QString type, quint32 rowCount,
+//                quint8 numeric, then rowCount values
+// Values are float64 when numeric and QString otherwise.
+inline bool writeDataFile(const QJsonObject& data, const QString& path,
+                          QString* error = nullptr) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    QDataStream stream(&file);
+    stream.setVersion(QDataStream::Qt_6_0);
+    stream.writeRawData("QNSTDF1", 7);
+    const QJsonArray columns = data.value(QStringLiteral("columns")).toArray();
+    stream << quint32(columns.size());
+    for (const QJsonValue& entry : columns) {
+        const QJsonObject column = entry.toObject();
+        const QString type = column.value(QStringLiteral("type")).toString();
+        const bool numeric = type == QLatin1String("float") ||
+                             type == QLatin1String("double") ||
+                             type == QLatin1String("int") ||
+                             type == QLatin1String("integer") ||
+                             type == QLatin1String("bool") ||
+                             type == QLatin1String("number");
+        const QJsonArray values = column.value(QStringLiteral("values")).toArray();
+        stream << column.value(QStringLiteral("name")).toString()
+               << type << quint32(values.size()) << quint8(numeric ? 1 : 0);
+        for (const QJsonValue& value : values) {
+            if (numeric) stream << value.toDouble();
+            else stream << value.toVariant().toString();
+        }
+    }
+    file.flush();
+    if (stream.status() != QDataStream::Ok || file.error() != QFile::NoError) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    return true;
+}
+
+inline QJsonObject readDataFile(const QString& path, QString* error = nullptr) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (error) *error = file.errorString();
+        return {};
+    }
+    char magic[7] = {};
+    if (file.read(magic, 7) != 7 ||
+        QByteArray(magic, 7) != QByteArray("QNSTDF1", 7)) {
+        if (error) *error = QStringLiteral("not a QNesto data file");
+        return {};
+    }
+    QDataStream stream(&file);
+    stream.setVersion(QDataStream::Qt_6_0);
+    quint32 columnCount = 0;
+    stream >> columnCount;
+    if (stream.status() != QDataStream::Ok || columnCount > 4096) {
+        if (error) *error = QStringLiteral("corrupt QNesto data file");
+        return {};
+    }
+    QJsonArray columns;
+    int rows = 0;
+    for (quint32 c = 0; c < columnCount; ++c) {
+        QString name, type;
+        quint32 count = 0;
+        quint8 numeric = 0;
+        stream >> name >> type >> count >> numeric;
+        if (stream.status() != QDataStream::Ok || count > 100000000u) {
+            if (error) *error = QStringLiteral("corrupt QNesto data file");
+            return {};
+        }
+        QJsonArray values;
+        for (quint32 i = 0; i < count; ++i) {
+            if (numeric) {
+                double value = 0.0;
+                stream >> value;
+                values.append(value);
+            } else {
+                QString value;
+                stream >> value;
+                values.append(value);
+            }
+        }
+        if (stream.status() != QDataStream::Ok) {
+            if (error) *error = QStringLiteral("truncated QNesto data file");
+            return {};
+        }
+        columns.append(QJsonObject{{QStringLiteral("name"), name},
+                                   {QStringLiteral("type"), type},
+                                   {QStringLiteral("values"), values}});
+        rows = qMax(rows, int(count));
+    }
+    return QJsonObject{{QStringLiteral("kind"), QStringLiteral("dataframe")},
+                       {QStringLiteral("n"), rows},
+                       {QStringLiteral("columns"), columns}};
+}
 
 class PlotBackendInterface {
 public:
@@ -33,6 +142,20 @@ public:
     // back to the native renderer.
     virtual QImage render(const QJsonObject& spec, const QJsonObject& data,
                           const QSize& size, bool dark, QString* error) = 0;
+
+    // Opt into the data-file transport. When true the shell writes the
+    // DataFrame once per frame version and calls renderFile(), which avoids
+    // serializing a large envelope on every paint.
+    virtual bool prefersDataFile() const { return false; }
+
+    // Default implementation reads the columnar file back into an envelope.
+    // Backends can override it to stream columns without materializing JSON.
+    virtual QImage renderFile(const QJsonObject& spec, const QString& dataPath,
+                              const QSize& size, bool dark, QString* error) {
+        const QJsonObject data = readDataFile(dataPath, error);
+        if (data.isEmpty()) return QImage();
+        return render(spec, data, size, dark, error);
+    }
 };
 
 class PlotBackendRegistry {

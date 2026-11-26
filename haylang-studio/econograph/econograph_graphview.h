@@ -26,6 +26,7 @@ class ModelRuntime;
 class GrammarPlot : public QWidget {
 public:
     explicit GrammarPlot(QWidget* parent = nullptr);
+    ~GrammarPlot() override;
 
     void setSpec(const GraphSpec& spec);
     void setFrame(const PortValue& value);
@@ -44,6 +45,8 @@ private:
     qnesto::sdk::PlotBackendInterface* backend_ = nullptr;
     QImage backendImage_;
     QSize backendImageSize_;
+    QString backendDataPath_;
+    bool backendDataValid_ = false;
     bool backendImageDark_ = false;
     bool backendImageValid_ = false;
 };
