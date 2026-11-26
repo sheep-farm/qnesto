@@ -338,10 +338,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         drawMessage(spec_.error, QColor("#f0a35e"));
         return;
     }
-    if (spec_.coord == QLatin1String("flip")) {
-        drawMessage(QStringLiteral("coord_flip is not supported yet"), QColor("#f0a35e"));
-        return;
-    }
+    const bool flip = spec_.coord == QLatin1String("flip");
     auto validTrans = [](const QString& trans) {
         return trans.isEmpty() || trans == QLatin1String("linear") ||
                trans == QLatin1String("identity") || trans == QLatin1String("log") ||
@@ -854,6 +851,8 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         : spec_.yScale.value(QStringLiteral("title")).toString();
     const QString xLabel = xTitle.isEmpty() ? QString::fromStdString(spec_.aes.x) : xTitle;
     const QString yLabel = yTitle.isEmpty() ? QString::fromStdString(spec_.aes.y) : yTitle;
+    const QString leftLabel = flip ? xLabel : yLabel;
+    const QString bottomLabel = flip ? yLabel : xLabel;
     QString legendTitle = spec_.labs.value(QStringLiteral("color")).toString();
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.color);
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.fill);
@@ -865,7 +864,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     const int top = 8 + (title.isEmpty() ? 0 : metrics.height() + 8) +
                     (subtitle.isEmpty() ? 0 : metrics.height() + 2);
     const int bottom = 12 + metrics.height() * 2 + 8;
-    const int yTitleSpace = yLabel.isEmpty() ? 0 : metrics.height() + 6;
+    const int yTitleSpace = leftLabel.isEmpty() ? 0 : metrics.height() + 6;
     const int tickSpace = metrics.horizontalAdvance(QStringLiteral("000000")) + 10;
     const int left = 8 + yTitleSpace + tickSpace + 8;
     const int right = 12 + legendWidth;
@@ -891,8 +890,15 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     auto mapY = [&](double y, const QRectF& rect) {
         return rect.bottom() - (y - yMin) / (yMax - yMin) * rect.height();
     };
+    auto mapH = [&](double y, const QRectF& rect) {
+        return rect.left() + (y - yMin) / (yMax - yMin) * rect.width();
+    };
+    auto mapV = [&](double x, const QRectF& rect) {
+        return rect.bottom() - (x - xMin) / (xMax - xMin) * rect.height();
+    };
     auto mapPoint = [&](double x, double y, const QRectF& rect) {
-        return QPointF(mapX(x, rect), mapY(y, rect));
+        return flip ? QPointF(mapH(y, rect), mapV(x, rect))
+                    : QPointF(mapX(x, rect), mapY(y, rect));
     };
     auto paletteColor = [&](int group) {
         return palette[(group < 0 ? 0 : group) % palette.size()];
@@ -937,32 +943,65 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                              Qt::AlignLeft | Qt::AlignVCenter, panel.label);
         }
 
-        for (double tick : yTicks) {
-            const double y = mapY(tick, plot);
-            if (drawGrid) {
-                painter.setPen(QPen(grid, 1, Qt::DotLine));
-                painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+        if (flip) {
+            for (double tick : xTicks) {
+                const double y = mapV(tick, plot);
+                if (drawGrid) {
+                    painter.setPen(QPen(grid, 1, Qt::DotLine));
+                    painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                }
+                if (panel.col == 0) {
+                    painter.setPen(text);
+                    painter.drawText(QRectF(area.left() - tickSpace - 4,
+                                            y - metrics.height() / 2.0,
+                                            tickSpace, metrics.height()),
+                                     Qt::AlignRight | Qt::AlignVCenter,
+                                     xTickLabels.value(xTicks.indexOf(tick)));
+                }
             }
-            if (panel.col == 0) {
-                painter.setPen(text);
-                painter.drawText(QRectF(area.left() - tickSpace - 4,
-                                        y - metrics.height() / 2.0,
-                                        tickSpace, metrics.height()),
-                                 Qt::AlignRight | Qt::AlignVCenter,
-                                 yTickLabels.value(yTicks.indexOf(tick)));
+            for (double tick : yTicks) {
+                const double x = mapH(tick, plot);
+                if (drawGrid) {
+                    painter.setPen(QPen(grid, 1, Qt::DotLine));
+                    painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+                }
+                if (panel.row == panelRows - 1) {
+                    painter.setPen(text);
+                    painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100,
+                                            metrics.height()),
+                                     Qt::AlignHCenter | Qt::AlignTop,
+                                     yTickLabels.value(yTicks.indexOf(tick)));
+                }
             }
-        }
-        for (double tick : xTicks) {
-            const double x = mapX(tick, plot);
-            if (drawGrid) {
-                painter.setPen(QPen(grid, 1, Qt::DotLine));
-                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+        } else {
+            for (double tick : yTicks) {
+                const double y = mapY(tick, plot);
+                if (drawGrid) {
+                    painter.setPen(QPen(grid, 1, Qt::DotLine));
+                    painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                }
+                if (panel.col == 0) {
+                    painter.setPen(text);
+                    painter.drawText(QRectF(area.left() - tickSpace - 4,
+                                            y - metrics.height() / 2.0,
+                                            tickSpace, metrics.height()),
+                                     Qt::AlignRight | Qt::AlignVCenter,
+                                     yTickLabels.value(yTicks.indexOf(tick)));
+                }
             }
-            if (panel.row == panelRows - 1) {
-                painter.setPen(text);
-                painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100, metrics.height()),
-                                 Qt::AlignHCenter | Qt::AlignTop,
-                                 xTickLabels.value(xTicks.indexOf(tick)));
+            for (double tick : xTicks) {
+                const double x = mapX(tick, plot);
+                if (drawGrid) {
+                    painter.setPen(QPen(grid, 1, Qt::DotLine));
+                    painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+                }
+                if (panel.row == panelRows - 1) {
+                    painter.setPen(text);
+                    painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100,
+                                            metrics.height()),
+                                     Qt::AlignHCenter | Qt::AlignTop,
+                                     xTickLabels.value(xTicks.indexOf(tick)));
+                }
             }
         }
         painter.setPen(QPen(QColor(text.red(), text.green(), text.blue(), 90), 1));
@@ -1293,14 +1332,24 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     const RowData& row = rows[index];
                     QColor color = rowColor(layer, row);
                     color.setAlphaF(alpha);
-                    const double x0 = mapX(row.x - width / 2.0, plot);
-                    const double x1 = mapX(row.x + width / 2.0, plot);
-                    const double y0 = mapY(baseline, plot);
-                    const double y1 = mapY(row.y, plot);
                     painter.setPen(QPen(color.darker(120), 0.8));
                     painter.setBrush(color);
-                    painter.drawRect(QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
-                                            QPointF(std::max(x0, x1), std::max(y0, y1))));
+                    if (flip) {
+                        const double x0 = mapH(baseline, plot);
+                        const double x1 = mapH(row.y, plot);
+                        const double center = mapV(row.x, plot);
+                        const double half = std::abs(mapV(row.x - width / 2.0, plot) -
+                                                     mapV(row.x + width / 2.0, plot)) / 2.0;
+                        painter.drawRect(QRectF(QPointF(std::min(x0, x1), center - half),
+                                                QPointF(std::max(x0, x1), center + half)));
+                    } else {
+                        const double x0 = mapX(row.x - width / 2.0, plot);
+                        const double x1 = mapX(row.x + width / 2.0, plot);
+                        const double y0 = mapY(baseline, plot);
+                        const double y1 = mapY(row.y, plot);
+                        painter.drawRect(QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
+                                                QPointF(std::max(x0, x1), std::max(y0, y1))));
+                    }
                 }
             } else if (layer.geom == "errorbar") {
                 const double width = std::clamp(jsonNumber(layer.params, "width", 5.0), 1.0, 16.0);
@@ -1314,10 +1363,17 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     const QPointF top = mapPoint(row.x, row.hi, plot);
                     const QPointF bottom = mapPoint(row.x, row.lo, plot);
                     painter.drawLine(top, bottom);
-                    painter.drawLine(QPointF(top.x() - width, top.y()),
-                                     QPointF(top.x() + width, top.y()));
-                    painter.drawLine(QPointF(bottom.x() - width, bottom.y()),
-                                     QPointF(bottom.x() + width, bottom.y()));
+                    if (flip) {
+                        painter.drawLine(QPointF(top.x(), top.y() - width),
+                                         QPointF(top.x(), top.y() + width));
+                        painter.drawLine(QPointF(bottom.x(), bottom.y() - width),
+                                         QPointF(bottom.x(), bottom.y() + width));
+                    } else {
+                        painter.drawLine(QPointF(top.x() - width, top.y()),
+                                         QPointF(top.x() + width, top.y()));
+                        painter.drawLine(QPointF(bottom.x() - width, bottom.y()),
+                                         QPointF(bottom.x() + width, bottom.y()));
+                    }
                 }
             } else if (layer.geom == "hline" || layer.geom == "vline") {
                 const bool horizontal = layer.geom == "hline";
@@ -1330,12 +1386,20 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 painter.setPen(QPen(color, std::clamp(
                     jsonNumber(layer.params, "linewidth", 1.2), 0.5, 4.0),
                     penStyle(layer)));
-                if (horizontal)
+                if (flip) {
+                    if (horizontal)
+                        painter.drawLine(QPointF(mapH(value, plot), plot.top()),
+                                         QPointF(mapH(value, plot), plot.bottom()));
+                    else
+                        painter.drawLine(QPointF(plot.left(), mapV(value, plot)),
+                                         QPointF(plot.right(), mapV(value, plot)));
+                } else if (horizontal) {
                     painter.drawLine(QPointF(plot.left(), mapY(value, plot)),
                                      QPointF(plot.right(), mapY(value, plot)));
-                else
+                } else {
                     painter.drawLine(QPointF(mapX(value, plot), plot.top()),
                                      QPointF(mapX(value, plot), plot.bottom()));
+                }
             } else if (layer.geom == "text") {
                 const double size = std::clamp(jsonNumber(layer.params, "size", 9.0), 6.0, 24.0);
                 QFont textFont = baseFont;
@@ -1378,13 +1442,13 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     painter.setPen(text);
     painter.drawText(QRectF(area.left(), area.bottom() + 4 + metrics.height(),
                             area.width(), metrics.height()),
-                     Qt::AlignHCenter | Qt::AlignTop, xLabel);
-    if (!yLabel.isEmpty()) {
+                     Qt::AlignHCenter | Qt::AlignTop, bottomLabel);
+    if (!leftLabel.isEmpty()) {
         painter.save();
         painter.translate(rect().left() + 2, area.center().y());
         painter.rotate(-90);
         const QString visible = metrics.elidedText(
-            yLabel, Qt::ElideRight, int(area.height()));
+            leftLabel, Qt::ElideRight, int(area.height()));
         painter.drawText(QRectF(-area.height() / 2.0, 0,
                                 area.height(), yTitleSpace - 2),
                          Qt::AlignCenter, visible);

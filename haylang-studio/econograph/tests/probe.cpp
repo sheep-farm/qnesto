@@ -1290,6 +1290,20 @@ void runGraphSpecTest() {
               backendNode.outGraphs[0].backend == "ggnative",
           "@GRAPH carries an optional backend id");
 
+    Node flipGraph;
+    flipGraph.type = NodeType::Script;
+    flipGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = group, y = value)\n"
+                       "  geom_boxplot()\n"
+                       "  coord_flip()\n"
+                       "}\n";
+    graph.setupHayScriptNode(flipGraph);
+    check(flipGraph.outGraphs.size() == 1 &&
+              flipGraph.outGraphs[0].error.isEmpty() &&
+              flipGraph.outGraphs[0].coord == "flip",
+          "@GRAPH parses coord_flip");
+
     Node violinGraph;
     violinGraph.type = NodeType::Script;
     violinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1455,6 +1469,14 @@ void runGraphSpecTest() {
     const QImage boxImage = boxPlot.grab().toImage();
     check(!boxImage.isNull() && boxPlot.error().isEmpty(),
           "boxplots render with a categorical x axis");
+
+    GrammarPlot flipPlot;
+    flipPlot.resize(420, 320);
+    flipPlot.setSpec(flipGraph.outGraphs[0]);
+    flipPlot.setFrame(boxFrame);
+    const QImage flipImage = flipPlot.grab().toImage();
+    check(!flipImage.isNull() && flipPlot.error().isEmpty(),
+          "coord_flip renders a horizontal boxplot");
 
     GrammarPlot violinPlot;
     violinPlot.resize(420, 320);

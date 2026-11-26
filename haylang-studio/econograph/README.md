@@ -444,8 +444,9 @@ theme_dark()
 `theme_minimal` uses grid lines; `theme_classic` removes the grid;
 `theme_dark` uses a dark surface. `base_size` controls the base font.
 
-`coord_flip` is parsed but not supported yet and is reported as an error.
-Character x columns are supported as ordered categories.
+`coord_flip()` swaps the axes for the native renderer, including bars,
+errorbars, boxplots and violins. Character x columns are supported as ordered
+categories.
 
 ### Unsupported input
 
@@ -555,6 +556,18 @@ Categorical violin:
   geom_violin(alpha = 0.45, fill = "#4e79a7")
   labs(title = "Wage distribution by region")
   theme_minimal()
+}
+```
+
+Horizontal layout:
+
+```hay
+@GRAPH(fit) {
+  aes(x = region, y = wage)
+  geom_boxplot(fill = "#4e79a7")
+  coord_flip()
+  labs(title = "Wage by region", x = "Wage", y = "Region")
+  theme_classic()
 }
 ```
 
@@ -700,8 +713,8 @@ work.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
 - One `hay-server` per project; projects do not share sessions.
-- `@GRAPH` does not support: `coord_flip`, per-layer aesthetic mappings, or
-  continuous color in `ggnative` facets.
+- `@GRAPH` does not support: per-layer aesthetic mappings or continuous color
+  in `ggnative` facets.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
