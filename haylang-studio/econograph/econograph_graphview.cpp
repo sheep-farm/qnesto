@@ -511,6 +511,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         bool hasColor = false;
         QString label;
         int group = -1;
+        int sourceRow = -1;
         QString facetA;
         QString facetB;
     };
@@ -549,7 +550,8 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         return;
     }
 
-    for (const QStringList& raw : rawRows) {
+    for (int rawIndex = 0; rawIndex < rawRows.size(); ++rawIndex) {
+        const QStringList& raw = rawRows[rawIndex];
         double x = 0.0, y = 0.0;
         const QString xText = valueOf(raw, xColumn);
         const QString yText = valueOf(raw, yColumn);
@@ -575,6 +577,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         RowData row;
         row.x = transform(x, xTrans);
         row.y = transform(y, yTrans);
+        row.sourceRow = rawIndex;
         row.group = groupFor(raw);
         row.label = valueOf(raw, labelColumn);
         if (colorColumn >= 0) {
@@ -610,6 +613,79 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     }
     if (continuousColor)
         groupNames = QStringList{QString()};
+
+    // Per-layer mappings override color/fill/group/label on top of the global
+    // aes(). Group ids are local to the layer so a layer that colors by a
+    // different column does not disturb the others.
+    struct LayerGrouping {
+        QVector<int> groupOf;
+        QStringList names;
+        QVector<double> colorValues;
+        QVector<char> hasColor;
+        int labelColumn = -1;
+    };
+    QVector<LayerGrouping> layerGroupings;
+    bool anyLayerColor = false;
+    auto columnExists = [&](const std::string& name) {
+        return name.empty() ||
+               columnIndex(columns, QString::fromStdString(name)) >= 0;
+    };
+    for (const GraphLayer& layer : spec_.layers) {
+        LayerGrouping grouping;
+        if (!columnExists(layer.aes.color) || !columnExists(layer.aes.fill) ||
+            !columnExists(layer.aes.group) || !columnExists(layer.aes.label)) {
+            drawMessage(
+                QStringLiteral("Per-layer aes() names a column that is not in the DataFrame"),
+                QColor("#f0a35e"));
+            return;
+        }
+        auto pick = [](const std::string& local, const std::string& global) {
+            return !local.empty() ? QString::fromStdString(local)
+                                  : QString::fromStdString(global);
+        };
+        QString colorName = pick(layer.aes.color, spec_.aes.color);
+        if (colorName.isEmpty()) colorName = pick(layer.aes.fill, spec_.aes.fill);
+        const QString groupName = pick(layer.aes.group, spec_.aes.group);
+        const int layerColor = columnIndex(columns, colorName);
+        const int layerGroup = columnIndex(columns, groupName);
+        grouping.labelColumn = columnIndex(columns, pick(layer.aes.label, spec_.aes.label));
+        grouping.groupOf.resize(rawRows.size());
+        grouping.colorValues.resize(rawRows.size());
+        grouping.hasColor.resize(rawRows.size());
+        QHash<QString, int> index;
+        for (int r = 0; r < rawRows.size(); ++r) {
+            int group = 0;
+            if (!continuousColor) {
+                const QString key = layerColor >= 0 ? valueOf(rawRows[r], layerColor)
+                                   : layerGroup >= 0 ? valueOf(rawRows[r], layerGroup)
+                                                     : QString();
+                if (!index.contains(key)) {
+                    index[key] = grouping.names.size();
+                    grouping.names << key;
+                }
+                group = index.value(key);
+            }
+            grouping.groupOf[r] = group;
+            if (layerColor >= 0) {
+                double value = 0.0;
+                if (toNumber(valueOf(rawRows[r], layerColor), &value)) {
+                    grouping.colorValues[r] = value;
+                    grouping.hasColor[r] = 1;
+                }
+            }
+        }
+        if (grouping.names.size() > 1) anyLayerColor = true;
+        layerGroupings << grouping;
+    }
+    if (colorColumn < 0 && groupColumn < 0) {
+        for (const LayerGrouping& grouping : layerGroupings) {
+            if (grouping.names.size() > 1) {
+                groupNames = grouping.names;
+                break;
+            }
+        }
+    }
+
     double colorMinimum = 0.0, colorMaximum = 1.0;
     if (continuousColor) {
         bool first = true;
@@ -884,8 +960,15 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.color);
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.fill);
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.group);
+    if (legendTitle.isEmpty() && anyLayerColor) {
+        for (const GraphLayer& layer : spec_.layers) {
+            if (!layer.aes.color.empty()) { legendTitle = QString::fromStdString(layer.aes.color); break; }
+            if (!layer.aes.fill.empty()) { legendTitle = QString::fromStdString(layer.aes.fill); break; }
+            if (!layer.aes.group.empty()) { legendTitle = QString::fromStdString(layer.aes.group); break; }
+        }
+    }
     const bool hasLegend = continuousColor ||
-                           ((colorColumn >= 0 || groupColumn >= 0) &&
+                           ((colorColumn >= 0 || groupColumn >= 0 || anyLayerColor) &&
                             groupNames.size() > 1);
     const int legendWidth = hasLegend ? qMin(150, width() / 3) : 0;
     const int top = 8 + (title.isEmpty() ? 0 : metrics.height() + 8) +
@@ -939,11 +1022,6 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             if (candidate.isValid()) color = candidate;
         }
         return color;
-    };
-    auto rowColor = [&](const GraphLayer& layer, const RowData& row) {
-        if (continuousColor && row.hasColor)
-            return gradientColor(row.colorValue, colorMinimum, colorMaximum, colorScale);
-        return fixedOrPalette(layer, row.group);
     };
     auto penStyle = [](const GraphLayer& layer) {
         const QString lineType = jsonString(layer.params, "linetype").toLower();
@@ -1037,21 +1115,44 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
 
         painter.save();
         painter.setClipRect(plot);
-        QVector<QVector<PlotPoint>> grouped(groupNames.size());
-        for (int index : panel.rows) {
-            const RowData& row = rows[index];
-            PlotPoint point;
-            point.x = row.x; point.y = row.y; point.group = row.group;
-            if (point.group >= 0 && point.group < grouped.size())
-                grouped[point.group] << point;
-        }
-        for (const GraphLayer& layer : spec_.layers) {
+        for (int layerIndex = 0; layerIndex < int(spec_.layers.size()); ++layerIndex) {
+            const GraphLayer& layer = spec_.layers[layerIndex];
+            const LayerGrouping& grouping = layerGroupings[layerIndex];
+            auto groupOf = [&](int rowIndex) {
+                const int source = rows[rowIndex].sourceRow;
+                return (source >= 0 && source < grouping.groupOf.size())
+                    ? grouping.groupOf[source] : rows[rowIndex].group;
+            };
+            auto colorOf = [&](int rowIndex) {
+                const int source = rows[rowIndex].sourceRow;
+                if (continuousColor && source >= 0 &&
+                    source < grouping.hasColor.size() && grouping.hasColor[source])
+                    return gradientColor(grouping.colorValues[source],
+                                         colorMinimum, colorMaximum, colorScale);
+                return fixedOrPalette(layer, groupOf(rowIndex));
+            };
+            auto labelOf = [&](int rowIndex) {
+                const int source = rows[rowIndex].sourceRow;
+                if (grouping.labelColumn >= 0 && source >= 0 &&
+                    source < rawRows.size())
+                    return valueOf(rawRows[source], grouping.labelColumn);
+                return rows[rowIndex].label;
+            };
+            QVector<QVector<PlotPoint>> grouped(
+                qMax(groupNames.size(), grouping.names.size()));
+            for (int index : panel.rows) {
+                const RowData& row = rows[index];
+                PlotPoint point;
+                point.x = row.x; point.y = row.y; point.group = groupOf(index);
+                if (point.group >= 0 && point.group < grouped.size())
+                    grouped[point.group] << point;
+            }
             if (layer.geom == "point") {
                 const double size = std::clamp(jsonNumber(layer.params, "size", 4.0), 1.0, 14.0);
                 const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
-                    QColor color = rowColor(layer, row);
+                    QColor color = colorOf(index);
                     color.setAlphaF(alpha);
                     painter.setPen(QPen(color.darker(125), 0.8));
                     painter.setBrush(color);
@@ -1059,14 +1160,14 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 }
             } else if (layer.geom == "boxplot") {
                 const bool dodge = jsonString(layer.params, "position") == QLatin1String("dodge") &&
-                                   (colorColumn >= 0 || groupColumn >= 0);
+                                   grouping.names.size() > 1;
                 std::map<std::pair<double, int>, QVector<int>> boxes;
                 for (int index : panel.rows)
-                    boxes[{rows[index].x, dodge ? rows[index].group : 0}] << index;
+                    boxes[{rows[index].x, dodge ? groupOf(index) : 0}] << index;
                 if (boxes.empty()) continue;
                 std::map<double, std::set<int>> xGroups;
                 if (dodge)
-                    for (int index : panel.rows) xGroups[rows[index].x].insert(rows[index].group);
+                    for (int index : panel.rows) xGroups[rows[index].x].insert(groupOf(index));
                 QVector<double> xPositions;
                 for (const auto& entry : boxes)
                     if (xPositions.isEmpty() || xPositions.last() != entry.first.first)
@@ -1127,7 +1228,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     QColor color = continuousColor
                         ? gradientColor((colorMinimum + colorMaximum) / 2.0,
                                         colorMinimum, colorMaximum, colorScale)
-                        : fixedOrPalette(layer, rows[firstIndex].group,
+                        : fixedOrPalette(layer, groupOf(firstIndex),
                                          layer.params.contains(QStringLiteral("fill"))
                                              ? "fill" : "color");
                     const QColor line = color.darker(135);
@@ -1193,14 +1294,14 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 }
             } else if (layer.geom == "violin") {
                 const bool dodge = jsonString(layer.params, "position") == QLatin1String("dodge") &&
-                                   (colorColumn >= 0 || groupColumn >= 0);
+                                   grouping.names.size() > 1;
                 std::map<std::pair<double, int>, QVector<int>> groups;
                 for (int index : panel.rows)
-                    groups[{rows[index].x, dodge ? rows[index].group : 0}] << index;
+                    groups[{rows[index].x, dodge ? groupOf(index) : 0}] << index;
                 if (groups.empty()) continue;
                 std::map<double, std::set<int>> xGroups;
                 if (dodge)
-                    for (int index : panel.rows) xGroups[rows[index].x].insert(rows[index].group);
+                    for (int index : panel.rows) xGroups[rows[index].x].insert(groupOf(index));
                 QVector<double> xPositions;
                 for (const auto& entry : groups)
                     if (xPositions.isEmpty() || xPositions.last() != entry.first.first)
@@ -1269,7 +1370,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     QColor color = continuousColor
                         ? gradientColor((colorMinimum + colorMaximum) / 2.0,
                                         colorMinimum, colorMaximum, colorScale)
-                        : fixedOrPalette(layer, rows[firstIndex].group,
+                        : fixedOrPalette(layer, groupOf(firstIndex),
                                          layer.params.contains(QStringLiteral("fill"))
                                              ? "fill" : "color");
                     QPolygonF polygon;
@@ -1337,13 +1438,12 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     ? 0.0 : yMin;
                 const double alpha = std::clamp(
                     jsonNumber(layer.params, "alpha", 0.35), 0.05, 1.0);
-                const bool byGroup = (colorColumn >= 0 || groupColumn >= 0) &&
-                                     groupNames.size() > 1;
-                const int groups = byGroup ? int(groupNames.size()) : 1;
+                const bool byGroup = grouping.names.size() > 1;
+                const int groups = byGroup ? int(grouping.names.size()) : 1;
                 for (int group = 0; group < groups; ++group) {
                     QVector<int> indices;
                     for (int index : panel.rows) {
-                        if (byGroup && rows[index].group != group) continue;
+                        if (byGroup && groupOf(index) != group) continue;
                         if (ribbon && (!rows[index].hasLo || !rows[index].hasHi)) continue;
                         indices << index;
                     }
@@ -1371,15 +1471,14 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     painter.drawPolygon(polygon);
                 }
             } else if (layer.geom == "smooth") {
-                const bool byGroup = (colorColumn >= 0 || groupColumn >= 0) &&
-                                     groupNames.size() > 1;
+                const bool byGroup = grouping.names.size() > 1;
                 const int groups = byGroup ? grouped.size() : 1;
                 for (int group = 0; group < groups; ++group) {
                     QVector<PlotPoint> set = byGroup ? grouped[group] : QVector<PlotPoint>();
                     if (!byGroup)
                         for (int index : panel.rows) {
                             const RowData& row = rows[index];
-                            set << PlotPoint{row.x, row.y, row.group};
+                            set << PlotPoint{row.x, row.y, groupOf(index)};
                         }
                     const OLSFit fit = fitOls(set);
                     if (!fit.valid) continue;
@@ -1430,10 +1529,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     ? 0.0 : yMin;
                 const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
                 const bool dodge = jsonString(layer.params, "position") == QLatin1String("dodge") &&
-                                   (colorColumn >= 0 || groupColumn >= 0);
+                                   grouping.names.size() > 1;
                 std::map<double, std::set<int>> xGroups;
                 if (dodge)
-                    for (int index : panel.rows) xGroups[rows[index].x].insert(rows[index].group);
+                    for (int index : panel.rows) xGroups[rows[index].x].insert(groupOf(index));
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
                     double center = row.x;
@@ -1441,11 +1540,11 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     if (dodge) {
                         const std::set<int>& set = xGroups[row.x];
                         const int count = int(set.size());
-                        const int position = int(std::distance(set.begin(), set.find(row.group)));
+                        const int position = int(std::distance(set.begin(), set.find(groupOf(index))));
                         slot = width / qMax(1, count);
                         center = row.x + (position - (count - 1) / 2.0) * slot;
                     }
-                    QColor color = rowColor(layer, row);
+                    QColor color = colorOf(index);
                     color.setAlphaF(alpha);
                     painter.setPen(QPen(color.darker(120), 0.8));
                     painter.setBrush(color);
@@ -1471,7 +1570,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
                     if (!row.hasLo || !row.hasHi) continue;
-                    QColor color = rowColor(layer, row);
+                    QColor color = colorOf(index);
                     painter.setPen(QPen(color, std::clamp(
                         jsonNumber(layer.params, "linewidth", 1.2), 0.5, 4.0),
                         penStyle(layer)));
@@ -1522,11 +1621,11 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 painter.setFont(textFont);
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
-                    QString label = row.label;
+                    QString label = labelOf(index);
                     if (label.isEmpty())
                         label = jsonString(layer.params, "label");
                     if (label.isEmpty()) continue;
-                    painter.setPen(rowColor(layer, row));
+                    painter.setPen(colorOf(index));
                     painter.drawText(mapPoint(row.x, row.y, plot) + QPointF(4, -4),
                                      label);
                 }

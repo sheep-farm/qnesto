@@ -659,9 +659,24 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         for (const std::string& arg : args) {
             std::string key, raw;
             if (arg.rfind("aes(", 0) == 0 && arg.back() == ')') {
-                *error = QStringLiteral("line %1: per-layer aes() is not supported yet; use the global aes()")
-                             .arg(lineNumber);
-                return;
+                const std::string inner =
+                    trimCopy(arg.substr(4, arg.size() - 5));
+                GraphAes layerAes;
+                QString aesError;
+                if (!parseGraphAes(inner, layerAes, &aesError)) {
+                    *error = QStringLiteral("line %1: %2").arg(lineNumber).arg(aesError);
+                    return;
+                }
+                if (!layerAes.x.empty() || !layerAes.y.empty() ||
+                    !layerAes.ymin.empty() || !layerAes.ymax.empty() ||
+                    !layerAes.xmin.empty() || !layerAes.xmax.empty()) {
+                    *error = QStringLiteral(
+                                 "line %1: per-layer aes() supports color, fill, group and label")
+                                 .arg(lineNumber);
+                    return;
+                }
+                layer.aes = layerAes;
+                continue;
             }
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             layer.params[QString::fromStdString(key)] = parseGraphValue(raw, error);

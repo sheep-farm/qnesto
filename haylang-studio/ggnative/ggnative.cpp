@@ -224,9 +224,12 @@ public:
         if (spec.value(QStringLiteral("coord")).toString() == QLatin1String("flip"))
             return fail(QStringLiteral("ggnative: coord_flip is not supported"));
         for (const QJsonValue& entry : spec.value(QStringLiteral("layers")).toArray()) {
-            if (entry.toObject().value(QStringLiteral("params")).toObject()
+            const QJsonObject layer = entry.toObject();
+            if (layer.value(QStringLiteral("params")).toObject()
                     .value(QStringLiteral("position")).toString() == QLatin1String("dodge"))
                 return fail(QStringLiteral("ggnative: dodged positions fall back to native"));
+            if (!layer.value(QStringLiteral("aes")).toObject().isEmpty())
+                return fail(QStringLiteral("ggnative: per-layer aes() falls back to native"));
         }
         if (spec.value(QStringLiteral("xScale")).toObject()
                 .value(QStringLiteral("type")).toString() == QLatin1String("date") ||

@@ -1385,6 +1385,34 @@ void runGraphSpecTest() {
               boxGraph.outGraphs[0].layers[0].geom == "boxplot",
           "@GRAPH parses boxplots");
 
+    Node layerAesGraph;
+    layerAesGraph.type = NodeType::Script;
+    layerAesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = value, y = score)\n"
+                           "  geom_point(aes(color = group))\n"
+                           "  geom_line(aes(color = group))\n"
+                           "}\n";
+    graph.setupHayScriptNode(layerAesGraph);
+    check(layerAesGraph.outGraphs.size() == 1 &&
+              layerAesGraph.outGraphs[0].error.isEmpty() &&
+              layerAesGraph.outGraphs[0].layers.size() == 2 &&
+              layerAesGraph.outGraphs[0].layers[0].aes.color == "group" &&
+              layerAesGraph.outGraphs[0].layers[1].aes.color == "group",
+          "@GRAPH parses per-layer aes()");
+
+    Node layerAesRejected;
+    layerAesRejected.type = NodeType::Script;
+    layerAesRejected.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = value, y = score)\n"
+                              "  geom_point(aes(x = other))\n"
+                              "}\n";
+    graph.setupHayScriptNode(layerAesRejected);
+    check(layerAesRejected.outGraphs.size() == 1 &&
+              !layerAesRejected.outGraphs[0].error.isEmpty(),
+          "per-layer x/y aes() is rejected with a clear error");
+
     Node dateGraph;
     dateGraph.type = NodeType::Script;
     dateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1566,6 +1594,27 @@ void runGraphSpecTest() {
     const QImage violinImage = violinPlot.grab().toImage();
     check(!violinImage.isNull() && violinPlot.error().isEmpty(),
           "violins render with a categorical x axis");
+
+    QJsonArray layerAesColumns;
+    layerAesColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    layerAesColumns.append(QJsonObject{{"name", "score"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 4, 2, 5, 3, 6}}});
+    layerAesColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                       {"values", QJsonArray{"A", "A", "A",
+                                                             "B", "B", "B"}}});
+    PortValue layerAesFrame;
+    layerAesFrame.kind = PortKind::DataFrame;
+    layerAesFrame.hasValue = true;
+    layerAesFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                     {"columns", layerAesColumns}};
+    GrammarPlot layerAesPlot;
+    layerAesPlot.resize(420, 320);
+    layerAesPlot.setSpec(layerAesGraph.outGraphs[0]);
+    layerAesPlot.setFrame(layerAesFrame);
+    const QImage layerAesImage = layerAesPlot.grab().toImage();
+    check(!layerAesImage.isNull() && layerAesPlot.error().isEmpty(),
+          "per-layer color mappings render points and lines");
 
     QJsonArray dateColumns;
     dateColumns.append(QJsonObject{{"name", "date"}, {"type", "date"},

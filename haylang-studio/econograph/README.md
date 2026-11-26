@@ -349,8 +349,19 @@ Per-layer fixed aesthetics override the global mapping:
 geom_point(alpha = 0.4, size = 2, color = "#4e79a7")
 ```
 
-Per-layer `aes(...)` mappings are not implemented yet; use the global
-`aes(...)`.
+A layer can map its own `color`, `fill`, `group` and `label`, on top of the
+global `x`/`y`:
+
+```hay
+@GRAPH(fit) {
+  aes(x = year, y = value)
+  geom_point(aes(color = region), size = 2)
+  geom_line(aes(group = region))
+}
+```
+
+Per-layer `x`, `y`, `ymin`, `ymax`, `xmin` and `xmax` are rejected; put those
+in the global `aes(...)` so every layer shares the same scales.
 
 ### Layers
 
@@ -460,7 +471,7 @@ Errors are explicit rather than silent:
 - missing x/y columns;
 - unsupported geom, scale or function;
 - missing `ymin`/`ymax` for `errorbar`/`ribbon`;
-- per-layer `aes`;
+- per-layer `x`/`y`/range mappings;
 - `facet_grid` without rows/cols.
 
 If a graph panel is open when the spec is wrong, it shows the error text.
@@ -735,8 +746,8 @@ work.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
 - One `hay-server` per project; projects do not share sessions.
-- `@GRAPH` does not support: per-layer aesthetic mappings or continuous color
-  in `ggnative` facets.
+- `@GRAPH` does not support: per-layer `x`/`y`/range mappings or continuous
+  color in `ggnative` facets.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
