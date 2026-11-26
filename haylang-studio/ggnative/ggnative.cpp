@@ -194,6 +194,13 @@ public:
             return fail(QStringLiteral("ggnative: coord_flip is not supported"));
         if (!spec.value(QStringLiteral("present")).toBool())
             return fail(QStringLiteral("ggnative: no graph spec"));
+        const QJsonObject colorScale = spec.value(QStringLiteral("scales")).toObject()
+                                           .value(QStringLiteral("color")).toObject();
+        const QJsonObject fillScale = spec.value(QStringLiteral("scales")).toObject()
+                                          .value(QStringLiteral("fill")).toObject();
+        if (colorScale.value(QStringLiteral("type")).toString() == QLatin1String("gradient") ||
+            fillScale.value(QStringLiteral("type")).toString() == QLatin1String("gradient"))
+            return fail(QStringLiteral("ggnative: continuous color falls back to native"));
         if (data.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe"))
             return fail(QStringLiteral("ggnative: needs a DataFrame"));
 

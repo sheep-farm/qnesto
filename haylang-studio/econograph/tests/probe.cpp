@@ -1290,6 +1290,21 @@ void runGraphSpecTest() {
               backendNode.outGraphs[0].backend == "ggnative",
           "@GRAPH carries an optional backend id");
 
+    Node gradient;
+    gradient.type = NodeType::Script;
+    gradient.script = "@OUT[fit,1,DataFrame] = 1\n"
+                      "@GRAPH(fit) {\n"
+                      "  aes(x = x, y = y, color = z)\n"
+                      "  geom_point()\n"
+                      "  scale_color_gradient(low = \"#132b43\", high = \"#56b1f7\")\n"
+                      "}\n";
+    graph.setupHayScriptNode(gradient);
+    check(gradient.outGraphs.size() == 1 &&
+              gradient.outGraphs[0].error.isEmpty() &&
+              gradient.outGraphs[0].scales.value("color").toObject()
+                      .value("type").toString() == "gradient",
+          "@GRAPH parses continuous color scales");
+
     Node grid;
     grid.type = NodeType::Script;
     grid.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1358,6 +1373,26 @@ void runGraphSpecTest() {
     const QImage advancedImage = advancedPlot.grab().toImage();
     check(!advancedImage.isNull() && advancedPlot.error().isEmpty(),
           "facets, bars, errorbars, annotations and log scales render");
+
+    QJsonArray gradientColumns;
+    gradientColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 3, 4}}});
+    gradientColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 2, 4}}});
+    gradientColumns.append(QJsonObject{{"name", "z"}, {"type", "float"},
+                                       {"values", QJsonArray{10, 20, 30, 40}}});
+    PortValue gradientFrame;
+    gradientFrame.kind = PortKind::DataFrame;
+    gradientFrame.hasValue = true;
+    gradientFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                     {"columns", gradientColumns}};
+    GrammarPlot gradientPlot;
+    gradientPlot.resize(420, 320);
+    gradientPlot.setSpec(gradient.outGraphs[0]);
+    gradientPlot.setFrame(gradientFrame);
+    const QImage gradientImage = gradientPlot.grab().toImage();
+    check(!gradientImage.isNull() && gradientPlot.error().isEmpty(),
+          "continuous color renders with a gradient legend");
 
     CountingPlotBackend counting;
     GrammarPlot cachedPlot;

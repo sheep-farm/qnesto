@@ -101,6 +101,32 @@ QString jsonString(const QJsonObject& object, const char* key) {
     return value.isString() ? value.toString() : QString();
 }
 
+QColor gradientColor(double value, double minimum, double maximum,
+                     const QJsonObject& scale) {
+    const QColor low(scale.value(QStringLiteral("low")).toString());
+    const QColor high(scale.value(QStringLiteral("high")).toString());
+    const QColor mid(scale.value(QStringLiteral("mid")).toString());
+    const QColor lowColor = low.isValid() ? low : QColor("#132b43");
+    const QColor highColor = high.isValid() ? high : QColor("#56b1f7");
+    if (maximum <= minimum) return lowColor;
+    const double t = std::clamp((value - minimum) / (maximum - minimum), 0.0, 1.0);
+    if (mid.isValid()) {
+        if (t <= 0.5) {
+            const double u = t * 2.0;
+            return QColor::fromRgbF(lowColor.redF() * (1 - u) + mid.redF() * u,
+                                    lowColor.greenF() * (1 - u) + mid.greenF() * u,
+                                    lowColor.blueF() * (1 - u) + mid.blueF() * u);
+        }
+        const double u = (t - 0.5) * 2.0;
+        return QColor::fromRgbF(mid.redF() * (1 - u) + highColor.redF() * u,
+                                mid.greenF() * (1 - u) + highColor.greenF() * u,
+                                mid.blueF() * (1 - u) + highColor.blueF() * u);
+    }
+    return QColor::fromRgbF(lowColor.redF() * (1 - t) + highColor.redF() * t,
+                            lowColor.greenF() * (1 - t) + highColor.greenF() * t,
+                            lowColor.blueF() * (1 - t) + highColor.blueF() * t);
+}
+
 QColor colorFromParam(const QJsonObject& params, const QColor& fallback) {
     const QString text = jsonString(params, "color");
     if (text.isEmpty()) return fallback;
@@ -370,6 +396,12 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         }
     }
 
+    QJsonObject colorScale = spec_.scales.value(QStringLiteral("color")).toObject();
+    if (colorScale.isEmpty())
+        colorScale = spec_.scales.value(QStringLiteral("fill")).toObject();
+    const bool continuousColor =
+        colorScale.value(QStringLiteral("type")).toString() == QLatin1String("gradient");
+
     struct RowData {
         double x = 0.0;
         double y = 0.0;
@@ -377,6 +409,8 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         double hi = 0.0;
         bool hasLo = false;
         bool hasHi = false;
+        double colorValue = 0.0;
+        bool hasColor = false;
         QString label;
         int group = -1;
         QString facetA;
@@ -386,6 +420,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     QStringList groupNames;
     QHash<QString, int> groupIndex;
     auto groupFor = [&](const QStringList& row) {
+        if (continuousColor) return 0;
         QString key;
         if (colorColumn >= 0) key = valueOf(row, colorColumn);
         else if (groupColumn >= 0) key = valueOf(row, groupColumn);
@@ -408,6 +443,13 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         row.y = transform(y, yTrans);
         row.group = groupFor(raw);
         row.label = valueOf(raw, labelColumn);
+        if (colorColumn >= 0) {
+            double colorValue = 0.0;
+            if (toNumber(valueOf(raw, colorColumn), &colorValue)) {
+                row.colorValue = colorValue;
+                row.hasColor = true;
+            }
+        }
         if (yminColumn >= 0 && ymaxColumn >= 0) {
             double lo = 0.0, hi = 0.0;
             if (toNumber(valueOf(raw, yminColumn), &lo) &&
@@ -432,11 +474,24 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         drawMessage(QStringLiteral("No numeric rows for x/y"), text);
         return;
     }
+    if (continuousColor)
+        groupNames = QStringList{QString()};
+    double colorMinimum = 0.0, colorMaximum = 1.0;
+    if (continuousColor) {
+        bool first = true;
+        for (const RowData& row : rows) {
+            if (!row.hasColor) continue;
+            if (first) {
+                colorMinimum = colorMaximum = row.colorValue;
+                first = false;
+            } else {
+                colorMinimum = std::min(colorMinimum, row.colorValue);
+                colorMaximum = std::max(colorMaximum, row.colorValue);
+            }
+        }
+    }
 
     QVector<QColor> palette(kPalette, kPalette + kPaletteCount);
-    QJsonObject colorScale = spec_.scales.value(QStringLiteral("color")).toObject();
-    if (colorScale.isEmpty())
-        colorScale = spec_.scales.value(QStringLiteral("fill")).toObject();
     if (colorScale.value(QStringLiteral("type")).toString() == QLatin1String("brewer"))
         palette = namedPalette(colorScale.value(QStringLiteral("palette")).toString());
     else if (colorScale.value(QStringLiteral("type")).toString() == QLatin1String("manual")) {
@@ -645,8 +700,9 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.color);
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.fill);
     if (legendTitle.isEmpty()) legendTitle = QString::fromStdString(spec_.aes.group);
-    const bool hasLegend = (colorColumn >= 0 || groupColumn >= 0) &&
-                           groupNames.size() > 1;
+    const bool hasLegend = continuousColor ||
+                           ((colorColumn >= 0 || groupColumn >= 0) &&
+                            groupNames.size() > 1);
     const int legendWidth = hasLegend ? qMin(150, width() / 3) : 0;
     const int top = 8 + (title.isEmpty() ? 0 : metrics.height() + 8) +
                     (subtitle.isEmpty() ? 0 : metrics.height() + 2);
@@ -692,6 +748,11 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             if (candidate.isValid()) color = candidate;
         }
         return color;
+    };
+    auto rowColor = [&](const GraphLayer& layer, const RowData& row) {
+        if (continuousColor && row.hasColor)
+            return gradientColor(row.colorValue, colorMinimum, colorMaximum, colorScale);
+        return fixedOrPalette(layer, row.group);
     };
     auto penStyle = [](const GraphLayer& layer) {
         const QString lineType = jsonString(layer.params, "linetype").toLower();
@@ -766,7 +827,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
-                    QColor color = fixedOrPalette(layer, row.group);
+                    QColor color = rowColor(layer, row);
                     color.setAlphaF(alpha);
                     painter.setPen(QPen(color.darker(125), 0.8));
                     painter.setBrush(color);
@@ -784,7 +845,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                                   [](const PlotPoint& a, const PlotPoint& b) {
                                       return a.x < b.x;
                                   });
-                    QColor color = fixedOrPalette(layer, group);
+                    QColor color = continuousColor
+                        ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                        colorMinimum, colorMaximum, colorScale)
+                        : fixedOrPalette(layer, group);
                     painter.setPen(QPen(color, width, penStyle(layer),
                                         Qt::RoundCap, Qt::RoundJoin));
                     QPainterPath path;
@@ -827,9 +891,12 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                         const RowData& row = rows[indices[i]];
                         polygon << mapPoint(row.x, ribbon ? row.lo : baseline, plot);
                     }
-                    QColor color = fixedOrPalette(layer, group,
-                                                  layer.params.contains(QStringLiteral("fill"))
-                                                      ? "fill" : "color");
+                    QColor color = continuousColor
+                        ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                        colorMinimum, colorMaximum, colorScale)
+                        : fixedOrPalette(layer, group,
+                                         layer.params.contains(QStringLiteral("fill"))
+                                             ? "fill" : "color");
                     color.setAlphaF(alpha);
                     painter.setPen(Qt::NoPen);
                     painter.setBrush(color);
@@ -848,7 +915,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                         }
                     const OLSFit fit = fitOls(set);
                     if (!fit.valid) continue;
-                    QColor color = fixedOrPalette(layer, group);
+                    QColor color = continuousColor
+                        ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                        colorMinimum, colorMaximum, colorScale)
+                        : fixedOrPalette(layer, group);
                     const bool se = jsonBool(layer.params, "se", true);
                     if (se && fit.n > 2) {
                         QPainterPath band;
@@ -893,9 +963,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
-                    QColor color = fixedOrPalette(layer, row.group,
-                                                  layer.params.contains(QStringLiteral("fill"))
-                                                      ? "fill" : "color");
+                    QColor color = rowColor(layer, row);
                     color.setAlphaF(alpha);
                     const double x0 = mapX(row.x - width / 2.0, plot);
                     const double x1 = mapX(row.x + width / 2.0, plot);
@@ -911,7 +979,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
                     if (!row.hasLo || !row.hasHi) continue;
-                    QColor color = fixedOrPalette(layer, row.group);
+                    QColor color = rowColor(layer, row);
                     painter.setPen(QPen(color, std::clamp(
                         jsonNumber(layer.params, "linewidth", 1.2), 0.5, 4.0),
                         penStyle(layer)));
@@ -951,7 +1019,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     if (label.isEmpty())
                         label = jsonString(layer.params, "label");
                     if (label.isEmpty()) continue;
-                    painter.setPen(fixedOrPalette(layer, row.group));
+                    painter.setPen(rowColor(layer, row));
                     painter.drawText(mapPoint(row.x, row.y, plot) + QPointF(4, -4),
                                      label);
                 }
@@ -1007,21 +1075,41 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                          legendTitle.isEmpty() ? QStringLiteral("group") : legendTitle);
         painter.setFont(baseFont);
         y += metrics.height() + 6;
-        const int count = std::min(8, int(groupNames.size()));
-        for (int i = 0; i < count; ++i) {
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(palette[i % palette.size()]);
-            painter.drawEllipse(QPointF(x + 5, y + metrics.height() / 2.0), 4, 4);
+        if (continuousColor) {
+            const int barHeight = qMin(120, int(area.height() / 2));
+            const QRectF bar(x, y, 12, barHeight);
+            for (int i = 0; i < barHeight; ++i) {
+                const double t = 1.0 - double(i) / qMax(1, barHeight - 1);
+                painter.setPen(gradientColor(colorMinimum + (colorMaximum - colorMinimum) * t,
+                                             colorMinimum, colorMaximum, colorScale));
+                painter.drawLine(QPointF(bar.left(), bar.top() + i),
+                                 QPointF(bar.right(), bar.top() + i));
+            }
             painter.setPen(text);
-            painter.drawText(QRectF(x + 14, y, legendWidth - 18, metrics.height()),
-                             Qt::AlignLeft | Qt::AlignVCenter, groupNames[i]);
-            y += metrics.height() + 3;
-        }
-        if (groupNames.size() > count) {
-            painter.setPen(QColor(text.red(), text.green(), text.blue(), 150));
-            painter.drawText(QRectF(x + 14, y, legendWidth - 18, metrics.height()),
+            painter.drawText(QRectF(x + 18, y, legendWidth - 22, metrics.height()),
                              Qt::AlignLeft | Qt::AlignVCenter,
-                             QStringLiteral("+%1 more").arg(groupNames.size() - count));
+                             formatTick(colorMaximum, colorMaximum - colorMinimum));
+            painter.drawText(QRectF(x + 18, y + barHeight - metrics.height(),
+                                    legendWidth - 22, metrics.height()),
+                             Qt::AlignLeft | Qt::AlignVCenter,
+                             formatTick(colorMinimum, colorMaximum - colorMinimum));
+        } else {
+            const int count = std::min(8, int(groupNames.size()));
+            for (int i = 0; i < count; ++i) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(palette[i % palette.size()]);
+                painter.drawEllipse(QPointF(x + 5, y + metrics.height() / 2.0), 4, 4);
+                painter.setPen(text);
+                painter.drawText(QRectF(x + 14, y, legendWidth - 18, metrics.height()),
+                                 Qt::AlignLeft | Qt::AlignVCenter, groupNames[i]);
+                y += metrics.height() + 3;
+            }
+            if (groupNames.size() > count) {
+                painter.setPen(QColor(text.red(), text.green(), text.blue(), 150));
+                painter.drawText(QRectF(x + 14, y, legendWidth - 18, metrics.height()),
+                                 Qt::AlignLeft | Qt::AlignVCenter,
+                                 QStringLiteral("+%1 more").arg(groupNames.size() - count));
+            }
         }
     }
 }
