@@ -61,6 +61,29 @@ QIcon paneControlIcon(bool restore, const QColor& ink) {
     return icon;
 }
 
+QPixmap closePixmap(const QColor& ink) {
+    QPixmap pixmap(32, 32);
+    pixmap.setDevicePixelRatio(2.0);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    QPen pen(ink, 1.3);
+    pen.setCapStyle(Qt::RoundCap);
+    painter.setPen(pen);
+    painter.drawLine(QPointF(5, 5), QPointF(11, 11));
+    painter.drawLine(QPointF(11, 5), QPointF(5, 11));
+    painter.end();
+    return pixmap;
+}
+
+QIcon closeIcon(const QColor& ink) {
+    QIcon icon;
+    icon.addPixmap(closePixmap(ink), QIcon::Normal);
+    icon.addPixmap(closePixmap(QColor(0xe6, 0xed, 0xf3)), QIcon::Active);
+    icon.addPixmap(closePixmap(QColor(0x4b, 0x52, 0x63)), QIcon::Disabled);
+    return icon;
+}
+
 // A double-click on the per-tab control must not toggle twice (maximize
 // followed by restore). The first click acts; the second release is ignored.
 class PaneMaxButton : public QToolButton {
@@ -110,6 +133,9 @@ CenterTabs::CenterTabs(QWidget* parent) : QTabWidget(parent) {
 CenterTabBar::CenterTabBar(CenterTabs* pane) : QTabBar(pane), pane_(pane) {
     setMovable(false);   // custom drag handles both reorder and cross-pane moves
     setAcceptDrops(true);
+    clickTimer_.start();
+    connect(this, &QTabBar::currentChanged, this,
+            [this](int) { updateTabControls(); });
 }
 
 void CenterTabs::moveTabFrom(CenterTabs* source, QWidget* page, int index) {
@@ -160,30 +186,70 @@ void CenterTabs::dropEvent(QDropEvent* event) {
     QTabWidget::dropEvent(event);
 }
 
-QToolButton* CenterTabBar::makeMaximizeButton() {
-    auto* button = new PaneMaxButton(this);
-    button->setObjectName(QStringLiteral("centerTabMaximize"));
-    button->setAutoRaise(true);
-    button->setIconSize(QSize(14, 14));
-    button->setFixedSize(18, 18);
-    button->setCursor(Qt::PointingHandCursor);
-    button->setFocusPolicy(Qt::NoFocus);
-    connect(button, &QToolButton::clicked, this, [this]() {
+QWidget* CenterTabBar::makeTabControls() {
+    auto* container = new QWidget(this);
+    container->setObjectName(QStringLiteral("centerTabControls"));
+    auto* layout = new QHBoxLayout(container);
+    layout->setContentsMargins(0, 0, 2, 0);
+    layout->setSpacing(2);
+
+    auto* maximize = new PaneMaxButton(container);
+    maximize->setObjectName(QStringLiteral("centerTabMaximize"));
+    maximize->setAutoRaise(true);
+    maximize->setIconSize(QSize(14, 14));
+    maximize->setFixedSize(18, 18);
+    maximize->setCursor(Qt::PointingHandCursor);
+    maximize->setFocusPolicy(Qt::NoFocus);
+    connect(maximize, &QToolButton::clicked, this, [this]() {
         if (pane_) pane_->requestMaximizeToggle();
     });
-    styleMaximizeButton(button);
-    return button;
+
+    auto* close = new QToolButton(container);
+    close->setObjectName(QStringLiteral("centerTabClose"));
+    close->setAutoRaise(true);
+    close->setIconSize(QSize(12, 12));
+    close->setFixedSize(18, 18);
+    close->setCursor(Qt::PointingHandCursor);
+    close->setFocusPolicy(Qt::NoFocus);
+    close->setToolTip(QStringLiteral("Close"));
+    close->setAccessibleName(QStringLiteral("Close"));
+    connect(close, &QToolButton::clicked, this, [this, container]() {
+        if (!pane_) return;
+        for (int i = 0; i < count(); ++i) {
+            if (tabButton(i, QTabBar::RightSide) == container) {
+                pane_->requestTabClose(i);
+                break;
+            }
+        }
+    });
+
+    layout->addWidget(maximize);
+    layout->addWidget(close);
+    return container;
 }
 
-void CenterTabBar::styleMaximizeButton(QToolButton* button) const {
-    if (!button) return;
-    button->setIcon(paneControlIcon(maximized_, maximizeInk_));
-    button->setToolTip(maximized_
-        ? QStringLiteral("Restore pane (double-click a tab)")
-        : QStringLiteral("Maximize pane (double-click a tab)"));
-    button->setAccessibleName(maximized_ ? QStringLiteral("Restore pane")
-                                         : QStringLiteral("Maximize pane"));
-    button->setEnabled(maximizeEnabled_);
+void CenterTabBar::updateTabControls() {
+    for (int i = 0; i < count(); ++i) {
+        auto* container = tabButton(i, QTabBar::RightSide);
+        if (!container) continue;
+        auto* maximize = container->findChild<QToolButton*>(
+            QStringLiteral("centerTabMaximize"));
+        auto* close = container->findChild<QToolButton*>(
+            QStringLiteral("centerTabClose"));
+        const QColor ink = i == currentIndex()
+            ? maximizeInk_ : QColor(0x4b, 0x52, 0x63);
+        if (maximize) {
+            maximize->setIcon(paneControlIcon(maximized_, ink));
+            maximize->setToolTip(maximized_
+                ? QStringLiteral("Restore pane (double-click a tab)")
+                : QStringLiteral("Maximize pane (double-click a tab)"));
+            maximize->setAccessibleName(maximized_
+                ? QStringLiteral("Restore pane")
+                : QStringLiteral("Maximize pane"));
+            maximize->setEnabled(maximizeEnabled_);
+        }
+        if (close) close->setIcon(closeIcon(ink));
+    }
 }
 
 void CenterTabBar::setMaximizeState(bool enabled, bool maximized,
@@ -191,27 +257,14 @@ void CenterTabBar::setMaximizeState(bool enabled, bool maximized,
     maximizeEnabled_ = enabled;
     maximized_ = maximized;
     maximizeInk_ = ink;
-    for (int i = 0; i < count(); ++i) {
-        auto* button = qobject_cast<QToolButton*>(
-            tabButton(i, QTabBar::LeftSide));
-        if (!maximizeEnabled_) {
-            if (button) setTabButton(i, QTabBar::LeftSide, nullptr);
-            continue;
-        }
-        if (!button) {
-            button = makeMaximizeButton();
-            setTabButton(i, QTabBar::LeftSide, button);
-        } else {
-            styleMaximizeButton(button);
-        }
-    }
+    updateTabControls();
 }
 
 void CenterTabBar::tabInserted(int index) {
     QTabBar::tabInserted(index);
-    if (!maximizeEnabled_) return;
-    auto* button = makeMaximizeButton();
-    setTabButton(index, QTabBar::LeftSide, button);
+    auto* container = makeTabControls();
+    setTabButton(index, QTabBar::RightSide, container);
+    updateTabControls();
 }
 
 void CenterTabBar::tabRemoved(int index) {
@@ -219,15 +272,28 @@ void CenterTabBar::tabRemoved(int index) {
     emit pageRemoved();
 }
 
-void CenterTabBar::mouseDoubleClickEvent(QMouseEvent* event) {
+void CenterTabBar::mouseReleaseEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton && pane_) {
-        // A tab or the empty part of the tab bar both act like a window
-        // title bar: double-click maximizes the pane.
+        // Release-based double click: the Qt double-click event is not
+        // reliable across tab-bar internals, but two releases are.
+        const qint64 now = clickTimer_.elapsed();
         const int index = tabAt(event->pos());
-        if (index >= 0) pane_->setCurrentIndex(index);
-        pane_->requestMaximizeToggle();
+        const bool near = (event->pos() - lastClickPos_).manhattanLength() <=
+                          QApplication::startDragDistance();
+        if (lastClickValid_ && index == lastClickIndex_ && near &&
+            now - lastClickMs_ <= QApplication::doubleClickInterval()) {
+            if (index >= 0) setCurrentIndex(index);
+            pane_->requestMaximizeToggle();
+            lastClickValid_ = false;
+            QTabBar::mouseReleaseEvent(event);
+            return;
+        }
+        lastClickValid_ = true;
+        lastClickPos_ = event->pos();
+        lastClickIndex_ = index;
+        lastClickMs_ = now;
     }
-    QTabBar::mouseDoubleClickEvent(event);
+    QTabBar::mouseReleaseEvent(event);
 }
 
 void CenterTabBar::mousePressEvent(QMouseEvent* event) {
@@ -255,6 +321,7 @@ void CenterTabBar::mouseMoveEvent(QMouseEvent* event) {
     }
     const int index = pressIndex_;
     pressIndex_ = -1;
+    lastClickValid_ = false;
 
     QDrag drag(this);
     auto* mime = new QMimeData;
@@ -366,7 +433,7 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
 CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
     auto* pane = new CenterTabs(parent);
     pane->setObjectName("editorArea");
-    pane->setTabsClosable(true);
+    pane->setTabsClosable(false);
     pane->setFocusPolicy(Qt::StrongFocus);
     pane->setMinimumWidth(120);
     pane->setMinimumHeight(80);

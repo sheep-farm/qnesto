@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QDragEnterEvent>
+#include <QElapsedTimer>
 #include <QDropEvent>
 #include <QList>
 #include <QMainWindow>
@@ -47,6 +48,7 @@ public:
     // Moves a page from another center pane (or reorders it locally).
     void moveTabFrom(CenterTabs* source, QWidget* page, int index);
     void requestMaximizeToggle() { emit maximizeToggleRequested(); }
+    void requestTabClose(int index) { emit tabCloseRequested(index); }
 
 signals:
     void maximizeToggleRequested();
@@ -77,15 +79,15 @@ protected:
     void tabInserted(int index) override;
     void tabRemoved(int index) override;
     void mousePressEvent(QMouseEvent* event) override;
-    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 
 private:
-    QToolButton* makeMaximizeButton();
-    void styleMaximizeButton(QToolButton* button) const;
+    QWidget* makeTabControls();
+    void updateTabControls();
 
     CenterTabs* pane_ = nullptr;
     QPoint pressPos_;
@@ -93,6 +95,11 @@ private:
     bool maximizeEnabled_ = false;
     bool maximized_ = false;
     QColor maximizeInk_;
+    QElapsedTimer clickTimer_;
+    QPoint lastClickPos_;
+    qint64 lastClickMs_ = 0;
+    int lastClickIndex_ = -1;
+    bool lastClickValid_ = false;
 };
 
 class MainApplicationWindow : public QMainWindow, public sdk::ShellInterface {

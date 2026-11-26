@@ -63,11 +63,14 @@ void apply_qtcreator_theme() {
         QTabWidget#editorArea[paneActive="true"][paneGrouped="true"]::pane {
             border: 1px solid rgba(42, 130, 218, 120);
         }
-        QToolButton#centerTabMaximize {
+        QWidget#centerTabControls { background: transparent; }
+        QToolButton#centerTabMaximize, QToolButton#centerTabClose {
             border: none; border-radius: 3px; background: transparent; padding: 0;
         }
-        QToolButton#centerTabMaximize:hover { background: rgba(255, 255, 255, 26); }
-        QToolButton#centerTabMaximize:pressed { background: rgba(255, 255, 255, 40); }
+        QToolButton#centerTabMaximize:hover,
+        QToolButton#centerTabClose:hover { background: rgba(255, 255, 255, 26); }
+        QToolButton#centerTabMaximize:pressed,
+        QToolButton#centerTabClose:pressed { background: rgba(255, 255, 255, 40); }
         /* Area separators are TwoToneWidget/TwoToneHandle widgets painted
            in code: a stylesheet gradient here gets dithered by the raster
            engine (measured: 55 = mix of 60 and 50), so the two 1px lines

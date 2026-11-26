@@ -53,13 +53,17 @@ whole split is gone. The original center pane settles as a hidden signal hub
 if it empties.
 
 The focused pane's tabs are brighter and carry a thin accent border, while
-the other groups recede. When the center is split, every tab carries a flat classic
-maximize/restore control on its left; the active pane's controls are bright
-and the other groups recede. Double-click a tab, the empty part of its tab
-bar, or the per-tab control to toggle. When the pane already fills the
-center the control is hidden. Closing or opening tabs
-keeps the pane maximized (closing its last tab collapses it); creating
-another split restores the tree first.
+the other groups recede.
+
+When the center is split, every tab carries custom flat controls on its
+right: maximize/restore and close. The selected tab's controls are bright,
+the others muted. Double-click a tab, the empty part of its tab bar, or the
+maximize/restore control to toggle. The maximize control is disabled when
+the pane already fills the center; the custom close replaces the native tab
+close.
+
+Closing or opening tabs keeps the pane maximized (closing its last tab
+collapses it); creating another split restores the tree first.
 
 The left, right and bottom surfaces keep their existing behavior.
 `ShellInterface::center()` returns the focused center pane, so plugins
