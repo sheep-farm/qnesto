@@ -43,6 +43,9 @@ private:
     QVector<QStringList> rows_;
 };
 
+QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,
+                                 const QString& title, bool chart);
+
 class LiveDataFrameView : public QWidget {
 public:
     LiveDataFrameView(GraphCanvas* source, int nodeId, int port,

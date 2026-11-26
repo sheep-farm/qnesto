@@ -109,6 +109,11 @@ QVariant DataFrameTableModel::headerData(int section, Qt::Orientation orientatio
     return section + 1;
 }
 
+QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,
+                                 const QString& title, bool chart) {
+    return new LiveDataFrameView(source, nodeId, port, title, chart);
+}
+
 LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                                      const QString& title, bool chart,
                                      QWidget* parent)

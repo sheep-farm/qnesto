@@ -48,6 +48,11 @@ private:
     bool backendImageValid_ = false;
 };
 
+// Factory used by the controller. Keeping the class out of econograph.cpp
+// avoids a stale build dependency from allocating a LiveGraphView with an
+// old object size when this header changes.
+QWidget* createLiveGraphView(GraphCanvas* source, int nodeId, int port);
+
 class LiveGraphView : public QWidget {
 public:
     LiveGraphView(GraphCanvas* source, int nodeId, int port,

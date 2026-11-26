@@ -31,6 +31,7 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 #include <QTimer>
+#include <QPluginLoader>
 
 using qnesto::sdk::HostContext;
 using qnesto::sdk::PluginInterface;
@@ -1536,6 +1537,30 @@ void runLoadedProjectTest() {
         }
     }
     check(clean, "loaded project runs without errors");
+
+    const QByteArray ggnativePath = qgetenv("ECONOGRAPH_GGNATIVE");
+    if (!ggnativePath.isEmpty()) {
+        QPluginLoader loader(QString::fromLocal8Bit(ggnativePath));
+        QObject* instance = loader.instance();
+        auto* backend = qobject_cast<qnesto::sdk::PlotBackendInterface*>(instance);
+        check(backend != nullptr, "ggnative plugin loads for backend test");
+        if (backend) {
+            for (const Node& node : graph->nodes) {
+                for (int port = 0; port < (int)node.outGraphs.size(); ++port) {
+                    if (!node.outGraphs[port].present) continue;
+                    QString backendError;
+                    const QImage image = backend->render(
+                        node.outGraphs[port].toJson(), portValueEnvelope(node.outputs[port]),
+                        QSize(640, 420), true, &backendError);
+                    check(!image.isNull(),
+                          "ggnative renders the loaded project graph");
+                    if (image.isNull())
+                        std::fprintf(stderr, "[GGNATIVE] %s\n",
+                                     backendError.toUtf8().constData());
+                }
+            }
+        }
+    }
 
     // Typed projects must not show invalid wires and same kinds must share
     // the same port color.

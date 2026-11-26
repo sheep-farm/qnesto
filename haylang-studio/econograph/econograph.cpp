@@ -188,7 +188,7 @@ struct EconographController {
             return;
 
         const QString title = outputTitle(*node, port);
-        auto* page = new econograph::LiveDataFrameView(
+        auto* page = econograph::createLiveDataFrameView(
             debugSource, nodeId, port, title, false);
         host->shell()->addTopComponent("center", page, title,
                                        qnesto::sdk::caps::Closeable);
@@ -204,7 +204,7 @@ struct EconographController {
         const econograph::GraphSpec& spec = node->outGraphs[port];
         QString title = spec.labs.value(QStringLiteral("title")).toString();
         if (title.isEmpty()) title = outputTitle(*node, port);
-        auto* page = new econograph::LiveGraphView(debugSource, nodeId, port);
+        auto* page = econograph::createLiveGraphView(debugSource, nodeId, port);
         host->shell()->addTopComponent("center", page,
                                        title + QStringLiteral(" (graph)"),
                                        qnesto::sdk::caps::Closeable);

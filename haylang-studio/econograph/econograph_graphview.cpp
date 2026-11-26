@@ -991,6 +991,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
 
 // ── Live panel ──────────────────────────────────────────────────────────────
 
+QWidget* createLiveGraphView(GraphCanvas* source, int nodeId, int port) {
+    return new LiveGraphView(source, nodeId, port);
+}
+
 LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
                              QWidget* parent)
     : QWidget(parent), source_(source), nodeId_(nodeId), port_(port) {
