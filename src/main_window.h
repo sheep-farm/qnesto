@@ -68,9 +68,10 @@ class CenterTabBar : public QTabBar {
     Q_OBJECT
 public:
     explicit CenterTabBar(CenterTabs* pane);
-    // Each tab carries a classic maximize/restore control on its left side;
-    // the control is removed when the pane cannot be maximized.
-    void setMaximizeState(bool enabled, bool maximized, const QColor& ink);
+    // Each tab carries custom flat controls on its right: maximize/restore
+    // and close. Maximize is disabled when the pane cannot be maximized.
+    void setMaximizeState(bool enabled, bool maximized, bool paneActive,
+                          const QColor& ink);
 
 signals:
     void pageRemoved();
@@ -94,6 +95,7 @@ private:
     int pressIndex_ = -1;
     bool maximizeEnabled_ = false;
     bool maximized_ = false;
+    bool paneActive_ = false;
     QColor maximizeInk_;
     QElapsedTimer clickTimer_;
     QPoint lastClickPos_;

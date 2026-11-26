@@ -68,9 +68,9 @@ void apply_qtcreator_theme() {
             border: none; border-radius: 3px; background: transparent; padding: 0;
         }
         QToolButton#centerTabMaximize:hover,
-        QToolButton#centerTabClose:hover { background: rgba(255, 255, 255, 26); }
+        QToolButton#centerTabClose:hover { background: rgba(255, 255, 255, 46); }
         QToolButton#centerTabMaximize:pressed,
-        QToolButton#centerTabClose:pressed { background: rgba(255, 255, 255, 40); }
+        QToolButton#centerTabClose:pressed { background: rgba(255, 255, 255, 66); }
         /* Area separators are TwoToneWidget/TwoToneHandle widgets painted
            in code: a stylesheet gradient here gets dithered by the raster
            engine (measured: 55 = mix of 60 and 50), so the two 1px lines

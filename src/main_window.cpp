@@ -32,20 +32,22 @@ const QString& centerTabMime() {
 }
 
 QPixmap paneControlPixmap(bool restore, const QColor& ink) {
-    QPixmap pixmap(32, 32);
+    // 18 px logical canvas drawn at 2x for crisp strokes on every screen.
+    QPixmap pixmap(36, 36);
     pixmap.setDevicePixelRatio(2.0);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
-    QPen pen(ink, 1.15);
+    QPen pen(ink, 1.7);
     pen.setJoinStyle(Qt::MiterJoin);
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
     if (restore) {
-        painter.drawRect(QRectF(6, 3, 7, 6));
-        painter.drawRect(QRectF(3, 6, 7, 6));
+        painter.drawRect(QRectF(7.5, 3.0, 7.5, 7.0));
+        painter.drawRect(QRectF(3.0, 7.0, 7.5, 7.0));
     } else {
-        painter.drawRect(QRectF(3.5, 4, 9, 8));
+        painter.drawRect(QRectF(3.0, 4.0, 12.0, 9.5));
+        painter.drawLine(QPointF(3.0, 6.8), QPointF(15.0, 6.8));
     }
     painter.end();
     return pixmap;
@@ -54,7 +56,7 @@ QPixmap paneControlPixmap(bool restore, const QColor& ink) {
 QIcon paneControlIcon(bool restore, const QColor& ink) {
     QIcon icon;
     icon.addPixmap(paneControlPixmap(restore, ink), QIcon::Normal);
-    icon.addPixmap(paneControlPixmap(restore, QColor(0xe6, 0xed, 0xf3)),
+    icon.addPixmap(paneControlPixmap(restore, QColor(0xff, 0xff, 0xff)),
                    QIcon::Active);
     icon.addPixmap(paneControlPixmap(restore, QColor(0x4b, 0x52, 0x63)),
                    QIcon::Disabled);
@@ -62,16 +64,16 @@ QIcon paneControlIcon(bool restore, const QColor& ink) {
 }
 
 QPixmap closePixmap(const QColor& ink) {
-    QPixmap pixmap(32, 32);
+    QPixmap pixmap(36, 36);
     pixmap.setDevicePixelRatio(2.0);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
     painter.setRenderHint(QPainter::Antialiasing);
-    QPen pen(ink, 1.3);
+    QPen pen(ink, 2.0);
     pen.setCapStyle(Qt::RoundCap);
     painter.setPen(pen);
-    painter.drawLine(QPointF(5, 5), QPointF(11, 11));
-    painter.drawLine(QPointF(11, 5), QPointF(5, 11));
+    painter.drawLine(QPointF(4.5, 4.5), QPointF(13.5, 13.5));
+    painter.drawLine(QPointF(13.5, 4.5), QPointF(4.5, 13.5));
     painter.end();
     return pixmap;
 }
@@ -79,7 +81,7 @@ QPixmap closePixmap(const QColor& ink) {
 QIcon closeIcon(const QColor& ink) {
     QIcon icon;
     icon.addPixmap(closePixmap(ink), QIcon::Normal);
-    icon.addPixmap(closePixmap(QColor(0xe6, 0xed, 0xf3)), QIcon::Active);
+    icon.addPixmap(closePixmap(QColor(0xff, 0xff, 0xff)), QIcon::Active);
     icon.addPixmap(closePixmap(QColor(0x4b, 0x52, 0x63)), QIcon::Disabled);
     return icon;
 }
@@ -196,8 +198,8 @@ QWidget* CenterTabBar::makeTabControls() {
     auto* maximize = new PaneMaxButton(container);
     maximize->setObjectName(QStringLiteral("centerTabMaximize"));
     maximize->setAutoRaise(true);
-    maximize->setIconSize(QSize(14, 14));
-    maximize->setFixedSize(18, 18);
+    maximize->setIconSize(QSize(18, 18));
+    maximize->setFixedSize(24, 24);
     maximize->setCursor(Qt::PointingHandCursor);
     maximize->setFocusPolicy(Qt::NoFocus);
     connect(maximize, &QToolButton::clicked, this, [this]() {
@@ -207,8 +209,8 @@ QWidget* CenterTabBar::makeTabControls() {
     auto* close = new QToolButton(container);
     close->setObjectName(QStringLiteral("centerTabClose"));
     close->setAutoRaise(true);
-    close->setIconSize(QSize(12, 12));
-    close->setFixedSize(18, 18);
+    close->setIconSize(QSize(16, 16));
+    close->setFixedSize(24, 24);
     close->setCursor(Qt::PointingHandCursor);
     close->setFocusPolicy(Qt::NoFocus);
     close->setToolTip(QStringLiteral("Close"));
@@ -237,7 +239,9 @@ void CenterTabBar::updateTabControls() {
         auto* close = container->findChild<QToolButton*>(
             QStringLiteral("centerTabClose"));
         const QColor ink = i == currentIndex()
-            ? maximizeInk_ : QColor(0x4b, 0x52, 0x63);
+            ? maximizeInk_
+            : (paneActive_ ? QColor(0xc3, 0xcc, 0xd6)
+                           : QColor(0x8b, 0x95, 0xa3));
         if (maximize) {
             maximize->setIcon(paneControlIcon(maximized_, ink));
             maximize->setToolTip(maximized_
@@ -253,9 +257,10 @@ void CenterTabBar::updateTabControls() {
 }
 
 void CenterTabBar::setMaximizeState(bool enabled, bool maximized,
-                                    const QColor& ink) {
+                                    bool paneActive, const QColor& ink) {
     maximizeEnabled_ = enabled;
     maximized_ = maximized;
+    paneActive_ = paneActive;
     maximizeInk_ = ink;
     updateTabControls();
 }
@@ -556,11 +561,12 @@ void MainApplicationWindow::updateMaximizeButtons() {
         auto* bar = qobject_cast<CenterTabBar*>(pane->tabBar());
         if (!bar) continue;
         const bool maximized = pane == maximizedPane_;
+        const bool active = pane == activeCenterPane_;
         const bool can = maximized || (grouped && root && root != pane);
-        QColor ink = pane == activeCenterPane_
-            ? QColor(0xd4, 0xd4, 0xd4) : QColor(0x6b, 0x72, 0x80);
-        if (maximized) ink = QColor(0xe6, 0xed, 0xf3);
-        bar->setMaximizeState(can, maximized, ink);
+        QColor ink = active ? QColor(0xf2, 0xf7, 0xfc)
+                            : QColor(0xb3, 0xbd, 0xc9);
+        if (maximized) ink = QColor(0xff, 0xff, 0xff);
+        bar->setMaximizeState(can, maximized, active, ink);
     }
 }
 
