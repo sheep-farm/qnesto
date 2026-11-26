@@ -21,6 +21,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QTableView>
+#include <QHeaderView>
 #include <QImage>
 #include <QComboBox>
 #include <QLabel>
@@ -1316,6 +1317,8 @@ void runLiveViewTest() {
     check(view.property("econographDataFrameView").toBool() && table &&
               table->model() && table->model()->rowCount() == 2,
           "live view starts from the current model output");
+    check(table && !table->horizontalHeader()->stretchLastSection(),
+          "live table does not stretch its last column");
     check(combo && combo->count() >= 5 &&
               combo->itemData(1).toInt() == 1000,
           "live view exposes a refresh policy");

@@ -185,7 +185,9 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
         table_->setSelectionBehavior(QAbstractItemView::SelectItems);
         table_->setSelectionMode(QAbstractItemView::ExtendedSelection);
         table_->verticalHeader()->setVisible(false);
-        table_->horizontalHeader()->setStretchLastSection(true);
+        // Columns keep their content width. Stretching the last one made a
+        // narrow trailing field look like the main column of the table.
+        table_->horizontalHeader()->setStretchLastSection(false);
         layout->addWidget(table_, 1);
     }
 
