@@ -1473,6 +1473,24 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     status_->setMinimumWidth(90);
     header->addWidget(status_);
 
+    backendBox_ = new QComboBox(this);
+    backendBox_->setObjectName(QStringLiteral("econographGraphBackend"));
+    backendBox_->setToolTip(QStringLiteral("Plot backend"));
+    backendBox_->setAccessibleName(QStringLiteral("Plot backend"));
+    backendBox_->setSizeAdjustPolicy(
+        QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    backendBox_->setMinimumContentsLength(8);
+    backendBox_->setMaximumWidth(170);
+    backendBox_->addItem(QStringLiteral("Native"), QStringLiteral("__native__"));
+    if (source_ && source_->host() && source_->host()->shell()) {
+        for (qnesto::sdk::PlotBackendInterface* candidate :
+             source_->host()->shell()->plotBackends().backends()) {
+            if (!candidate) continue;
+            backendBox_->addItem(candidate->title(), candidate->id());
+        }
+    }
+    header->addWidget(backendBox_);
+
     intervalBox_ = new QComboBox(this);
     intervalBox_->setObjectName(QStringLiteral("econographGraphInterval"));
     intervalBox_->setToolTip(QStringLiteral("Refresh policy"));
@@ -1534,6 +1552,13 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         });
     }
 
+    connect(backendBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this](int index) {
+                backendOverride_ = backendBox_->itemData(index).toString();
+                saveBackend(backendOverride_);
+                applyFrame();
+                updateStatus();
+            });
     connect(intervalBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, [this](int index) {
                 setInterval(intervalBox_->itemData(index).toInt());
@@ -1545,6 +1570,7 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         updateStatus();
     });
 
+    loadBackend();
     loadInterval();
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
@@ -1579,14 +1605,23 @@ void LiveGraphView::applyFrame() {
         return;
     }
     const GraphSpec& spec = node->outGraphs[port_];
+    const QString selected = chosenBackend(spec);
     qnesto::sdk::PlotBackendInterface* backend = nullptr;
     backendMissing_ = false;
-    if (!spec.backend.isEmpty()) {
+    if (!selected.isEmpty()) {
         if (source_->host() && source_->host()->shell())
-            backend = source_->host()->shell()->plotBackends().find(spec.backend);
+            backend = source_->host()->shell()->plotBackends().find(selected);
         backendMissing_ = backend == nullptr;
     }
-    backendId_ = backend ? spec.backend : QString();
+    backendId_ = backend ? selected : QString();
+    if (backendBox_) {
+        const QSignalBlocker blocker(backendBox_);
+        int index = selected.isEmpty()
+            ? backendBox_->findData(QStringLiteral("__native__"))
+            : backendBox_->findData(selected);
+        if (index < 0) index = 0;
+        backendBox_->setCurrentIndex(index);
+    }
     plot_->setBackend(backend);
     plot_->setSpec(spec);
     heading_->setText(graphTitle(spec));
@@ -1679,11 +1714,39 @@ void LiveGraphView::saveInterval(int milliseconds) const {
     else settings.remove(settingsKey());
 }
 
-QString LiveGraphView::settingsKey() const {
+QString LiveGraphView::settingsKey(const QString& suffix) const {
     QString project = source_ ? source_->projectPath() : QString();
     if (project.isEmpty()) project = QStringLiteral("untitled");
-    return QStringLiteral("live/%1/%2/%3/graphInterval")
-        .arg(project).arg(nodeId_).arg(port_);
+    return QStringLiteral("live/%1/%2/%3/%4")
+        .arg(project).arg(nodeId_).arg(port_).arg(suffix);
+}
+
+QString LiveGraphView::backendKey() const {
+    return settingsKey(QStringLiteral("backend"));
+}
+
+void LiveGraphView::loadBackend() {
+    backendOverride_ = QSettings(QStringLiteral("QNEsto"),
+                                 QStringLiteral("Econograph"))
+                           .value(backendKey(), QString())
+                           .toString();
+    if (backendBox_) {
+        int index = backendBox_->findData(backendOverride_);
+        if (index < 0) index = 0;
+        const QSignalBlocker blocker(backendBox_);
+        backendBox_->setCurrentIndex(index);
+    }
+}
+
+void LiveGraphView::saveBackend(const QString& id) const {
+    QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
+    if (id.isEmpty()) settings.remove(backendKey());
+    else settings.setValue(backendKey(), id);
+}
+
+QString LiveGraphView::chosenBackend(const GraphSpec& spec) const {
+    if (backendOverride_ == QLatin1String("__native__")) return QString();
+    return backendOverride_.isEmpty() ? spec.backend : backendOverride_;
 }
 
 } // namespace econograph

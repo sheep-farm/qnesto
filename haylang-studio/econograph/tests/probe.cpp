@@ -1520,8 +1520,13 @@ void runGraphSpecTest() {
     LiveGraphView view(&canvas, liveId, 0);
     view.resize(420, 320);
     const QImage liveImage = view.grab().toImage();
-    check(!liveImage.isNull() && liveImage.width() == 420,
+    check(!liveImage.isNull() && liveImage.width() >= 420,
           "the live graph panel renders an @GRAPH output");
+    auto* backendBox = view.findChild<QComboBox*>(
+        QStringLiteral("econographGraphBackend"));
+    check(backendBox &&
+              backendBox->itemData(0).toString() == QStringLiteral("__native__"),
+          "the live graph panel exposes a Native backend override");
 }
 
 void runLiveViewTest() {

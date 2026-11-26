@@ -577,6 +577,11 @@ The backend receives `GraphSpec::toJson()` and `portValueEnvelope()` and
 returns a raster image. If the backend is missing, returns a null image, or
 does not understand the spec, the native renderer takes over.
 
+The graph panel also has a **backend selector** in its header. `Native` forces
+the built-in renderer for that view; otherwise the view follows the script's
+`backend = ...` or the backend chosen locally. The override is stored per view
+in `QSettings` and never rewrites the script.
+
 The backend panel status shows the active backend id, or `backend missing`.
 
 ### `ggnative`
