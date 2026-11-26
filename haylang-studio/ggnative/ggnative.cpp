@@ -220,6 +220,11 @@ public:
             return fail(QStringLiteral("ggnative: panel too small"));
         if (spec.value(QStringLiteral("coord")).toString() == QLatin1String("flip"))
             return fail(QStringLiteral("ggnative: coord_flip is not supported"));
+        for (const QJsonValue& entry : spec.value(QStringLiteral("layers")).toArray()) {
+            if (entry.toObject().value(QStringLiteral("params")).toObject()
+                    .value(QStringLiteral("position")).toString() == QLatin1String("dodge"))
+                return fail(QStringLiteral("ggnative: dodged positions fall back to native"));
+        }
         if (spec.value(QStringLiteral("xScale")).toObject()
                 .value(QStringLiteral("type")).toString() == QLatin1String("date") ||
             spec.value(QStringLiteral("yScale")).toObject()

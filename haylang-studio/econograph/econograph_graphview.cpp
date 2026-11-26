@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
+#include <utility>
 #include <cmath>
 
 namespace econograph {
@@ -1031,17 +1033,25 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     painter.drawEllipse(mapPoint(row.x, row.y, plot), size / 2.0, size / 2.0);
                 }
             } else if (layer.geom == "boxplot") {
-                std::map<double, QVector<int>> boxes;
-                for (int index : panel.rows) boxes[rows[index].x] << index;
+                const bool dodge = jsonString(layer.params, "position") == QLatin1String("dodge") &&
+                                   (colorColumn >= 0 || groupColumn >= 0);
+                std::map<std::pair<double, int>, QVector<int>> boxes;
+                for (int index : panel.rows)
+                    boxes[{rows[index].x, dodge ? rows[index].group : 0}] << index;
                 if (boxes.empty()) continue;
+                std::map<double, std::set<int>> xGroups;
+                if (dodge)
+                    for (int index : panel.rows) xGroups[rows[index].x].insert(rows[index].group);
+                QVector<double> xPositions;
+                for (const auto& entry : boxes)
+                    if (xPositions.isEmpty() || xPositions.last() != entry.first.first)
+                        xPositions << entry.first.first;
                 double boxWidth = 0.8;
                 if (!categoricalX) {
                     double step = 0.0;
-                    auto previous = boxes.begin();
-                    for (auto it = std::next(previous); it != boxes.end(); ++it) {
-                        const double delta = it->first - previous->first;
+                    for (int i = 1; i < xPositions.size(); ++i) {
+                        const double delta = xPositions[i] - xPositions[i - 1];
                         if (delta > 0.0 && (step == 0.0 || delta < step)) step = delta;
-                        previous = it;
                     }
                     boxWidth = step > 0.0
                         ? std::clamp(step * 0.7, (xMax - xMin) / 200.0,
@@ -1063,6 +1073,17 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     for (int index : entry.second) values << rows[index].y;
                     std::sort(values.begin(), values.end());
                     if (values.isEmpty()) continue;
+                    const double xPos = entry.first.first;
+                    double slot = boxWidth;
+                    double centerPos = xPos;
+                    if (dodge) {
+                        const std::set<int>& set = xGroups.at(xPos);
+                        const int count = int(set.size());
+                        const int position = int(std::distance(set.begin(),
+                                                               set.find(entry.first.second)));
+                        slot = boxWidth / qMax(1, count);
+                        centerPos = xPos + (position - (count - 1) / 2.0) * slot;
+                    }
                     const double q1 = quantile(values, 0.25);
                     const double median = quantile(values, 0.5);
                     const double q3 = quantile(values, 0.75);
@@ -1085,49 +1106,86 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                                          layer.params.contains(QStringLiteral("fill"))
                                              ? "fill" : "color");
                     const QColor line = color.darker(135);
-                    painter.setPen(QPen(line, 1.1));
                     QColor fill = color;
                     fill.setAlphaF(0.55);
-                    painter.setBrush(fill);
-                    const double left = mapX(entry.first - boxWidth / 2.0, plot);
-                    const double right = mapX(entry.first + boxWidth / 2.0, plot);
-                    const double top = mapY(q3, plot);
-                    const double bottom = mapY(q1, plot);
-                    painter.drawRect(QRectF(QPointF(left, std::min(top, bottom)),
-                                            QPointF(right, std::max(top, bottom))));
-                    painter.setPen(QPen(line, 1.6));
-                    painter.drawLine(QPointF(left, mapY(median, plot)),
-                                     QPointF(right, mapY(median, plot)));
-                    const double center = mapX(entry.first, plot);
-                    const double cap = (right - left) / 4.0;
                     painter.setPen(QPen(line, 1.1));
-                    painter.drawLine(QPointF(center, mapY(q3, plot)),
-                                     QPointF(center, mapY(whiskerHigh, plot)));
-                    painter.drawLine(QPointF(center, mapY(q1, plot)),
-                                     QPointF(center, mapY(whiskerLow, plot)));
-                    painter.drawLine(QPointF(center - cap, mapY(whiskerHigh, plot)),
-                                     QPointF(center + cap, mapY(whiskerHigh, plot)));
-                    painter.drawLine(QPointF(center - cap, mapY(whiskerLow, plot)),
-                                     QPointF(center + cap, mapY(whiskerLow, plot)));
-                    painter.setBrush(color);
-                    painter.setPen(QPen(line, 0.8));
-                    for (double value : values) {
-                        if (value >= fenceLow && value <= fenceHigh) continue;
-                        painter.drawEllipse(QPointF(center, mapY(value, plot)), 2.2, 2.2);
+                    painter.setBrush(fill);
+                    if (flip) {
+                        const double center = mapV(centerPos, plot);
+                        const double half = std::abs(mapV(centerPos - slot / 2.0, plot) -
+                                                     mapV(centerPos + slot / 2.0, plot)) / 2.0;
+                        const double left = mapH(q1, plot);
+                        const double right = mapH(q3, plot);
+                        const double cap = half / 2.0;
+                        painter.drawRect(QRectF(QPointF(std::min(left, right), center - half),
+                                                QPointF(std::max(left, right), center + half)));
+                        painter.setPen(QPen(line, 1.6));
+                        painter.drawLine(QPointF(mapH(median, plot), center - half),
+                                         QPointF(mapH(median, plot), center + half));
+                        painter.setPen(QPen(line, 1.1));
+                        painter.drawLine(QPointF(mapH(q3, plot), center),
+                                         QPointF(mapH(whiskerHigh, plot), center));
+                        painter.drawLine(QPointF(mapH(q1, plot), center),
+                                         QPointF(mapH(whiskerLow, plot), center));
+                        painter.drawLine(QPointF(mapH(whiskerHigh, plot), center - cap),
+                                         QPointF(mapH(whiskerHigh, plot), center + cap));
+                        painter.drawLine(QPointF(mapH(whiskerLow, plot), center - cap),
+                                         QPointF(mapH(whiskerLow, plot), center + cap));
+                        painter.setBrush(color);
+                        painter.setPen(QPen(line, 0.8));
+                        for (double value : values) {
+                            if (value >= fenceLow && value <= fenceHigh) continue;
+                            painter.drawEllipse(QPointF(mapH(value, plot), center), 2.2, 2.2);
+                        }
+                    } else {
+                        const double left = mapX(centerPos - slot / 2.0, plot);
+                        const double right = mapX(centerPos + slot / 2.0, plot);
+                        const double top = mapY(q3, plot);
+                        const double bottom = mapY(q1, plot);
+                        painter.drawRect(QRectF(QPointF(left, std::min(top, bottom)),
+                                                QPointF(right, std::max(top, bottom))));
+                        painter.setPen(QPen(line, 1.6));
+                        painter.drawLine(QPointF(left, mapY(median, plot)),
+                                         QPointF(right, mapY(median, plot)));
+                        const double center = mapX(centerPos, plot);
+                        const double cap = (right - left) / 4.0;
+                        painter.setPen(QPen(line, 1.1));
+                        painter.drawLine(QPointF(center, mapY(q3, plot)),
+                                         QPointF(center, mapY(whiskerHigh, plot)));
+                        painter.drawLine(QPointF(center, mapY(q1, plot)),
+                                         QPointF(center, mapY(whiskerLow, plot)));
+                        painter.drawLine(QPointF(center - cap, mapY(whiskerHigh, plot)),
+                                         QPointF(center + cap, mapY(whiskerHigh, plot)));
+                        painter.drawLine(QPointF(center - cap, mapY(whiskerLow, plot)),
+                                         QPointF(center + cap, mapY(whiskerLow, plot)));
+                        painter.setBrush(color);
+                        painter.setPen(QPen(line, 0.8));
+                        for (double value : values) {
+                            if (value >= fenceLow && value <= fenceHigh) continue;
+                            painter.drawEllipse(QPointF(center, mapY(value, plot)), 2.2, 2.2);
+                        }
                     }
                 }
             } else if (layer.geom == "violin") {
-                std::map<double, QVector<int>> groups;
-                for (int index : panel.rows) groups[rows[index].x] << index;
+                const bool dodge = jsonString(layer.params, "position") == QLatin1String("dodge") &&
+                                   (colorColumn >= 0 || groupColumn >= 0);
+                std::map<std::pair<double, int>, QVector<int>> groups;
+                for (int index : panel.rows)
+                    groups[{rows[index].x, dodge ? rows[index].group : 0}] << index;
                 if (groups.empty()) continue;
+                std::map<double, std::set<int>> xGroups;
+                if (dodge)
+                    for (int index : panel.rows) xGroups[rows[index].x].insert(rows[index].group);
+                QVector<double> xPositions;
+                for (const auto& entry : groups)
+                    if (xPositions.isEmpty() || xPositions.last() != entry.first.first)
+                        xPositions << entry.first.first;
                 double width = 0.8;
                 if (!categoricalX) {
                     double step = 0.0;
-                    auto previous = groups.begin();
-                    for (auto it = std::next(previous); it != groups.end(); ++it) {
-                        const double delta = it->first - previous->first;
+                    for (int i = 1; i < xPositions.size(); ++i) {
+                        const double delta = xPositions[i] - xPositions[i - 1];
                         if (delta > 0.0 && (step == 0.0 || delta < step)) step = delta;
-                        previous = it;
                     }
                     width = step > 0.0
                         ? std::clamp(step * 0.8, (xMax - xMin) / 200.0,
@@ -1142,6 +1200,17 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     QVector<double> values;
                     for (int index : entry.second) values << rows[index].y;
                     if (values.size() < 2) continue;
+                    const double xPos = entry.first.first;
+                    double slot = width;
+                    double centerPos = xPos;
+                    if (dodge) {
+                        const std::set<int>& set = xGroups.at(xPos);
+                        const int count = int(set.size());
+                        const int position = int(std::distance(set.begin(),
+                                                               set.find(entry.first.second)));
+                        slot = width / qMax(1, count);
+                        centerPos = xPos + (position - (count - 1) / 2.0) * slot;
+                    }
                     std::sort(values.begin(), values.end());
                     double sum = 0.0;
                     for (double value : values) sum += value;
@@ -1179,18 +1248,25 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                                          layer.params.contains(QStringLiteral("fill"))
                                              ? "fill" : "color");
                     QPolygonF polygon;
-                    const double center = mapX(entry.first, plot);
-                    const double half = std::abs(mapX(entry.first + width / 2.0, plot) -
-                                                 center);
+                    const double center = flip ? mapV(centerPos, plot)
+                                               : mapX(centerPos, plot);
+                    const double half = flip
+                        ? std::abs(mapV(centerPos - slot / 2.0, plot) -
+                                   mapV(centerPos + slot / 2.0, plot)) / 2.0
+                        : std::abs(mapX(centerPos + slot / 2.0, plot) - center);
                     for (int i = 0; i <= steps; ++i) {
                         const double y = low + (high - low) * i / steps;
-                        polygon << QPointF(center + half * density[i] / maximum,
-                                           mapY(y, plot));
+                        const double offset = half * density[i] / maximum;
+                        polygon << (flip
+                            ? QPointF(mapH(y, plot), center + offset)
+                            : QPointF(center + offset, mapY(y, plot)));
                     }
                     for (int i = steps; i >= 0; --i) {
                         const double y = low + (high - low) * i / steps;
-                        polygon << QPointF(center - half * density[i] / maximum,
-                                           mapY(y, plot));
+                        const double offset = half * density[i] / maximum;
+                        polygon << (flip
+                            ? QPointF(mapH(y, plot), center - offset)
+                            : QPointF(center - offset, mapY(y, plot)));
                     }
                     QColor fill = color;
                     fill.setAlphaF(alpha);
@@ -1328,8 +1404,22 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                 const double baseline = (yTrans == 0 && yMin <= 0.0 && yMax >= 0.0)
                     ? 0.0 : yMin;
                 const double alpha = std::clamp(jsonNumber(layer.params, "alpha", 0.85), 0.05, 1.0);
+                const bool dodge = jsonString(layer.params, "position") == QLatin1String("dodge") &&
+                                   (colorColumn >= 0 || groupColumn >= 0);
+                std::map<double, std::set<int>> xGroups;
+                if (dodge)
+                    for (int index : panel.rows) xGroups[rows[index].x].insert(rows[index].group);
                 for (int index : panel.rows) {
                     const RowData& row = rows[index];
+                    double center = row.x;
+                    double slot = width;
+                    if (dodge) {
+                        const std::set<int>& set = xGroups[row.x];
+                        const int count = int(set.size());
+                        const int position = int(std::distance(set.begin(), set.find(row.group)));
+                        slot = width / qMax(1, count);
+                        center = row.x + (position - (count - 1) / 2.0) * slot;
+                    }
                     QColor color = rowColor(layer, row);
                     color.setAlphaF(alpha);
                     painter.setPen(QPen(color.darker(120), 0.8));
@@ -1337,14 +1427,14 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
                     if (flip) {
                         const double x0 = mapH(baseline, plot);
                         const double x1 = mapH(row.y, plot);
-                        const double center = mapV(row.x, plot);
-                        const double half = std::abs(mapV(row.x - width / 2.0, plot) -
-                                                     mapV(row.x + width / 2.0, plot)) / 2.0;
-                        painter.drawRect(QRectF(QPointF(std::min(x0, x1), center - half),
-                                                QPointF(std::max(x0, x1), center + half)));
+                        const double py = mapV(center, plot);
+                        const double half = std::abs(mapV(center - slot / 2.0, plot) -
+                                                     mapV(center + slot / 2.0, plot)) / 2.0;
+                        painter.drawRect(QRectF(QPointF(std::min(x0, x1), py - half),
+                                                QPointF(std::max(x0, x1), py + half)));
                     } else {
-                        const double x0 = mapX(row.x - width / 2.0, plot);
-                        const double x1 = mapX(row.x + width / 2.0, plot);
+                        const double x0 = mapX(center - slot / 2.0, plot);
+                        const double x1 = mapX(center + slot / 2.0, plot);
                         const double y0 = mapY(baseline, plot);
                         const double y1 = mapY(row.y, plot);
                         painter.drawRect(QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),

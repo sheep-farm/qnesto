@@ -448,6 +448,9 @@ theme_dark()
 errorbars, boxplots and violins. Character x columns are supported as ordered
 categories.
 
+`position = "dodge"` groups bars, boxplots and violins side by side by color
+(or any discrete group):
+
 ### Unsupported input
 
 Errors are explicit rather than silent:
@@ -458,8 +461,7 @@ Errors are explicit rather than silent:
 - unsupported geom, scale or function;
 - missing `ymin`/`ymax` for `errorbar`/`ribbon`;
 - per-layer `aes`;
-- `facet_grid` without rows/cols;
-- `coord_flip`, date scales, boxplots/violin, categorical x.
+- `facet_grid` without rows/cols.
 
 If a graph panel is open when the spec is wrong, it shows the error text.
 
@@ -555,6 +557,17 @@ Categorical violin:
   aes(x = region, y = wage)
   geom_violin(alpha = 0.45, fill = "#4e79a7")
   labs(title = "Wage distribution by region")
+  theme_minimal()
+}
+```
+
+Grouped bars:
+
+```hay
+@GRAPH(fit) {
+  aes(x = quarter, y = revenue, color = segment)
+  geom_col(position = "dodge")
+  labs(title = "Revenue by quarter and segment")
   theme_minimal()
 }
 ```

@@ -1304,6 +1304,35 @@ void runGraphSpecTest() {
               flipGraph.outGraphs[0].coord == "flip",
           "@GRAPH parses coord_flip");
 
+    Node dodgeGraph;
+    dodgeGraph.type = NodeType::Script;
+    dodgeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = group, y = value, color = series)\n"
+                        "  geom_col(position = \"dodge\")\n"
+                        "}\n";
+    graph.setupHayScriptNode(dodgeGraph);
+    check(dodgeGraph.outGraphs.size() == 1 &&
+              dodgeGraph.outGraphs[0].error.isEmpty() &&
+              dodgeGraph.outGraphs[0].layers.size() == 1 &&
+              dodgeGraph.outGraphs[0].layers[0].params.value("position").toString() ==
+                  "dodge",
+          "@GRAPH parses dodged positions");
+
+    Node flipViolinGraph;
+    flipViolinGraph.type = NodeType::Script;
+    flipViolinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = group, y = value)\n"
+                             "  geom_violin()\n"
+                             "  coord_flip()\n"
+                             "}\n";
+    graph.setupHayScriptNode(flipViolinGraph);
+    check(flipViolinGraph.outGraphs.size() == 1 &&
+              flipViolinGraph.outGraphs[0].error.isEmpty() &&
+              flipViolinGraph.outGraphs[0].coord == "flip",
+          "@GRAPH parses flipped violins");
+
     Node violinGraph;
     violinGraph.type = NodeType::Script;
     violinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1477,6 +1506,34 @@ void runGraphSpecTest() {
     const QImage flipImage = flipPlot.grab().toImage();
     check(!flipImage.isNull() && flipPlot.error().isEmpty(),
           "coord_flip renders a horizontal boxplot");
+
+    QJsonArray dodgeColumns;
+    dodgeColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                    {"values", QJsonArray{"A", "A", "B", "B"}}});
+    dodgeColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 2, 3, 4}}});
+    dodgeColumns.append(QJsonObject{{"name", "series"}, {"type", "string"},
+                                    {"values", QJsonArray{"X", "Y", "X", "Y"}}});
+    PortValue dodgeFrame;
+    dodgeFrame.kind = PortKind::DataFrame;
+    dodgeFrame.hasValue = true;
+    dodgeFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                  {"columns", dodgeColumns}};
+    GrammarPlot dodgePlot;
+    dodgePlot.resize(420, 320);
+    dodgePlot.setSpec(dodgeGraph.outGraphs[0]);
+    dodgePlot.setFrame(dodgeFrame);
+    const QImage dodgeImage = dodgePlot.grab().toImage();
+    check(!dodgeImage.isNull() && dodgePlot.error().isEmpty(),
+          "dodged bars render by color group");
+
+    GrammarPlot flipViolinPlot;
+    flipViolinPlot.resize(420, 320);
+    flipViolinPlot.setSpec(flipViolinGraph.outGraphs[0]);
+    flipViolinPlot.setFrame(boxFrame);
+    const QImage flipViolinImage = flipViolinPlot.grab().toImage();
+    check(!flipViolinImage.isNull() && flipViolinPlot.error().isEmpty(),
+          "coord_flip renders a horizontal violin");
 
     GrammarPlot violinPlot;
     violinPlot.resize(420, 320);
