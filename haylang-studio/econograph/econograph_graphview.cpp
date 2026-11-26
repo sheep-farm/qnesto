@@ -6,6 +6,7 @@
 #include "sdk/qnesto_plot.h"
 
 #include <QComboBox>
+#include <QDate>
 #include <QDateTime>
 #include <QFontMetrics>
 #include <QHBoxLayout>
@@ -138,6 +139,72 @@ QString formatTick(double value, double span) {
     if (std::abs(value) < 1e-10) return QStringLiteral("0");
     const int digits = span < 1.0 ? 3 : span < 10.0 ? 2 : span < 100.0 ? 1 : 0;
     return QString::number(value, 'f', digits);
+}
+
+bool parseDateValue(const QString& text, double* days) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) return false;
+    QDate date = QDate::fromString(trimmed, Qt::ISODate);
+    if (!date.isValid()) date = QDate::fromString(trimmed.left(10), Qt::ISODate);
+    if (!date.isValid()) {
+        for (const char* format : {"yyyy/MM/dd", "MM/dd/yyyy", "dd/MM/yyyy",
+                                   "yyyy-MM", "yyyy"}) {
+            date = QDate::fromString(trimmed, QString::fromLatin1(format));
+            if (date.isValid()) break;
+        }
+    }
+    if (!date.isValid()) return false;
+    *days = double(date.toJulianDay());
+    return true;
+}
+
+QString dateLabel(double days, double span) {
+    const QDate date = QDate::fromJulianDay(qRound64(days));
+    if (!date.isValid()) return QString::number(days, 'f', 0);
+    if (span > 365.0 * 3.0) return date.toString(QStringLiteral("yyyy"));
+    if (span > 120.0) return date.toString(QStringLiteral("yyyy-MM"));
+    return date.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
+QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
+    QVector<double> ticks;
+    const QJsonArray breaks = scale.value(QStringLiteral("breaks")).toArray();
+    if (breaks.size() >= 2) {
+        for (const QJsonValue& entry : breaks) {
+            double day = 0.0;
+            if (entry.isDouble()) day = entry.toDouble();
+            else if (!parseDateValue(entry.toString(), &day)) continue;
+            if (day >= lo && day <= hi) ticks << day;
+        }
+        if (ticks.size() >= 2) return ticks;
+        ticks.clear();
+    }
+    QDate start = QDate::fromJulianDay(qRound64(lo));
+    QDate end = QDate::fromJulianDay(qRound64(hi));
+    if (!start.isValid() || !end.isValid() || start > end) return ticks;
+    const int span = start.daysTo(end);
+    if (span > 365 * 3) {
+        for (int year = start.year(); year <= end.year(); ++year) {
+            const QDate date(year, 1, 1);
+            const double day = date.toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+        }
+    } else if (span > 120) {
+        QDate date(start.year(), start.month(), 1);
+        while (date <= end) {
+            const double day = date.toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+            date = date.addMonths(1);
+        }
+    } else {
+        const int stepDays = qMax(1, span / 6);
+        for (QDate date = start; date <= end; date = date.addDays(stepDays)) {
+            const double day = date.toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+        }
+    }
+    if (ticks.size() < 2) ticks = {lo, hi};
+    return ticks;
 }
 
 void addLimit(QJsonObject scale, double* min, double* max, bool* hasLimit) {
@@ -288,8 +355,14 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         const QString trans = jsonString(scale, "trans").toLower();
         return (trans == QLatin1String("log") || trans == QLatin1String("log10")) ? 1 : 0;
     };
+    const bool xDate = spec_.xScale.value(QStringLiteral("type")).toString() == QLatin1String("date");
+    const bool yDate = spec_.yScale.value(QStringLiteral("type")).toString() == QLatin1String("date");
     const int xTrans = transKind(spec_.xScale);
     const int yTrans = transKind(spec_.yScale);
+    if ((xDate && xTrans == 1) || (yDate && yTrans == 1)) {
+        drawMessage(QStringLiteral("Date axes cannot be logarithmic"), QColor("#f0a35e"));
+        return;
+    }
     auto transform = [](double value, int kind) {
         return kind == 1 ? std::log10(value) : value;
     };
@@ -433,9 +506,18 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
 
     for (const QStringList& raw : rawRows) {
         double x = 0.0, y = 0.0;
-        if (!toNumber(valueOf(raw, xColumn), &x) ||
-            !toNumber(valueOf(raw, yColumn), &y))
+        const QString xText = valueOf(raw, xColumn);
+        const QString yText = valueOf(raw, yColumn);
+        if (xDate) {
+            if (!parseDateValue(xText, &x)) continue;
+        } else if (!toNumber(xText, &x)) {
             continue;
+        }
+        if (yDate) {
+            if (!parseDateValue(yText, &y)) continue;
+        } else if (!toNumber(yText, &y)) {
+            continue;
+        }
         if ((xTrans == 1 && x <= 0.0) || (yTrans == 1 && y <= 0.0))
             continue;
         RowData row;
@@ -544,8 +626,22 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         *hi = std::max(low, high);
         return true;
     };
-    const bool xLimited = applyLimits(spec_.xScale, xTrans, &xMin, &xMax);
-    const bool yLimited = applyLimits(spec_.yScale, yTrans, &yMin, &yMax);
+    auto applyDateLimits = [&](const QJsonObject& scale, double* lo, double* hi) {
+        const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+        if (limits.size() < 2) return false;
+        double low = 0.0, high = 0.0;
+        const QString lowText = limits.at(0).toString();
+        const QString highText = limits.at(1).toString();
+        if (!parseDateValue(lowText, &low) || !parseDateValue(highText, &high))
+            return false;
+        *lo = std::min(low, high);
+        *hi = std::max(low, high);
+        return true;
+    };
+    const bool xLimited = xDate ? applyDateLimits(spec_.xScale, &xMin, &xMax)
+                                : applyLimits(spec_.xScale, xTrans, &xMin, &xMax);
+    const bool yLimited = yDate ? applyDateLimits(spec_.yScale, &yMin, &yMax)
+                                : applyLimits(spec_.yScale, yTrans, &yMin, &yMax);
     auto pad = [](double* lo, double* hi, bool limited) {
         if (limited) return;
         double span = *hi - *lo;
@@ -595,10 +691,26 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             labels << axisLabel(value, kind, ticks.last() - ticks.first());
         return labels;
     };
-    const QVector<double> xTicks = tickValues(spec_.xScale, xTrans, xMin, xMax);
-    const QVector<double> yTicks = tickValues(spec_.yScale, yTrans, yMin, yMax);
-    const QStringList xTickLabels = tickLabels(spec_.xScale, xTrans, xTicks);
-    const QStringList yTickLabels = tickLabels(spec_.yScale, yTrans, yTicks);
+    const QVector<double> xTicks = xDate ? dateTicks(spec_.xScale, xMin, xMax)
+                                        : tickValues(spec_.xScale, xTrans, xMin, xMax);
+    const QVector<double> yTicks = yDate ? dateTicks(spec_.yScale, yMin, yMax)
+                                        : tickValues(spec_.yScale, yTrans, yMin, yMax);
+    QStringList xTickLabels = xDate ? QStringList() : tickLabels(spec_.xScale, xTrans, xTicks);
+    QStringList yTickLabels = yDate ? QStringList() : tickLabels(spec_.yScale, yTrans, yTicks);
+    if (xDate) {
+        const QJsonArray configured = spec_.xScale.value(QStringLiteral("labels")).toArray();
+        for (double tick : xTicks)
+            xTickLabels << (configured.size() == xTicks.size()
+                                ? configured.at(xTicks.indexOf(tick)).toString()
+                                : dateLabel(tick, xMax - xMin));
+    }
+    if (yDate) {
+        const QJsonArray configured = spec_.yScale.value(QStringLiteral("labels")).toArray();
+        for (double tick : yTicks)
+            yTickLabels << (configured.size() == yTicks.size()
+                                ? configured.at(yTicks.indexOf(tick)).toString()
+                                : dateLabel(tick, yMax - yMin));
+    }
 
     // Facet panels.
     struct PanelData {

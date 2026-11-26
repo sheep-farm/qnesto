@@ -1290,6 +1290,20 @@ void runGraphSpecTest() {
               backendNode.outGraphs[0].backend == "ggnative",
           "@GRAPH carries an optional backend id");
 
+    Node dateGraph;
+    dateGraph.type = NodeType::Script;
+    dateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = date, y = value)\n"
+                       "  geom_line()\n"
+                       "  scale_x_date(title = \"Date\")\n"
+                       "}\n";
+    graph.setupHayScriptNode(dateGraph);
+    check(dateGraph.outGraphs.size() == 1 &&
+              dateGraph.outGraphs[0].error.isEmpty() &&
+              dateGraph.outGraphs[0].xScale.value("type").toString() == "date",
+          "@GRAPH parses date axes");
+
     Node gradient;
     gradient.type = NodeType::Script;
     gradient.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1393,6 +1407,26 @@ void runGraphSpecTest() {
     const QImage gradientImage = gradientPlot.grab().toImage();
     check(!gradientImage.isNull() && gradientPlot.error().isEmpty(),
           "continuous color renders with a gradient legend");
+
+    QJsonArray dateColumns;
+    dateColumns.append(QJsonObject{{"name", "date"}, {"type", "date"},
+                                   {"values", QJsonArray{"2020-01-01", "2020-01-02",
+                                                         "2020-01-03", "2020-01-04",
+                                                         "2020-01-05"}}});
+    dateColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 2, 1.5, 3, 2.5}}});
+    PortValue dateFrame;
+    dateFrame.kind = PortKind::DataFrame;
+    dateFrame.hasValue = true;
+    dateFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 5},
+                                 {"columns", dateColumns}};
+    GrammarPlot datePlot;
+    datePlot.resize(420, 320);
+    datePlot.setSpec(dateGraph.outGraphs[0]);
+    datePlot.setFrame(dateFrame);
+    const QImage dateImage = datePlot.grab().toImage();
+    check(!dateImage.isNull() && datePlot.error().isEmpty(),
+          "date axes render with date tick labels");
 
     CountingPlotBackend counting;
     GrammarPlot cachedPlot;

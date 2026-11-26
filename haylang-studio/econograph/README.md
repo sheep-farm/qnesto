@@ -391,6 +391,8 @@ scale_y_log10()
 
 - Linear scales are the default.
 - `log10` is supported for x and/or y; non-positive rows are skipped.
+- Date axes use ISO-like date strings in the DataFrame and `scale_x_date` /
+  `scale_y_date`; ticks adapt to days, months or years.
 - `limits` are expressed in the original units, even for log scales.
 - Custom `breaks` and `labels` are supported.
 - Continuous color:
@@ -441,7 +443,7 @@ theme_dark()
 `theme_dark` uses a dark surface. `base_size` controls the base font.
 
 `coord_flip` is parsed but not supported yet and is reported as an error.
-Date axes and categorical x axes are also not implemented.
+Categorical x axes are also not implemented.
 
 ### Unsupported input
 
@@ -516,6 +518,18 @@ Numeric color gradient:
   aes(x = educ, y = lwage, color = experience)
   geom_point(alpha = 0.8)
   scale_color_gradient(low = "#132b43", high = "#56b1f7")
+  theme_minimal()
+}
+```
+
+Date axis:
+
+```hay
+@GRAPH(fit) {
+  aes(x = date, y = value)
+  geom_line(linewidth = 1.8)
+  scale_x_date(title = "Date")
+  labs(title = "Monthly series")
   theme_minimal()
 }
 ```
@@ -657,7 +671,7 @@ work.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
 - One `hay-server` per project; projects do not share sessions.
-- `@GRAPH` does not support: `coord_flip`, date axes, categorical x axes,
+- `@GRAPH` does not support: `coord_flip`, categorical x axes,
   boxplot/violin, per-layer aesthetic mappings, or continuous color in
   `ggnative` facets.
 - `ggnative` runs in-process; a crashing backend can crash the UI.

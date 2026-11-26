@@ -220,6 +220,11 @@ public:
             return fail(QStringLiteral("ggnative: panel too small"));
         if (spec.value(QStringLiteral("coord")).toString() == QLatin1String("flip"))
             return fail(QStringLiteral("ggnative: coord_flip is not supported"));
+        if (spec.value(QStringLiteral("xScale")).toObject()
+                .value(QStringLiteral("type")).toString() == QLatin1String("date") ||
+            spec.value(QStringLiteral("yScale")).toObject()
+                .value(QStringLiteral("type")).toString() == QLatin1String("date"))
+            return fail(QStringLiteral("ggnative: date axes fall back to native"));
         if (!spec.value(QStringLiteral("present")).toBool())
             return fail(QStringLiteral("ggnative: no graph spec"));
         if (data.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe"))
