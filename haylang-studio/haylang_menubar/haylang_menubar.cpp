@@ -34,6 +34,14 @@ struct Controller {
     void menuHelp() {}
 
     // File items
+    QNESTO_MENU("FILE/CLOSE", "&Close Tab", "Ctrl+W", 4)
+    void closeTab() {
+        if (!host || !host->shell()) return;
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        if (tabs && tabs->currentWidget())
+            host->shell()->closeTab(tabs->currentWidget());
+    }
+
     QNESTO_MENU("FILE/EXIT", "E&xit", "Ctrl+Q", 9000, true)
     void exitApp() { if (host) host->quit(0); }
 

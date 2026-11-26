@@ -623,11 +623,6 @@ struct EditorFileController {
         if (host) host->ensure_channel("editor.commands")->set_content(std::string("cmd=save_as"));
     }
 
-    QNESTO_MENU("FILE/CLOSE", "Close", "Ctrl+W", 4, false, false, false)
-    void closeFile() {
-        if (host) host->ensure_channel("editor.commands")->set_content(std::string("cmd=close"));
-    }
-
     // Edit menu (owned by this plugin)
     QNESTO_MENU("EDIT/undo", "&Undo", "Ctrl+Z", 0, false, false, false)
     void undo() {
@@ -1418,7 +1413,7 @@ public slots:
         for (const char* id : editItems) {
             if (auto* a = reg->action(id)) a->setEnabled(isEditor);
         }
-        const char* fileItems[] = {"FILE/SAVE", "FILE/SAVE_AS", "FILE/CLOSE"};
+        const char* fileItems[] = {"FILE/SAVE", "FILE/SAVE_AS"};
         for (const char* id : fileItems) {
             if (auto* a = reg->action(id)) a->setEnabled(isOwnDocument);
         }

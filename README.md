@@ -62,8 +62,10 @@ maximize/restore control to toggle. The maximize control is disabled when
 the pane already fills the center; the custom close replaces the native tab
 close.
 
-Closing or opening tabs keeps the pane maximized (closing its last tab
-collapses it); creating another split restores the tree first.
+`Ctrl+W` (`File → Close Tab`) closes the current tab of the focused center
+pane, whatever the tab's plugin. Closing or opening tabs keeps the pane
+maximized (closing its last tab collapses it); creating another split
+restores the tree first.
 
 The left, right and bottom surfaces keep their existing behavior.
 `ShellInterface::center()` returns the focused center pane, so plugins
