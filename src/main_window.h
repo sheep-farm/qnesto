@@ -127,6 +127,8 @@ public:
     QObject* themeObject() override { return themeObject_; }
     void setTheme(bool dark) override { if (themeObject_) themeObject_->setDark(dark); }
 signals:
+    // Direct connections only: the widget must be inspected before the
+    // owning plugin deletes it after the close completes.
     void tabClosed(QWidget* widget);
 
 private:

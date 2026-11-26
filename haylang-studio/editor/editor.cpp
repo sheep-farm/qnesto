@@ -1458,7 +1458,13 @@ public:
 #endif
         host->ensure_channel("app.open");
         // Update menu enabled state when tabs close or the active tab changes
-        bool connOk = QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(handleTabClosed(QWidget*)), Qt::QueuedConnection);
+        // Direct: the slot inspects the closing widget. A queued delivery can
+        // arrive after the owning plugin has deleted it (for example when a
+        // graph project closes while a graph panel is open).
+        bool connOk = QObject::connect(host->shell()->window(),
+                                       SIGNAL(tabClosed(QWidget*)),
+                                       this, SLOT(handleTabClosed(QWidget*)),
+                                       Qt::DirectConnection);
         (void)connOk;
         if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
             QObject::connect(tabs, &QTabWidget::currentChanged, this,
