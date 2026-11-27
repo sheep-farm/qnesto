@@ -29,6 +29,7 @@
 #include <QDir>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QTimer>
 #include <QPluginLoader>
@@ -1302,6 +1303,24 @@ void runGraphSpecTest() {
     check(!image.isNull() && image.width() == 420 && plot.error().isEmpty(),
           "the grammar renderer draws a valid @GRAPH");
 
+    QTemporaryDir exportDir;
+    const QString pdfPath = exportDir.filePath(QStringLiteral("graph.pdf"));
+    QString exportError;
+    const bool pdfSaved = plot.saveImage(pdfPath, &exportError);
+    check(pdfSaved && QFile::exists(pdfPath),
+          "the graph exports to a vector PDF");
+    if (pdfSaved) {
+        QFile pdf(pdfPath);
+        check(pdf.open(QIODevice::ReadOnly) &&
+                  pdf.read(4) == QByteArray("%PDF"),
+              "the PDF export carries a PDF header");
+    } else {
+        std::fprintf(stderr, "[EXPORT] %s\n", exportError.toUtf8().constData());
+    }
+    const QString pngPath = exportDir.filePath(QStringLiteral("graph.png"));
+    check(plot.saveImage(pngPath, &exportError) && QFile::exists(pngPath),
+          "the graph exports to PNG");
+
     Node backendNode;
     backendNode.type = NodeType::Script;
     backendNode.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1756,6 +1775,10 @@ void runGraphSpecTest() {
     check(backendBox &&
               backendBox->itemData(0).toString() == QStringLiteral("__native__"),
           "the live graph panel exposes a Native backend override");
+    auto* exportButton = view.findChild<QPushButton*>(
+        QStringLiteral("econographGraphExport"));
+    check(exportButton != nullptr,
+          "the live graph panel exposes an export button");
 }
 
 void runLiveViewTest() {

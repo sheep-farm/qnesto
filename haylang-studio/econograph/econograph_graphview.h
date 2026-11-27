@@ -32,6 +32,8 @@ public:
     void setFrame(const PortValue& value);
     void setDataError(const QString& error);
     void setBackend(qnesto::sdk::PlotBackendInterface* backend);
+    // Saves the current view as PDF (vector) or PNG (raster).
+    bool saveImage(const QString& path, QString* error = nullptr);
     QString title() const;
     QString error() const;
 
@@ -64,6 +66,7 @@ public:
 private:
     void applyFrame();
     void updateStatus();
+    void exportGraph();
     void setInterval(int milliseconds);
     void loadInterval();
     void saveInterval(int milliseconds) const;

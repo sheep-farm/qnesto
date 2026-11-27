@@ -22,6 +22,10 @@
 
 #include <algorithm>
 #include <QDir>
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QPageSize>
+#include <QPdfWriter>
 #include <QStandardPaths>
 #include <map>
 #include <set>
@@ -303,6 +307,38 @@ void GrammarPlot::setBackend(qnesto::sdk::PlotBackendInterface* backend) {
     backend_ = backend;
     backendImageValid_ = false;
     update();
+}
+
+bool GrammarPlot::saveImage(const QString& path, QString* error) {
+    if (path.isEmpty()) {
+        if (error) *error = QStringLiteral("empty file name");
+        return false;
+    }
+    if (path.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) {
+        const double scale = 2.0;
+        QPdfWriter writer(path);
+        writer.setResolution(96);
+        writer.setPageSize(QPageSize(QSizeF(size()) * scale * 0.75,
+                                     QPageSize::Point, QString()));
+        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
+        writer.setTitle(title().isEmpty() ? QStringLiteral("Graph") : title());
+        writer.setCreator(QStringLiteral("QNesto Econograph"));
+        QPainter painter;
+        if (!painter.begin(&writer)) {
+            if (error) *error = QStringLiteral("could not open the PDF file");
+            return false;
+        }
+        painter.scale(scale, scale);
+        render(&painter);
+        painter.end();
+        return true;
+    }
+    const QImage image = grab().toImage();
+    if (image.isNull() || !image.save(path)) {
+        if (error) *error = QStringLiteral("could not write the image");
+        return false;
+    }
+    return true;
 }
 
 QString GrammarPlot::title() const {
@@ -1785,6 +1821,12 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     refreshButton_ = new QPushButton(QStringLiteral("Refresh"), this);
     refreshButton_->setObjectName(QStringLiteral("econographGraphRefresh"));
     header->addWidget(refreshButton_);
+
+    auto* exportButton = new QPushButton(QStringLiteral("Export"), this);
+    exportButton->setObjectName(QStringLiteral("econographGraphExport"));
+    exportButton->setToolTip(QStringLiteral("Export this graph as PDF or PNG"));
+    exportButton->setAccessibleName(QStringLiteral("Export graph"));
+    header->addWidget(exportButton);
     layout->addLayout(header);
 
     plot_ = new GrammarPlot(this);
@@ -1847,12 +1889,33 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         else manualPending_ = false;
         updateStatus();
     });
+    connect(exportButton, &QPushButton::clicked, this, [this]() {
+        exportGraph();
+    });
 
     loadBackend();
     loadInterval();
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
     updateStatus();
+}
+
+void LiveGraphView::exportGraph() {
+    if (!plot_) return;
+    QString suggested = graphTitle(GraphSpec{});
+    for (QChar& c : suggested)
+        if (!c.isLetterOrNumber()) c = QLatin1Char('_');
+    if (suggested.isEmpty()) suggested = QStringLiteral("graph");
+    QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Export graph"),
+        QDir::home().filePath(suggested + QStringLiteral(".pdf")),
+        QStringLiteral("PDF (*.pdf);;PNG image (*.png)"));
+    if (path.isEmpty()) return;
+    if (!path.contains(QLatin1Char('.'))) path += QStringLiteral(".pdf");
+    QString error;
+    if (!plot_->saveImage(path, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+    }
 }
 
 QString LiveGraphView::graphTitle(const GraphSpec& spec) const {

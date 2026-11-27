@@ -267,7 +267,7 @@ table. The table:
 ### Live panels
 
 DataFrame and `@GRAPH` views are live. The header exposes an **Off / 1–60 s**
-policy and a **Refresh** button.
+policy, a **Refresh** button and an **Export** button for the current graph.
 
 Each run publishes a monotonic version through `ModelRuntime`. A view reads its
 output only when the version changes:
@@ -283,6 +283,10 @@ output only when the version changes:
 The refresh policy is stored per view in `QSettings`, keyed by project path,
 node and port. Backend images are cached per spec/data/size and invalidated by
 a new publication or a resize.
+
+**Export** saves the visible panel as PDF (vector, rendered at 2× for print) or
+PNG (raster). The exported image is exactly what the panel shows: the active
+backend, theme and size. The dialog defaults to the node/output name.
 
 ---
 
