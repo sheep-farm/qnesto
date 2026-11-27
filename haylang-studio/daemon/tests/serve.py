@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Flavio de Vasconcellos Correa
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# End-to-end check for `qnesto-daemon serve`: start the daemon on a temporary
+# local socket, run a project, fetch an output envelope and shut it down.
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+def fail(message):
+    print(f"[FAIL] {message}", file=sys.stderr)
+    sys.exit(1)
+
+def main():
+    if len(sys.argv) < 3:
+        fail("usage: serve.py /path/to/qnesto-daemon project.json")
+    daemon, project = sys.argv[1], sys.argv[2]
+    tmp = tempfile.mkdtemp(prefix="qnesto-serve-")
+    socket_path = os.path.join(tmp, "daemon.sock")
+    process = subprocess.Popen(
+        [daemon, "serve", "--project", project, "--socket", socket_path],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+    try:
+        line = process.stdout.readline()
+        try:
+            hello = json.loads(line)
+        except json.JSONDecodeError:
+            fail(f"daemon did not announce the socket: {line!r}")
+        if hello.get("event") != "listening":
+            fail(f"unexpected greeting: {hello}")
+
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(20)
+        client.connect(socket_path)
+        stream = client.makefile("rwb", buffering=0)
+
+        def send(message):
+            stream.write((json.dumps(message) + "\n").encode())
+
+        def read():
+            data = stream.readline()
+            if not data:
+                fail("daemon closed the connection")
+            return json.loads(data)
+
+        # ready + initial runState
+        events = [read(), read()]
+        if events[0].get("event") != "ready":
+            fail(f"expected ready, got {events[0]}")
+        if events[1].get("event") != "runState":
+            fail(f"expected runState, got {events[1]}")
+
+        send({"id": 1, "op": "state"})
+        state = None
+        while True:
+            message = read()
+            if message.get("id") == 1:
+                state = message
+                break
+        if not state.get("ok") or state.get("nodes") != 2:
+            fail(f"state did not report the loaded project: {state}")
+
+        send({"id": 2, "op": "run"})
+        version = None
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            message = read()
+            if message.get("event") == "published":
+                version = message.get("version")
+                break
+        if version is None:
+            fail("run did not publish")
+
+        send({"id": 3, "op": "output", "node": 2, "port": 1})
+        output = None
+        while True:
+            message = read()
+            if message.get("id") == 3:
+                output = message
+                break
+        if not output.get("ok") or not output.get("hasValue"):
+            fail(f"output request failed: {output}")
+        value = output.get("value", {})
+        if value.get("kind") != "model":
+            fail(f"expected a model envelope, got {value.get('kind')}")
+
+        send({"id": 4, "op": "shutdown"})
+        while True:
+            message = read()
+            if message.get("id") == 4:
+                if not message.get("ok"):
+                    fail(f"shutdown failed: {message}")
+                break
+        client.close()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            fail("daemon did not exit after shutdown")
+        print("[PASS] qnesto-daemon serve runs a project over JSON lines")
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        try:
+            os.unlink(socket_path)
+        except OSError:
+            pass
+        try:
+            os.rmdir(tmp)
+        except OSError:
+            pass
+
+if __name__ == "__main__":
+    main()

@@ -31,4 +31,20 @@ bool DaemonProject::load(const QString& path, QString* error) {
     return true;
 }
 
+bool DaemonProject::setGraph(const QJsonObject& graphObject, QString* error) {
+    auto graph = std::make_unique<Graph>();
+    if (!graph->fromJson(graphObject)) {
+        if (error) *error = QStringLiteral("invalid graph object");
+        return false;
+    }
+    if (graph->nodes.empty()) {
+        if (error) *error = QStringLiteral("graph has no nodes");
+        return false;
+    }
+    delete runner_;
+    graph_ = std::move(graph);
+    runner_ = new GraphRunner(graph_.get(), this);
+    return true;
+}
+
 } // namespace econograph

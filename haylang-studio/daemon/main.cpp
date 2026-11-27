@@ -25,6 +25,7 @@
 #include <cstdio>
 
 #include "daemon_project.h"
+#include "daemon_server.h"
 
 using namespace econograph;
 
@@ -103,7 +104,7 @@ int main(int argc, char* argv[]) {
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addPositionalArgument(QStringLiteral("command"),
-                                 QStringLiteral("Command: run"));
+                                 QStringLiteral("Command: run or serve"));
     parser.addPositionalArgument(QStringLiteral("project"),
                                  QStringLiteral("Project JSON file"));
     QCommandLineOption outOption({QStringLiteral("o"), QStringLiteral("out")},
@@ -113,6 +114,12 @@ int main(int argc, char* argv[]) {
                                   QStringLiteral("Print output envelopes as JSON."));
     QCommandLineOption quietOption({QStringLiteral("q"), QStringLiteral("quiet")},
                                    QStringLiteral("Do not print execution logs."));
+    QCommandLineOption projectOption(
+        {QStringLiteral("p"), QStringLiteral("project")},
+        QStringLiteral("Project JSON file."), QStringLiteral("path"));
+    QCommandLineOption socketOption(
+        QStringLiteral("socket"),
+        QStringLiteral("Local socket name used by serve."), QStringLiteral("name"));
     QCommandLineOption timeoutOption(
         QStringLiteral("timeout"),
         QStringLiteral("Timeout in seconds (0 disables)."),
@@ -120,13 +127,49 @@ int main(int argc, char* argv[]) {
     parser.addOption(outOption);
     parser.addOption(jsonOption);
     parser.addOption(quietOption);
+    parser.addOption(projectOption);
+    parser.addOption(socketOption);
     parser.addOption(timeoutOption);
     parser.process(app);
 
     const QStringList positional = parser.positionalArguments();
-    if (positional.size() < 2 || positional.first() != QLatin1String("run"))
-        parser.showHelp(2);
-    const QString projectPath = positional.at(1);
+    if (positional.isEmpty()) parser.showHelp(2);
+    const QString command = positional.first();
+    if (command != QLatin1String("run") && command != QLatin1String("serve")) {
+        std::fprintf(stderr, "qnesto-daemon: unknown command '%s'\n",
+                     command.toUtf8().constData());
+        return 2;
+    }
+    QString projectPath = parser.value(projectOption);
+    if (projectPath.isEmpty() && positional.size() >= 2)
+        projectPath = positional.at(1);
+
+    if (command == QLatin1String("serve")) {
+        DaemonProject serveProject;
+        QString serveError;
+        if (!projectPath.isEmpty() &&
+            !serveProject.load(projectPath, &serveError)) {
+            std::fprintf(stderr, "qnesto-daemon: %s\n",
+                         serveError.toUtf8().constData());
+            return 2;
+        }
+        DaemonServer server(&serveProject);
+        const QString socketName = parser.value(socketOption).isEmpty()
+            ? QStringLiteral("qnesto-%1").arg(QCoreApplication::applicationPid())
+            : parser.value(socketOption);
+        if (!server.listen(socketName, &serveError)) {
+            std::fprintf(stderr, "qnesto-daemon: cannot listen on %s: %s\n",
+                         socketName.toUtf8().constData(),
+                         serveError.toUtf8().constData());
+            return 2;
+        }
+        std::printf("{\"event\":\"listening\",\"socket\":\"%s\"}\n",
+                    server.socketName().toUtf8().constData());
+        std::fflush(stdout);
+        return app.exec();
+    }
+
+    if (projectPath.isEmpty()) parser.showHelp(2);
     if (!QFileInfo::exists(projectPath)) {
         std::fprintf(stderr, "qnesto-daemon: project not found: %s\n",
                      projectPath.toUtf8().constData());

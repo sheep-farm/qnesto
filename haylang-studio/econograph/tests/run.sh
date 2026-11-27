@@ -55,4 +55,7 @@ if [ -x "$daemon" ]; then
     fi
     rm -rf "$tmp"
     echo "[PASS] qnesto-daemon runs headless and writes --out files"
+    if command -v python3 >/dev/null 2>&1; then
+        python3 "$here/../../daemon/tests/serve.py" "$daemon" "$project" || exit 1
+    fi
 fi

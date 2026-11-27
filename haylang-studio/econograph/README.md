@@ -735,8 +735,35 @@ qnesto-daemon run project.json --out results --json
 - exit code `0` on success, `1` when a node failed or timed out, `2` for usage
   or project-load errors.
 
-This binary is the base for the project daemon: the GUI-facing `serve` mode
-will wrap the same runner, so live panels and CLI share one execution path.
+This binary is also the project daemon. `serve` keeps a session alive behind a
+local socket and speaks line-delimited JSON:
+
+```bash
+qnesto-daemon serve --project project.json --socket /tmp/qnesto.sock
+# {"event":"listening","socket":"/tmp/qnesto.sock"}
+```
+
+Requests:
+
+| Request | Effect |
+| --- | --- |
+| `{"id":1,"op":"state"}` | version, running/session flags, node count |
+| `{"id":2,"op":"setGraph","graph":{...}}` | replaces the graph, resets the session |
+| `{"id":3,"op":"open","path":"..."}` | loads a project file |
+| `{"id":4,"op":"run"}` | full run |
+| `{"id":5,"op":"step"}` | one node |
+| `{"id":6,"op":"stop"}` | stops the current run |
+| `{"id":7,"op":"reset"}` | clears outputs and dirty flags |
+| `{"id":8,"op":"output","node":1,"port":1}` | returns the port envelope |
+| `{"id":9,"op":"shutdown"}` | closes the session and exits |
+
+Events are interleaved with replies: `ready`, `log`, `runState`, `stepped`,
+`paused`, `published` (`version` plus per-node `errors`), `reset`, `finished`,
+`stopped` and `macroStop`. Every finished or paused run increments the version,
+so a client can cache outputs per version.
+
+The daemon exits when its client disconnects: closing the project ends the
+session. The GUI client and the live panels are the next integration step.
 
 ---
 
