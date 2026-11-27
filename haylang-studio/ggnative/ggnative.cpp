@@ -9,6 +9,7 @@
 // native econograph renderer remains the fallback.
 
 #include <QColor>
+#include <QDate>
 #include <QFontMetrics>
 #include <QHash>
 #include <QImage>
@@ -94,6 +95,74 @@ double untransform(double value, int kind) {
     return kind == 1 ? std::pow(10.0, value) : value;
 }
 
+bool dateDays(const QJsonValue& value, double* days) {
+    if (value.isDouble()) {
+        *days = value.toDouble();
+        return std::isfinite(*days);
+    }
+    const QString text = value.toString().trimmed();
+    if (text.isEmpty()) return false;
+    QDate date = QDate::fromString(text, Qt::ISODate);
+    if (!date.isValid()) date = QDate::fromString(text.left(10), Qt::ISODate);
+    if (!date.isValid()) {
+        for (const char* pattern : {"yyyy/MM/dd", "MM/dd/yyyy", "dd/MM/yyyy",
+                                    "yyyy-MM", "yyyy"}) {
+            date = QDate::fromString(text, QString::fromLatin1(pattern));
+            if (date.isValid()) break;
+        }
+    }
+    if (!date.isValid()) return false;
+    *days = double(date.toJulianDay());
+    return true;
+}
+
+QString dateLabel(double days, double span) {
+    const QDate date = QDate::fromJulianDay(qRound64(days));
+    if (!date.isValid()) return QString::number(days, 'f', 0);
+    if (span > 365.0 * 3.0) return date.toString(QStringLiteral("yyyy"));
+    if (span > 120.0) return date.toString(QStringLiteral("yyyy-MM"));
+    return date.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
+QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
+    QVector<double> ticks;
+    const QJsonArray breaks = scale.value(QStringLiteral("breaks")).toArray();
+    if (breaks.size() >= 2) {
+        for (const QJsonValue& entry : breaks) {
+            double day = 0.0;
+            if (!dateDays(entry, &day)) continue;
+            if (day >= lo && day <= hi) ticks << day;
+        }
+        if (ticks.size() >= 2) return ticks;
+        ticks.clear();
+    }
+    const QDate start = QDate::fromJulianDay(qRound64(lo));
+    const QDate end = QDate::fromJulianDay(qRound64(hi));
+    if (!start.isValid() || !end.isValid() || start > end) return ticks;
+    const int span = start.daysTo(end);
+    if (span > 365 * 3) {
+        for (int year = start.year(); year <= end.year(); ++year) {
+            const double day = QDate(year, 1, 1).toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+        }
+    } else if (span > 120) {
+        QDate date(start.year(), start.month(), 1);
+        while (date <= end) {
+            const double day = date.toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+            date = date.addMonths(1);
+        }
+    } else {
+        const int stepDays = qMax(1, span / 6);
+        for (QDate date = start; date <= end; date = date.addDays(stepDays)) {
+            const double day = date.toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+        }
+    }
+    if (ticks.size() < 2) ticks = {lo, hi};
+    return ticks;
+}
+
 QString axisText(double value, int kind, double span) {
     if (kind == 1) return QString::number(untransform(value, kind), 'g', 4);
     return format(value, span);
@@ -121,6 +190,18 @@ QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo, double h
     for (int i = 0; i <= 5; ++i)
         ticks << lo + (hi - lo) * i / 5;
     return ticks;
+}
+
+bool dateLimitsFor(const QJsonObject& scale, double* lo, double* hi) {
+    const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+    if (limits.size() < 2) return false;
+    double low = 0.0, high = 0.0;
+    if (!dateDays(limits.at(0), &low) || !dateDays(limits.at(1), &high))
+        return false;
+    if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;
+    *lo = std::min(low, high);
+    *hi = std::max(low, high);
+    return true;
 }
 
 bool limitsFor(const QJsonObject& scale, int kind, double* lo, double* hi) {
@@ -231,29 +312,12 @@ public:
             if (!layer.value(QStringLiteral("aes")).toObject().isEmpty())
                 return fail(QStringLiteral("ggnative: per-layer aes() falls back to native"));
         }
-        if (spec.value(QStringLiteral("xScale")).toObject()
-                .value(QStringLiteral("type")).toString() == QLatin1String("date") ||
-            spec.value(QStringLiteral("yScale")).toObject()
-                .value(QStringLiteral("type")).toString() == QLatin1String("date"))
-            return fail(QStringLiteral("ggnative: date axes fall back to native"));
         if (!spec.value(QStringLiteral("present")).toBool())
             return fail(QStringLiteral("ggnative: no graph spec"));
         if (data.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe"))
             return fail(QStringLiteral("ggnative: needs a DataFrame"));
-        const QJsonObject preColor = spec.value(QStringLiteral("scales")).toObject()
-                                         .value(QStringLiteral("color")).toObject();
-        const QJsonObject preFill = spec.value(QStringLiteral("scales")).toObject()
-                                        .value(QStringLiteral("fill")).toObject();
-        const QString facetKind = spec.value(QStringLiteral("facet")).toObject()
-                                      .value(QStringLiteral("type")).toString();
-        if ((preColor.value(QStringLiteral("type")).toString() == QLatin1String("gradient") ||
-             preFill.value(QStringLiteral("type")).toString() == QLatin1String("gradient")) &&
-            !facetKind.isEmpty())
-            return fail(QStringLiteral("ggnative: continuous color with facets falls back to native"));
-
-        // facet_wrap is composed from ordinary panel renders. That keeps the
-        // seed backend small while giving useful small multiples; facet_grid
-        // still falls back to the native renderer.
+        // facet_wrap is composed from ordinary panel renders. facet_grid is
+        // rewritten into a wrap over a synthetic row/column key.
         const QJsonObject facetSpec = spec.value(QStringLiteral("facet")).toObject();
         const QString facetType = facetSpec.value(QStringLiteral("type")).toString();
         if (facetType == QLatin1String("wrap")) {
@@ -284,6 +348,10 @@ public:
             const QJsonObject yScale = spec.value(QStringLiteral("yScale")).toObject();
             const int sharedXTrans = transKind(xScale);
             const int sharedYTrans = transKind(yScale);
+            const bool sharedXDate =
+                xScale.value(QStringLiteral("type")).toString() == QLatin1String("date");
+            const bool sharedYDate =
+                yScale.value(QStringLiteral("type")).toString() == QLatin1String("date");
             double sharedXMin = 0.0, sharedXMax = 0.0;
             double sharedYMin = 0.0, sharedYMax = 0.0;
             bool haveSharedX = false, haveSharedY = false;
@@ -301,8 +369,11 @@ public:
             const QJsonArray sharedYMaxValues = sourceValues(columnName(sharedAes, "ymax"));
             for (int i = 0; i < sharedXValues.size() && i < sharedYValues.size(); ++i) {
                 double x = 0.0, y = 0.0;
-                if (!number(sharedXValues.at(i), &x) || !number(sharedYValues.at(i), &y))
-                    continue;
+                const bool haveX = sharedXDate ? dateDays(sharedXValues.at(i), &x)
+                                               : number(sharedXValues.at(i), &x);
+                const bool haveY = sharedYDate ? dateDays(sharedYValues.at(i), &y)
+                                               : number(sharedYValues.at(i), &y);
+                if (!haveX || !haveY) continue;
                 if ((sharedXTrans == 1 && x <= 0.0) || (sharedYTrans == 1 && y <= 0.0))
                     continue;
                 x = transform(x, sharedXTrans);
@@ -320,6 +391,42 @@ public:
                     sharedYMax = std::max(sharedYMax, transform(hi, sharedYTrans));
                 }
             }
+            QJsonObject colorScales = spec.value(QStringLiteral("scales")).toObject();
+            QString colorKey = QStringLiteral("color");
+            QJsonObject sharedColorScale = colorScales.value(colorKey).toObject();
+            if (sharedColorScale.isEmpty()) {
+                colorKey = QStringLiteral("fill");
+                sharedColorScale = colorScales.value(colorKey).toObject();
+            }
+            const bool sharedColorContinuous =
+                sharedColorScale.value(QStringLiteral("type")).toString() ==
+                QLatin1String("gradient");
+            double sharedColorMin = 0.0, sharedColorMax = 0.0;
+            bool haveSharedColor = false;
+            if (sharedColorContinuous) {
+                const QJsonObject facetAes = spec.value(QStringLiteral("aes")).toObject();
+                QString colorName = columnName(facetAes, "color");
+                if (colorName.isEmpty()) colorName = columnName(facetAes, "fill");
+                for (const QJsonValue& entry : sourceColumns) {
+                    const QJsonObject column = entry.toObject();
+                    if (column.value(QStringLiteral("name")).toString() != colorName)
+                        continue;
+                    for (const QJsonValue& value :
+                         column.value(QStringLiteral("values")).toArray()) {
+                        double numberValue = 0.0;
+                        if (!number(value, &numberValue)) continue;
+                        if (!haveSharedColor) {
+                            sharedColorMin = sharedColorMax = numberValue;
+                            haveSharedColor = true;
+                        } else {
+                            sharedColorMin = std::min(sharedColorMin, numberValue);
+                            sharedColorMax = std::max(sharedColorMax, numberValue);
+                        }
+                    }
+                    break;
+                }
+            }
+
             bool sharedBars = false;
             for (const QJsonValue& entry : spec.value(QStringLiteral("layers")).toArray()) {
                 const QString geom = entry.toObject().value(QStringLiteral("geom")).toString();
@@ -369,19 +476,33 @@ public:
                                     {"columns", columns}};
                 QJsonObject subSpec = spec;
                 subSpec.remove(QStringLiteral("facet"));
+                auto limitJson = [](double value, bool date, int kind) {
+                    if (!date) return QJsonValue(untransform(value, kind));
+                    return QJsonValue(QDate::fromJulianDay(qRound64(value))
+                                          .toString(Qt::ISODate));
+                };
                 if (haveSharedX && !xScale.contains(QStringLiteral("limits"))) {
                     QJsonObject scale = xScale;
                     scale[QStringLiteral("limits")] = QJsonArray{
-                        untransform(sharedXMin, sharedXTrans),
-                        untransform(sharedXMax, sharedXTrans)};
+                        limitJson(sharedXMin, sharedXDate, sharedXTrans),
+                        limitJson(sharedXMax, sharedXDate, sharedXTrans)};
                     subSpec[QStringLiteral("xScale")] = scale;
                 }
                 if (haveSharedY && !yScale.contains(QStringLiteral("limits"))) {
                     QJsonObject scale = yScale;
                     scale[QStringLiteral("limits")] = QJsonArray{
-                        untransform(sharedYMin, sharedYTrans),
-                        untransform(sharedYMax, sharedYTrans)};
+                        limitJson(sharedYMin, sharedYDate, sharedYTrans),
+                        limitJson(sharedYMax, sharedYDate, sharedYTrans)};
                     subSpec[QStringLiteral("yScale")] = scale;
+                }
+                if (sharedColorContinuous && haveSharedColor &&
+                    sharedColorMax > sharedColorMin) {
+                    QJsonObject scales = subSpec.value(QStringLiteral("scales")).toObject();
+                    QJsonObject scale = scales.value(colorKey).toObject();
+                    scale[QStringLiteral("limits")] = QJsonArray{
+                        sharedColorMin, sharedColorMax};
+                    scales[colorKey] = scale;
+                    subSpec[QStringLiteral("scales")] = scales;
                 }
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
                 labs[QStringLiteral("title")] = by + QStringLiteral(": ") + key;
@@ -525,10 +646,16 @@ public:
         const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
         const QJsonArray ymaxValues = values.value(columnName(aes, "ymax"));
         const QJsonArray labelValues = values.value(columnName(aes, "label"));
-        const int xTransKind = transKind(
-            spec.value(QStringLiteral("xScale")).toObject());
-        const int yTransKind = transKind(
-            spec.value(QStringLiteral("yScale")).toObject());
+        const QJsonObject xScaleSpec = spec.value(QStringLiteral("xScale")).toObject();
+        const QJsonObject yScaleSpec = spec.value(QStringLiteral("yScale")).toObject();
+        const bool xDate = xScaleSpec.value(QStringLiteral("type")).toString() ==
+                           QLatin1String("date");
+        const bool yDate = yScaleSpec.value(QStringLiteral("type")).toString() ==
+                           QLatin1String("date");
+        const int xTransKind = transKind(xScaleSpec);
+        const int yTransKind = transKind(yScaleSpec);
+        if ((xDate && xTransKind == 1) || (yDate && yTransKind == 1))
+            return fail(QStringLiteral("ggnative: date axes cannot be logarithmic"));
         QJsonObject scale = spec.value(QStringLiteral("scales")).toObject()
                                 .value(QStringLiteral("color")).toObject();
         if (scale.isEmpty())
@@ -536,15 +663,16 @@ public:
                         .value(QStringLiteral("fill")).toObject();
         const bool continuousColor =
             scale.value(QStringLiteral("type")).toString() == QLatin1String("gradient");
-        if (continuousColor && !facetType.isEmpty())
-            return fail(QStringLiteral("ggnative: continuous color with facets falls back to native"));
-
         QStringList groups;
         QHash<QString, int> groupIndex;
         QVector<Point> points;
         for (int i = 0; i < xValues.size() && i < yValues.size(); ++i) {
             double x = 0.0, y = 0.0;
-            if (!number(xValues.at(i), &x) || !number(yValues.at(i), &y)) continue;
+            const bool haveX = xDate ? dateDays(xValues.at(i), &x)
+                                     : number(xValues.at(i), &x);
+            const bool haveY = yDate ? dateDays(yValues.at(i), &y)
+                                     : number(yValues.at(i), &y);
+            if (!haveX || !haveY) continue;
             if ((xTransKind == 1 && x <= 0.0) || (yTransKind == 1 && y <= 0.0))
                 continue;
             Point point;
@@ -597,6 +725,16 @@ public:
                     colorMaximum = std::max(colorMaximum, point.colorValue);
                 }
             }
+            const QJsonArray colorLimits =
+                scale.value(QStringLiteral("limits")).toArray();
+            if (colorLimits.size() >= 2) {
+                const double low = colorLimits.at(0).toDouble();
+                const double high = colorLimits.at(1).toDouble();
+                if (low != high) {
+                    colorMinimum = std::min(low, high);
+                    colorMaximum = std::max(low, high);
+                }
+            }
         }
 
         QVector<QColor> palette(kPalette, kPalette + kPaletteCount);
@@ -642,10 +780,10 @@ public:
             yMin = std::min(yMin, 0.0);
             yMax = std::max(yMax, 0.0);
         }
-        const bool xLimited = limitsFor(spec.value(QStringLiteral("xScale")).toObject(),
-                                        xTransKind, &xMin, &xMax);
-        const bool yLimited = limitsFor(spec.value(QStringLiteral("yScale")).toObject(),
-                                        yTransKind, &yMin, &yMax);
+        const bool xLimited = xDate ? dateLimitsFor(xScaleSpec, &xMin, &xMax)
+                                    : limitsFor(xScaleSpec, xTransKind, &xMin, &xMax);
+        const bool yLimited = yDate ? dateLimitsFor(yScaleSpec, &yMin, &yMax)
+                                    : limitsFor(yScaleSpec, yTransKind, &yMin, &yMax);
         auto pad = [](double* lo, double* hi, bool limited) {
             if (limited) return;
             double span = *hi - *lo;
@@ -695,10 +833,10 @@ public:
             return palette[(point.group < 0 ? 0 : point.group) % palette.size()];
         };
 
-        const QVector<double> xTicks = ticksFor(
-            spec.value(QStringLiteral("xScale")).toObject(), xTransKind, xMin, xMax);
-        const QVector<double> yTicks = ticksFor(
-            spec.value(QStringLiteral("yScale")).toObject(), yTransKind, yMin, yMax);
+        const QVector<double> xTicks = xDate ? dateTicks(xScaleSpec, xMin, xMax)
+                                             : ticksFor(xScaleSpec, xTransKind, xMin, xMax);
+        const QVector<double> yTicks = yDate ? dateTicks(yScaleSpec, yMin, yMax)
+                                             : ticksFor(yScaleSpec, yTransKind, yMin, yMax);
         for (double tick : yTicks) {
             const double y = my(tick);
             painter.setPen(QPen(grid, 1, Qt::DotLine));
@@ -707,7 +845,8 @@ public:
             painter.drawText(QRectF(4, y - metrics.height() / 2.0,
                                     left - 12, metrics.height()),
                              Qt::AlignRight | Qt::AlignVCenter,
-                             axisText(tick, yTransKind, yMax - yMin));
+                             yDate ? dateLabel(tick, yMax - yMin)
+                                   : axisText(tick, yTransKind, yMax - yMin));
         }
         for (double tick : xTicks) {
             const double x = mx(tick);
@@ -716,7 +855,8 @@ public:
             painter.setPen(ink);
             painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100, metrics.height()),
                              Qt::AlignHCenter | Qt::AlignTop,
-                             axisText(tick, xTransKind, xMax - xMin));
+                             xDate ? dateLabel(tick, xMax - xMin)
+                                   : axisText(tick, xTransKind, xMax - xMin));
         }
         painter.setPen(QPen(ink, 1));
         painter.drawLine(plot.bottomLeft(), plot.bottomRight());

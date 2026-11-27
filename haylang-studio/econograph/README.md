@@ -637,12 +637,13 @@ The backend panel status shows the active backend id, or `backend missing`.
 - points, lines/path/step, OLS smooths with confidence bands;
 - bars/cols, areas, ribbons, error bars, reference lines and text labels;
 - `facet_wrap` and `facet_grid`, with shared ranges;
-- base-10 log axes and custom limits;
+- base-10 log axes, date axes and custom limits/breaks/labels;
+- continuous color gradients, including across facets with a shared range;
 - dark/light surfaces;
 - cached images in the panel.
 
-It does **not** yet support continuous color gradients or native features such
-as `coord_flip`; those specs fall back to the native renderer.
+It does **not** yet support `coord_flip`, per-layer `aes()`, dodged positions
+or native category axes; those specs fall back to the native renderer.
 
 ### Backend API
 
@@ -746,8 +747,7 @@ work.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
 - One `hay-server` per project; projects do not share sessions.
-- `@GRAPH` does not support: per-layer `x`/`y`/range mappings or continuous
-  color in `ggnative` facets.
+- `@GRAPH` does not support: per-layer `x`/`y`/range mappings.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 

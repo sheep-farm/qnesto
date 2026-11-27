@@ -1442,6 +1442,21 @@ void runGraphSpecTest() {
                       .value("type").toString() == "gradient",
           "@GRAPH parses continuous color scales");
 
+    Node gradientFacet;
+    gradientFacet.type = NodeType::Script;
+    gradientFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y, color = z)\n"
+                           "  geom_point()\n"
+                           "  scale_color_gradient(low = \"#132b43\", high = \"#56b1f7\")\n"
+                           "  facet_wrap(region)\n"
+                           "}\n";
+    graph.setupHayScriptNode(gradientFacet);
+    check(gradientFacet.outGraphs.size() == 1 &&
+              gradientFacet.outGraphs[0].error.isEmpty() &&
+              !gradientFacet.outGraphs[0].facet.isEmpty(),
+          "@GRAPH parses continuous color with facets");
+
     Node grid;
     grid.type = NodeType::Script;
     grid.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1530,6 +1545,29 @@ void runGraphSpecTest() {
     const QImage gradientImage = gradientPlot.grab().toImage();
     check(!gradientImage.isNull() && gradientPlot.error().isEmpty(),
           "continuous color renders with a gradient legend");
+
+    QJsonArray gradientFacetColumns;
+    gradientFacetColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    gradientFacetColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 2, 2, 4, 3, 5}}});
+    gradientFacetColumns.append(QJsonObject{{"name", "z"}, {"type", "float"},
+                                            {"values", QJsonArray{10, 20, 30, 40, 50, 60}}});
+    gradientFacetColumns.append(QJsonObject{{"name", "region"}, {"type", "string"},
+                                            {"values", QJsonArray{"A", "A", "A",
+                                                                  "B", "B", "B"}}});
+    PortValue gradientFacetFrame;
+    gradientFacetFrame.kind = PortKind::DataFrame;
+    gradientFacetFrame.hasValue = true;
+    gradientFacetFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                          {"columns", gradientFacetColumns}};
+    GrammarPlot gradientFacetPlot;
+    gradientFacetPlot.resize(520, 360);
+    gradientFacetPlot.setSpec(gradientFacet.outGraphs[0]);
+    gradientFacetPlot.setFrame(gradientFacetFrame);
+    const QImage gradientFacetImage = gradientFacetPlot.grab().toImage();
+    check(!gradientFacetImage.isNull() && gradientFacetPlot.error().isEmpty(),
+          "continuous color renders inside facets");
 
     QJsonArray boxColumns;
     boxColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
@@ -1635,6 +1673,33 @@ void runGraphSpecTest() {
     const QImage dateImage = datePlot.grab().toImage();
     check(!dateImage.isNull() && datePlot.error().isEmpty(),
           "date axes render with date tick labels");
+
+    const QByteArray ggnativePath = qgetenv("ECONOGRAPH_GGNATIVE");
+    if (!ggnativePath.isEmpty()) {
+        QPluginLoader loader(QString::fromLocal8Bit(ggnativePath));
+        QObject* instance = loader.instance();
+        auto* backend = qobject_cast<qnesto::sdk::PlotBackendInterface*>(instance);
+        if (backend) {
+            QString backendError;
+            const QImage dateBackend = backend->render(
+                dateGraph.outGraphs[0].toJson(), portValueEnvelope(dateFrame),
+                QSize(640, 420), false, &backendError);
+            check(!dateBackend.isNull(), "ggnative renders date axes");
+            if (dateBackend.isNull())
+                std::fprintf(stderr, "[GGNATIVE] %s\n",
+                             backendError.toUtf8().constData());
+            QString facetError;
+            const QImage facetBackend = backend->render(
+                gradientFacet.outGraphs[0].toJson(),
+                portValueEnvelope(gradientFacetFrame), QSize(640, 420),
+                false, &facetError);
+            check(!facetBackend.isNull(),
+                  "ggnative renders continuous color inside facets");
+            if (facetBackend.isNull())
+                std::fprintf(stderr, "[GGNATIVE] %s\n",
+                             facetError.toUtf8().constData());
+        }
+    }
 
     CountingPlotBackend counting;
     GrammarPlot cachedPlot;
