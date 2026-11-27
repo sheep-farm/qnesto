@@ -68,14 +68,40 @@ def main():
 
         send({"id": 2, "op": "run"})
         version = None
+        published = None
         deadline = time.time() + 60
         while time.time() < deadline:
             message = read()
             if message.get("event") == "published":
+                published = message
                 version = message.get("version")
                 break
         if version is None:
             fail("run did not publish")
+        if not any(entry.get("node") == 2 for entry in published.get("outputs", [])):
+            fail("published event did not carry the model output")
+
+        # A second setGraph must reconnect the runner even when the allocator
+        # reuses the old GraphRunner address.
+        with open(project, "r", encoding="utf-8") as handle:
+            graph = json.load(handle)
+        send({"id": 20, "op": "setGraph", "graph": graph, "breakpoints": []})
+        while True:
+            message = read()
+            if message.get("id") == 20:
+                if not message.get("ok"):
+                    fail(f"setGraph failed: {message}")
+                break
+        send({"id": 21, "op": "run"})
+        second = None
+        deadline = time.time() + 60
+        while time.time() < deadline:
+            message = read()
+            if message.get("event") == "published":
+                second = message.get("version")
+                break
+        if second is None or second <= version:
+            fail("a second run after setGraph did not publish a new version")
 
         send({"id": 3, "op": "output", "node": 2, "port": 1})
         output = None

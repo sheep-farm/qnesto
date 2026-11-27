@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSet>
 #include <QLocalServer>
 #include <QLocalSocket>
 
@@ -103,7 +104,11 @@ void DaemonServer::attachRunner() {
     });
     connect(runner, &GraphRunner::runStateChanged, this, [this](bool running) {
         sendState();
-        if (!running) publish();
+        GraphRunner* current = project_ ? project_->runner() : nullptr;
+        // A paused step keeps the session; publish its intermediate outputs.
+        // Terminal transitions publish from their own handler so the client
+        // sees the outputs before the finished/stopped event.
+        if (!running && current && current->hasSession()) publish();
     });
     connect(runner, &GraphRunner::stepped, this, [this]() { sendState(); });
     connect(runner, &GraphRunner::stepExecuted, this,
@@ -137,14 +142,17 @@ void DaemonServer::attachRunner() {
                   QJsonObject{{QStringLiteral("hasDirty"), dirty}});
     });
     connect(runner, &GraphRunner::debugFinished, this, [this]() {
+        publish();
         sendEvent(QStringLiteral("finished"));
     });
     connect(runner, &GraphRunner::debugStopped, this, [this]() {
+        publish();
         sendEvent(QStringLiteral("stopped"));
     });
     connect(runner, &GraphRunner::debugStoppedByMacro, this,
             [this](int nodeId, int iteration, int step, const QString& title,
                    const QString& reason, bool assertFailure) {
+                publish();
                 sendEvent(QStringLiteral("macroStop"),
                           QJsonObject{{QStringLiteral("node"), nodeId},
                                       {QStringLiteral("iteration"), iteration},
@@ -209,7 +217,26 @@ void DaemonServer::publish() {
                  QString::fromStdString(node.scriptError)}});
         }
     }
-    QJsonObject fields{{QStringLiteral("version"), double(version_)}};
+    QJsonArray outputs;
+    if (project_ && project_->graph()) {
+        for (const Node& node : project_->graph()->nodes) {
+            for (int port = 0; port < int(node.outputs.size()); ++port) {
+                const PortValue& value = node.outputs[port];
+                if (!value.hasValue) continue;
+                QJsonObject entry{
+                    {QStringLiteral("node"), node.id},
+                    {QStringLiteral("port"), port + 1},
+                    {QStringLiteral("value"), portValueEnvelope(value)}};
+                if (port < int(node.outLabels.size()) &&
+                    !node.outLabels[port].empty())
+                    entry[QStringLiteral("label")] =
+                        QString::fromStdString(node.outLabels[port]);
+                outputs.append(entry);
+            }
+        }
+    }
+    QJsonObject fields{{QStringLiteral("version"), double(version_)},
+                       {QStringLiteral("outputs"), outputs}};
     if (!errors.isEmpty()) fields[QStringLiteral("errors")] = errors;
     sendEvent(QStringLiteral("published"), fields);
 }
@@ -240,6 +267,9 @@ void DaemonServer::handle(const QJsonObject& request) {
                                           : error);
             return;
         }
+        // The project replaced its runner; the new allocation can reuse the
+        // old address, so force a fresh signal hookup.
+        attached_ = nullptr;
         attachRunner();
         ++version_;
         reply(request, QJsonObject{{QStringLiteral("version"), double(version_)}});
@@ -258,19 +288,32 @@ void DaemonServer::handle(const QJsonObject& request) {
             fail(request, error.isEmpty() ? QStringLiteral("invalid graph") : error);
             return;
         }
+        const QJsonArray marks = request.value(QStringLiteral("breakpoints")).toArray();
+        QSet<int> breakpoints;
+        for (const QJsonValue& mark : marks) breakpoints.insert(mark.toInt());
+        if (project_->graph()) {
+            for (Node& node : project_->graph()->nodes)
+                node.breakpoint = breakpoints.contains(node.id);
+        }
+        attached_ = nullptr;
         attachRunner();
         runner = project_->runner();
         ++version_;
         reply(request, QJsonObject{{QStringLiteral("version"), double(version_)}});
         sendEvent(QStringLiteral("reset"),
                   QJsonObject{{QStringLiteral("version"), double(version_)}});
-        sendState();
         return;
     }
     if (op == QLatin1String("run")) {
         if (!runner) { fail(request, QStringLiteral("no graph loaded")); return; }
         reply(request);
         runner->startRun();
+        return;
+    }
+    if (op == QLatin1String("debug")) {
+        if (!runner) { fail(request, QStringLiteral("no graph loaded")); return; }
+        reply(request);
+        runner->startDebug();
         return;
     }
     if (op == QLatin1String("step")) {
@@ -289,7 +332,7 @@ void DaemonServer::handle(const QJsonObject& request) {
     if (op == QLatin1String("reset")) {
         if (!runner) { fail(request, QStringLiteral("no graph loaded")); return; }
         runner->resetRun();
-        ++version_;
+        publish();
         reply(request, QJsonObject{{QStringLiteral("version"), double(version_)}});
         sendEvent(QStringLiteral("reset"),
                   QJsonObject{{QStringLiteral("version"), double(version_)}});

@@ -31,11 +31,16 @@ if [ -z "$HAY_SERVER" ] && command -v hay-server >/dev/null 2>&1; then
     export HAY_SERVER
 fi
 
+daemon=${QNESTO_DAEMON:-$here/../../qnesto-daemon}
+if [ -x "$daemon" ]; then
+    QNESTO_DAEMON="$daemon"
+    export QNESTO_DAEMON
+fi
+
 QT_QPA_PLATFORM=offscreen "$host" --plugin-dir "$build"
 probe_status=$?
 [ $probe_status -eq 0 ] || exit $probe_status
 
-daemon=${QNESTO_DAEMON:-$here/../../qnesto-daemon}
 if [ -x "$daemon" ]; then
     project="$here/../examples/ols_demo.json"
     out=$("$daemon" run "$project" --quiet) || {

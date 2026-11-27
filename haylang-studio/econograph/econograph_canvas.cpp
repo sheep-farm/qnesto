@@ -2,6 +2,8 @@
 #include "econograph_hayclient.h"
 #include "econograph_runtime.h"
 
+#include <QCoreApplication>
+#include <QFileInfo>
 #include <QGraphicsSceneMouseEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -25,6 +27,7 @@
 #include <QFile>
 #include <QStandardPaths>
 #include <QTemporaryFile>
+#include <QTimer>
 #include <cmath>
 #include <set>
 #include <vector>
@@ -48,6 +51,25 @@ QColor portTypeColor(const PortType& type) {
     }
     return QColor("#8b949e");
 }
+
+#if !defined(Q_OS_WASM)
+QString findDaemonExecutable() {
+    const QString env = qEnvironmentVariable("QNESTO_DAEMON");
+    if (!env.isEmpty()) return env;
+    const QString path =
+        QStandardPaths::findExecutable(QStringLiteral("qnesto-daemon"));
+    if (!path.isEmpty()) return path;
+    const QString dir = QCoreApplication::applicationDirPath();
+    for (const QString& candidate :
+         {dir + QStringLiteral("/qnesto-daemon"),
+          dir + QStringLiteral("/../haylang-studio/qnesto-daemon"),
+          dir + QStringLiteral("/haylang-studio/qnesto-daemon")}) {
+        const QFileInfo info(candidate);
+        if (info.isFile() && info.isExecutable()) return info.absoluteFilePath();
+    }
+    return {};
+}
+#endif
 
 } // namespace
 
@@ -528,6 +550,22 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
 }
 
 GraphCanvas::~GraphCanvas() {
+#if !defined(Q_OS_WASM)
+    // Do not run the failure path while the canvas is being destroyed: the
+    // client and process signals would emit into a half-destroyed widget.
+    if (daemon_) {
+        daemon_->disconnect(this);
+        daemon_ = nullptr;
+    }
+    if (daemonProcess_) {
+        daemonProcess_->disconnect(this);
+        if (daemonProcess_->state() != QProcess::NotRunning) {
+            daemonProcess_->kill();
+            daemonProcess_->waitForFinished(300);
+        }
+        daemonProcess_ = nullptr;
+    }
+#endif
     // The runner stops hay-server and any one-shot process in its destructor.
     delete runner_;
     runner_ = nullptr;
@@ -536,8 +574,14 @@ GraphCanvas::~GraphCanvas() {
 }
 
 void GraphCanvas::refreshExecutionHighlight() {
+#if !defined(Q_OS_WASM)
+    const bool remote = daemon_ || daemonStarting_;
+    const int executing = remote ? -1 : executingNode();
+    const int lastExecuted = remote ? remoteLast_ : lastExecutedNode();
+#else
     const int executing = executingNode();
     const int lastExecuted = lastExecutedNode();
+#endif
     for (QGraphicsItem* item : scene_->items())
         if (auto* ni = dynamic_cast<NodeItem*>(item))
             ni->setExecutionState(ni->nodeId() == executing,
@@ -556,22 +600,328 @@ void GraphCanvas::updateNodeItem(int nodeId) {
             }
 }
 
-void GraphCanvas::startRun() { if (runner_) runner_->startRun(); }
-void GraphCanvas::startDebug() { if (runner_) runner_->startDebug(); }
-void GraphCanvas::startDirtyRun() { if (runner_) runner_->startDirtyRun(); }
-void GraphCanvas::stepRun() { if (runner_) runner_->stepRun(); }
-void GraphCanvas::stepOnce() { if (runner_) runner_->stepOnce(); }
-void GraphCanvas::stopRun() { if (runner_) runner_->stopRun(); }
-void GraphCanvas::resetRun() { if (runner_) runner_->resetRun(); }
+bool GraphCanvas::isRunning() const {
+#if !defined(Q_OS_WASM)
+    if (daemon_ || daemonStarting_)
+        return remoteRunning_ || daemonStarting_;
+#endif
+    return runner_ && runner_->isRunning();
+}
+
+bool GraphCanvas::hasSession() const {
+#if !defined(Q_OS_WASM)
+    if (daemon_ || daemonStarting_)
+        return remoteSession_ || daemonStarting_;
+#endif
+    return runner_ && runner_->hasSession();
+}
+
+void GraphCanvas::dispatchLocal(DaemonOp op) {
+    if (!runner_) return;
+    switch (op) {
+    case DaemonOp::Run: runner_->startRun(); break;
+    case DaemonOp::Debug: runner_->startDebug(); break;
+    case DaemonOp::DirtyRun: runner_->startDirtyRun(); break;
+    case DaemonOp::Step: runner_->stepOnce(); break;
+    case DaemonOp::Stop: runner_->stopRun(); break;
+    case DaemonOp::Reset: runner_->resetRun(); break;
+    case DaemonOp::None: break;
+    }
+}
+
+void GraphCanvas::startDaemonOrLocal(DaemonOp op) {
+    if (op == DaemonOp::None) return;
+#if !defined(Q_OS_WASM)
+    if (daemonUsable()) {
+        pendingDaemonOp_ = op;
+        daemonAwaitingRun_ = op == DaemonOp::Run || op == DaemonOp::Debug ||
+                             op == DaemonOp::DirtyRun || op == DaemonOp::Step;
+        remoteRunning_ = op == DaemonOp::Run || op == DaemonOp::Debug ||
+                         op == DaemonOp::DirtyRun;
+        remoteSession_ = true;
+        if (!daemonReady_)
+            emit runStateChanged(remoteRunning_);
+        if (ensureDaemon()) flushDaemonCommand();
+        return;
+    }
+#endif
+    dispatchLocal(op);
+}
+
+void GraphCanvas::startRun() { startDaemonOrLocal(DaemonOp::Run); }
+void GraphCanvas::startDebug() { startDaemonOrLocal(DaemonOp::Debug); }
+void GraphCanvas::startDirtyRun() { startDaemonOrLocal(DaemonOp::DirtyRun); }
+void GraphCanvas::stepRun() { startDaemonOrLocal(DaemonOp::Step); }
+void GraphCanvas::stepOnce() { startDaemonOrLocal(DaemonOp::Step); }
+void GraphCanvas::stopRun() { startDaemonOrLocal(DaemonOp::Stop); }
+void GraphCanvas::resetRun() { startDaemonOrLocal(DaemonOp::Reset); }
+
 void GraphCanvas::toggleBreakpoint(int nodeId) {
+#if !defined(Q_OS_WASM)
+    daemonGraphStale_ = true;
+#endif
     if (runner_) runner_->toggleBreakpoint(nodeId);
 }
+
 void GraphCanvas::markNodeDirty(int nodeId) {
+#if !defined(Q_OS_WASM)
+    daemonGraphStale_ = true;
+#endif
     if (runner_) runner_->markNodeDirty(nodeId);
 }
-void GraphCanvas::markAllDirty() { if (runner_) runner_->markAllDirty(); }
+
+void GraphCanvas::markAllDirty() {
+#if !defined(Q_OS_WASM)
+    daemonGraphStale_ = true;
+#endif
+    if (runner_) runner_->markAllDirty();
+}
+
 bool GraphCanvas::hasDirtyNodes() const {
     return runner_ && runner_->hasDirtyNodes();
+}
+
+bool GraphCanvas::daemonUsable() const {
+#if defined(Q_OS_WASM)
+    return false;
+#else
+    if (daemonFailed_) return false;
+    if (qEnvironmentVariableIsSet("QNESTO_DAEMON_FORCE")) return true;
+    if (projectPath_.isEmpty()) return false;
+    return !findDaemonExecutable().isEmpty();
+#endif
+}
+
+bool GraphCanvas::ensureDaemon() {
+#if defined(Q_OS_WASM)
+    return false;
+#else
+    if (daemonReady_ && daemon_ && daemon_->isConnected()) return true;
+    if (daemonStarting_) return false;
+    const QString executable = findDaemonExecutable();
+    if (executable.isEmpty()) {
+        daemonFailed_ = true;
+        return false;
+    }
+    daemonStarting_ = true;
+    daemonStdout_.clear();
+    daemonSocket_ = QStringLiteral("qnesto-%1-%2")
+                        .arg(QCoreApplication::applicationPid())
+                        .arg(quintptr(this), 0, 16);
+
+    if (!daemon_) {
+        daemon_ = new DaemonClient(this);
+        connect(daemon_, &DaemonClient::log, this, &GraphCanvas::logMessage);
+        connect(daemon_, &DaemonClient::runState, this,
+                &GraphCanvas::daemonRunState);
+        connect(daemon_, &DaemonClient::published, this,
+                [this](quint64 version, const QJsonArray& outputs,
+                       const QJsonArray& errors) {
+                    daemonVersion_ = version;
+                    applyPublished(outputs, errors);
+                    emit stepped();
+                });
+        connect(daemon_, &DaemonClient::stepped, this,
+                [this](int node, int iteration, int step, const QString& title) {
+                    remoteLast_ = node;
+                    emit stepExecuted(node, iteration, step, title);
+                    refreshExecutionHighlight();
+                });
+        connect(daemon_, &DaemonClient::paused, this,
+                [this](int node, int iteration, int step, const QString& title,
+                       bool after) {
+                    if (after)
+                        emit debugPausedAfter(node, iteration, step, title);
+                    else
+                        emit debugPaused(node, iteration, step, title);
+                });
+        connect(daemon_, &DaemonClient::finished, this,
+                [this]() { emit debugFinished(); });
+        connect(daemon_, &DaemonClient::stopped, this,
+                [this]() { emit debugStopped(); });
+        connect(daemon_, &DaemonClient::macroStop, this,
+                [this](int node, int iteration, int step, const QString& title,
+                       const QString& reason, bool assertFailure) {
+                    emit debugStoppedByMacro(node, iteration, step, title,
+                                             reason, assertFailure);
+                });
+        connect(daemon_, &DaemonClient::connectionLost, this, [this]() {
+            daemonFailed(QStringLiteral("daemon connection lost"));
+        });
+    }
+
+    daemonProcess_ = new QProcess(this);
+    connect(daemonProcess_, &QProcess::readyReadStandardOutput, this, [this]() {
+        if (!daemonProcess_) return;
+        daemonStdout_ += daemonProcess_->readAllStandardOutput();
+        if (!daemonStarting_ || daemonReady_) return;
+        if (!daemonStdout_.contains("\"listening\"")) return;
+        QString error;
+        if (!daemon_->connectTo(daemonSocket_, &error)) {
+            daemonFailed(QStringLiteral("cannot connect: %1").arg(error));
+            return;
+        }
+        daemonStarting_ = false;
+        daemonReady_ = true;
+        flushDaemonCommand();
+    });
+    connect(daemonProcess_, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError) {
+                if (!daemonReady_)
+                    daemonFailed(QStringLiteral("daemon failed to start"));
+            });
+    connect(daemonProcess_,
+            QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this](int code, QProcess::ExitStatus) {
+                if (!daemonReady_)
+                    daemonFailed(
+                        QStringLiteral("daemon exited with code %1").arg(code));
+                else
+                    daemonFailed(QStringLiteral("daemon exited"));
+            });
+    daemonProcess_->start(executable,
+                          {QStringLiteral("serve"),
+                           QStringLiteral("--socket"), daemonSocket_});
+    QTimer::singleShot(5000, this, [this]() {
+        if (daemonStarting_)
+            daemonFailed(QStringLiteral("daemon start timed out"));
+    });
+    return false;
+#endif
+}
+
+void GraphCanvas::flushDaemonCommand() {
+#if defined(Q_OS_WASM)
+    return;
+#else
+    const DaemonOp op = pendingDaemonOp_;
+    pendingDaemonOp_ = DaemonOp::None;
+    if (op == DaemonOp::None || !daemonReady_ || !daemon_) return;
+    auto sendOp = [this, op]() {
+        switch (op) {
+        case DaemonOp::Run:
+        case DaemonOp::DirtyRun: daemon_->run(); break;
+        case DaemonOp::Debug: daemon_->debug(); break;
+        case DaemonOp::Step: daemon_->step(); break;
+        case DaemonOp::Stop: daemon_->stop(); break;
+        case DaemonOp::Reset: daemon_->reset(); break;
+        case DaemonOp::None: break;
+        }
+    };
+    const bool wantsGraph = op == DaemonOp::Run || op == DaemonOp::Debug ||
+                            op == DaemonOp::DirtyRun || op == DaemonOp::Step;
+    if (wantsGraph && daemonGraphStale_) {
+        QList<int> marks;
+        if (graph_) {
+            for (const Node& node : graph_->nodes)
+                if (node.breakpoint) marks.append(node.id);
+        }
+        daemon_->setGraph(graph_->toJson(), marks,
+                          [this, sendOp](bool ok, const QJsonObject&,
+                                         const QString& error) {
+                              if (!ok) {
+                                  daemonFailed(error);
+                                  return;
+                              }
+                              daemonGraphStale_ = false;
+                              sendOp();
+                          });
+        return;
+    }
+    sendOp();
+#endif
+}
+
+void GraphCanvas::daemonFailed(const QString& reason) {
+#if defined(Q_OS_WASM)
+    Q_UNUSED(reason);
+#else
+    const bool alreadyFailed = daemonFailed_ && !daemon_ && !daemonProcess_;
+    daemonFailed_ = true;
+    daemonStarting_ = false;
+    daemonReady_ = false;
+    daemonAwaitingRun_ = false;
+    remoteRunning_ = false;
+    remoteSession_ = false;
+    if (daemonProcess_) {
+        daemonProcess_->disconnect(this);
+        if (daemonProcess_->state() != QProcess::NotRunning)
+            daemonProcess_->kill();
+        daemonProcess_->deleteLater();
+        daemonProcess_ = nullptr;
+    }
+    if (daemon_) {
+        daemon_->disconnect(this);
+        daemon_->deleteLater();
+        daemon_ = nullptr;
+    }
+    if (!alreadyFailed)
+        emit logMessage(QStringLiteral(
+                            "daemon unavailable: %1; using the local runner")
+                            .arg(reason));
+    const DaemonOp op = pendingDaemonOp_;
+    pendingDaemonOp_ = DaemonOp::None;
+    if (op != DaemonOp::None)
+        dispatchLocal(op);
+    else
+        emit runStateChanged(false);
+#endif
+}
+
+void GraphCanvas::daemonRunState(bool running, bool session) {
+#if defined(Q_OS_WASM)
+    Q_UNUSED(running);
+    Q_UNUSED(session);
+#else
+    // The initial ready/runState(false) from a freshly started daemon must not
+    // cancel the run that is still being queued.
+    if (!running && !session && daemonAwaitingRun_) return;
+    if (running) daemonAwaitingRun_ = false;
+    remoteRunning_ = running;
+    remoteSession_ = session;
+    if (running) daemonGraphStale_ = false;
+    emit runStateChanged(running);
+#endif
+}
+
+void GraphCanvas::applyPublished(const QJsonArray& outputs,
+                                 const QJsonArray& errors) {
+#if defined(Q_OS_WASM)
+    Q_UNUSED(outputs);
+    Q_UNUSED(errors);
+#else
+    Graph* graph = graph_;
+    if (!graph) return;
+    for (Node& node : graph->nodes) {
+        node.scriptError.clear();
+        for (PortValue& value : node.outputs) value = PortValue{};
+    }
+    for (const QJsonValue& entry : errors) {
+        const QJsonObject object = entry.toObject();
+        if (Node* node = graph->find(object.value(QStringLiteral("node")).toInt()))
+            node->scriptError =
+                object.value(QStringLiteral("message")).toString().toStdString();
+    }
+    for (const QJsonValue& entry : outputs) {
+        const QJsonObject object = entry.toObject();
+        Node* node = graph->find(object.value(QStringLiteral("node")).toInt());
+        const int port = object.value(QStringLiteral("port")).toInt() - 1;
+        if (!node || port < 0 || port >= int(node->outputs.size())) continue;
+        node->outputs[port] = portFromEnvelope(
+            object.value(QStringLiteral("value")).toObject());
+        node->executed = true;
+    }
+    for (Node& node : graph->nodes)
+        if (node.scriptError.empty() && node.executed) node.dirty = false;
+    emit dirtyStateChanged(hasDirtyNodes());
+    refreshExecutionHighlight();
+#endif
+}
+
+void GraphCanvas::updateDaemonStale() {
+#if !defined(Q_OS_WASM)
+    daemonGraphStale_ = true;
+#endif
 }
 
 PortItem* GraphCanvas::connectingFrom() const { return connectingFrom_; }
@@ -648,6 +998,7 @@ void GraphCanvas::addNode(NodeType type, float x, float y) {
         item->setSelected(true);
         scene_->addItem(item);
     }
+    updateDaemonStale();
     emit dirtyStateChanged(hasDirtyNodes());
 }
 

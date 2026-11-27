@@ -31,6 +31,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QPluginLoader>
 
@@ -551,6 +552,65 @@ void runCanvasChainTest() {
     check(result && result->outputs[0].hasValue &&
               std::abs(result->outputs[0].number - 30.0) < 1e-9,
           "canvas chains three session runs");
+}
+
+void runDaemonCanvasTest() {
+    using namespace econograph;
+    const QString daemon = qEnvironmentVariable("QNESTO_DAEMON");
+    if (daemon.isEmpty() || !QFileInfo::exists(daemon)) return;
+
+    auto* graph = new Graph;
+    const int a = graph->addNode(0, 0, NodeType::Script);
+    Node* na = graph->find(a);
+    na->script = "@OUT[y,1] = 10";
+    graph->setupHayScriptNode(*na);
+    const int b = graph->addNode(0, 160, NodeType::Script);
+    Node* nb = graph->find(b);
+    nb->script = "@IN[x,1]\n@OUT[y,1] = @IN[x,1] + 5";
+    graph->setupHayScriptNode(*nb);
+    graph->connect(a, 0, b, 0);
+
+    GraphCanvas canvas(graph);
+    // A saved project is what enables the daemon in the real application.
+    canvas.setProjectPath(QStringLiteral("daemon-probe"));
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(30000);
+    canvas.startRun();
+    loop.exec();
+
+    const Node* result = graph->find(b);
+    check(result && result->outputs[0].hasValue &&
+              std::abs(result->outputs[0].number - 15.0) < 1e-9,
+          "a saved project runs through qnesto-daemon");
+    QElapsedTimer idleTimer;
+    idleTimer.start();
+    while ((canvas.isRunning() || canvas.hasSession()) &&
+           idleTimer.elapsed() < 2000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    check(!canvas.isRunning() && !canvas.hasSession(),
+          "the daemon leaves the canvas idle after a run");
+
+    ModelRuntime runtime(&canvas);
+    int versions = 0;
+    QObject::connect(&runtime, &ModelRuntime::published,
+                     [&versions](quint64) { ++versions; });
+    QEventLoop publishLoop;
+    QTimer publishGuard;
+    publishGuard.setSingleShot(true);
+    QObject::connect(&publishGuard, &QTimer::timeout, &publishLoop,
+                     &QEventLoop::quit);
+    QObject::connect(&runtime, &ModelRuntime::published, &publishLoop,
+                     &QEventLoop::quit);
+    publishGuard.start(30000);
+    runtime.refreshNow();
+    publishLoop.exec();
+    check(versions == 1 && runtime.version() == 1 &&
+              runtime.lastError().isEmpty(),
+          "a live runtime publishes daemon outputs as a version");
 }
 
 void runCanvasFanInTest() {
@@ -2068,6 +2128,7 @@ public:
         runServerTests();
         runCanvasTests();
         runCanvasChainTest();
+        runDaemonCanvasTest();
         runCanvasFanInTest();
         runCanvasDiamondTest();
         runCanvasRichValueTest();

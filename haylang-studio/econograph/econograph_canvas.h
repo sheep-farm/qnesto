@@ -3,6 +3,7 @@
 #include "econograph_engine.h"
 #include "econograph_hayclient.h"
 #include "econograph_runner.h"
+#include "econograph_daemonclient.h"
 
 #include <QGraphicsView>
 #include <map>
@@ -136,8 +137,8 @@ public:
     void stepRun();       // F10: execute exactly one node
     void stopRun();       // Shift+F5
     void resetRun();
-    bool isRunning() const { return runner_ && runner_->isRunning(); }
-    bool hasSession() const { return runner_ && runner_->hasSession(); }
+    bool isRunning() const;
+    bool hasSession() const;
     int lastExecutedNode() const { return runner_ ? runner_->lastExecutedNode() : -1; }
     int executingNode() const { return runner_ ? runner_->executingNode() : -1; }
     int pausedNode() const { return runner_ ? runner_->pausedNode() : -1; }
@@ -180,6 +181,16 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void drawBackground(QPainter* painter, const QRectF& rect) override;
 private:
+    enum class DaemonOp { None, Run, Debug, DirtyRun, Step, Stop, Reset };
+    void dispatchLocal(DaemonOp op);
+    void startDaemonOrLocal(DaemonOp op);
+    bool daemonUsable() const;
+    bool ensureDaemon();
+    void flushDaemonCommand();
+    void daemonFailed(const QString& reason);
+    void daemonRunState(bool running, bool session);
+    void applyPublished(const QJsonArray& outputs, const QJsonArray& errors);
+    void updateDaemonStale();
     bool connectionTypesCompatible(const Node& source, int sourcePort,
                                    const Node& target, int targetPort,
                                    QString* reason) const;
@@ -203,6 +214,22 @@ private:
     QString projectPath_;
     GraphRunner* runner_ = nullptr;
     NodeItem* draggingNode_ = nullptr;
+#if !defined(Q_OS_WASM)
+    DaemonClient* daemon_ = nullptr;
+    QProcess* daemonProcess_ = nullptr;
+    QString daemonSocket_;
+    QByteArray daemonStdout_;
+    DaemonOp pendingDaemonOp_ = DaemonOp::None;
+    bool daemonStarting_ = false;
+    bool daemonReady_ = false;
+    bool daemonFailed_ = false;
+    bool daemonGraphStale_ = true;
+    bool daemonAwaitingRun_ = false;
+    bool remoteRunning_ = false;
+    bool remoteSession_ = false;
+    int remoteLast_ = -1;
+    quint64 daemonVersion_ = 0;
+#endif
 };
 
 } // namespace econograph

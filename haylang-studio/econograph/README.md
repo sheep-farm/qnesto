@@ -763,7 +763,27 @@ Events are interleaved with replies: `ready`, `log`, `runState`, `stepped`,
 so a client can cache outputs per version.
 
 The daemon exits when its client disconnects: closing the project ends the
-session. The GUI client and the live panels are the next integration step.
+session.
+
+### GUI bridge
+
+On desktop, a saved project (one with a project path) runs through
+`qnesto-daemon` instead of the in-process runner:
+
+- the canvas spawns `qnesto-daemon serve --socket <name>` lazily on the first
+  run;
+- before each full run, it sends `setGraph` with the current scripts and
+  breakpoints;
+- `published` carries every output, which the canvas mirrors back into the
+  graph so the live panels, inspector and the next wiring check keep working;
+- `stepped`, `paused`, `finished` and `macroStop` feed the same canvas signals
+  as the local runner, so the debugger and execution highlight are unchanged;
+- closing the canvas/project kills the daemon and with it the Hay session.
+
+The executable is found through `QNESTO_DAEMON`, then `PATH`, then next to the
+application or in `haylang-studio/`. If it cannot start, the canvas logs
+`daemon unavailable` and falls back to the in-process runner for that session.
+New/unsaved projects and the wasm build always use the local runner.
 
 ---
 
@@ -802,6 +822,8 @@ work.
   run.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
+- The GUI daemon path currently applies to saved projects on desktop; new
+  projects, files without a path and wasm run in-process.
 - One `hay-server` per project; projects do not share sessions.
 - `@GRAPH` does not support: per-layer `x`/`y`/range mappings.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
