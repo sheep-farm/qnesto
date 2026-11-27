@@ -60,6 +60,16 @@ if [ -x "$daemon" ]; then
     fi
     rm -rf "$tmp"
     echo "[PASS] qnesto-daemon runs headless and writes --out files"
+    for example in "$here"/../examples/ggnative_*.json; do
+        case "$example" in
+            *.expected.json) continue ;;
+        esac
+        if ! "$daemon" run "$example" --quiet >/dev/null; then
+            echo "[FAIL] qnesto-daemon runs $(basename "$example")" >&2
+            exit 1
+        fi
+    done
+    echo "[PASS] all ggnative examples run headless"
     if command -v python3 >/dev/null 2>&1; then
         python3 "$here/../../daemon/tests/serve.py" "$daemon" "$project" || exit 1
     fi

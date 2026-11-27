@@ -649,6 +649,28 @@ The backend panel status shows the active backend id, or `backend missing`.
 It does **not** yet support `coord_flip`, per-layer `aes()`, dodged positions
 or native category axes; those specs fall back to the native renderer.
 
+### `ggnative` gallery
+
+The `examples/ggnative_*.json` projects are runnable references:
+
+| File | What it shows |
+| --- | --- |
+| `ggnative_dates.json` | Date axis, line, dashed rule, caption |
+| `ggnative_gradient.json` | Viridis gradient plus an OLS confidence band |
+| `ggnative_gradient_facets.json` | One shared gradient range across `facet_wrap` panels |
+| `ggnative_areas.json` | Layered area + line and a vertical rule |
+| `ggnative_bars.json` | Two-node pipeline: collapse, bars, labels and a rule |
+| `ggnative_log.json` | Log–log axes, gradient color and the dark theme |
+
+Open one with **File → Open Project**; the panel header already shows
+`ggnative`. The same specs render from the CLI:
+
+```bash
+./qnesto-daemon run haylang-studio/econograph/examples/ggnative_dates.json
+```
+
+and export from the graph header as PDF or PNG.
+
 ### Backend API
 
 A plugin implements `qnesto::sdk::PlotBackendInterface`:
@@ -863,6 +885,12 @@ Examples:
 | `graph_facets.json` | `facet_wrap` by sex |
 | `graph_grid.json` | `facet_grid` through `ggnative` |
 | `graph_backend.json` | Backend selection |
+| `ggnative_dates.json` | Date axis and reference rule in `ggnative` |
+| `ggnative_gradient.json` | Continuous color and OLS band in `ggnative` |
+| `ggnative_gradient_facets.json` | Shared gradient across facets |
+| `ggnative_areas.json` | Area and line layers in `ggnative` |
+| `ggnative_bars.json` | Collapse pipeline with bars and labels |
+| `ggnative_log.json` | Log axes and dark theme in `ggnative` |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
 The wasm build lives in the root `wasm/` directory:

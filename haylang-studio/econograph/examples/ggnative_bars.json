@@ -1,0 +1,58 @@
+{
+  "edges": [
+    {
+      "feedback": false,
+      "from": 1,
+      "fromPort": 0,
+      "to": 2,
+      "toPort": 0
+    }
+  ],
+  "maxIterations": 64,
+  "nextId": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Airfare data",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"airfare\")\nlet fit = keep(df, year, fare)\n\n@OUT[fit, 1, DataFrame] = fit\n"
+    },
+    {
+      "id": 2,
+      "x": 60,
+      "y": 280,
+      "type": 1,
+      "title": "Mean airfare",
+      "pluginType": "",
+      "nIn": 1,
+      "nOut": 1,
+      "inDefaults": [
+        0
+      ],
+      "inLabels": [
+        "df"
+      ],
+      "outLabels": [
+        "means"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "@IN[df, 1, DataFrame]\n\nlet means = collapse(df, mean, fare, by=year)\n\n@OUT[means, 1, DataFrame] = means\n\n@GRAPH(means, backend = \"ggnative\") {\n  aes(x = year, y = fare, label = fare)\n  geom_col(fill = \"#4e79a7\", alpha = 0.9)\n  geom_text(size = 9)\n  geom_hline(yintercept = 170, linetype = \"dotted\", color = \"#e15759\")\n  labs(title = \"Average airfare by year\",\n       subtitle = \"Wooldridge airfare data\",\n       x = \"Year\",\n       y = \"Mean fare (USD)\")\n  theme_classic(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

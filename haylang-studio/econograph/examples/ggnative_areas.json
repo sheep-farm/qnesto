@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 120,
+      "y": 120,
+      "type": 1,
+      "title": "Real consumption",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"consump\")\nlet fit = keep(df, year, c)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit, backend = \"ggnative\") {\n  aes(x = year, y = c)\n  geom_area(alpha = 0.35, fill = \"#4e79a7\")\n  geom_line(linewidth = 1.8, color = \"#1f4e79\")\n  geom_vline(xintercept = 1973, linetype = \"dashed\", color = \"#e15759\")\n  labs(title = \"Real consumption per capita\",\n       subtitle = \"Vertical line: 1973 oil shock\",\n       x = \"Year\",\n       y = \"Real consumption\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}
