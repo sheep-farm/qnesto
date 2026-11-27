@@ -10,6 +10,7 @@ SOURCES += probe.cpp \
            ../econograph_engine.cpp \
            ../econograph_hayserver.cpp \
            ../econograph_canvas.cpp \
+           ../econograph_runner.cpp \
            ../econograph_inspector.cpp \
            ../econograph_runtime.cpp \
            ../econograph_liveview.cpp \
@@ -18,6 +19,7 @@ SOURCES += probe.cpp \
 HEADERS += ../econograph_engine.h \
            ../econograph_hayserver.h \
            ../econograph_canvas.h \
+           ../econograph_runner.h \
            ../econograph_inspector.h \
            ../econograph_runtime.h \
            ../econograph_liveview.h \

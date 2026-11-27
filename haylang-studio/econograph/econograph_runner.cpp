@@ -1,0 +1,852 @@
+// Copyright (C) 2026 Flavio de Vasconcellos Correa
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "econograph_runner.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QStandardPaths>
+#include <QTemporaryFile>
+
+#if !defined(Q_OS_WASM)
+#include <QProcess>
+#endif
+
+#include <cmath>
+#include <set>
+#include <vector>
+
+namespace econograph {
+
+GraphRunner::GraphRunner(Graph* graph, QObject* parent)
+    : QObject(parent), graph_(graph) {}
+
+GraphRunner::~GraphRunner() {
+    // Cancel in-flight callbacks without emitting debug signals: the canvas
+    // may already be tearing down.
+    ++serverToken_;
+    sessionActive_ = false;
+#if !defined(Q_OS_WASM)
+    if (process_) {
+        process_->setProperty("cancelled", true);
+        if (process_->state() != QProcess::NotRunning) {
+            process_->kill();
+            process_->waitForFinished(300);
+        }
+        process_ = nullptr;
+    }
+#endif
+    delete server_;
+    server_ = nullptr;
+}
+
+void GraphRunner::beginSession() {
+    if (!graph_) return;
+    order_ = graph_->evaluationOrder();
+    for (auto& n : graph_->nodes) {
+        n.inputs.assign(n.nIn, PortValue{});
+        n.outputs.assign(n.nOut, PortValue{});
+        for (size_t i = 0; i < n.initialOutputs.size() && i < n.outputs.size(); ++i)
+            n.outputs[i] = n.initialOutputs[i];
+        n.scriptError.clear();
+        n.executed = false;
+    }
+    orderIndex_ = 0;
+    stepCount_ = 0;
+    iterationStep_ = 0;
+    iteration_ = 1;
+    iterationsDone_ = 0;
+    converged_ = false;
+    lastDelta_ = 0.0;
+    lastExecuted_ = -1;
+    executing_ = -1;
+    pausedNode_ = -1;
+    runAll_ = false;
+    stopAtBreakpoints_ = false;
+    sessionActive_ = false;
+    feedbackGraph_ = graph_->hasFeedback();
+    previousOutputs_ = graph_->snapshotOutputs();
+    emit graphReset();
+    if (graph_->nodes.empty()) {
+        emit logMessage(QStringLiteral("debug: nothing to run"));
+        return;
+    }
+    if (order_.size() != graph_->nodes.size()) {
+        emit logMessage(QStringLiteral(
+            "debug: algebraic loop without a feedback wire"));
+        return;
+    }
+    sessionActive_ = true;
+    emit logMessage(QStringLiteral("debug: %1 nodes%2")
+                        .arg((int)order_.size())
+                        .arg(feedbackGraph_ ? QStringLiteral(" with feedback")
+                                            : QString()));
+    emit iterationStarted(iteration_);
+    emit stepped();
+}
+
+void GraphRunner::markDescendantsDirty(int nodeId) {
+    if (!graph_) return;
+    // Feedback graphs re-run as a whole, so every node is treated as dirty.
+    if (graph_->hasFeedback()) {
+        markAllDirty();
+        return;
+    }
+    std::vector<int> stack{nodeId};
+    std::set<int> seen{nodeId};
+    while (!stack.empty()) {
+        const int current = stack.back();
+        stack.pop_back();
+        for (const auto& edge : graph_->edges) {
+            if (edge.feedback || edge.from != current) continue;
+            if (Node* target = graph_->find(edge.to)) target->dirty = true;
+            if (seen.insert(edge.to).second) stack.push_back(edge.to);
+        }
+    }
+}
+
+void GraphRunner::markNodeDirty(int nodeId) {
+    if (!graph_) return;
+    if (Node* node = graph_->find(nodeId)) node->dirty = true;
+    markDescendantsDirty(nodeId);
+    notifyDirtyState();
+}
+
+void GraphRunner::notifyDirtyState() {
+    emit dirtyStateChanged(hasDirtyNodes());
+}
+
+void GraphRunner::failType(Node& node, const QString& title, const QString& message) {
+    node.scriptError = message.toStdString();
+    emit logMessage(QStringLiteral("[%1] type error: %2").arg(title, message));
+    emit nodeStateChanged(node.id);
+    stopRun();
+}
+
+void GraphRunner::markAllDirty() {
+    if (!graph_) return;
+    for (auto& node : graph_->nodes) node.dirty = true;
+    notifyDirtyState();
+}
+
+bool GraphRunner::hasDirtyNodes() const {
+    if (!graph_) return false;
+    for (const auto& node : graph_->nodes)
+        if (node.dirty) return true;
+    return false;
+}
+
+void GraphRunner::startDirtyRun() {
+    if (!graph_ || running_) return;
+    if (graph_->nodes.empty()) {
+        emit logMessage(QStringLiteral("debug: nothing to run"));
+        return;
+    }
+    // A paused session must not continue with a partial order.
+    if (sessionActive_) stopRun();
+
+    if (graph_->hasFeedback()) {
+        emit logMessage(QStringLiteral(
+            "debug: feedback graph, incremental run falls back to all nodes"));
+        startRun();
+        return;
+    }
+    if (!hasDirtyNodes()) {
+        emit logMessage(QStringLiteral("debug: no changed nodes"));
+        return;
+    }
+
+    const std::vector<int> fullOrder = graph_->evaluationOrder();
+    if (fullOrder.size() != graph_->nodes.size()) {
+        emit logMessage(QStringLiteral(
+            "debug: algebraic loop without a feedback wire"));
+        return;
+    }
+    order_.clear();
+    for (int id : fullOrder) {
+        const Node* node = graph_->find(id);
+        if (node && node->dirty) order_.push_back(id);
+    }
+    // Clean nodes keep their outputs and inputs; nothing is cleared here.
+    orderIndex_ = 0;
+    stepCount_ = 0;
+    iterationStep_ = 0;
+    iteration_ = 1;
+    iterationsDone_ = 0;
+    converged_ = false;
+    lastDelta_ = 0.0;
+    lastExecuted_ = -1;
+    executing_ = -1;
+    pausedNode_ = -1;
+    runAll_ = true;
+    stopAtBreakpoints_ = false;
+    feedbackGraph_ = false;
+    previousOutputs_ = graph_->snapshotOutputs();
+    sessionActive_ = true;
+    emit logMessage(QStringLiteral("debug: %1 changed nodes").arg((int)order_.size()));
+    emit iterationStarted(iteration_);
+    emit stepped();
+    advance();
+}
+
+void GraphRunner::startRun() {
+    if (!graph_ || running_) return;
+    if (!sessionActive_) beginSession();
+    if (!sessionActive_) return;
+    runAll_ = true;
+    stopAtBreakpoints_ = false;   // F5 runs to the end
+    pausedNode_ = -1;
+    advance();
+}
+
+void GraphRunner::startDebug() {
+    if (!graph_ || running_) return;
+    if (!sessionActive_) beginSession();
+    if (!sessionActive_) return;
+    runAll_ = true;
+    stopAtBreakpoints_ = true;    // Ctrl+F5 stops at breakpoints
+    advance();
+}
+
+void GraphRunner::stepRun() {
+    if (!graph_ || running_) return;
+    if (!sessionActive_) beginSession();
+    if (!sessionActive_) return;
+    runAll_ = false;
+    stopAtBreakpoints_ = false;
+    advance();
+}
+
+void GraphRunner::stepOnce() {
+    stepRun();
+}
+
+void GraphRunner::toggleBreakpoint(int nodeId) {
+    Node* node = graph_ ? graph_->find(nodeId) : nullptr;
+    if (!node) return;
+    node->breakpoint = !node->breakpoint;
+    const QString title = node->title.empty()
+        ? QStringLiteral("node")
+        : QString::fromStdString(node->title);
+    emit logMessage(QStringLiteral("debug: breakpoint %1 at %2")
+                        .arg(node->breakpoint ? QStringLiteral("set")
+                                              : QStringLiteral("removed"), title));
+    emit nodeStateChanged(nodeId);
+}
+
+void GraphRunner::pauseExecution() {
+    running_ = false;
+    executing_ = -1;
+    emit executionStateChanged();
+    emit runStateChanged(false);
+}
+
+bool GraphRunner::finishIteration() {
+    iterationsDone_ = iteration_;
+    if (!feedbackGraph_) {
+        finishSession();
+        return false;
+    }
+    lastDelta_ = graph_->outputDelta(previousOutputs_);
+    const double tolerance = graph_->tolerance > 0.0 ? graph_->tolerance : 1e-6;
+    const int limit = graph_->maxIterations > 0 ? graph_->maxIterations : 64;
+    if (lastDelta_ <= tolerance) {
+        converged_ = true;
+        emit logMessage(QStringLiteral("debug: converged after %1 iterations (delta %2)")
+                            .arg(iteration_).arg(lastDelta_));
+        finishSession();
+        return false;
+    }
+    if (iteration_ >= limit) {
+        emit logMessage(QStringLiteral("debug: iteration limit reached (%1), delta %2")
+                            .arg(iteration_).arg(lastDelta_));
+        finishSession();
+        return false;
+    }
+    ++iteration_;
+    orderIndex_ = 0;
+    iterationStep_ = 0;
+    previousOutputs_ = graph_->snapshotOutputs();
+    emit logMessage(QStringLiteral("debug: iteration %1").arg(iteration_));
+    return true;
+}
+
+void GraphRunner::advance() {
+    if (!graph_ || !sessionActive_) return;
+    while (sessionActive_) {
+        if (orderIndex_ >= order_.size()) {
+            if (!finishIteration()) return;
+            emit iterationStarted(iteration_);
+            if (!runAll_) {
+                pauseExecution();
+                return;
+            }
+            continue;
+        }
+        Node* node = graph_->find(order_[orderIndex_]);
+        if (!node) { ++orderIndex_; continue; }
+        const int nodeId = node->id;
+        const QString title = node->title.empty()
+            ? (node->type == NodeType::Script ? QStringLiteral("script")
+                                              : QStringLiteral("node"))
+            : QString::fromStdString(node->title);
+
+        // A breakpoint pauses before the node runs; resuming executes it.
+        if (stopAtBreakpoints_ && node->breakpoint && pausedNode_ != nodeId) {
+            pausedNode_ = nodeId;
+            executing_ = nodeId;
+            running_ = false;
+            emit executionStateChanged();
+            emit logMessage(QStringLiteral("debug: breakpoint at %1").arg(title));
+            emit debugPaused(nodeId, iteration_, iterationStep_ + 1, title);
+            emit runStateChanged(false);
+            return;
+        }
+        pausedNode_ = -1;
+        ++orderIndex_;
+        executing_ = nodeId;
+        if (!running_) {
+            running_ = true;
+            emit runStateChanged(true);
+        }
+        emit executionStateChanged();
+        graph_->collectInputs(*node, feedbackGraph_ ? &previousOutputs_ : nullptr);
+        QString typeError;
+        if (!graph_->validateInputTypes(*node, &typeError)) {
+            failType(*node, title, typeError);
+            return;
+        }
+        if (node->type == NodeType::Script && !node->script.empty()) {
+            traceNode(*node, false);
+            launchScript(*node);   // runs asynchronously; finishNodeRun continues
+            return;
+        }
+        if (node->execute) node->execute(*node);
+        QString outputError;
+        if (!graph_->validateOutputTypes(*node, &outputError)) {
+            failType(*node, title, outputError);
+            return;
+        }
+        completeStep(nodeId, title);
+        if (!runAll_) {
+            if (orderIndex_ >= order_.size()) {
+                if (!finishIteration()) return;
+                emit iterationStarted(iteration_);
+            }
+            pauseExecution();
+            return;
+        }
+    }
+}
+
+void GraphRunner::completeStep(int nodeId, const QString& title) {
+    if (Node* node = graph_ ? graph_->find(nodeId) : nullptr) {
+        node->executed = true;
+        // A failed node stays dirty so the next incremental run retries it.
+        if (node->scriptError.empty()) node->dirty = false;
+    }
+    notifyDirtyState();
+    ++stepCount_;
+    ++iterationStep_;
+    lastExecuted_ = nodeId;
+    executing_ = -1;
+    emit executionStateChanged();
+    if (feedbackGraph_)
+        emit logMessage(QStringLiteral("debug: iteration %1, step %2: %3")
+                            .arg(iteration_).arg(iterationStep_).arg(title));
+    else
+        emit logMessage(QStringLiteral("debug: step %1: %2").arg(stepCount_).arg(title));
+    emit stepExecuted(nodeId, iteration_, iterationStep_, title);
+    emit stepped();
+}
+
+void GraphRunner::finishNodeRun(int nodeId, const QString& title) {
+    if (!sessionActive_) return;
+    completeStep(nodeId, title);
+    if (macroStop_) {
+        finishByMacro();
+        return;
+    }
+    if (pauseAfterNode_) {
+        pauseAfterNode_ = false;
+        if (stopAtBreakpoints_ && runAll_) {
+            running_ = false;
+            executing_ = -1;
+            emit executionStateChanged();
+            emit logMessage(QStringLiteral("debug: paused after %1").arg(title));
+            emit debugPausedAfter(nodeId, iteration_, iterationStep_, title);
+            emit runStateChanged(false);
+            return;
+        }
+    }
+    if (!runAll_) {
+        if (orderIndex_ >= order_.size()) {
+            if (!finishIteration()) return;
+            emit iterationStarted(iteration_);
+        }
+        pauseExecution();
+        return;
+    }
+    advance();
+}
+
+void GraphRunner::finishSession() {
+    const bool hadSession = sessionActive_;
+    sessionActive_ = false;
+    runAll_ = false;
+    stopAtBreakpoints_ = false;
+    running_ = false;
+    executing_ = -1;
+    pausedNode_ = -1;
+    pauseAfterNode_ = false;
+    macroStop_ = false;
+    macroAssert_ = false;
+    emit executionStateChanged();
+    if (hadSession) {
+        if (feedbackGraph_)
+            emit logMessage(QStringLiteral("debug: finished (%1 iterations, %2 steps)")
+                                .arg(iterationsDone_).arg(stepCount_));
+        else
+            emit logMessage(QStringLiteral("debug: finished (%1 steps)").arg(stepCount_));
+        emit debugFinished();
+    }
+    emit runStateChanged(false);
+}
+
+void GraphRunner::stopRun() {
+    ++serverToken_;
+    const bool active = running_ || sessionActive_;
+    running_ = false;
+    runAll_ = false;
+    stopAtBreakpoints_ = false;
+    sessionActive_ = false;
+    executing_ = -1;
+    pausedNode_ = -1;
+    pauseAfterNode_ = false;
+    macroStop_ = false;
+    macroAssert_ = false;
+#if !defined(Q_OS_WASM)
+    if (process_) {
+        process_->setProperty("cancelled", true);
+        if (process_->state() != QProcess::NotRunning) process_->kill();
+    }
+#endif
+    emit executionStateChanged();
+    if (active) {
+        emit logMessage(QStringLiteral("debug: stopped after %1 steps").arg(stepCount_));
+        emit debugStopped();
+        emit runStateChanged(false);
+    }
+}
+
+void GraphRunner::resetRun() {
+    stopRun();
+    if (server_) server_->resetSession();
+    if (!graph_) return;
+    markAllDirty();
+    for (auto& n : graph_->nodes) {
+        n.inputs.assign(n.nIn, PortValue{});
+        n.outputs.assign(n.nOut, PortValue{});
+        for (size_t i = 0; i < n.initialOutputs.size() && i < n.outputs.size(); ++i)
+            n.outputs[i] = n.initialOutputs[i];
+        n.scriptError.clear();
+        n.executed = false;
+    }
+    macroStop_ = false;
+    macroAssert_ = false;
+    macroStopNode_ = -1;
+    macroStopTitle_.clear();
+    macroStopReason_.clear();
+    pauseAfterNode_ = false;
+    order_.clear();
+    orderIndex_ = 0;
+    stepCount_ = 0;
+    iterationStep_ = 0;
+    iteration_ = 0;
+    iterationsDone_ = 0;
+    converged_ = false;
+    lastDelta_ = 0.0;
+    lastExecuted_ = -1;
+    executing_ = -1;
+    pausedNode_ = -1;
+    sessionActive_ = false;
+    runAll_ = false;
+    stopAtBreakpoints_ = false;
+    feedbackGraph_ = false;
+    previousOutputs_.clear();
+    emit graphReset();
+    emit stepped();
+}
+
+bool GraphRunner::traceWanted(const Node& node, bool output, int index) {
+    if (node.traceAll) return true;
+    QString label;
+    if (output) {
+        if (index < (int)node.outLabels.size())
+            label = QString::fromStdString(node.outLabels[index]);
+    } else {
+        if (index < (int)node.inLabels.size())
+            label = QString::fromStdString(node.inLabels[index]);
+    }
+    const QString cardinal = QString::number(index + 1);
+    for (const auto& raw : node.traceTokens) {
+        const QString token = QString::fromStdString(raw);
+        if (token == QLatin1String("all")) return true;
+        if (token == QLatin1String("in") && !output) return true;
+        if (token == QLatin1String("out") && output) return true;
+        if (!label.isEmpty() && token == label) return true;
+        if (token == cardinal) return true;
+    }
+    return false;
+}
+
+void GraphRunner::traceNode(const Node& node, bool outputs) {
+    if (!node.traceAll && node.traceTokens.empty()) return;
+    const QString title = node.title.empty()
+        ? (node.type == NodeType::Script ? QStringLiteral("script")
+                                         : QStringLiteral("node"))
+        : QString::fromStdString(node.title);
+    QStringList parts;
+    const int count = outputs ? node.nOut : node.nIn;
+    for (int i = 0; i < count; ++i) {
+        if (!traceWanted(node, outputs, i)) continue;
+        const std::vector<std::string>& labels = outputs ? node.outLabels : node.inLabels;
+        const QString label = i < (int)labels.size() && !labels[i].empty()
+            ? QString::fromStdString(labels[i])
+            : QString::number(i + 1);
+        const PortValue& value = outputs
+            ? (i < (int)node.outputs.size() ? node.outputs[i] : PortValue{})
+            : (i < (int)node.inputs.size() ? node.inputs[i] : PortValue{});
+        QString text = portValueText(value);
+        if (text.isEmpty()) text = QStringLiteral("\u2014");
+        parts << label + QStringLiteral(" = ") + text;
+    }
+    if (parts.isEmpty()) return;
+    emit logMessage(QStringLiteral("[TRACE %1] %2: %3")
+                        .arg(title, outputs ? QStringLiteral("out")
+                                            : QStringLiteral("in"),
+                             parts.join(QStringLiteral(", "))));
+}
+
+void GraphRunner::finishByMacro() {
+    const bool assertFailure = macroAssert_;
+    const QString title = macroStopTitle_;
+    const QString reason = macroStopReason_;
+    const int nodeId = macroStopNode_;
+    const int iteration = iteration_;
+    const int step = iterationStep_;
+
+    macroStop_ = false;
+    macroAssert_ = false;
+    macroStopNode_ = -1;
+    macroStopTitle_.clear();
+    macroStopReason_.clear();
+    pauseAfterNode_ = false;
+
+    sessionActive_ = false;
+    runAll_ = false;
+    stopAtBreakpoints_ = false;
+    running_ = false;
+    executing_ = -1;
+    pausedNode_ = -1;
+    emit executionStateChanged();
+
+    QString message = assertFailure
+        ? QStringLiteral("debug: assert failed at %1").arg(title)
+        : QStringLiteral("debug: stopped by @STOP at %1").arg(title);
+    if (!reason.isEmpty()) message += QStringLiteral(": ") + reason;
+    emit logMessage(message);
+    emit debugStoppedByMacro(nodeId, iteration, step, title, reason, assertFailure);
+    emit runStateChanged(false);
+}
+
+void GraphRunner::launchScriptWithServer(Node& node, const QString& title) {
+    const int nodeId = node.id;
+    // Session variables are namespaced per node: every output must stay
+    // addressable after later nodes run, and inputs must not collide either.
+    const std::string prefix = "__n" + std::to_string(nodeId) + "_";
+    const std::string scalarPrefix = prefix + "in_";
+    const std::string listPrefix = prefix + "inlist_";
+    const std::string outputPrefix = prefix + "out_";
+    const std::string program = graph_->scriptProgramBound(
+        node, scalarPrefix, listPrefix, outputPrefix);
+
+    // Only bind the variables the script really reads. Sending a model as a
+    // list, for example, is invalid in the runtime and must not happen for
+    // scripts that never use @INLIST.
+    QJsonObject inputs;
+    for (int i = 0; i < node.nIn; ++i) {
+        const PortValue& value = i < (int)node.inputs.size()
+            ? node.inputs[i] : PortValue{};
+        const bool wantsScalar = program.find(scalarPrefix + std::to_string(i + 1)) !=
+                                 std::string::npos;
+        const bool wantsList = program.find(listPrefix + std::to_string(i + 1)) !=
+                               std::string::npos;
+        if (!wantsScalar && !wantsList) continue;
+
+        const QString name = QString::fromStdString(scalarPrefix) +
+                             QString::number(i + 1);
+        const QString listName = QString::fromStdString(listPrefix) +
+                                 QString::number(i + 1);
+        const bool byRef = !value.sessionRef.isEmpty() && !value.delayed;
+        // Match the legacy substitution: an unconnected input reads as zero
+        // unless a default was declared.
+        PortValue bound = value;
+        if (!bound.hasValue) {
+            bound = PortValue{};
+            bound.number = 0.0;
+            bound.hasValue = true;
+        }
+
+        if (wantsScalar) {
+            if (byRef) {
+                inputs[name] = QJsonObject{{"ref", value.sessionRef}};
+            } else if (value.kind == PortKind::Model && value.hasValue) {
+                node.scriptError = "a model fed through a feedback edge cannot be "
+                                   "serialized; remove the feedback edge";
+                emit logMessage(QStringLiteral("[%1] %2")
+                                    .arg(title, QString::fromStdString(node.scriptError)));
+                finishNodeRun(nodeId, title);
+                return;
+            } else {
+                inputs[name] = QJsonObject{{"value", portValueEnvelope(bound)}};
+            }
+        }
+        if (wantsList)
+            inputs[listName] = QJsonObject{{"value", listEnvelope(bound)}};
+    }
+
+    QStringList outputs;
+    for (int i = 0; i < node.nOut; ++i)
+        outputs << QString::fromStdString(outputPrefix) + QString::number(i + 1);
+
+    const quint64 token = ++serverToken_;
+    emit logMessage(QStringLiteral("debug: running %1").arg(title));
+
+    server_->execute(QString::fromStdString(program), inputs, outputs,
+                     [this, nodeId, title, token](const QJsonObject& result,
+                                                  const QString& error) {
+        if (token != serverToken_ || !sessionActive_) return;
+        finishServerScript(nodeId, title, result, error);
+    });
+}
+
+void GraphRunner::finishServerScript(int nodeId, const QString& title,
+                                     const QJsonObject& result,
+                                     const QString& error) {
+    Node* node = graph_ ? graph_->find(nodeId) : nullptr;
+    if (!node) return;
+    if (!error.isEmpty() || !result.value("error").toString().isEmpty()) {
+        const QString message = !error.isEmpty()
+            ? error : result.value("error").toString();
+        node->scriptError = message.toStdString();
+        for (int i = 0; i < node->nOut; ++i)
+            node->outputs[i] = PortValue{};
+        emit logMessage(QStringLiteral("[%1] error: %2").arg(title, message));
+        finishNodeRun(nodeId, title);
+        return;
+    }
+
+    const QJsonObject outputs = result.value("outputs").toObject();
+    const QString prefix = QStringLiteral("__n%1_out_").arg(nodeId);
+    for (int i = 0; i < node->nOut; ++i) {
+        const QString name = prefix + QString::number(i + 1);
+        if (outputs.contains(name)) {
+            PortValue value = portFromEnvelope(outputs.value(name).toObject());
+            value.sessionRef = name;
+            node->outputs[i] = value;
+        } else {
+            node->outputs[i] = PortValue{};
+        }
+    }
+
+    QString outputTypeError;
+    if (!graph_->validateOutputTypes(*node, &outputTypeError)) {
+        failType(*node, title, outputTypeError);
+        return;
+    }
+
+    ScriptEvents events;
+    graph_->parseScriptEvents(result.value("output").toString(), &events);
+    node->scriptError.clear();
+    traceNode(*node, true);
+    emit logMessage(QStringLiteral("[%1] ok").arg(title));
+    const QString stderrText = result.value("stderr").toString().trimmed();
+    if (!stderrText.isEmpty())
+        emit logMessage(QStringLiteral("[%1] %2").arg(title, stderrText));
+    for (const auto& entry : events.logs)
+        emit logMessage(QStringLiteral("[%1] %2 = %3")
+                            .arg(title, entry.first, entry.second));
+    if (!events.console.trimmed().isEmpty())
+        emit logMessage(QStringLiteral("[%1]\n%2").arg(title, events.console.trimmed()));
+    if (events.assertFailed) {
+        macroAssert_ = true;
+        macroStop_ = true;
+        macroStopNode_ = nodeId;
+        macroStopTitle_ = title;
+        macroStopReason_ = QStringLiteral("assert: %1").arg(events.assertMessage);
+        node->scriptError = macroStopReason_.toStdString();
+        emit logMessage(QStringLiteral("[%1] %2").arg(title, macroStopReason_));
+    } else if (events.stopRequested) {
+        macroStop_ = true;
+        macroStopNode_ = nodeId;
+        macroStopTitle_ = title;
+        macroStopReason_ = events.stopReason;
+    }
+    if (events.pauseRequested && stopAtBreakpoints_) {
+        pauseAfterNode_ = true;
+    } else if (events.pauseRequested) {
+        emit logMessage(QStringLiteral("[%1] @PAUSE ignored outside debug").arg(title));
+    }
+
+    emit nodeStateChanged(nodeId);
+    finishNodeRun(nodeId, title);
+}
+
+void GraphRunner::launchScript(Node& node) {
+    const int nodeId = node.id;
+    const QString title = node.title.empty()
+        ? QStringLiteral("script")
+        : QString::fromStdString(node.title);
+    if (!serverTried_) {
+        serverTried_ = true;
+        auto* candidate = new HayClient(this);
+        if (candidate->start()) server_ = candidate;
+        else candidate->deleteLater();
+    }
+    if (server_ && server_->isReady()) {
+        launchScriptWithServer(node, title);
+        return;
+    }
+
+#if defined(Q_OS_WASM)
+    node.scriptError = "Hayashi runtime is not available";
+    emit logMessage(QStringLiteral("[%1] %2")
+                        .arg(title, QString::fromStdString(node.scriptError)));
+    finishNodeRun(nodeId, title);
+    return;
+#else
+    if (hayPath_.isEmpty()) hayPath_ = QStandardPaths::findExecutable("hay");
+    if (hayPath_.isEmpty()) {
+        node.scriptError = "hay executable not found in PATH";
+        emit logMessage(QStringLiteral("[%1] %2")
+                            .arg(title, QString::fromStdString(node.scriptError)));
+        finishNodeRun(nodeId, title);
+        return;
+    }
+
+    const std::string program = graph_->scriptProgram(node);
+    auto* proc = new QProcess(this);
+    auto* tmp = new QTemporaryFile(QDir::tempPath() + "/econograph_XXXXXX.hay", proc);
+    if (!tmp->open()) {
+        node.scriptError = "cannot create temporary script file";
+        emit logMessage(QStringLiteral("[%1] %2")
+                            .arg(title, QString::fromStdString(node.scriptError)));
+        delete proc;
+        finishNodeRun(nodeId, title);
+        return;
+    }
+    tmp->write(program.c_str(), (qint64)program.size());
+    tmp->flush();
+
+    proc->setProperty("cancelled", false);
+    proc->setProperty("handled", false);
+    process_ = proc;
+    processNodeId_ = nodeId;
+    emit logMessage(QStringLiteral("debug: running %1").arg(title));
+
+    QObject::connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                     this, [this, proc, nodeId, title](int code, QProcess::ExitStatus status) {
+        if (proc->property("handled").toBool()) return;
+        proc->setProperty("handled", true);
+        const bool cancelled = proc->property("cancelled").toBool();
+        const QByteArray out = proc->readAllStandardOutput();
+        const QByteArray err = proc->readAllStandardError();
+        if (process_ == proc) {
+            process_ = nullptr;
+            processNodeId_ = -1;
+        }
+        if (cancelled || !sessionActive_) {
+            proc->deleteLater();
+            return;
+        }
+        if (Node* n = graph_ ? graph_->find(nodeId) : nullptr) {
+            if (status == QProcess::NormalExit && code == 0) {
+                ScriptEvents events;
+                graph_->applyScriptOutput(*n, QString::fromUtf8(out), &events);
+                QString outputTypeError;
+                if (!graph_->validateOutputTypes(*n, &outputTypeError)) {
+                    failType(*n, title, outputTypeError);
+                    proc->deleteLater();
+                    return;
+                }
+                n->scriptError.clear();
+                traceNode(*n, true);
+                emit logMessage(QStringLiteral("[%1] ok").arg(title));
+                for (const auto& entry : events.logs)
+                    emit logMessage(QStringLiteral("[%1] %2 = %3")
+                                        .arg(title, entry.first, entry.second));
+                if (!events.console.trimmed().isEmpty())
+                    emit logMessage(QStringLiteral("[%1]\n%2")
+                                        .arg(title, events.console.trimmed()));
+                if (events.assertFailed) {
+                    macroAssert_ = true;
+                    macroStop_ = true;
+                    macroStopNode_ = nodeId;
+                    macroStopTitle_ = title;
+                    macroStopReason_ = QStringLiteral("assert: %1")
+                                           .arg(events.assertMessage);
+                    n->scriptError = macroStopReason_.toStdString();
+                    emit logMessage(QStringLiteral("[%1] %2").arg(title, macroStopReason_));
+                } else if (events.stopRequested) {
+                    macroStop_ = true;
+                    macroStopNode_ = nodeId;
+                    macroStopTitle_ = title;
+                    macroStopReason_ = events.stopReason;
+                }
+                if (events.pauseRequested && stopAtBreakpoints_) {
+                    pauseAfterNode_ = true;
+                } else if (events.pauseRequested) {
+                    emit logMessage(QStringLiteral("[%1] @PAUSE ignored outside debug")
+                                        .arg(title));
+                }
+            } else {
+                QString message = QString::fromUtf8(err).trimmed();
+                if (message.isEmpty())
+                    message = QStringLiteral("hay exited with code %1").arg(code);
+                n->scriptError = message.toStdString();
+                emit logMessage(QStringLiteral("[%1] error: %2").arg(title, message));
+            }
+            emit nodeStateChanged(nodeId);
+        }
+        proc->deleteLater();
+        finishNodeRun(nodeId, title);
+    });
+
+    QObject::connect(proc, &QProcess::errorOccurred, this,
+                     [this, proc, nodeId, title](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) return;
+        if (proc->property("handled").toBool()) return;
+        proc->setProperty("handled", true);
+        if (process_ == proc) {
+            process_ = nullptr;
+            processNodeId_ = -1;
+        }
+        if (Node* n = graph_ ? graph_->find(nodeId) : nullptr) {
+            n->scriptError = "failed to start hay";
+            emit logMessage(QStringLiteral("[%1] %2")
+                                .arg(title, QString::fromStdString(n->scriptError)));
+        }
+        proc->deleteLater();
+        if (sessionActive_ && !proc->property("cancelled").toBool())
+            finishNodeRun(nodeId, title);
+    });
+
+    proc->start(hayPath_, QStringList{tmp->fileName()});
+#endif
+}
+
+
+} // namespace econograph

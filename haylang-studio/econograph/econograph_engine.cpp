@@ -877,6 +877,81 @@ QJsonObject GraphSpec::toJson() const {
     return out;
 }
 
+PortValue portFromEnvelope(const QJsonObject& envelope) {
+    PortValue value;
+    const QString kind = envelope.value("kind").toString();
+    if (kind == "number" || kind == "int") {
+        value.kind = PortKind::Number;
+        value.number = envelope.value("value").toDouble();
+        value.hasValue = true;
+    } else if (kind == "bool") {
+        value.kind = PortKind::Bool;
+        value.boolean = envelope.value("value").toBool();
+        value.hasValue = true;
+    } else if (kind == "text") {
+        value.kind = PortKind::Text;
+        value.text = envelope.value("value").toString();
+        value.hasValue = true;
+    } else if (kind == "list") {
+        const QJsonArray items = envelope.value("items").toArray();
+        auto numbers = std::make_shared<std::vector<double>>();
+        bool allNumbers = true;
+        for (const auto& item : items) {
+            const QJsonObject object = item.toObject();
+            const QString itemKind = object.value("kind").toString();
+            if (itemKind != "number" && itemKind != "int") { allNumbers = false; break; }
+            numbers->push_back(object.value("value").toDouble());
+        }
+        value.hasValue = true;
+        if (allNumbers) {
+            value.kind = PortKind::List;
+            value.vec = std::move(numbers);
+            value.summary = QStringLiteral("list(%1)").arg(items.size());
+        } else {
+            value.kind = PortKind::List;
+            value.rich = envelope;
+            value.summary = QStringLiteral("list(%1)").arg(items.size());
+        }
+    } else if (kind == "dataframe") {
+        value.kind = PortKind::DataFrame;
+        value.rich = envelope;
+        value.summary = envelope.value("summary").toString();
+        if (value.summary.isEmpty()) {
+            const int n = envelope.value("n").toInt();
+            const int columns = envelope.value("columns").toArray().size();
+            value.summary = QStringLiteral("DataFrame %1x%2").arg(n).arg(columns);
+        }
+        value.hasValue = true;
+    } else if (kind == "model") {
+        value.kind = PortKind::Model;
+        value.rich = envelope;
+        value.summary = envelope.value("summary").toString();
+        if (value.summary.isEmpty())
+            value.summary = envelope.value("modelType").toString();
+        value.hasValue = true;
+    } else if (kind == "series") {
+        value.kind = PortKind::Series;
+        value.rich = envelope;
+        value.summary = envelope.value("name").toString();
+        value.hasValue = true;
+    } else if (kind == "dict" || kind == "plot" || kind == "geometry" ||
+               kind == "opaque") {
+        value.kind = PortKind::Json;
+        value.rich = envelope;
+        value.summary = envelope.value("summary").toString();
+        value.hasValue = true;
+    }
+    return value;
+}
+
+QJsonObject listEnvelope(const PortValue& value) {
+    if (value.kind == PortKind::List) return portValueEnvelope(value);
+    QJsonArray items;
+    items.append(portValueEnvelope(value));
+    return QJsonObject{{"kind", "list"}, {"items", items}};
+}
+
+
 QString portValueText(const PortValue& value) {
     if (!value.hasValue) return {};
     switch (value.kind) {
@@ -1411,10 +1486,19 @@ bool Graph::fromJson(const QJsonObject& obj) {
     maxIterations = std::clamp(obj["maxIterations"].toInt(64), 1, 1000000);
     const double toleranceValue = obj["tolerance"].toDouble(1e-6);
     tolerance = toleranceValue > 0.0 ? toleranceValue : 1e-6;
-    // Setup script nodes
+    // Setup script nodes and the pass-through callback used by dedicated
+    // nodes. A project loaded headless must behave like one built in the
+    // canvas, where addNode() installs that callback.
     for (auto& n : nodes) {
         if (n.type == NodeType::Script) {
             setupHayScriptNode(n);
+        } else if (n.type == NodeType::Dedicated) {
+            n.execute = [](Node& node) {
+                if (node.nIn > 0 && node.nOut > 0 &&
+                    !node.inputs.empty() && !node.outputs.empty()) {
+                    node.outputs[0] = node.inputs[0];
+                }
+            };
         }
     }
     pruneInvalidEdges();

@@ -70,6 +70,7 @@ wasm {
         haylang-studio/econograph/econograph.cpp \
         haylang-studio/econograph/econograph_engine.cpp \
         haylang-studio/econograph/econograph_canvas.cpp \
+        haylang-studio/econograph/econograph_runner.cpp \
         haylang-studio/econograph/econograph_inspector.cpp \
         haylang-studio/econograph/econograph_runtime.cpp \
         haylang-studio/econograph/econograph_liveview.cpp \
@@ -82,6 +83,7 @@ wasm {
         haylang-studio/common/data_chart.h \
         haylang-studio/econograph/econograph_engine.h \
         haylang-studio/econograph/econograph_canvas.h \
+        haylang-studio/econograph/econograph_runner.h \
         haylang-studio/econograph/econograph_codeeditor.h \
         haylang-studio/econograph/econograph_inspector.h \
         haylang-studio/econograph/econograph_runtime.h \

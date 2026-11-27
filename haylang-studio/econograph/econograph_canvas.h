@@ -2,6 +2,7 @@
 
 #include "econograph_engine.h"
 #include "econograph_hayclient.h"
+#include "econograph_runner.h"
 
 #include <QGraphicsView>
 #include <map>
@@ -135,16 +136,16 @@ public:
     void stepRun();       // F10: execute exactly one node
     void stopRun();       // Shift+F5
     void resetRun();
-    bool isRunning() const { return running_; }
-    bool hasSession() const { return sessionActive_; }
-    int lastExecutedNode() const { return lastExecuted_; }
-    int executingNode() const { return executing_; }
-    int pausedNode() const { return pausedNode_; }
-    int executedSteps() const { return stepCount_; }
-    int currentIteration() const { return iteration_; }
-    int iterationsDone() const { return iterationsDone_; }
-    bool converged() const { return converged_; }
-    double lastDelta() const { return lastDelta_; }
+    bool isRunning() const { return runner_ && runner_->isRunning(); }
+    bool hasSession() const { return runner_ && runner_->hasSession(); }
+    int lastExecutedNode() const { return runner_ ? runner_->lastExecutedNode() : -1; }
+    int executingNode() const { return runner_ ? runner_->executingNode() : -1; }
+    int pausedNode() const { return runner_ ? runner_->pausedNode() : -1; }
+    int executedSteps() const { return runner_ ? runner_->executedSteps() : 0; }
+    int currentIteration() const { return runner_ ? runner_->currentIteration() : 0; }
+    int iterationsDone() const { return runner_ ? runner_->iterationsDone() : 0; }
+    bool converged() const { return runner_ && runner_->converged(); }
+    double lastDelta() const { return runner_ ? runner_->lastDelta() : 0.0; }
     bool graphHasFeedback() const { return graph_ && graph_->hasFeedback(); }
     void toggleBreakpoint(int nodeId);
     // Incremental execution: a node is dirty when its script, ports or wiring
@@ -179,29 +180,13 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void drawBackground(QPainter* painter, const QRectF& rect) override;
 private:
-    void beginSession();
-    void markDescendantsDirty(int nodeId);
-    void notifyDirtyState();
     bool connectionTypesCompatible(const Node& source, int sourcePort,
                                    const Node& target, int targetPort,
                                    QString* reason) const;
     void refreshWiringCompatibility();
     void clearWiringHighlights();
-    void failType(Node& node, const QString& title, const QString& message);
-    void advance();
-    void completeStep(int nodeId, const QString& title);
-    void finishNodeRun(int nodeId, const QString& title);
-    bool finishIteration();
-    void pauseExecution();
-    void finishSession();
-    void finishByMacro();
-    void traceNode(const Node& node, bool outputs);
-    bool traceWanted(const Node& node, bool output, int index);
     void refreshExecutionHighlight();
-    void launchScript(Node& node);
-    void launchScriptWithServer(Node& node, const QString& title);
-    void finishServerScript(int nodeId, const QString& title,
-                            const QJsonObject& result, const QString& error);
+    void updateNodeItem(int nodeId);
 
     Graph* graph_;
     QGraphicsScene* scene_;
@@ -216,36 +201,7 @@ private:
     std::unique_ptr<qnesto::sdk::Connection> viewConn_;
     QPointF dragStartPos_;
     QString projectPath_;
-    std::vector<int> order_;
-    size_t orderIndex_ = 0;
-    int stepCount_ = 0;
-    int lastExecuted_ = -1;
-    int executing_ = -1;
-    int pausedNode_ = -1;
-    bool sessionActive_ = false;
-    bool runAll_ = false;
-    bool stopAtBreakpoints_ = false;
-    bool feedbackGraph_ = false;
-    int iteration_ = 0;
-    int iterationStep_ = 0;
-    int iterationsDone_ = 0;
-    bool converged_ = false;
-    double lastDelta_ = 0.0;
-    Graph::OutputSnapshot previousOutputs_;
-    bool macroStop_ = false;
-    bool macroAssert_ = false;
-    int macroStopNode_ = -1;
-    QString macroStopTitle_;
-    QString macroStopReason_;
-    bool pauseAfterNode_ = false;
-#if !defined(Q_OS_WASM)
-    QProcess* process_ = nullptr;
-    int processNodeId_ = -1;
-    QString hayPath_;
-#endif
-    HayClient* server_ = nullptr;
-    bool serverTried_ = false;
-    quint64 serverToken_ = 0;
+    GraphRunner* runner_ = nullptr;
     NodeItem* draggingNode_ = nullptr;
 };
 

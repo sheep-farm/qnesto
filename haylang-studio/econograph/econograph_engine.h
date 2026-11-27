@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include <QGraphicsItem>
 #include <QString>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -63,6 +62,10 @@ struct PortValue {
 
 // JSON envelope used by the data plane and the inspector.
 QJsonObject portValueEnvelope(const PortValue& value);
+// Inverse of portValueEnvelope for values coming back from hay-server.
+PortValue portFromEnvelope(const QJsonObject& envelope);
+// Wraps a scalar/list value in the envelope used by @INLIST bindings.
+QJsonObject listEnvelope(const PortValue& value);
 
 // Human-readable rendering of a port value (empty when it has no value).
 QString portValueText(const PortValue& value);
