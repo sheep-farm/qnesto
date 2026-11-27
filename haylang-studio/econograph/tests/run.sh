@@ -32,3 +32,27 @@ if [ -z "$HAY_SERVER" ] && command -v hay-server >/dev/null 2>&1; then
 fi
 
 QT_QPA_PLATFORM=offscreen "$host" --plugin-dir "$build"
+probe_status=$?
+[ $probe_status -eq 0 ] || exit $probe_status
+
+daemon=${QNESTO_DAEMON:-$here/../../qnesto-daemon}
+if [ -x "$daemon" ]; then
+    project="$here/../examples/ols_demo.json"
+    out=$("$daemon" run "$project" --quiet) || {
+        echo "[FAIL] qnesto-daemon runs a project headless" >&2
+        exit 1
+    }
+    case "$out" in
+        *"OLS / model = OLS"*) ;;
+        *) echo "[FAIL] qnesto-daemon prints project outputs" >&2; exit 1 ;;
+    esac
+    tmp=$(mktemp -d)
+    "$daemon" run "$project" --quiet --out "$tmp" >/dev/null || {
+        rm -rf "$tmp"; echo "[FAIL] qnesto-daemon writes --out files" >&2; exit 1
+    }
+    if [ ! -s "$tmp/1_data.csv" ] || [ ! -s "$tmp/results.json" ]; then
+        rm -rf "$tmp"; echo "[FAIL] qnesto-daemon writes CSV and JSON" >&2; exit 1
+    fi
+    rm -rf "$tmp"
+    echo "[PASS] qnesto-daemon runs headless and writes --out files"
+fi

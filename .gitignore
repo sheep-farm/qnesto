@@ -1,4 +1,5 @@
 # Build output
+haylang-studio/qnesto-daemon
 build/
 *.o
 *.a

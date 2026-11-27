@@ -713,6 +713,31 @@ The live-view refresh policy is stored separately in `QSettings`, keyed by
 project path, node and port. Layout of the shell (console height, Debug width)
 is also stored in `QSettings`.
 
+### Headless project runs
+
+`haylang-studio/qnesto-daemon` (built by `./build.sh`) runs a project without
+the GUI:
+
+```bash
+qnesto-daemon run project.json
+qnesto-daemon run project.json --out results --json
+```
+
+- loads the same project JSON, strips `@GRAPH` and executes every node;
+- uses the same `GraphRunner` as the canvas, including evaluation order,
+  feedback convergence and the persistent `hay-server` session;
+- prints `title / output = value` for every output;
+- `--out DIR` writes DataFrames as `<node>_<label>.csv` plus `results.json`
+  with the envelopes;
+- `--json` prints the envelopes instead of the text summary;
+- `--quiet` hides execution logs;
+- `--timeout SECONDS` aborts a stalled run (`0` disables it);
+- exit code `0` on success, `1` when a node failed or timed out, `2` for usage
+  or project-load errors.
+
+This binary is the base for the project daemon: the GUI-facing `serve` mode
+will wrap the same runner, so live panels and CLI share one execution path.
+
 ---
 
 ## Performance
@@ -774,7 +799,8 @@ cd haylang-studio/econograph/tests
 ```
 
 The probe builds a plugin that exercises the engine, data plane, typing,
-canvas, runtime, live table, grammar parser and renderer. With
+canvas, runtime, live table, grammar parser and renderer. It also smoke-tests
+`qnesto-daemon` against `ols_demo.json`, including `--out` CSV/JSON files. With
 `ECONOGRAPH_GGNATIVE=/path/to/libggnative.so`, it also renders the project's
 `@GRAPH` spec through the optional backend.
 
