@@ -26,6 +26,12 @@ cd "$build"
 qmake6 "$here/econograph_probe.pro" >/dev/null
 make -j"$(nproc)" >/dev/null
 
+ggnative=${ECONOGRAPH_GGNATIVE:-$here/../../libggnative.so}
+if [ -f "$ggnative" ]; then
+    ECONOGRAPH_GGNATIVE="$ggnative"
+    export ECONOGRAPH_GGNATIVE
+fi
+
 if [ -z "$HAY_SERVER" ] && command -v hay-server >/dev/null 2>&1; then
     HAY_SERVER=$(command -v hay-server)
     export HAY_SERVER

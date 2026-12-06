@@ -76,7 +76,8 @@ wasm {
         haylang-studio/econograph/econograph_runtime.cpp \
         haylang-studio/econograph/econograph_liveview.cpp \
         haylang-studio/econograph/econograph_graphview.cpp \
-        haylang-studio/econograph/econograph_haywasm.cpp
+        haylang-studio/econograph/econograph_haywasm.cpp \
+        haylang-studio/ggnative/ggnative.cpp
     HEADERS += \
         src/host/static_plugins.h \
         haylang-studio/editor/editor_controller.h \

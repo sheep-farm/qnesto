@@ -20,7 +20,7 @@
       "outTypes": [
         "DataFrame"
       ],
-      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"airfare\")\nlet fit = keep(df, dist, fare, passen)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit, backend = \"ggnative\") {\n  aes(x = dist, y = fare, color = passen)\n  geom_point(alpha = 0.35, size = 1.4)\n  geom_smooth(method = ols, se = false, linewidth = 2)\n  scale_x_log10()\n  scale_y_log10()\n  scale_color_viridis()\n  labs(title = \"Airfare and distance\",\n       subtitle = \"Log-log scale; color: passengers\",\n       x = \"Distance (miles)\",\n       y = \"Fare (USD)\")\n  theme_dark(base_size = 11)\n}\n"
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"airfare\")\nlet fit = keep(df, dist, fare, passen)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = dist, y = fare, color = passen)\n  geom_point(alpha = 0.35, size = 1.4)\n  geom_smooth(method = ols, se = false, linewidth = 2)\n  scale_x_log10()\n  scale_y_log10()\n  scale_color_viridis()\n  labs(title = \"Airfare and distance\",\n       subtitle = \"Log-log scale; color: passengers\",\n       x = \"Distance (miles)\",\n       y = \"Fare (USD)\")\n  theme_dark(base_size = 11)\n}\n"
     }
   ],
   "tolerance": 1e-06

@@ -20,7 +20,7 @@
       "outTypes": [
         "DataFrame"
       ],
-      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper, female)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit, backend = \"ggnative\") {\n  aes(x = educ, y = lwage, color = exper)\n  geom_point(alpha = 0.45, size = 1.6)\n  scale_color_gradient(low = \"#132b43\", high = \"#56b1f7\")\n  facet_wrap(by = female, ncol = 2)\n  labs(title = \"Wage and education by sex\",\n       subtitle = \"Color: experience (shared scale)\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal(base_size = 10)\n}\n"
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper, female)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage, color = exper)\n  geom_point(alpha = 0.45, size = 1.6)\n  scale_color_gradient(low = \"#132b43\", high = \"#56b1f7\")\n  facet_wrap(by = female, ncol = 2)\n  labs(title = \"Wage and education by sex\",\n       subtitle = \"Color: experience (shared scale)\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal(base_size = 10)\n}\n"
     }
   ],
   "tolerance": 1e-06

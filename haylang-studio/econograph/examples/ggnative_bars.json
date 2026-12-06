@@ -51,7 +51,7 @@
       "outTypes": [
         "DataFrame"
       ],
-      "script": "@IN[df, 1, DataFrame]\n\nlet means = collapse(df, mean, fare, by=year)\n\n@OUT[means, 1, DataFrame] = means\n\n@GRAPH(means, backend = \"ggnative\") {\n  aes(x = year, y = fare, label = fare)\n  geom_col(fill = \"#4e79a7\", alpha = 0.9)\n  geom_text(size = 9)\n  geom_hline(yintercept = 170, linetype = \"dotted\", color = \"#e15759\")\n  labs(title = \"Average airfare by year\",\n       subtitle = \"Wooldridge airfare data\",\n       x = \"Year\",\n       y = \"Mean fare (USD)\")\n  theme_classic(base_size = 11)\n}\n"
+      "script": "@IN[df, 1, DataFrame]\n\nlet means = collapse(df, mean, fare, by=year)\n\n@OUT[means, 1, DataFrame] = means\n\n@GRAPH(means) {\n  aes(x = year, y = fare, label = fare)\n  geom_col(fill = \"#4e79a7\", alpha = 0.9)\n  geom_text(size = 9)\n  geom_hline(yintercept = 170, linetype = \"dotted\", color = \"#e15759\")\n  labs(title = \"Average airfare by year\",\n       subtitle = \"Wooldridge airfare data\",\n       x = \"Year\",\n       y = \"Mean fare (USD)\")\n  theme_classic(base_size = 11)\n}\n"
     }
   ],
   "tolerance": 1e-06

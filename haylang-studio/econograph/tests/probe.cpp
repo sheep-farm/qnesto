@@ -41,6 +41,32 @@ using qnesto::sdk::PluginInterface;
 namespace {
 
 int failures = 0;
+HostContext* testHost = nullptr;
+qnesto::sdk::PlotBackendInterface* plotBackend = nullptr;
+QPluginLoader* plotBackendLoader = nullptr;
+
+void loadPlotBackend(HostContext* host) {
+    QString path = qEnvironmentVariable("ECONOGRAPH_GGNATIVE");
+    if (path.isEmpty()) {
+        const QString dir = QCoreApplication::applicationDirPath();
+        for (const QString& candidate :
+             {dir + QStringLiteral("/../haylang-studio/libggnative.so"),
+              dir + QStringLiteral("/libggnative.so")}) {
+            if (QFileInfo::exists(candidate)) { path = candidate; break; }
+        }
+    }
+    if (path.isEmpty()) return;
+    plotBackendLoader = new QPluginLoader(path);
+    QObject* instance = plotBackendLoader->instance();
+    plotBackend = qobject_cast<qnesto::sdk::PlotBackendInterface*>(instance);
+    if (!plotBackend) {
+        delete plotBackendLoader;
+        plotBackendLoader = nullptr;
+        return;
+    }
+    if (host && host->shell())
+        host->shell()->plotBackends().add(plotBackend);
+}
 
 class CountingPlotBackend : public qnesto::sdk::PlotBackendInterface {
 public:
@@ -1356,12 +1382,21 @@ void runGraphSpecTest() {
                              {"columns", columns}};
     GraphSpec spec = node.outGraphs[0];
     GrammarPlot plot;
+    plot.setBackend(plotBackend);
     plot.resize(420, 320);
     plot.setSpec(spec);
     plot.setFrame(frame);
     const QImage image = plot.grab().toImage();
     check(!image.isNull() && image.width() == 420 && plot.error().isEmpty(),
           "the grammar renderer draws a valid @GRAPH");
+
+    GrammarPlot noBackend;
+    noBackend.resize(420, 320);
+    noBackend.setSpec(spec);
+    noBackend.setFrame(frame);
+    noBackend.grab();
+    check(!noBackend.error().isEmpty(),
+          "a graph without the ggnative backend reports an error");
 
     QTemporaryDir exportDir;
     const QString pdfPath = exportDir.filePath(QStringLiteral("graph.pdf"));
@@ -1598,6 +1633,7 @@ void runGraphSpecTest() {
     advancedFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
                                      {"columns", advancedColumns}};
     GrammarPlot advancedPlot;
+    advancedPlot.setBackend(plotBackend);
     advancedPlot.resize(520, 360);
     advancedPlot.setSpec(advanced.outGraphs[0]);
     advancedPlot.setFrame(advancedFrame);
@@ -1618,6 +1654,7 @@ void runGraphSpecTest() {
     gradientFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
                                      {"columns", gradientColumns}};
     GrammarPlot gradientPlot;
+    gradientPlot.setBackend(plotBackend);
     gradientPlot.resize(420, 320);
     gradientPlot.setSpec(gradient.outGraphs[0]);
     gradientPlot.setFrame(gradientFrame);
@@ -1641,6 +1678,7 @@ void runGraphSpecTest() {
     gradientFacetFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
                                           {"columns", gradientFacetColumns}};
     GrammarPlot gradientFacetPlot;
+    gradientFacetPlot.setBackend(plotBackend);
     gradientFacetPlot.resize(520, 360);
     gradientFacetPlot.setSpec(gradientFacet.outGraphs[0]);
     gradientFacetPlot.setFrame(gradientFacetFrame);
@@ -1661,20 +1699,22 @@ void runGraphSpecTest() {
     boxFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
                                 {"columns", boxColumns}};
     GrammarPlot boxPlot;
+    boxPlot.setBackend(plotBackend);
     boxPlot.resize(420, 320);
     boxPlot.setSpec(boxGraph.outGraphs[0]);
     boxPlot.setFrame(boxFrame);
-    const QImage boxImage = boxPlot.grab().toImage();
-    check(!boxImage.isNull() && boxPlot.error().isEmpty(),
-          "boxplots render with a categorical x axis");
+    boxPlot.grab();
+    check(!boxPlot.error().isEmpty(),
+          "ggnative reports that boxplots are not supported");
 
     GrammarPlot flipPlot;
+    flipPlot.setBackend(plotBackend);
     flipPlot.resize(420, 320);
     flipPlot.setSpec(flipGraph.outGraphs[0]);
     flipPlot.setFrame(boxFrame);
-    const QImage flipImage = flipPlot.grab().toImage();
-    check(!flipImage.isNull() && flipPlot.error().isEmpty(),
-          "coord_flip renders a horizontal boxplot");
+    flipPlot.grab();
+    check(!flipPlot.error().isEmpty(),
+          "ggnative reports that coord_flip is not supported");
 
     QJsonArray dodgeColumns;
     dodgeColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
@@ -1689,28 +1729,31 @@ void runGraphSpecTest() {
     dodgeFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
                                   {"columns", dodgeColumns}};
     GrammarPlot dodgePlot;
+    dodgePlot.setBackend(plotBackend);
     dodgePlot.resize(420, 320);
     dodgePlot.setSpec(dodgeGraph.outGraphs[0]);
     dodgePlot.setFrame(dodgeFrame);
-    const QImage dodgeImage = dodgePlot.grab().toImage();
-    check(!dodgeImage.isNull() && dodgePlot.error().isEmpty(),
-          "dodged bars render by color group");
+    dodgePlot.grab();
+    check(!dodgePlot.error().isEmpty(),
+          "ggnative reports that dodged positions are not supported");
 
     GrammarPlot flipViolinPlot;
+    flipViolinPlot.setBackend(plotBackend);
     flipViolinPlot.resize(420, 320);
     flipViolinPlot.setSpec(flipViolinGraph.outGraphs[0]);
     flipViolinPlot.setFrame(boxFrame);
-    const QImage flipViolinImage = flipViolinPlot.grab().toImage();
-    check(!flipViolinImage.isNull() && flipViolinPlot.error().isEmpty(),
-          "coord_flip renders a horizontal violin");
+    flipViolinPlot.grab();
+    check(!flipViolinPlot.error().isEmpty(),
+          "ggnative reports that flipped violins are not supported");
 
     GrammarPlot violinPlot;
+    violinPlot.setBackend(plotBackend);
     violinPlot.resize(420, 320);
     violinPlot.setSpec(violinGraph.outGraphs[0]);
     violinPlot.setFrame(boxFrame);
-    const QImage violinImage = violinPlot.grab().toImage();
-    check(!violinImage.isNull() && violinPlot.error().isEmpty(),
-          "violins render with a categorical x axis");
+    violinPlot.grab();
+    check(!violinPlot.error().isEmpty(),
+          "ggnative reports that violins are not supported");
 
     QJsonArray layerAesColumns;
     layerAesColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
@@ -1726,12 +1769,13 @@ void runGraphSpecTest() {
     layerAesFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
                                      {"columns", layerAesColumns}};
     GrammarPlot layerAesPlot;
+    layerAesPlot.setBackend(plotBackend);
     layerAesPlot.resize(420, 320);
     layerAesPlot.setSpec(layerAesGraph.outGraphs[0]);
     layerAesPlot.setFrame(layerAesFrame);
-    const QImage layerAesImage = layerAesPlot.grab().toImage();
-    check(!layerAesImage.isNull() && layerAesPlot.error().isEmpty(),
-          "per-layer color mappings render points and lines");
+    layerAesPlot.grab();
+    check(!layerAesPlot.error().isEmpty(),
+          "ggnative reports that per-layer aes() is not supported");
 
     QJsonArray dateColumns;
     dateColumns.append(QJsonObject{{"name", "date"}, {"type", "date"},
@@ -1746,6 +1790,7 @@ void runGraphSpecTest() {
     dateFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 5},
                                  {"columns", dateColumns}};
     GrammarPlot datePlot;
+    datePlot.setBackend(plotBackend);
     datePlot.resize(420, 320);
     datePlot.setSpec(dateGraph.outGraphs[0]);
     datePlot.setFrame(dateFrame);
@@ -1753,31 +1798,25 @@ void runGraphSpecTest() {
     check(!dateImage.isNull() && datePlot.error().isEmpty(),
           "date axes render with date tick labels");
 
-    const QByteArray ggnativePath = qgetenv("ECONOGRAPH_GGNATIVE");
-    if (!ggnativePath.isEmpty()) {
-        QPluginLoader loader(QString::fromLocal8Bit(ggnativePath));
-        QObject* instance = loader.instance();
-        auto* backend = qobject_cast<qnesto::sdk::PlotBackendInterface*>(instance);
-        if (backend) {
-            QString backendError;
-            const QImage dateBackend = backend->render(
-                dateGraph.outGraphs[0].toJson(), portValueEnvelope(dateFrame),
-                QSize(640, 420), false, &backendError);
-            check(!dateBackend.isNull(), "ggnative renders date axes");
-            if (dateBackend.isNull())
-                std::fprintf(stderr, "[GGNATIVE] %s\n",
-                             backendError.toUtf8().constData());
-            QString facetError;
-            const QImage facetBackend = backend->render(
-                gradientFacet.outGraphs[0].toJson(),
-                portValueEnvelope(gradientFacetFrame), QSize(640, 420),
-                false, &facetError);
-            check(!facetBackend.isNull(),
-                  "ggnative renders continuous color inside facets");
-            if (facetBackend.isNull())
-                std::fprintf(stderr, "[GGNATIVE] %s\n",
-                             facetError.toUtf8().constData());
-        }
+    if (plotBackend) {
+        QString backendError;
+        const QImage dateBackend = plotBackend->render(
+            dateGraph.outGraphs[0].toJson(), portValueEnvelope(dateFrame),
+            QSize(640, 420), false, &backendError);
+        check(!dateBackend.isNull(), "ggnative renders date axes");
+        if (dateBackend.isNull())
+            std::fprintf(stderr, "[GGNATIVE] %s\n",
+                         backendError.toUtf8().constData());
+        QString facetError;
+        const QImage facetBackend = plotBackend->render(
+            gradientFacet.outGraphs[0].toJson(),
+            portValueEnvelope(gradientFacetFrame), QSize(640, 420),
+            false, &facetError);
+        check(!facetBackend.isNull(),
+              "ggnative renders continuous color inside facets");
+        if (facetBackend.isNull())
+            std::fprintf(stderr, "[GGNATIVE] %s\n",
+                         facetError.toUtf8().constData());
     }
 
     CountingPlotBackend counting;
@@ -1808,6 +1847,7 @@ void runGraphSpecTest() {
           "backends that prefer a data file receive a columnar snapshot");
 
     GrammarPlot gridPlot;
+    gridPlot.setBackend(plotBackend);
     gridPlot.resize(520, 360);
     gridPlot.setSpec(grid.outGraphs[0]);
     gridPlot.setFrame(advancedFrame);
@@ -1825,6 +1865,7 @@ void runGraphSpecTest() {
     liveNode->outputs.assign(1, frame);
     liveNode->outGraphs.assign(1, spec);
     GraphCanvas canvas(liveGraph);
+    canvas.setHost(testHost);
     LiveGraphView view(&canvas, liveId, 0);
     view.resize(420, 320);
     const QImage liveImage = view.grab().toImage();
@@ -1832,9 +1873,9 @@ void runGraphSpecTest() {
           "the live graph panel renders an @GRAPH output");
     auto* backendBox = view.findChild<QComboBox*>(
         QStringLiteral("econographGraphBackend"));
-    check(backendBox &&
-              backendBox->itemData(0).toString() == QStringLiteral("__native__"),
-          "the live graph panel exposes a Native backend override");
+    check(backendBox && backendBox->count() > 0 &&
+              backendBox->itemData(0).toString() == QStringLiteral("ggnative"),
+          "the live graph panel defaults to the ggnative backend");
     auto* exportButton = view.findChild<QPushButton*>(
         QStringLiteral("econographGraphExport"));
     check(exportButton != nullptr,
@@ -1982,13 +2023,10 @@ void runLoadedProjectTest() {
     }
     check(clean, "loaded project runs without errors");
 
-    const QByteArray ggnativePath = qgetenv("ECONOGRAPH_GGNATIVE");
-    if (!ggnativePath.isEmpty()) {
-        QPluginLoader loader(QString::fromLocal8Bit(ggnativePath));
-        QObject* instance = loader.instance();
-        auto* backend = qobject_cast<qnesto::sdk::PlotBackendInterface*>(instance);
-        check(backend != nullptr, "ggnative plugin loads for backend test");
-        if (backend) {
+    check(plotBackend != nullptr, "ggnative plugin loads for backend test");
+    if (plotBackend) {
+        qnesto::sdk::PlotBackendInterface* backend = plotBackend;
+        {
             for (const Node& node : graph->nodes) {
                 for (int port = 0; port < (int)node.outGraphs.size(); ++port) {
                     if (!node.outGraphs[port].present) continue;
@@ -2123,7 +2161,9 @@ class ProbePlugin : public QObject, public PluginInterface {
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "probe.json")
     Q_INTERFACES(qnesto::sdk::PluginInterface)
 public:
-    void initialize(HostContext*) override {
+    void initialize(HostContext* host) override {
+        testHost = host;
+        loadPlotBackend(host);
         runTests();
         runServerTests();
         runCanvasTests();

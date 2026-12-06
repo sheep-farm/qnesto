@@ -44,6 +44,7 @@ private:
     GraphSpec spec_;
     PortValue value_;
     QString dataError_;
+    QString backendError_;
     qnesto::sdk::PlotBackendInterface* backend_ = nullptr;
     QImage backendImage_;
     QSize backendImageSize_;

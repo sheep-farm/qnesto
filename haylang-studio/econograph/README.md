@@ -34,7 +34,7 @@ QNesto shell
 | **Session** | The Hayashi runtime holding DataFrames, models and refs |
 | **Dirty node** | A node that must run in the next incremental run |
 | **View** | A table or graph attached to an output, not a new port |
-| **Plot backend** | An optional renderer plugin, selected per `@GRAPH` |
+| **Plot backend** | The renderer plugin; `ggnative` is the only implementation |
 
 The graph is **dataflow**, not an imperative script. A node never calls
 another node directly. Values travel along edges; the engine evaluates nodes
@@ -353,8 +353,8 @@ Per-layer fixed aesthetics override the global mapping:
 geom_point(alpha = 0.4, size = 2, color = "#4e79a7")
 ```
 
-A layer can map its own `color`, `fill`, `group` and `label`, on top of the
-global `x`/`y`:
+The parser accepts per-layer `color`, `fill`, `group` and `label` on top of
+the global `x`/`y`:
 
 ```hay
 @GRAPH(fit) {
@@ -364,8 +364,10 @@ global `x`/`y`:
 }
 ```
 
-Per-layer `x`, `y`, `ymin`, `ymax`, `xmin` and `xmax` are rejected; put those
-in the global `aes(...)` so every layer shares the same scales.
+`ggnative` does not render per-layer mappings yet and reports the spec as
+unsupported. Per-layer `x`, `y`, `ymin`, `ymax`, `xmin` and `xmax` are
+rejected; put those in the global `aes(...)` so every layer shares the same
+scales.
 
 ### Layers
 
@@ -378,8 +380,8 @@ in the global `aes(...)` so every layer shares the same scales.
 | `geom_bar` / `geom_col` | Bars from zero/baseline | `x` numeric, `y` |
 | `geom_area` | Filled area to zero/baseline | `x`, `y` |
 | `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
-| `geom_boxplot` | Box/whiskers/outliers by x group | `x`, `y` |
-| `geom_violin` | Kernel-density violin by x group | `x`, `y` |
+| `geom_boxplot` | Box/whiskers/outliers by x group (not yet rendered by `ggnative`) | `x`, `y` |
+| `geom_violin` | Kernel-density violin by x group (not yet rendered by `ggnative`) | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
@@ -439,7 +441,7 @@ facet_grid(rows = region, cols = year)
 - `facet_wrap` lays panels out left-to-right, top-to-bottom.
 - `facet_grid` lays panels in a row/column matrix.
 - Panels share x/y ranges by default.
-- Native strips show the facet column and value.
+- Facet strips show the facet column and value.
 - `facet_wrap`/`facet_grid` require the named columns to exist.
 
 ### Labels, themes, coordinates
@@ -459,12 +461,9 @@ theme_dark()
 `theme_minimal` uses grid lines; `theme_classic` removes the grid;
 `theme_dark` uses a dark surface. `base_size` controls the base font.
 
-`coord_flip()` swaps the axes for the native renderer, including bars,
-errorbars, boxplots and violins. Character x columns are supported as ordered
-categories.
-
-`position = "dodge"` groups bars, boxplots and violins side by side by color
-(or any discrete group):
+`coord_flip()`, `position = "dodge"` and character x columns are parsed, but
+`ggnative` does not render them yet: the panel reports the unsupported spec
+instead of silently drawing something else.
 
 ### Unsupported input
 
@@ -476,7 +475,9 @@ Errors are explicit rather than silent:
 - unsupported geom, scale or function;
 - missing `ymin`/`ymax` for `errorbar`/`ribbon`;
 - per-layer `x`/`y`/range mappings;
-- `facet_grid` without rows/cols.
+- `facet_grid` without rows/cols;
+- renderer limits: `coord_flip`, `geom_boxplot`, `geom_violin`, categorical x,
+  `position = "dodge"` and per-layer color/fill/group/label.
 
 If a graph panel is open when the spec is wrong, it shows the error text.
 
@@ -554,69 +555,33 @@ Date axis:
 }
 ```
 
-Categorical boxplot:
-
-```hay
-@GRAPH(fit) {
-  aes(x = region, y = wage)
-  geom_boxplot(alpha = 0.6, fill = "#4e79a7")
-  labs(title = "Wage by region", x = "Region", y = "Wage")
-  theme_classic()
-}
-```
-
-Categorical violin:
-
-```hay
-@GRAPH(fit) {
-  aes(x = region, y = wage)
-  geom_violin(alpha = 0.45, fill = "#4e79a7")
-  labs(title = "Wage distribution by region")
-  theme_minimal()
-}
-```
-
-Grouped bars:
-
-```hay
-@GRAPH(fit) {
-  aes(x = quarter, y = revenue, color = segment)
-  geom_col(position = "dodge")
-  labs(title = "Revenue by quarter and segment")
-  theme_minimal()
-}
-```
-
-Horizontal layout:
-
-```hay
-@GRAPH(fit) {
-  aes(x = region, y = wage)
-  geom_boxplot(fill = "#4e79a7")
-  coord_flip()
-  labs(title = "Wage by region", x = "Wage", y = "Region")
-  theme_classic()
-}
-```
+`ggnative` does not render boxplots, violins, dodged bars, categorical x axes
+or `coord_flip` yet; those specs are reported as unsupported in the panel. The
+`ggnative` gallery below shows the supported surface.
 
 ---
 
-## Plot backends
+## Plot backend
 
-The **native grammar renderer** is the default. A graph can select an optional
-backend:
+`ggnative` is the renderer. It is a Qt plugin loaded at startup, and it is the
+only rendering path: there is no built-in fallback. A graph declares only its
+mapping; no backend attribute is needed:
 
 ```hay
-@GRAPH(fit, backend = "ggnative") {
+@GRAPH(fit) {
   aes(x = educ, y = lwage)
   geom_point()
   geom_smooth(method = ols)
 }
 ```
 
+`backend = "ggnative"` remains accepted in existing scripts, and the panel
+header lists the registered backends (today only `ggnative`). The choice is
+stored per view in `QSettings`.
+
 The backend receives `GraphSpec::toJson()` and `portValueEnvelope()` and
-returns a raster image. If the backend is missing, returns a null image, or
-does not understand the spec, the native renderer takes over.
+returns a raster image. If the plugin is missing or returns a null image, the
+panel shows the backend error; it never falls back to another renderer.
 
 A backend can opt into the **data-file transport** with
 `prefersDataFile() == true`. The shell then writes the DataFrame once per
@@ -627,16 +592,11 @@ out-of-process backend or project daemon will use. `readDataFile()` in
 `src/sdk/qnesto_plot.h` turns the snapshot back into a column envelope;
 backends can also stream it directly. `ggnative` opts in.
 
-The graph panel also has a **backend selector** in its header. `Native` forces
-the built-in renderer for that view; otherwise the view follows the script's
-`backend = ...` or the backend chosen locally. The override is stored per view
-in `QSettings` and never rewrites the script.
-
-The backend panel status shows the active backend id, or `backend missing`.
+The backend panel status shows `ggnative` or `backend missing`.
 
 ### `ggnative`
 
-`haylang-studio/ggnative` is the seed backend. It supports:
+`haylang-studio/ggnative` is the renderer. It supports:
 
 - points, lines/path/step, OLS smooths with confidence bands;
 - bars/cols, areas, ribbons, error bars, reference lines and text labels;
@@ -646,30 +606,10 @@ The backend panel status shows the active backend id, or `backend missing`.
 - dark/light surfaces;
 - cached images in the panel.
 
-It does **not** yet support `coord_flip`, per-layer `aes()`, dodged positions
-or native category axes; those specs fall back to the native renderer.
-
-### `ggnative` gallery
-
-The `examples/ggnative_*.json` projects are runnable references:
-
-| File | What it shows |
-| --- | --- |
-| `ggnative_dates.json` | Date axis, line, dashed rule, caption |
-| `ggnative_gradient.json` | Viridis gradient plus an OLS confidence band |
-| `ggnative_gradient_facets.json` | One shared gradient range across `facet_wrap` panels |
-| `ggnative_areas.json` | Layered area + line and a vertical rule |
-| `ggnative_bars.json` | Two-node pipeline: collapse, bars, labels and a rule |
-| `ggnative_log.json` | Log–log axes, gradient color and the dark theme |
-
-Open one with **File → Open Project**; the panel header already shows
-`ggnative`. The same specs render from the CLI:
-
-```bash
-./qnesto-daemon run haylang-studio/econograph/examples/ggnative_dates.json
-```
-
-and export from the graph header as PDF or PNG.
+It does **not** yet support `coord_flip`, per-layer `aes()`, dodged positions,
+character/categorical x axes, `geom_boxplot` or `geom_violin`; those specs are
+parsed, but the panel reports the unsupported feature instead of drawing
+something else.
 
 ### Backend API
 
@@ -700,9 +640,8 @@ The API lives in `src/sdk/qnesto_plot.h`. Backends run in-process; a backend
 with a crash can take the UI down. The next isolation step is a separate
 process with a file/Arrow data path.
 
-The native renderer and `ggnative` are original implementations. The grammar
-is inspired by ggplot2, which is MIT-licensed; no R or ggplot2 runtime is
-required.
+`ggnative` is an original implementation. The grammar is inspired by ggplot2,
+which is MIT-licensed; no R or ggplot2 runtime is required.
 
 ---
 
@@ -848,6 +787,9 @@ work.
   projects, files without a path and wasm run in-process.
 - One `hay-server` per project; projects do not share sessions.
 - `@GRAPH` does not support: per-layer `x`/`y`/range mappings.
+- `ggnative` does not render `coord_flip`, `geom_boxplot`, `geom_violin`,
+  categorical x, `position = "dodge"` or per-layer `aes()` yet; the panel
+  reports the unsupported feature.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
@@ -870,10 +812,10 @@ cd haylang-studio/econograph/tests
 ```
 
 The probe builds a plugin that exercises the engine, data plane, typing,
-canvas, runtime, live table, grammar parser and renderer. It also smoke-tests
-`qnesto-daemon` against `ols_demo.json`, including `--out` CSV/JSON files. With
-`ECONOGRAPH_GGNATIVE=/path/to/libggnative.so`, it also renders the project's
-`@GRAPH` spec through the optional backend.
+canvas, runtime, live table, grammar parser and renderer. It loads
+`libggnative.so` (or `ECONOGRAPH_GGNATIVE`) and renders every spec through the
+backend. It also smoke-tests `qnesto-daemon` against `ols_demo.json`, including
+`--out` CSV/JSON files, and runs the `ggnative_*.json` examples headless.
 
 Examples:
 
@@ -910,10 +852,11 @@ Check that the output has an `@GRAPH` spec and that the output is a
 `DataFrame`. Double-click the output in Graph Debug. If the spec has an error,
 the panel shows the error.
 
-**A graph looks like the native renderer although I selected `ggnative`.**
-The backend either is not loaded, returned a null image, or does not support
-the spec. The status shows `backend missing` or the active backend id. Fix the
-spec or use the native renderer.
+**The panel says the backend is missing or cannot render the spec.**
+`ggnative` is the only renderer. Check that `libggnative.so` is installed next
+to the studio (or set `ECONOGRAPH_GGNATIVE`). If the status shows `ggnative`
+and the panel still reports an error, the spec uses a feature the backend does
+not implement yet (for example `coord_flip`, boxplots or categorical x).
 
 **Nothing updates in a live panel.**
 The policy is `Off` by default. Choose an interval or press **Refresh**. If the
@@ -945,5 +888,5 @@ Econograph is part of QNesto and is distributed under the GNU General Public
 License, version 3 or later (`GPL-3.0-or-later`).
 
 The graph grammar is inspired by ggplot2, which is distributed under the MIT
-license. Econograph does not link or embed ggplot2; `ggnative` and the native
-renderer are independent C++ implementations.
+license. Econograph does not link or embed ggplot2; `ggnative` is an
+independent C++ implementation.

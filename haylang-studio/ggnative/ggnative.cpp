@@ -1,12 +1,12 @@
 // Copyright (C) 2026 Flavio de Vasconcellos Correa
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// ggnative — seed of an alternate grammar-of-graphics backend.
+// ggnative — the grammar-of-graphics renderer.
 //
-// The economic graph spec is already declarative. This plugin consumes that
-// JSON and paints a first native subset (point/line/smooth) without linking R
-// or copying ggplot2 code. More geoms/scales/facets will be added here; the
-// native econograph renderer remains the fallback.
+// The economic graph spec is declarative. This plugin consumes that JSON and
+// paints it without linking R or copying ggplot2 code. It is the only
+// renderer: unsupported specs are reported as errors instead of falling back
+// to another implementation.
 
 #include <QColor>
 #include <QDate>
@@ -39,6 +39,31 @@ const QColor kPalette[] = {
     QColor("#76b7b2"), QColor("#59a14f"), QColor("#edc948"),
     QColor("#b07aa1"), QColor("#ff9da7")};
 constexpr int kPaletteCount = int(sizeof(kPalette) / sizeof(kPalette[0]));
+
+QVector<QColor> namedPalette(const QString& name) {
+    if (name == QLatin1String("Dark2")) {
+        return {QColor("#1b9e77"), QColor("#d95f02"), QColor("#7570b3"),
+                QColor("#e7298a"), QColor("#66a61e"), QColor("#e6ab02"),
+                QColor("#a6761d"), QColor("#666666")};
+    }
+    if (name == QLatin1String("Set1")) {
+        return {QColor("#e41a1c"), QColor("#377eb8"), QColor("#4daf4a"),
+                QColor("#984ea3"), QColor("#ff7f00"), QColor("#ffff33"),
+                QColor("#a65628"), QColor("#f781bf"), QColor("#999999")};
+    }
+    if (name == QLatin1String("Set2")) {
+        return {QColor("#66c2a5"), QColor("#fc8d62"), QColor("#8da0cb"),
+                QColor("#e78ac3"), QColor("#a6d854"), QColor("#ffd92f"),
+                QColor("#e5c494"), QColor("#b3b3b3")};
+    }
+    if (name == QLatin1String("Paired")) {
+        return {QColor("#a6cee3"), QColor("#1f78b4"), QColor("#b2df8a"),
+                QColor("#33a02c"), QColor("#fb9a99"), QColor("#e31a1c"),
+                QColor("#fdbf6f"), QColor("#ff7f00"), QColor("#cab2d6"),
+                QColor("#6a3d9a"), QColor("#ffff99"), QColor("#b15928")};
+    }
+    return {std::begin(kPalette), std::end(kPalette)};
+}
 
 bool number(const QJsonValue& value, double* out) {
     if (!value.isDouble()) return false;
@@ -308,9 +333,12 @@ public:
             const QJsonObject layer = entry.toObject();
             if (layer.value(QStringLiteral("params")).toObject()
                     .value(QStringLiteral("position")).toString() == QLatin1String("dodge"))
-                return fail(QStringLiteral("ggnative: dodged positions fall back to native"));
+                return fail(QStringLiteral("ggnative: dodged positions are not supported"));
             if (!layer.value(QStringLiteral("aes")).toObject().isEmpty())
-                return fail(QStringLiteral("ggnative: per-layer aes() falls back to native"));
+                return fail(QStringLiteral("ggnative: per-layer aes() is not supported"));
+            const QString geom = layer.value(QStringLiteral("geom")).toString();
+            if (geom == QLatin1String("boxplot") || geom == QLatin1String("violin"))
+                return fail(QStringLiteral("ggnative: geom_%1 is not supported").arg(geom));
         }
         if (!spec.value(QStringLiteral("present")).toBool())
             return fail(QStringLiteral("ggnative: no graph spec"));
@@ -652,6 +680,18 @@ public:
                            QLatin1String("date");
         const bool yDate = yScaleSpec.value(QStringLiteral("type")).toString() ==
                            QLatin1String("date");
+        if (!xDate) {
+            int total = 0, numeric = 0;
+            for (const QJsonValue& value : xValues) {
+                double parsed = 0.0;
+                if (value.isNull() || value.isUndefined()) continue;
+                ++total;
+                if (number(value, &parsed)) ++numeric;
+            }
+            if (total > 0 && numeric * 2 < total)
+                return fail(QStringLiteral(
+                    "ggnative: categorical x axes are not supported"));
+        }
         const int xTransKind = transKind(xScaleSpec);
         const int yTransKind = transKind(yScaleSpec);
         if ((xDate && xTransKind == 1) || (yDate && yTransKind == 1))
@@ -738,13 +778,16 @@ public:
         }
 
         QVector<QColor> palette(kPalette, kPalette + kPaletteCount);
-        if (scale.value(QStringLiteral("type")).toString() == QLatin1String("manual")) {
+        const QString scaleType = scale.value(QStringLiteral("type")).toString();
+        if (scaleType == QLatin1String("manual")) {
             QVector<QColor> manual;
             for (const QJsonValue& value : scale.value(QStringLiteral("values")).toArray()) {
                 const QColor color(value.toString());
                 if (color.isValid()) manual << color;
             }
             if (!manual.isEmpty()) palette = manual;
+        } else if (scaleType == QLatin1String("brewer")) {
+            palette = namedPalette(scale.value(QStringLiteral("palette")).toString());
         }
         if (palette.isEmpty()) palette << QColor("#4e79a7");
 
@@ -1133,5 +1176,11 @@ public:
 private:
     HostContext* host_ = nullptr;
 };
+
+#if defined(QNESTO_STATIC_PLUGINS)
+qnesto::sdk::PluginInterface* qnesto_static_plugin_ggnative() {
+    return new GgNativePlugin;
+}
+#endif
 
 #include "ggnative.moc"

@@ -93,6 +93,8 @@ std::vector<std::string> default_plugin_dirs(const std::string& project_root) {
     const std::string exe_dir = executable_dir();
     if (!exe_dir.empty()) {
         add_unique(out, exe_dir + "/../plugins");
+        // Development layout: haylang-studio/build.sh writes the plugins here.
+        add_unique(out, exe_dir + "/../haylang-studio");
         add_unique(out, exe_dir + "/plugins");
         add_unique(out, exe_dir + "/../share/qnesto/plugins");
         add_unique(out, exe_dir + "/../lib/qnesto/plugins");
