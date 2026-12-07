@@ -15,6 +15,7 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QPointer>
+#include <QFileDialog>
 #include <QWidget>
 
 #include <vector>
@@ -192,10 +193,20 @@ struct Controller {
     [[=TopComponent{"center", "Mapa", caps::Closeable}]]
     QWidget* createMap() {
         auto* w = new MapWidget;
-        QString path = "/home/flavio/Work/tries/simulacro/examples/mapas/rodovias-exemplo.geojson";
-        w->loadGeoJson(path);
         viewWidget_ = w;
         return w;
+    }
+
+    [[=MenuAction{"view/mapa_open", "Open GeoJSON...", "", 1}]]
+    void openMap() {
+        if (!viewWidget_) createMap();
+        auto* map = dynamic_cast<MapWidget*>(viewWidget_.data());
+        if (!map) return;
+        const QString path = QFileDialog::getOpenFileName(
+            viewWidget_, "Open GeoJSON", QString(),
+            "GeoJSON (*.geojson *.json);;All files (*)");
+        if (!path.isEmpty())
+            map->loadGeoJson(path);
     }
 
     [[=MenuAction{"view/mapa", "Mapa", "", 0}]]

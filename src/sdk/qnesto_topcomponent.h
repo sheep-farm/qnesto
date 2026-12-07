@@ -2,6 +2,9 @@
 #pragma once
 
 #include "qnesto_config.h"
+#if QNESTO_HAS_REFLECTION
+#include "qnesto_reflect.h"
+#endif
 #include "qnesto_contract.h"
 
 #include <QString>
