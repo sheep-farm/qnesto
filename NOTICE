@@ -1,0 +1,30 @@
+QNesto
+Copyright (C) 2026 Flavio de Vasconcellos Correa
+
+QNesto and the plugins in this repository are licensed under the GNU Lesser
+General Public License, version 3 or later (LGPL-3.0-or-later). The full
+license texts are in COPYING.LESSER (LGPL-3.0) and COPYING (GPL-3.0); the
+LGPL-3.0 incorporates the GPL-3.0 by reference.
+
+Third-party components and notices
+----------------------------------
+
+- external/loomchannel: MIT License, Copyright (c) 2026 Flavio de
+  Vasconcellos Correa. It is a git submodule; see
+  external/loomchannel/LICENSE. Clone with --recursive.
+
+- Qt 6: LGPL-3.0 / GPL-3.0 / commercial. Qt is not vendored. Desktop builds
+  link Qt dynamically. The wasm build links Qt statically; anyone distributing
+  that binary must satisfy Qt's LGPL relinking requirements, for example by
+  providing the object files or using a Qt build/license that permits the
+  distribution.
+
+- ggplot2: the @GRAPH grammar is inspired by ggplot2 (MIT). No ggplot2 code or
+  runtime is bundled.
+
+- haywooldridge: the examples load Wooldridge datasets from the optional
+  haywooldridge Hay package at runtime. No dataset is bundled in this
+  repository.
+
+- omastocks: market data is fetched from Yahoo Finance at runtime; no market
+  data is bundled. The plugins are not affiliated with Yahoo.

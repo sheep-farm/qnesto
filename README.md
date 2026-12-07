@@ -10,7 +10,7 @@ through **loomchannel** (the single bus).
 
 - **Qt 6.12+** (Widgets, Quick, QuickWidgets, Qml) — `qt6-base`, `qt6-declarative`
 - **GCC 16+** with `-freflection` (C++26 reflection support)
-- **loomchannel** (git submodule, vendored in `external/loomchannel`)
+- **loomchannel** (git submodule in `external/loomchannel`)
 - **CMake 3.16+** or **qmake6**
 
 On Arch/Omarchy:
@@ -20,8 +20,22 @@ sudo pacman -S qt6-base qt6-declarative gcc cmake
 
 ## Building
 
+Clone with the submodule:
+
 ```bash
+git clone --recursive https://github.com/sheep-farm/qnesto.git
 cd qnesto
+```
+
+If the repository is already cloned:
+
+```bash
+git submodule update --init --recursive
+```
+
+Then build:
+
+```bash
 mkdir -p build && cd build && qmake6 ../qnesto.pro && make -j$(nproc)
 cd ../haylang-studio && ./build.sh
 ```
@@ -186,7 +200,9 @@ Bump the IID suffix on any breaking change to the plugin vtables.
 
 QNesto and the plugins in this repository are distributed under the GNU Lesser
 General Public License, version 3 or later (`LGPL-3.0-or-later`). See
-[`COPYING.LESSER`](COPYING.LESSER) and [`COPYING`](COPYING).
+[`LICENSE`](LICENSE), [`COPYING.LESSER`](COPYING.LESSER) and
+[`COPYING`](COPYING).
 
-The vendored `external/loomchannel` library keeps its own MIT license; see
-[`external/loomchannel/LICENSE`](external/loomchannel/LICENSE).
+Third-party notices are in [`NOTICE`](NOTICE): `external/loomchannel` is a
+MIT-licensed git submodule, Qt is linked under its LGPL terms, and no
+third-party datasets are bundled.

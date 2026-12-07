@@ -2,12 +2,13 @@ CompileFlags:
   Add:
     - -std=c++26
     - -freflection
-    - -I/home/flavio/Work/qnesto/src
-    - -I/home/flavio/Work/qnesto/external
-    - -I/home/flavio/Qt/6.12.0/gcc_64/include
-    - -I/home/flavio/Qt/6.12.0/gcc_64/include/QtCore
-    - -I/home/flavio/Qt/6.12.0/gcc_64/include/QtGui
-    - -I/home/flavio/Qt/6.12.0/gcc_64/include/QtWidgets
+    - -Isrc
+    - -Iexternal/loomchannel/include
+    # Add your Qt 6 include paths here, for example on Arch:
+    # - -I/usr/include/qt6
+    # - -I/usr/include/qt6/QtCore
+    # - -I/usr/include/qt6/QtGui
+    # - -I/usr/include/qt6/QtWidgets
   Compiler: /usr/bin/g++
 Index:
   Background: Build
