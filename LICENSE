@@ -1,0 +1,10 @@
+QNesto is licensed under the GNU Lesser General Public License, version 3
+or any later version.
+
+SPDX-License-Identifier: LGPL-3.0-or-later
+
+The full license texts are in COPYING.LESSER (LGPL-3.0) and COPYING
+(GPL-3.0). The LGPL-3.0 incorporates the terms of the GPL-3.0 by reference.
+
+The vendored library in external/loomchannel keeps its own license; see
+external/loomchannel/LICENSE.

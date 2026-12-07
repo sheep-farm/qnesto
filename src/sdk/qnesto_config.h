@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
 // Reflection is a GCC extension. Clang (and therefore Emscripten) cannot

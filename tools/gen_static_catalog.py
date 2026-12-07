@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
 """Generate the explicit registration catalog for reflection-free builds.
 
 The controllers in QNesto annotate their methods with C++26 annotations

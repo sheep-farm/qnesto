@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Functional smoke test for the wasm build: boots the app in headless
 # Chromium, waits for Qt, and exercises the Hayashi bridge. Screenshots are
 # not taken; visual validation belongs to the maintainer.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Flavio de Vasconcellos Correa
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-3.0-or-later
 #
 # End-to-end check for `qnesto-daemon serve`: start the daemon on a temporary
 # local socket, run a project, fetch an output envelope and shut it down.

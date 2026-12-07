@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // main.qml — the analog face. No Qt Widgets here: the C++ side just
 // embeds this document in a QQuickWidget and returns it as a QWidget.
 // The seconds hand sweeps smoothly (16 ms timer, milliseconds included).

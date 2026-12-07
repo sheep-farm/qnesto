@@ -1,6 +1,6 @@
 // econograph_codeeditor.h — CodeEditor + HayashiHighlighter (extracted from editor plugin)
 // Copyright (C) 2026 Flavio de Vasconcellos Correa
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
 #include <QFrame>

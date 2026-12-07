@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
 TEMPLATE = app
 TARGET = qnesto-daemon
 DESTDIR = $$PWD/..

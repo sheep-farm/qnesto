@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
 // Picks the Hayashi backend for the current platform. Native builds talk to

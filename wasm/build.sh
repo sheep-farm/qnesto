@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Builds QNesto for WebAssembly: the Qt app with the plugins linked statically
 # and the Hayashi wasm session used by the graph canvas.
 #

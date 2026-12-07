@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #include "host/static_plugins.h"
 
 #if defined(QNESTO_STATIC_PLUGINS)

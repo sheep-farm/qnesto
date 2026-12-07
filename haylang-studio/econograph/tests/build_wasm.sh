@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Builds the Hayashi wasm session and checks it against hay-server.
 # The wasm module is a build artifact and is not committed.
 #

@@ -884,8 +884,9 @@ envelope for inspection.
 
 ## License
 
-Econograph is part of QNesto and is distributed under the GNU General Public
-License, version 3 or later (`GPL-3.0-or-later`).
+Econograph is part of QNesto and is distributed under the GNU Lesser General
+Public License, version 3 or later (`LGPL-3.0-or-later`). See the repository's
+[`COPYING.LESSER`](../../COPYING.LESSER) and [`COPYING`](../../COPYING).
 
 The graph grammar is inspired by ggplot2, which is distributed under the MIT
 license. Econograph does not link or embed ggplot2; `ggnative` is an

@@ -184,4 +184,9 @@ Bump the IID suffix on any breaking change to the plugin vtables.
 
 ## License
 
-GPL-3.0-or-later.
+QNesto and the plugins in this repository are distributed under the GNU Lesser
+General Public License, version 3 or later (`LGPL-3.0-or-later`). See
+[`COPYING.LESSER`](COPYING.LESSER) and [`COPYING`](COPYING).
+
+The vendored `external/loomchannel` library keeps its own MIT license; see
+[`external/loomchannel/LICENSE`](external/loomchannel/LICENSE).

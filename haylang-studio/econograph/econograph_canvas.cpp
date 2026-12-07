@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #include "econograph_canvas.h"
 #include "econograph_hayclient.h"
 #include "econograph_runtime.h"

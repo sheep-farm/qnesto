@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Builds and runs the econograph engine/data-plane probe against the host.
 # The probe is a plugin loaded in isolation: it never touches the real
 # econograph plugin, so it can assert on engine and canvas internals.

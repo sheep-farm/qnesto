@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 // Headless smoke test: loads the wasm app, waits for Qt to boot and exercises
 // the Hayashi data plane through window.qnestoHay.
 const base = `http://127.0.0.1:${process.env.CDP_PORT || "9222"}`;

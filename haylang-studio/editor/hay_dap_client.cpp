@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #include "hay_dap_client.h"
 
 #if defined(Q_OS_WASM)

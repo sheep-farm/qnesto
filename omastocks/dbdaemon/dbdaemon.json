@@ -1,1 +1,1 @@
-{"name": "dbdaemon", "version": "0.1", "provider": "qnesto", "description": "SQLite database daemon for omastocks", "license": "MIT"}
+{"name":"dbdaemon","version":"0.1","provider":"qnesto","description":"SQLite database daemon for omastocks","license":"LGPL-3.0-or-later"}

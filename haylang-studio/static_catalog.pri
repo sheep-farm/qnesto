@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
 # Generates the reflection-free registration catalog for a plugin.
 # Native GCC builds use C++26 annotations; clang/Emscripten builds include the
 # generated file through Controller::registerStatic.

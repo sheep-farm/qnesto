@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #!/usr/bin/env node
 // Compares the wasm session against hay-server for the exact programs the
 // econograph canvas generates. Run through build_wasm.sh.

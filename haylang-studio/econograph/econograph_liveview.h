@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
 // Live DataFrame views. The table uses a real model so a refresh updates the

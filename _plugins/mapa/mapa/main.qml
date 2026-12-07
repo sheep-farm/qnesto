@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
 import QtQuick 2.15
 import QtLocation 6.2
 import QtPositioning 6.2
