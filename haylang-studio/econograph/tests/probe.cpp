@@ -1705,8 +1705,8 @@ void runGraphSpecTest() {
     boxPlot.setSpec(boxGraph.outGraphs[0]);
     boxPlot.setFrame(boxFrame);
     boxPlot.grab();
-    check(!boxPlot.error().isEmpty(),
-          "ggnative reports that boxplots are not supported");
+    check(boxPlot.error().isEmpty(),
+          "ggnative renders categorical boxplots");
 
     GrammarPlot flipPlot;
     flipPlot.setBackend(plotBackend);
@@ -1735,8 +1735,8 @@ void runGraphSpecTest() {
     dodgePlot.setSpec(dodgeGraph.outGraphs[0]);
     dodgePlot.setFrame(dodgeFrame);
     dodgePlot.grab();
-    check(!dodgePlot.error().isEmpty(),
-          "ggnative reports that dodged positions are not supported");
+    check(dodgePlot.error().isEmpty(),
+          "ggnative renders dodged bars");
 
     GrammarPlot flipViolinPlot;
     flipViolinPlot.setBackend(plotBackend);
@@ -1753,8 +1753,8 @@ void runGraphSpecTest() {
     violinPlot.setSpec(violinGraph.outGraphs[0]);
     violinPlot.setFrame(boxFrame);
     violinPlot.grab();
-    check(!violinPlot.error().isEmpty(),
-          "ggnative reports that violins are not supported");
+    check(violinPlot.error().isEmpty(),
+          "ggnative renders categorical violins");
 
     QJsonArray layerAesColumns;
     layerAesColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
