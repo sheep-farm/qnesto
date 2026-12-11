@@ -559,8 +559,9 @@ scale_y_log10()
 
 - Linear scales are the default.
 - `log10` is supported for x and/or y; non-positive rows are skipped.
-- Date axes use ISO-like date strings in the DataFrame and `scale_x_date` /
-  `scale_y_date`; ticks adapt to days, months or years.
+- Date axes use ISO-like date strings in the DataFrame; `scale_x_date` /
+  `scale_y_date` are optional because ISO-looking string columns are detected
+  automatically. Ticks adapt to days, months or years.
 - `limits` are expressed in the original units, even for log scales.
 - Custom `breaks` and `labels` are supported.
 - Continuous color:
@@ -999,6 +1000,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_annotations.json` | Boxed airfare labels and a panel tag |
 | `ggnative_density2d.json` | Wage density contours |
 | `ggnative_binned.json` | Binned education axis |
+| `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |
 | `ggnative_rects.json` | Annotation-only recession bands |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments with arrowheads |
@@ -1296,6 +1298,7 @@ Examples:
 | `ggnative_annotations.json` | `geom_label` fill and `labs(tag)` |
 | `ggnative_density2d.json` | `geom_density_2d` contours |
 | `ggnative_binned.json` | `scale_x_binned(bins = 6)` |
+| `ggnative_binned_dates.json` | Automatic date strings with a binned axis |
 | `ggnative_rects.json` | `geom_rect` without x/y |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with `arrow = true` |

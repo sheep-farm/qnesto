@@ -1022,16 +1022,37 @@ public:
             if (name == yName)
                 yType = column.value(QStringLiteral("type")).toString().toLower();
         }
+        auto looksLikeDate = [](const QJsonArray& values) {
+            int checked = 0;
+            int parsed = 0;
+            for (const QJsonValue& value : values) {
+                if (!value.isString()) continue;
+                const QString text = value.toString();
+                if (!text.contains(QLatin1Char('-')) &&
+                    !text.contains(QLatin1Char('/')))
+                    continue;
+                ++checked;
+                double days = 0.0;
+                if (dateDays(value, &days)) ++parsed;
+            }
+            return checked > 0 && parsed * 2 > checked;
+        };
         const bool xDate =
             xScaleSpec.value(QStringLiteral("type")).toString() ==
                 QLatin1String("date") ||
             xScaleSpec.value(QStringLiteral("date")).toBool(false) ||
-            xType == QLatin1String("date");
+            xType == QLatin1String("date") ||
+            ((xType == QLatin1String("string") ||
+              xType == QLatin1String("text")) &&
+             looksLikeDate(xValues));
         const bool yDate =
             yScaleSpec.value(QStringLiteral("type")).toString() ==
                 QLatin1String("date") ||
             yScaleSpec.value(QStringLiteral("date")).toBool(false) ||
-            yType == QLatin1String("date");
+            yType == QLatin1String("date") ||
+            ((yType == QLatin1String("string") ||
+              yType == QLatin1String("text")) &&
+             looksLikeDate(yValues));
         bool categoricalX = false;
         if (!xDate) {
             int total = 0, numeric = 0;
