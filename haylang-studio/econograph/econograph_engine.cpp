@@ -865,7 +865,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_tile", "geom_segment", "geom_summary", "geom_freqpoly",
         "geom_abline", "geom_pointrange", "geom_linerange", "geom_rug",
         "geom_jitter", "geom_bin2d", "geom_hex", "geom_ecdf",
-        "geom_curve"};
+        "geom_curve", "geom_rect"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
@@ -1033,20 +1033,30 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
         spec.error = QStringLiteral("@GRAPH needs at least one geom_* layer");
         return;
     }
+    bool needsX = false;
     bool needsY = false;
     for (const GraphLayer& layer : spec.layers) {
-        if (layer.geom == "histogram" || layer.geom == "density" ||
-            layer.geom == "freqpoly" || layer.geom == "ecdf")
+        if (layer.geom == "rect")
             continue;
+        if (layer.geom == "histogram" || layer.geom == "density" ||
+            layer.geom == "freqpoly" || layer.geom == "ecdf") {
+            needsX = true;
+            continue;
+        }
         const QString stat =
             layer.params.value(QStringLiteral("stat")).toString();
         const bool countBar =
             (layer.geom == "bar" || layer.geom == "col" ||
              layer.geom == "text" || layer.geom == "label") &&
             (stat == QLatin1String("count") || spec.aes.y.empty());
-        if (!countBar) needsY = true;
+        if (countBar) {
+            needsX = true;
+            continue;
+        }
+        needsX = needsY = true;
     }
-    if (spec.aes.x.empty() || (needsY && spec.aes.y.empty())) {
+    if ((needsX && spec.aes.x.empty()) ||
+        (needsY && spec.aes.y.empty())) {
         spec.error = needsY
             ? QStringLiteral("@GRAPH needs aes(x = ..., y = ...)")
             : QStringLiteral("@GRAPH needs aes(x = ...)");

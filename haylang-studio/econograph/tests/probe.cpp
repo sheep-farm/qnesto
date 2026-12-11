@@ -2300,6 +2300,22 @@ void runGraphSpecTest() {
                   QStringLiteral("closed must be left or right")),
           "@GRAPH rejects unknown histogram closure");
 
+    Node rectGraph;
+    rectGraph.type = NodeType::Script;
+    rectGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax)\n"
+                       "  geom_rect(fill = \"#4e79a7\", alpha = 0.25,\n"
+                       "            color = \"#1f4e79\")\n"
+                       "}\n";
+    graph.setupHayScriptNode(rectGraph);
+    check(rectGraph.outGraphs.size() == 1 &&
+              rectGraph.outGraphs[0].error.isEmpty() &&
+              rectGraph.outGraphs[0].layers[0].geom == "rect" &&
+              rectGraph.outGraphs[0].aes.x.empty() &&
+              rectGraph.outGraphs[0].aes.y.empty(),
+          "@GRAPH parses annotation-only rectangles");
+
     Node segmentArrowGraph;
     segmentArrowGraph.type = NodeType::Script;
     segmentArrowGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3557,6 +3573,29 @@ void runGraphSpecTest() {
     const QImage segmentImage = segmentPlot.grab().toImage();
     check(segmentPlot.error().isEmpty(),
           "ggnative renders segments");
+
+    QJsonArray rectColumns;
+    rectColumns.append(QJsonObject{{"name", "xmin"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 3}}});
+    rectColumns.append(QJsonObject{{"name", "xmax"}, {"type", "float"},
+                                   {"values", QJsonArray{2, 4}}});
+    rectColumns.append(QJsonObject{{"name", "ymin"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 2}}});
+    rectColumns.append(QJsonObject{{"name", "ymax"}, {"type", "float"},
+                                   {"values", QJsonArray{3, 5}}});
+    PortValue rectFrame;
+    rectFrame.kind = PortKind::DataFrame;
+    rectFrame.hasValue = true;
+    rectFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 2},
+                                 {"columns", rectColumns}};
+    GrammarPlot rectPlot;
+    rectPlot.setBackend(plotBackend);
+    rectPlot.resize(420, 320);
+    rectPlot.setSpec(rectGraph.outGraphs[0]);
+    rectPlot.setFrame(rectFrame);
+    rectPlot.grab();
+    check(rectPlot.error().isEmpty(),
+          "ggnative renders rectangles without x/y");
 
     GrammarPlot segmentArrowPlot;
     segmentArrowPlot.setBackend(plotBackend);

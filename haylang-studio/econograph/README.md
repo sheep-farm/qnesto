@@ -321,8 +321,8 @@ let fit = keep(df, educ, lwage, yhat)
 
 The argument points at the output label (`fit`) or its one-based index
 (`@GRAPH(1)`). The output must be a `DataFrame`. `aes(x)` alone is enough for
-`geom_histogram`, `geom_density` and `geom_ecdf`; every other layer needs both
-`x` and `y`.
+`geom_histogram`, `geom_density` and `geom_ecdf`; `geom_rect` needs only
+`xmin`/`xmax`/`ymin`/`ymax`; every other layer needs both `x` and `y`.
 Multiple outputs can have their own graphs:
 
 ```hay
@@ -428,6 +428,7 @@ layer shares the same scales.
 | `geom_density` | Kernel density estimate (`adjust`, stack/fill) | `x` (y optional) |
 | `geom_ecdf` | Empirical cumulative distribution | `x` (y optional) |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
+| `geom_rect` | Rectangle from `xmin`/`xmax`/`ymin`/`ymax` | ranges only |
 | `geom_bin2d` | 2D bin counts with a count legend (`bins`, `binwidth`) | `x`, `y` |
 | `geom_hex` | Hexagonal bin counts with a count legend (`bins`) | `x`, `y` |
 | `geom_segment` | Line from (x,y) to (xend,yend), optional arrowhead | `x`, `y`, `xend`, `yend` |
@@ -460,6 +461,9 @@ changing the underlying result.
 `geom_smooth` supports `method = "ols"` (the default) and `"loess"`. `se = true`
 draws the confidence band; `span` (default 0.75) controls the loess
 neighbourhood, and loess curves follow transformed (log/date) axes.
+
+`geom_rect` fills a rectangle from `xmin/xmax/ymin/ymax` and can be used alone
+for shaded annotation bands (no `x`/`y` required).
 
 `geom_segment` and `geom_curve` connect `(x, y)` to `(xend, yend)`;
 `arrow = true` adds a filled arrowhead (`arrow.size`), and `curvature` bends the
@@ -925,6 +929,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - empirical CDFs through `geom_ecdf`;
 - styled label boxes and panel tags;
 - arrowheads and curved connectors;
+- annotated rectangles through `geom_rect` without x/y;
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;

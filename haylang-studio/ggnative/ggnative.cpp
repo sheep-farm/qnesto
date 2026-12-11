@@ -301,6 +301,9 @@ struct Point {
     double hi = 0.0;
     bool hasLo = false;
     bool hasHi = false;
+    double xlo = 0.0;
+    double xhi = 0.0;
+    bool hasXRange = false;
     double xend = 0.0;
     double yend = 0.0;
     bool hasEnd = false;
@@ -981,12 +984,21 @@ public:
             values.insert(column.value(QStringLiteral("name")).toString(),
                           column.value(QStringLiteral("values")).toArray());
         }
-        if (!values.contains(xName) ||
+        const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
+        const QJsonArray ymaxValues = values.value(columnName(aes, "ymax"));
+        const QJsonArray xminValues = values.value(columnName(aes, "xmin"));
+        const QJsonArray xmaxValues = values.value(columnName(aes, "xmax"));
+
+        if ((!xName.isEmpty() && !values.contains(xName)) ||
             (!yName.isEmpty() && !values.contains(yName)))
             return fail(QStringLiteral("ggnative: x/y column not found"));
-        const QJsonArray xValues = values.value(xName);
-        const QJsonArray yValues = yName.isEmpty() ? QJsonArray()
-                                                   : values.value(yName);
+        QJsonArray xValues = values.value(xName);
+        if (xValues.isEmpty() && !xminValues.isEmpty())
+            xValues = xminValues;
+        QJsonArray yValues = yName.isEmpty() ? QJsonArray()
+                                             : values.value(yName);
+        if (yValues.isEmpty() && !yminValues.isEmpty())
+            yValues = yminValues;
         const QJsonArray colorValues = values.value(colorName);
         const QJsonArray sizeValues = values.value(sizeName);
         const QJsonArray alphaValues = values.value(alphaName);
@@ -995,8 +1007,6 @@ public:
         const QString labelName = columnName(aes, "label");
         const QString weightName = columnName(aes, "weight");
         const QJsonArray weightValues = values.value(weightName);
-        const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
-        const QJsonArray ymaxValues = values.value(columnName(aes, "ymax"));
         const QJsonArray xendValues = values.value(columnName(aes, "xend"));
         const QJsonArray yendValues = values.value(columnName(aes, "yend"));
         const QJsonArray labelValues = values.value(columnName(aes, "label"));
@@ -1172,7 +1182,7 @@ public:
         QHash<QString, int> groupIndex;
         QVector<Point> points;
         for (int i = 0; i < xValues.size(); ++i) {
-            if (!yName.isEmpty() && i >= yValues.size()) continue;
+            if (!yValues.isEmpty() && i >= yValues.size()) continue;
             double x = 0.0, y = 0.0;
             if (xDate) {
                 if (!dateDays(xValues.at(i), &x)) continue;
@@ -1185,7 +1195,7 @@ public:
             } else if (!number(xValues.at(i), &x)) {
                 continue;
             }
-            if (yName.isEmpty()) {
+            if (yValues.isEmpty()) {
                 y = 0.0;
             } else if (yDate) {
                 if (!dateDays(yValues.at(i), &y)) continue;
@@ -1289,13 +1299,24 @@ public:
                     }
                 }
             }
-            if (!yminValues.isEmpty() && !ymaxValues.isEmpty()) {
+            if (!yminValues.isEmpty() && !ymaxValues.isEmpty() &&
+                i < yminValues.size() && i < ymaxValues.size()) {
                 double lo = 0.0, hi = 0.0;
                 if (number(yminValues.at(i), &lo) && number(ymaxValues.at(i), &hi) &&
                     !(yTransKind == 1 && (lo <= 0.0 || hi <= 0.0))) {
                     point.lo = transform(lo, yTransKind);
                     point.hi = transform(hi, yTransKind);
                     point.hasLo = point.hasHi = true;
+                }
+            }
+            if (!xminValues.isEmpty() && !xmaxValues.isEmpty() &&
+                i < xminValues.size() && i < xmaxValues.size()) {
+                double lo = 0.0, hi = 0.0;
+                if (number(xminValues.at(i), &lo) && number(xmaxValues.at(i), &hi) &&
+                    !(xTransKind == 1 && (lo <= 0.0 || hi <= 0.0))) {
+                    point.xlo = transform(lo, xTransKind);
+                    point.xhi = transform(hi, xTransKind);
+                    point.hasXRange = true;
                 }
             }
             if (!labelValues.isEmpty())
@@ -1617,6 +1638,10 @@ public:
             yMin = std::min(yMin, point.y); yMax = std::max(yMax, point.y);
             if (point.hasLo) yMin = std::min(yMin, point.lo);
             if (point.hasHi) yMax = std::max(yMax, point.hi);
+            if (point.hasXRange) {
+                xMin = std::min(xMin, point.xlo);
+                xMax = std::max(xMax, point.xhi);
+            }
             if (point.hasEnd) {
                 xMin = std::min(xMin, point.xend);
                 xMax = std::max(xMax, point.xend);
@@ -3501,6 +3526,32 @@ public:
                     painter.setBrush(Qt::NoBrush);
                     painter.setPen(QPen(color, lineWidth));
                     painter.drawPath(path);
+                }
+            } else if (geom == QLatin1String("rect")) {
+                const double lineWidth = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(0.8),
+                    0.0, 4.0);
+                for (const Point& point : points) {
+                    if (!point.hasXRange || !point.hasLo || !point.hasHi)
+                        continue;
+                    QColor fill = fixedFill.isValid() ? fixedFill
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[(point.group < 0 ? 0 : point.group) %
+                                         palette.size()]);
+                    fill.setAlphaF(std::clamp(alpha, 0.02, 1.0));
+                    const QColor outline = fixedColor.isValid()
+                        ? fixedColor : fill.darker(115);
+                    painter.setPen(QPen(outline, lineWidth));
+                    painter.setBrush(fill);
+                    const QPointF a = at(point.xlo, point.lo);
+                    const QPointF b = at(point.xhi, point.hi);
+                    painter.drawRect(
+                        QRectF(QPointF(std::min(a.x(), b.x()),
+                                       std::min(a.y(), b.y())),
+                               QPointF(std::max(a.x(), b.x()),
+                                       std::max(a.y(), b.y()))));
                 }
             } else if (geom == QLatin1String("segment")) {
                 const double width = std::clamp(
