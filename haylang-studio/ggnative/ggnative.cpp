@@ -2196,13 +2196,37 @@ public:
         auto at = [&](double x, double y) {
             return flip ? QPointF(fy(y), fx(x)) : QPointF(ax(x), ay(y));
         };
+        const QJsonObject sizeScale =
+            spec.value(QStringLiteral("scales")).toObject()
+                .value(QStringLiteral("size")).toObject();
+        const QJsonArray sizeRange =
+            sizeScale.value(QStringLiteral("range")).toArray();
+        const bool haveSizeRange =
+            sizeRange.size() >= 2 && sizeRange.at(1).toDouble() > 0.0;
+        const double scaleDiameterMin =
+            haveSizeRange ? std::max(0.5, sizeRange.at(0).toDouble()) : 0.0;
+        const double scaleDiameterMax =
+            haveSizeRange ? sizeRange.at(1).toDouble() : 0.0;
+        const QJsonArray sizeLimits =
+            sizeScale.value(QStringLiteral("limits")).toArray();
+        const bool haveSizeLimits = sizeLimits.size() >= 2;
+        const double sizeLimitLow =
+            haveSizeLimits ? sizeLimits.at(0).toDouble() : sizeMinimum;
+        const double sizeLimitHigh =
+            haveSizeLimits ? sizeLimits.at(1).toDouble() : sizeMaximum;
         auto sizeRadius = [&](double value, double configured) {
-            const double maximumDiameter = configured > 0.0 ? configured : 8.0;
-            const double minimumDiameter =
+            double maximumDiameter = configured > 0.0 ? configured : 8.0;
+            double minimumDiameter =
                 std::max(1.5, maximumDiameter * 0.4);
-            double t = sizeMaximum > sizeMinimum
-                ? (value - sizeMinimum) / (sizeMaximum - sizeMinimum)
-                : 0.5;
+            if (haveSizeRange) {
+                minimumDiameter = scaleDiameterMin;
+                maximumDiameter = scaleDiameterMax;
+            }
+            const double low = haveSizeLimits
+                ? std::min(sizeLimitLow, sizeLimitHigh) : sizeMinimum;
+            const double high = haveSizeLimits
+                ? std::max(sizeLimitLow, sizeLimitHigh) : sizeMaximum;
+            double t = high > low ? (value - low) / (high - low) : 0.5;
             t = std::clamp(t, 0.0, 1.0);
             return (minimumDiameter +
                     (maximumDiameter - minimumDiameter) * std::sqrt(t)) / 2.0;

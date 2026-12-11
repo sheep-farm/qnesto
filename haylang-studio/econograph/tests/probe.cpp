@@ -2287,6 +2287,21 @@ void runGraphSpecTest() {
               sizeGraph.outGraphs[0].aes.size == "z",
           "@GRAPH parses size aesthetics");
 
+    Node sizeRangeGraph;
+    sizeRangeGraph.type = NodeType::Script;
+    sizeRangeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, size = z)\n"
+                            "  geom_point(size = 8, alpha = 0.6)\n"
+                            "  scale_size_continuous(range = [2, 12])\n"
+                            "}\n";
+    graph.setupHayScriptNode(sizeRangeGraph);
+    check(sizeRangeGraph.outGraphs.size() == 1 &&
+              sizeRangeGraph.outGraphs[0].error.isEmpty() &&
+              sizeRangeGraph.outGraphs[0].scales.value("size").toObject()
+                      .value("range").toArray().size() == 2,
+          "@GRAPH parses size scale ranges");
+
     Node sizeColorGraph;
     sizeColorGraph.type = NodeType::Script;
     sizeColorGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2551,6 +2566,17 @@ void runGraphSpecTest() {
     sizeBottomPlot.grab();
     check(sizeBottomPlot.error().isEmpty(),
           "ggnative places a size legend below the plot");
+
+    GrammarPlot sizeRangePlot;
+    sizeRangePlot.setBackend(plotBackend);
+    sizeRangePlot.resize(420, 320);
+    sizeRangePlot.setSpec(sizeRangeGraph.outGraphs[0]);
+    sizeRangePlot.setFrame(gradientFacetFrame);
+    const QImage sizeRangeImage = sizeRangePlot.grab().toImage();
+    check(!sizeRangeImage.isNull() && !sizeImage.isNull() &&
+              sizeRangePlot.error().isEmpty() &&
+              sizeRangeImage != sizeImage,
+          "ggnative applies a custom size range");
 
     check(!sizeImage.isNull() && !sizeColorImage.isNull() &&
               sizePlot.error().isEmpty() && sizeColorPlot.error().isEmpty() &&
