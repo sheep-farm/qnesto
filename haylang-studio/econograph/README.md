@@ -422,6 +422,7 @@ layer shares the same scales.
 | `geom_density` | Kernel density estimate (`adjust`, stack/fill) | `x` (y optional) |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_bin2d` | 2D bin counts with a count legend (`bins`, `binwidth`) | `x`, `y` |
+| `geom_hex` | Hexagonal bin counts with a count legend (`bins`) | `x`, `y` |
 | `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
@@ -470,6 +471,8 @@ the panel occupied by each tick.
 `geom_bin2d` bins a dense x/y scatter into a rectangular grid and colours each
 cell by its count, with a count legend. `bins` sets the grid resolution per
 axis (default 30) and `binwidth = [x, y]` sets explicit cell sizes.
+`geom_hex` uses the same count legend and colour ramp but lays the bins out on a
+flat-top hexagonal grid sized by `bins`.
 
 `geom_histogram` and `geom_freqpoly` share the same binning. `bins` sets the
 target number of bins, `binwidth` the width, and `boundary` / `center` anchor
@@ -869,7 +872,7 @@ The backend panel status shows `ggnative` or `backend missing`.
   `scale_alpha_continuous(range = [...])`;
 - `aes(shape)` mappings with a shape legend and relabeling;
 - `max_points` caps for very large point clouds;
-- `geom_bin2d` density grids with a count legend;
+- `geom_bin2d` and `geom_hex` density grids with a count legend;
 - left/right closed histogram bins;
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
@@ -923,6 +926,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_theme.json` | Rotated year labels and a larger title |
 | `ggnative_theme_gray.json` | Grey panel with a white grid |
 | `ggnative_bin2d.json` | 2D wage density with count colors |
+| `ggnative_hex.json` | Hexagonal wage density with a count legend |
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
@@ -1211,6 +1215,7 @@ Examples:
 | `ggnative_theme.json` | Theme text sizes and x label angle |
 | `ggnative_theme_gray.json` | `theme_gray` panel and grid |
 | `ggnative_bin2d.json` | `geom_bin2d(bins = 20)` with a count legend |
+| `ggnative_hex.json` | `geom_hex(bins = 16)` with a count legend |
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |

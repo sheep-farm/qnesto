@@ -2093,22 +2093,67 @@ public:
             double wy = 1.0;
             QHash<qint64, double> counts;
         };
+        struct HexGrid {
+            double radius = 1.0;
+            QHash<qint64, double> counts;
+        };
         QVector<BinGrid> binGrids(layerSpecs.size());
+        QVector<HexGrid> hexGrids(layerSpecs.size());
         double binCountMinimum = 0.0;
         double binCountMaximum = 0.0;
         bool haveBinCount = false;
         bool hasBin2d = false;
+        auto accountCounts = [&](const QHash<qint64, double>& counts) {
+            for (auto it = counts.constBegin(); it != counts.constEnd(); ++it) {
+                if (!(it.value() > 0.0)) continue;
+                if (!haveBinCount) {
+                    binCountMinimum = binCountMaximum = it.value();
+                    haveBinCount = true;
+                } else {
+                    binCountMinimum = std::min(binCountMinimum, it.value());
+                    binCountMaximum = std::max(binCountMaximum, it.value());
+                }
+            }
+        };
         for (int layerIndex = 0; layerIndex < layerSpecs.size(); ++layerIndex) {
             const QJsonObject layer = layerSpecs.at(layerIndex).toObject();
-            if (layer.value(QStringLiteral("geom")).toString() !=
-                QLatin1String("bin2d"))
+            const QString geom =
+                layer.value(QStringLiteral("geom")).toString();
+            if (geom != QLatin1String("bin2d") &&
+                geom != QLatin1String("hex"))
                 continue;
             hasBin2d = true;
             if (categoricalX || categoricalY)
                 return fail(QStringLiteral(
-                    "ggnative: geom_bin2d needs continuous x and y axes"));
+                    "ggnative: geom_bin2d/geom_hex need continuous axes"));
             const QJsonObject params =
                 layer.value(QStringLiteral("params")).toObject();
+            if (geom == QLatin1String("hex")) {
+                HexGrid grid;
+                const int bins = std::clamp(
+                    params.value(QStringLiteral("bins")).toInt(30), 2, 200);
+                const double spanX = xMax - xMin;
+                grid.radius = spanX > 0.0
+                    ? spanX / (1.5 * (bins - 1))
+                    : std::max(1e-9, (yMax - yMin) / (1.5 * (bins - 1)));
+                if (!(grid.radius > 0.0)) grid.radius = 1e-9;
+                const double dx = 1.5 * grid.radius;
+                const double dy = std::sqrt(3.0) * grid.radius;
+                for (const Point& point : points) {
+                    const int cx =
+                        int(std::round((point.x - xMin) / dx));
+                    const double offset =
+                        (std::abs(cx) % 2) != 0 ? 0.5 : 0.0;
+                    const int cy = int(std::round(
+                        (point.y - yMin) / dy - offset));
+                    const qint64 key =
+                        qint64(cy + 50000) * 100000 + (cx + 50000);
+                    grid.counts[key] += point.weight;
+                }
+                accountCounts(grid.counts);
+                hexGrids[layerIndex] = grid;
+                continue;
+            }
             int nx = params.value(QStringLiteral("bins")).toInt(30);
             int ny = nx;
             const QJsonArray widths =
@@ -2138,17 +2183,7 @@ public:
                     int((point.y - yMin) / grid.wy), 0, ny - 1);
                 grid.counts[qint64(iy) * 100000 + ix] += point.weight;
             }
-            for (auto it = grid.counts.constBegin();
-                 it != grid.counts.constEnd(); ++it) {
-                if (!(it.value() > 0.0)) continue;
-                if (!haveBinCount) {
-                    binCountMinimum = binCountMaximum = it.value();
-                    haveBinCount = true;
-                } else {
-                    binCountMinimum = std::min(binCountMinimum, it.value());
-                    binCountMaximum = std::max(binCountMaximum, it.value());
-                }
-            }
+            accountCounts(grid.counts);
             binGrids[layerIndex] = grid;
         }
 
@@ -3362,6 +3397,44 @@ public:
                                        std::min(sy0, sy1)),
                                QPointF(std::max(sx0, sx1),
                                        std::max(sy0, sy1))));
+                }
+            } else if (geom == QLatin1String("hex")) {
+                if (layerIndex >= hexGrids.size() || !haveBinCount) continue;
+                const HexGrid& grid = hexGrids[layerIndex];
+                if (grid.counts.isEmpty()) continue;
+                const QJsonObject hexScale{
+                    {QStringLiteral("low"), QStringLiteral("#440154")},
+                    {QStringLiteral("mid"), QStringLiteral("#21918c")},
+                    {QStringLiteral("high"), QStringLiteral("#fde725")}};
+                const double countLow = binCountMaximum > binCountMinimum
+                    ? binCountMinimum : 0.0;
+                const double dx = 1.5 * grid.radius;
+                const double dy = std::sqrt(3.0) * grid.radius;
+                for (auto it = grid.counts.constBegin();
+                     it != grid.counts.constEnd(); ++it) {
+                    const double count = it.value();
+                    if (!(count > 0.0)) continue;
+                    const int cx = int(it.key() % 100000) - 50000;
+                    const int cy = int(it.key() / 100000) - 50000;
+                    const double offset =
+                        (std::abs(cx) % 2) != 0 ? 0.5 : 0.0;
+                    const double centerX = xMin + cx * dx;
+                    const double centerY = yMin + (cy + offset) * dy;
+                    QPolygonF polygon;
+                    for (int k = 0; k < 6; ++k) {
+                        const double angle =
+                            k * 3.14159265358979323846 / 3.0;
+                        polygon << at(centerX +
+                                          grid.radius * std::cos(angle),
+                                      centerY +
+                                          grid.radius * std::sin(angle));
+                    }
+                    QColor color = gradientColor(
+                        count, countLow, binCountMaximum, hexScale);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    painter.setPen(QPen(color.darker(115), 0.5));
+                    painter.setBrush(color);
+                    painter.drawPolygon(polygon);
                 }
             } else if (geom == QLatin1String("tile")) {
                 double tileW = params.value(QStringLiteral("width")).toDouble(0.0);

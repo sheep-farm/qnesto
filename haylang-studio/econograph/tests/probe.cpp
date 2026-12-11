@@ -2451,6 +2451,31 @@ void runGraphSpecTest() {
                               "}\n";
     graph.setupHayScriptNode(bin2dBottomGraph);
 
+    Node hexGraph;
+    hexGraph.type = NodeType::Script;
+    hexGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                      "@GRAPH(fit) {\n"
+                      "  aes(x = x, y = y)\n"
+                      "  geom_hex(bins = 12)\n"
+                      "}\n";
+    graph.setupHayScriptNode(hexGraph);
+    check(hexGraph.outGraphs.size() == 1 &&
+              hexGraph.outGraphs[0].error.isEmpty() &&
+              hexGraph.outGraphs[0].layers[0].geom == "hex" &&
+              hexGraph.outGraphs[0].layers[0].params
+                      .value("bins").toInt() == 12,
+          "@GRAPH parses hex layers");
+
+    Node hexBottomGraph;
+    hexBottomGraph.type = NodeType::Script;
+    hexBottomGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_hex(bins = 12)\n"
+                            "  theme_minimal(legend.position = \"bottom\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(hexBottomGraph);
+
     Node cappedPointsGraph;
     cappedPointsGraph.type = NodeType::Script;
     cappedPointsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2855,6 +2880,25 @@ void runGraphSpecTest() {
     bin2dPlot.setSpec(bin2dGraph.outGraphs[0]);
     bin2dPlot.setFrame(bigFrame);
     const QImage bin2dImage = bin2dPlot.grab().toImage();
+    GrammarPlot hexPlot;
+    hexPlot.setBackend(plotBackend);
+    hexPlot.resize(420, 320);
+    hexPlot.setSpec(hexGraph.outGraphs[0]);
+    hexPlot.setFrame(bigFrame);
+    const QImage hexImage = hexPlot.grab().toImage();
+    check(!hexImage.isNull() && hexPlot.error().isEmpty() &&
+              hexImage != bin2dImage,
+          "ggnative bins dense points in hexagons");
+
+    GrammarPlot hexBottomPlot;
+    hexBottomPlot.setBackend(plotBackend);
+    hexBottomPlot.resize(420, 320);
+    hexBottomPlot.setSpec(hexBottomGraph.outGraphs[0]);
+    hexBottomPlot.setFrame(bigFrame);
+    hexBottomPlot.grab();
+    check(hexBottomPlot.error().isEmpty(),
+          "ggnative places a hex count legend below the plot");
+
     check(!bin2dImage.isNull() && bin2dPlot.error().isEmpty() &&
               bin2dImage != fullPointsImage,
           "ggnative bins dense points in two dimensions");
