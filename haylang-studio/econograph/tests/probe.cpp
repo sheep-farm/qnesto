@@ -1458,6 +1458,20 @@ void runGraphSpecTest() {
                   "dodge",
           "@GRAPH parses dodged positions");
 
+    Node flipBarGraph;
+    flipBarGraph.type = NodeType::Script;
+    flipBarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = group, y = value, color = series)\n"
+                          "  geom_col(position = \"dodge\")\n"
+                          "  coord_flip()\n"
+                          "}\n";
+    graph.setupHayScriptNode(flipBarGraph);
+    check(flipBarGraph.outGraphs.size() == 1 &&
+              flipBarGraph.outGraphs[0].error.isEmpty() &&
+              flipBarGraph.outGraphs[0].coord == "flip",
+          "@GRAPH parses flipped bars");
+
     Node flipViolinGraph;
     flipViolinGraph.type = NodeType::Script;
     flipViolinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1714,8 +1728,8 @@ void runGraphSpecTest() {
     flipPlot.setSpec(flipGraph.outGraphs[0]);
     flipPlot.setFrame(boxFrame);
     flipPlot.grab();
-    check(!flipPlot.error().isEmpty(),
-          "ggnative reports that coord_flip is not supported");
+    check(flipPlot.error().isEmpty(),
+          "ggnative renders horizontal boxplots");
 
     QJsonArray dodgeColumns;
     dodgeColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
@@ -1738,14 +1752,23 @@ void runGraphSpecTest() {
     check(dodgePlot.error().isEmpty(),
           "ggnative renders dodged bars");
 
+    GrammarPlot flipBarPlot;
+    flipBarPlot.setBackend(plotBackend);
+    flipBarPlot.resize(420, 320);
+    flipBarPlot.setSpec(flipBarGraph.outGraphs[0]);
+    flipBarPlot.setFrame(dodgeFrame);
+    flipBarPlot.grab();
+    check(flipBarPlot.error().isEmpty(),
+          "ggnative renders horizontal dodged bars");
+
     GrammarPlot flipViolinPlot;
     flipViolinPlot.setBackend(plotBackend);
     flipViolinPlot.resize(420, 320);
     flipViolinPlot.setSpec(flipViolinGraph.outGraphs[0]);
     flipViolinPlot.setFrame(boxFrame);
     flipViolinPlot.grab();
-    check(!flipViolinPlot.error().isEmpty(),
-          "ggnative reports that flipped violins are not supported");
+    check(flipViolinPlot.error().isEmpty(),
+          "ggnative renders horizontal violins");
 
     GrammarPlot violinPlot;
     violinPlot.setBackend(plotBackend);

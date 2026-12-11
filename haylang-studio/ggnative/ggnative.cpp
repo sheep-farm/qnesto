@@ -330,8 +330,6 @@ public:
         };
         if (size.width() < 80 || size.height() < 60)
             return fail(QStringLiteral("ggnative: panel too small"));
-        if (spec.value(QStringLiteral("coord")).toString() == QLatin1String("flip"))
-            return fail(QStringLiteral("ggnative: coord_flip is not supported"));
         for (const QJsonValue& entry : spec.value(QStringLiteral("layers")).toArray()) {
             const QJsonObject layer = entry.toObject();
             if (!layer.value(QStringLiteral("aes")).toObject().isEmpty())
@@ -947,9 +945,18 @@ public:
             ? xName : labs.value(QStringLiteral("x")).toString();
         const QString yLabel = labs.value(QStringLiteral("y")).toString().isEmpty()
             ? yName : labs.value(QStringLiteral("y")).toString();
+        const bool flip = spec.value(QStringLiteral("coord")).toString() ==
+                          QLatin1String("flip");
         const int top = 10 + (title.isEmpty() ? 0 : metrics.height() + 7) +
                         (subtitle.isEmpty() ? 0 : metrics.height() + 2);
-        const int left = 58 + metrics.height();
+        int left = 58 + metrics.height();
+        if (flip && categoricalX) {
+            int labelWidth = 0;
+            for (const QString& category : xCategories)
+                labelWidth = std::max(labelWidth,
+                                      metrics.horizontalAdvance(category));
+            left = std::max(left, labelWidth + 16);
+        }
         const int right = (continuousColor || groups.size() > 1)
             ? qMin(140, size.width() / 3) : 12;
         const int bottom = 16 + 2 * metrics.height();
@@ -957,13 +964,23 @@ public:
                           size.height() - top - bottom);
         if (plot.width() < 30 || plot.height() < 30)
             return fail(QStringLiteral("ggnative: panel too small"));
-        auto mx = [&](double x) {
+        auto ax = [&](double x) {
             return plot.left() + (x - xMin) / (xMax - xMin) * plot.width();
         };
-        auto my = [&](double y) {
+        auto ay = [&](double y) {
             return plot.bottom() - (y - yMin) / (yMax - yMin) * plot.height();
         };
-        auto at = [&](double x, double y) { return QPointF(mx(x), my(y)); };
+        auto fx = [&](double x) {
+            return plot.bottom() - (x - xMin) / (xMax - xMin) * plot.height();
+        };
+        auto fy = [&](double y) {
+            return plot.left() + (y - yMin) / (yMax - yMin) * plot.width();
+        };
+        auto mx = [&](double x) { return flip ? fx(x) : ax(x); };
+        auto my = [&](double y) { return flip ? fy(y) : ay(y); };
+        auto at = [&](double x, double y) {
+            return flip ? QPointF(fy(y), fx(x)) : QPointF(ax(x), ay(y));
+        };
         auto pointColor = [&](const Point& point) {
             if (continuousColor && point.hasColor)
                 return gradientColor(point.colorValue, colorMinimum, colorMaximum, scale);
@@ -986,29 +1003,58 @@ public:
         }
         const QVector<double> yTicks = yDate ? dateTicks(yScaleSpec, yMin, yMax)
                                              : ticksFor(yScaleSpec, yTransKind, yMin, yMax);
-        for (double tick : yTicks) {
-            const double y = my(tick);
-            painter.setPen(QPen(grid, 1, Qt::DotLine));
-            painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-            painter.setPen(ink);
-            painter.drawText(QRectF(4, y - metrics.height() / 2.0,
-                                    left - 12, metrics.height()),
-                             Qt::AlignRight | Qt::AlignVCenter,
-                             yDate ? dateLabel(tick, yMax - yMin)
-                                   : axisText(tick, yTransKind, yMax - yMin));
-        }
-        for (double tick : xTicks) {
-            const double x = mx(tick);
-            painter.setPen(QPen(grid, 1, Qt::DotLine));
-            painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-            painter.setPen(ink);
-            const QString label =
-                categoricalX
-                    ? xTickLabels.value(xTicks.indexOf(tick))
-                    : (xDate ? dateLabel(tick, xMax - xMin)
-                             : axisText(tick, xTransKind, xMax - xMin));
-            painter.drawText(QRectF(x - 50, plot.bottom() + 4, 100, metrics.height()),
-                             Qt::AlignHCenter | Qt::AlignTop, label);
+        auto xTickText = [&](double tick) {
+            return categoricalX
+                ? xTickLabels.value(xTicks.indexOf(tick))
+                : (xDate ? dateLabel(tick, xMax - xMin)
+                         : axisText(tick, xTransKind, xMax - xMin));
+        };
+        auto yTickText = [&](double tick) {
+            return yDate ? dateLabel(tick, yMax - yMin)
+                         : axisText(tick, yTransKind, yMax - yMin);
+        };
+        if (!flip) {
+            for (double tick : yTicks) {
+                const double y = ay(tick);
+                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                painter.setPen(ink);
+                painter.drawText(QRectF(4, y - metrics.height() / 2.0,
+                                        left - 12, metrics.height()),
+                                 Qt::AlignRight | Qt::AlignVCenter,
+                                 yTickText(tick));
+            }
+            for (double tick : xTicks) {
+                const double x = ax(tick);
+                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+                painter.setPen(ink);
+                painter.drawText(QRectF(x - 50, plot.bottom() + 4,
+                                        100, metrics.height()),
+                                 Qt::AlignHCenter | Qt::AlignTop,
+                                 xTickText(tick));
+            }
+        } else {
+            for (double tick : xTicks) {
+                const double y = fx(tick);
+                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                painter.setPen(ink);
+                painter.drawText(QRectF(4, y - metrics.height() / 2.0,
+                                        left - 12, metrics.height()),
+                                 Qt::AlignRight | Qt::AlignVCenter,
+                                 xTickText(tick));
+            }
+            for (double tick : yTicks) {
+                const double x = fy(tick);
+                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+                painter.setPen(ink);
+                painter.drawText(QRectF(x - 50, plot.bottom() + 4,
+                                        100, metrics.height()),
+                                 Qt::AlignHCenter | Qt::AlignTop,
+                                 yTickText(tick));
+            }
         }
         painter.setPen(QPen(ink, 1));
         painter.drawLine(plot.bottomLeft(), plot.bottomRight());
@@ -1180,14 +1226,25 @@ public:
                     }
                     QColor color = fixed.isValid() ? fixed : pointColor(point);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-                    const double x0 = mx(center - slot / 2.0);
-                    const double x1 = mx(center + slot / 2.0);
-                    const double y0 = my(baseline);
-                    const double y1 = my(point.y);
                     painter.setPen(QPen(color.darker(120), 0.8));
                     painter.setBrush(color);
-                    painter.drawRect(QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
-                                            QPointF(std::max(x0, x1), std::max(y0, y1))));
+                    if (flip) {
+                        const double v0 = mx(center - slot / 2.0);
+                        const double v1 = mx(center + slot / 2.0);
+                        const double h0 = my(baseline);
+                        const double h1 = my(point.y);
+                        painter.drawRect(
+                            QRectF(QPointF(std::min(h0, h1), std::min(v0, v1)),
+                                   QPointF(std::max(h0, h1), std::max(v0, v1))));
+                    } else {
+                        const double x0 = mx(center - slot / 2.0);
+                        const double x1 = mx(center + slot / 2.0);
+                        const double y0 = my(baseline);
+                        const double y1 = my(point.y);
+                        painter.drawRect(
+                            QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
+                                   QPointF(std::max(x0, x1), std::max(y0, y1))));
+                    }
                 }
             } else if (geom == QLatin1String("boxplot") ||
                        geom == QLatin1String("violin")) {
@@ -1278,31 +1335,63 @@ public:
                             if (value >= lowFence) { whiskerLow = value; break; }
                         for (int i = values.size() - 1; i >= 0; --i)
                             if (values[i] <= highFence) { whiskerHigh = values[i]; break; }
-                        const double left = mx(center - slot / 2.0);
-                        const double right = mx(center + slot / 2.0);
-                        const double top = my(q3);
-                        const double bottom = my(q1);
                         painter.setPen(QPen(outline, lineWidth));
                         painter.setBrush(fill);
-                        painter.drawRect(QRectF(QPointF(left, std::min(top, bottom)),
-                                                QPointF(right, std::max(top, bottom))));
-                        painter.drawLine(QPointF(left, my(median)),
-                                         QPointF(right, my(median)));
-                        const double middle = mx(center);
-                        const double cap = (right - left) / 4.0;
-                        painter.drawLine(QPointF(middle, my(q3)),
-                                         QPointF(middle, my(whiskerHigh)));
-                        painter.drawLine(QPointF(middle, my(q1)),
-                                         QPointF(middle, my(whiskerLow)));
-                        painter.drawLine(QPointF(middle - cap, my(whiskerHigh)),
-                                         QPointF(middle + cap, my(whiskerHigh)));
-                        painter.drawLine(QPointF(middle - cap, my(whiskerLow)),
-                                         QPointF(middle + cap, my(whiskerLow)));
-                        painter.setBrush(outline);
-                        painter.setPen(QPen(outline, 0.8));
-                        for (double value : values) {
-                            if (value >= lowFence && value <= highFence) continue;
-                            painter.drawEllipse(QPointF(middle, my(value)), 2.2, 2.2);
+                        if (flip) {
+                            const double v0 = mx(center - slot / 2.0);
+                            const double v1 = mx(center + slot / 2.0);
+                            const double h0 = my(q1);
+                            const double h1 = my(q3);
+                            const double top = std::min(v0, v1);
+                            const double bottom = std::max(v0, v1);
+                            const double left = std::min(h0, h1);
+                            const double right = std::max(h0, h1);
+                            painter.drawRect(QRectF(QPointF(left, top),
+                                                    QPointF(right, bottom)));
+                            painter.drawLine(QPointF(my(median), top),
+                                             QPointF(my(median), bottom));
+                            const double middle = mx(center);
+                            const double cap = (bottom - top) / 4.0;
+                            painter.drawLine(QPointF(my(q3), middle),
+                                             QPointF(my(whiskerHigh), middle));
+                            painter.drawLine(QPointF(my(q1), middle),
+                                             QPointF(my(whiskerLow), middle));
+                            painter.drawLine(QPointF(my(whiskerHigh), middle - cap),
+                                             QPointF(my(whiskerHigh), middle + cap));
+                            painter.drawLine(QPointF(my(whiskerLow), middle - cap),
+                                             QPointF(my(whiskerLow), middle + cap));
+                            painter.setBrush(outline);
+                            painter.setPen(QPen(outline, 0.8));
+                            for (double value : values) {
+                                if (value >= lowFence && value <= highFence) continue;
+                                painter.drawEllipse(QPointF(my(value), middle),
+                                                    2.2, 2.2);
+                            }
+                        } else {
+                            const double left = mx(center - slot / 2.0);
+                            const double right = mx(center + slot / 2.0);
+                            const double top = my(q3);
+                            const double bottom = my(q1);
+                            painter.drawRect(QRectF(QPointF(left, std::min(top, bottom)),
+                                                    QPointF(right, std::max(top, bottom))));
+                            painter.drawLine(QPointF(left, my(median)),
+                                             QPointF(right, my(median)));
+                            const double middle = mx(center);
+                            const double cap = (right - left) / 4.0;
+                            painter.drawLine(QPointF(middle, my(q3)),
+                                             QPointF(middle, my(whiskerHigh)));
+                            painter.drawLine(QPointF(middle, my(q1)),
+                                             QPointF(middle, my(whiskerLow)));
+                            painter.drawLine(QPointF(middle - cap, my(whiskerHigh)),
+                                             QPointF(middle + cap, my(whiskerHigh)));
+                            painter.drawLine(QPointF(middle - cap, my(whiskerLow)),
+                                             QPointF(middle + cap, my(whiskerLow)));
+                            painter.setBrush(outline);
+                            painter.setPen(QPen(outline, 0.8));
+                            for (double value : values) {
+                                if (value >= lowFence && value <= highFence) continue;
+                                painter.drawEllipse(QPointF(middle, my(value)), 2.2, 2.2);
+                            }
                         }
                     } else {
                         double sum = 0.0;
@@ -1341,15 +1430,17 @@ public:
                         QPolygonF polygon;
                         for (int i = 0; i <= steps; ++i) {
                             const double y = low + (high - low) * i / steps;
-                            polygon << QPointF(centerPx +
-                                                   half * density[i] / maximum,
-                                               my(y));
+                            const double offset = half * density[i] / maximum;
+                            polygon << (flip
+                                ? QPointF(my(y), centerPx + offset)
+                                : QPointF(centerPx + offset, my(y)));
                         }
                         for (int i = steps; i >= 0; --i) {
                             const double y = low + (high - low) * i / steps;
-                            polygon << QPointF(centerPx -
-                                                   half * density[i] / maximum,
-                                               my(y));
+                            const double offset = half * density[i] / maximum;
+                            polygon << (flip
+                                ? QPointF(my(y), centerPx - offset)
+                                : QPointF(centerPx - offset, my(y)));
                         }
                         painter.setPen(QPen(outline, lineWidth));
                         painter.setBrush(fill);
@@ -1368,10 +1459,17 @@ public:
                     const QPointF top = at(point.x, point.hi);
                     const QPointF bottom = at(point.x, point.lo);
                     painter.drawLine(top, bottom);
-                    painter.drawLine(QPointF(top.x() - width, top.y()),
-                                     QPointF(top.x() + width, top.y()));
-                    painter.drawLine(QPointF(bottom.x() - width, bottom.y()),
-                                     QPointF(bottom.x() + width, bottom.y()));
+                    if (flip) {
+                        painter.drawLine(QPointF(top.x(), top.y() - width),
+                                         QPointF(top.x(), top.y() + width));
+                        painter.drawLine(QPointF(bottom.x(), bottom.y() - width),
+                                         QPointF(bottom.x(), bottom.y() + width));
+                    } else {
+                        painter.drawLine(QPointF(top.x() - width, top.y()),
+                                         QPointF(top.x() + width, top.y()));
+                        painter.drawLine(QPointF(bottom.x() - width, bottom.y()),
+                                         QPointF(bottom.x() + width, bottom.y()));
+                    }
                 }
             } else if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
                 const bool horizontal = geom == QLatin1String("hline");
@@ -1384,12 +1482,20 @@ public:
                 painter.setPen(QPen(color, std::clamp(
                     params.value(QStringLiteral("linewidth")).toDouble(1.2), 0.5, 4.0),
                     lineStyle()));
-                if (horizontal)
+                if (flip) {
+                    if (horizontal)
+                        painter.drawLine(QPointF(my(value), plot.top()),
+                                         QPointF(my(value), plot.bottom()));
+                    else
+                        painter.drawLine(QPointF(plot.left(), mx(value)),
+                                         QPointF(plot.right(), mx(value)));
+                } else if (horizontal) {
                     painter.drawLine(QPointF(plot.left(), my(value)),
                                      QPointF(plot.right(), my(value)));
-                else
+                } else {
                     painter.drawLine(QPointF(mx(value), plot.top()),
                                      QPointF(mx(value), plot.bottom()));
+                }
             } else if (geom == QLatin1String("text")) {
                 QFont textFont = font;
                 textFont.setPointSizeF(std::clamp(
@@ -1427,16 +1533,20 @@ public:
                              Qt::AlignLeft | Qt::AlignVCenter, subtitle);
         }
         painter.setPen(ink);
+        const QString bottomLabel = flip ? yLabel : xLabel;
+        const QString leftLabel = flip ? xLabel : yLabel;
         painter.drawText(QRectF(plot.left(), plot.bottom() + 4 + metrics.height(),
                                 plot.width(), metrics.height()),
-                         Qt::AlignHCenter | Qt::AlignTop, xLabel);
-        painter.save();
-        painter.translate(4, plot.center().y());
-        painter.rotate(-90);
-        painter.drawText(QRectF(-plot.height() / 2.0, 0,
-                                plot.height(), metrics.height() + 2),
-                         Qt::AlignCenter, yLabel);
-        painter.restore();
+                         Qt::AlignHCenter | Qt::AlignTop, bottomLabel);
+        if (!leftLabel.isEmpty()) {
+            painter.save();
+            painter.translate(4, plot.center().y());
+            painter.rotate(-90);
+            painter.drawText(QRectF(-plot.height() / 2.0, 0,
+                                    plot.height(), metrics.height() + 2),
+                             Qt::AlignCenter, leftLabel);
+            painter.restore();
+        }
 
         if (continuousColor) {
             const int x = int(plot.right() + 12);

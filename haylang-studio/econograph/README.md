@@ -463,9 +463,9 @@ theme_dark()
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
-color/group. `coord_flip()` and per-layer `aes()` are still rejected by
-`ggnative`; the panel reports the unsupported spec instead of silently drawing
-something else.
+color/group. `coord_flip()` swaps the axes for every geometry. Per-layer
+`aes()` is still rejected by `ggnative`; the panel reports the unsupported spec
+instead of silently drawing something else.
 
 ### Unsupported input
 
@@ -478,7 +478,7 @@ Errors are explicit rather than silent:
 - missing `ymin`/`ymax` for `errorbar`/`ribbon`;
 - per-layer `x`/`y`/range mappings;
 - `facet_grid` without rows/cols;
-- renderer limits: `coord_flip` and per-layer color/fill/group/label.
+- renderer limits: per-layer color/fill/group/label.
 
 If a graph panel is open when the spec is wrong, it shows the error text.
 
@@ -579,7 +579,18 @@ Grouped bars:
 }
 ```
 
-`coord_flip()` is still reported as unsupported by `ggnative`.
+Horizontal layout:
+
+```hay
+@GRAPH(fit) {
+  aes(x = happy, y = prestige)
+  geom_boxplot(fill = "#4e79a7", alpha = 0.7)
+  coord_flip()
+  labs(title = "Prestige by happiness",
+       x = "Prestige", y = "Happiness")
+  theme_minimal()
+}
+```
 
 ---
 
@@ -629,9 +640,9 @@ The backend panel status shows `ggnative` or `backend missing`.
 - cached images in the panel.
 
 It supports character x columns as ordered categories, categorical boxplots
-and violins, and dodged bars/boxes/violins. It does **not** yet support
-`coord_flip` or per-layer `aes()`; those specs are parsed, but the panel
-reports the unsupported feature instead of drawing something else.
+and violins, dodged bars/boxes/violins and `coord_flip()` for every geometry.
+It does **not** yet support per-layer `aes()`; that spec is parsed, but the
+panel reports the unsupported feature instead of drawing something else.
 
 ### `ggnative` gallery
 
@@ -646,6 +657,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_bars.json` | Two-node pipeline: collapse, bars, labels and a rule |
 | `ggnative_log.json` | Log–log axes, gradient color and the dark theme |
 | `ggnative_distributions.json` | Categorical violin + boxplot and dodged bars |
+| `ggnative_flip.json` | Horizontal boxplot through `coord_flip()` |
 
 Open one with **File → Open Project**; the panel header already shows
 `ggnative`. The same specs render from the CLI:
@@ -832,8 +844,8 @@ work.
   projects, files without a path and wasm run in-process.
 - One `hay-server` per project; projects do not share sessions.
 - `@GRAPH` does not support: per-layer `x`/`y`/range mappings.
-- `ggnative` does not render `coord_flip` or per-layer `aes()` yet; the panel
-  reports the unsupported feature.
+- `ggnative` does not render per-layer `aes()` yet; the panel reports the
+  unsupported feature.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
@@ -878,6 +890,7 @@ Examples:
 | `ggnative_bars.json` | Collapse pipeline with bars and labels |
 | `ggnative_log.json` | Log axes and dark theme in `ggnative` |
 | `ggnative_distributions.json` | Categorical violin/boxplot and dodged bars |
+| `ggnative_flip.json` | `coord_flip()` with a categorical boxplot |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
 The wasm build lives in the root `wasm/` directory:
@@ -901,7 +914,7 @@ the panel shows the error.
 `ggnative` is the only renderer. Check that `libggnative.so` is installed next
 to the studio (or set `ECONOGRAPH_GGNATIVE`). If the status shows `ggnative`
 and the panel still reports an error, the spec uses a feature the backend does
-not implement yet (for example `coord_flip` or per-layer `aes()`).
+not implement yet (for example per-layer `aes()`).
 
 **Nothing updates in a live panel.**
 The policy is `Off` by default. Choose an interval or press **Refresh**. If the
