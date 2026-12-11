@@ -312,6 +312,8 @@ struct Point {
     double weight = 1.0;
     double sizeValue = 0.0;
     bool hasSize = false;
+    double alphaValue = 0.0;
+    bool hasAlpha = false;
     QString label;
 };
 
@@ -940,6 +942,7 @@ public:
             ? columnName(aes, "fill") : columnName(aes, "color");
         const QString groupName = columnName(aes, "group");
         const QString sizeName = columnName(aes, "size");
+        const QString alphaName = columnName(aes, "alpha");
         const QJsonArray columns = data.value(QStringLiteral("columns")).toArray();
         QHash<QString, QJsonArray> values;
         for (const QJsonValue& entry : columns) {
@@ -955,6 +958,7 @@ public:
                                                    : values.value(yName);
         const QJsonArray colorValues = values.value(colorName);
         const QJsonArray sizeValues = values.value(sizeName);
+        const QJsonArray alphaValues = values.value(alphaName);
         const QJsonArray groupValues = values.value(groupName);
         const QString labelName = columnName(aes, "label");
         const QString weightName = columnName(aes, "weight");
@@ -1176,6 +1180,13 @@ public:
                     point.hasSize = true;
                 }
             }
+            if (!alphaName.isEmpty() && i < alphaValues.size()) {
+                double alphaValue = 0.0;
+                if (number(alphaValues.at(i), &alphaValue)) {
+                    point.alphaValue = alphaValue;
+                    point.hasAlpha = true;
+                }
+            }
             point.sourceRow = i;
             point.index = points.size();
             point.x = transform(x, xTransKind);
@@ -1296,6 +1307,18 @@ public:
             } else {
                 sizeMinimum = std::min(sizeMinimum, point.sizeValue);
                 sizeMaximum = std::max(sizeMaximum, point.sizeValue);
+            }
+        }
+        double alphaMinimum = 0.0, alphaMaximum = 1.0;
+        bool hasAlphaScale = false;
+        for (const Point& point : points) {
+            if (!point.hasAlpha) continue;
+            if (!hasAlphaScale) {
+                alphaMinimum = alphaMaximum = point.alphaValue;
+                hasAlphaScale = true;
+            } else {
+                alphaMinimum = std::min(alphaMinimum, point.alphaValue);
+                alphaMaximum = std::max(alphaMaximum, point.alphaValue);
             }
         }
         double colorMinimum = 0.0, colorMaximum = 1.0;
@@ -2056,8 +2079,10 @@ public:
             continuousColor || legendGroups.size() > 1;
         const bool hasSizeLegend =
             showLegend && hasSizeScale && !sizeName.isEmpty();
+        const bool hasAlphaLegend =
+            showLegend && hasAlphaScale && !alphaName.isEmpty();
         const bool hasLegendContent =
-            showLegend && (hasColorLegend || hasSizeLegend);
+            showLegend && (hasColorLegend || hasSizeLegend || hasAlphaLegend);
         const bool legendBottom =
             hasLegendContent && legendPosition == QLatin1String("bottom");
         const bool legendTop =
@@ -2105,6 +2130,9 @@ public:
         }
         QString sizeLegendTitle = labs.value(QStringLiteral("size")).toString();
         if (sizeLegendTitle.isEmpty()) sizeLegendTitle = sizeName;
+        QString alphaLegendTitle =
+            labs.value(QStringLiteral("alpha")).toString();
+        if (alphaLegendTitle.isEmpty()) alphaLegendTitle = alphaName;
         const int legendTitleHeight =
             (hasColorLegend && !legendTitle.isEmpty())
                 ? metrics.height() + 3 : 0;
@@ -2127,8 +2155,19 @@ public:
                                 : 3 * (metrics.height() + 3) + 6);
         const int sizeBlockHeight =
             hasSizeLegend ? sizeTitleHeight + sizeContentHeight : 0;
+        const int alphaTitleHeight =
+            (hasAlphaLegend && !alphaLegendTitle.isEmpty())
+                ? metrics.height() + 3 : 0;
+        const int alphaContentHeight = !hasAlphaLegend
+            ? 0
+            : (horizontalLegend ? metrics.height() + 6
+                                : 3 * (metrics.height() + 3) + 6);
+        const int alphaBlockHeight =
+            hasAlphaLegend ? alphaTitleHeight + alphaContentHeight : 0;
         const int legendHeight = colorBlockHeight +
-            ((hasColorLegend && hasSizeLegend) ? 8 : 0) + sizeBlockHeight;
+            ((hasColorLegend && hasSizeLegend) ? 8 : 0) + sizeBlockHeight +
+            (((hasColorLegend || hasSizeLegend) && hasAlphaLegend) ? 8 : 0) +
+            alphaBlockHeight;
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
         if (categoricalX && !flip && !xCategories.isEmpty()) {
@@ -2230,6 +2269,16 @@ public:
             t = std::clamp(t, 0.0, 1.0);
             return (minimumDiameter +
                     (maximumDiameter - minimumDiameter) * std::sqrt(t)) / 2.0;
+        };
+        auto pointAlpha = [&](const Point& point, double layerAlpha) {
+            if (!point.hasAlpha) return layerAlpha;
+            const double t = alphaMaximum > alphaMinimum
+                ? (point.alphaValue - alphaMinimum) /
+                      (alphaMaximum - alphaMinimum)
+                : 0.5;
+            return std::clamp(layerAlpha *
+                                  (0.1 + 0.9 * std::clamp(t, 0.0, 1.0)),
+                              0.02, 1.0);
         };
         auto pointColor = [&](const Point& point) {
             if (continuousColor && point.hasColor)
@@ -2418,7 +2467,8 @@ public:
                 }
                 for (const Point& point : points) {
                     QColor color = fixed.isValid() ? fixed : colorOf(point.index);
-                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    color.setAlphaF(pointAlpha(point,
+                                               std::clamp(alpha, 0.05, 1.0)));
                     double x = point.x;
                     double y = point.y;
                     if (jitter) {
@@ -3784,6 +3834,7 @@ public:
             const int titleWidth = horizontalLegend ? int(plot.width())
                 : (legendLeft ? legendPanel - 20 : right - 12);
             int colorEndY = legendStartY;
+            int sizeEndY = legendStartY;
             if (hasColorLegend) {
                 if (!legendTitle.isEmpty()) {
                     QFont titleFont = font;
@@ -3910,6 +3961,7 @@ public:
                     colorEndY = legendY;
                 }
             }
+            sizeEndY = colorEndY;
             if (hasSizeLegend) {
                 int sizeY = hasColorLegend ? colorEndY + 8 : legendStartY;
                 if (!sizeLegendTitle.isEmpty()) {
@@ -3978,6 +4030,61 @@ public:
                             format(values[i],
                                    sizeMaximum - sizeMinimum));
                     }
+                }
+                sizeEndY = sizeY + (horizontalLegend
+                    ? metrics.height() : 3 * (metrics.height() + 3));
+                painter.setFont(font);
+            }
+            if (hasAlphaLegend) {
+                int alphaY = (hasColorLegend || hasSizeLegend)
+                    ? sizeEndY + 8 : legendStartY;
+                if (!alphaLegendTitle.isEmpty()) {
+                    QFont titleFont = font;
+                    titleFont.setBold(true);
+                    if (legendTitleSize > 0)
+                        titleFont.setPointSize(legendTitleSize);
+                    painter.setFont(titleFont);
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(legendX, alphaY, titleWidth,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(alphaLegendTitle, Qt::ElideRight,
+                                           qMax(10, titleWidth - 4)));
+                    painter.setFont(font);
+                    alphaY += metrics.height() + 3;
+                }
+                const double values[3] = {
+                    alphaMinimum, (alphaMinimum + alphaMaximum) / 2.0,
+                    alphaMaximum};
+                const int entryWidth = qMax(80, int(plot.width()) / 3);
+                for (int i = 0; i < 3; ++i) {
+                    const double t = i / 2.0;
+                    const double opacity = 0.1 + 0.9 * t;
+                    const double radius = 5.0;
+                    const double centerX = horizontalLegend
+                        ? legendX + i * entryWidth + radius + 4
+                        : legendX + 4 + radius;
+                    const double centerY = horizontalLegend
+                        ? alphaY + metrics.height() / 2.0
+                        : alphaY + i * (metrics.height() + 3) +
+                              metrics.height() / 2.0;
+                    QColor bubble = ink;
+                    bubble.setAlphaF(opacity);
+                    painter.setPen(QPen(ink, 1));
+                    painter.setBrush(bubble);
+                    painter.drawEllipse(QPointF(centerX, centerY), radius,
+                                        radius);
+                    painter.setPen(ink);
+                    const QRectF textRect = horizontalLegend
+                        ? QRectF(centerX + radius + 4, alphaY, 60,
+                                 metrics.height())
+                        : QRectF(centerX + radius + 4,
+                                 alphaY + i * (metrics.height() + 3),
+                                 titleWidth - 20, metrics.height());
+                    painter.drawText(
+                        textRect, Qt::AlignLeft | Qt::AlignVCenter,
+                        format(values[i], alphaMaximum - alphaMinimum));
                 }
                 painter.setFont(font);
             }

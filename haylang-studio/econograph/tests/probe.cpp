@@ -2302,6 +2302,37 @@ void runGraphSpecTest() {
                       .value("range").toArray().size() == 2,
           "@GRAPH parses size scale ranges");
 
+    Node alphaGraph;
+    alphaGraph.type = NodeType::Script;
+    alphaGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y, alpha = z)\n"
+                        "  geom_point(size = 6)\n"
+                        "}\n";
+    graph.setupHayScriptNode(alphaGraph);
+    check(alphaGraph.outGraphs.size() == 1 &&
+              alphaGraph.outGraphs[0].error.isEmpty() &&
+              alphaGraph.outGraphs[0].aes.alpha == "z",
+          "@GRAPH parses alpha aesthetics");
+
+    Node alphaBaseGraph;
+    alphaBaseGraph.type = NodeType::Script;
+    alphaBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point(size = 6)\n"
+                            "}\n";
+    graph.setupHayScriptNode(alphaBaseGraph);
+
+    Node alphaAllGraph;
+    alphaAllGraph.type = NodeType::Script;
+    alphaAllGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y, color = z, size = z, alpha = z)\n"
+                           "  geom_point(size = 8)\n"
+                           "}\n";
+    graph.setupHayScriptNode(alphaAllGraph);
+
     Node sizeColorGraph;
     sizeColorGraph.type = NodeType::Script;
     sizeColorGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2577,6 +2608,32 @@ void runGraphSpecTest() {
               sizeRangePlot.error().isEmpty() &&
               sizeRangeImage != sizeImage,
           "ggnative applies a custom size range");
+
+    GrammarPlot alphaPlot;
+    alphaPlot.setBackend(plotBackend);
+    alphaPlot.resize(420, 320);
+    alphaPlot.setSpec(alphaGraph.outGraphs[0]);
+    alphaPlot.setFrame(gradientFacetFrame);
+    const QImage alphaImage = alphaPlot.grab().toImage();
+    GrammarPlot alphaBasePlot;
+    alphaBasePlot.setBackend(plotBackend);
+    alphaBasePlot.resize(420, 320);
+    alphaBasePlot.setSpec(alphaBaseGraph.outGraphs[0]);
+    alphaBasePlot.setFrame(gradientFacetFrame);
+    const QImage alphaBaseImage = alphaBasePlot.grab().toImage();
+    check(!alphaImage.isNull() && !alphaBaseImage.isNull() &&
+              alphaPlot.error().isEmpty() && alphaBasePlot.error().isEmpty() &&
+              alphaImage != alphaBaseImage,
+          "ggnative maps point alpha values");
+
+    GrammarPlot alphaAllPlot;
+    alphaAllPlot.setBackend(plotBackend);
+    alphaAllPlot.resize(420, 320);
+    alphaAllPlot.setSpec(alphaAllGraph.outGraphs[0]);
+    alphaAllPlot.setFrame(gradientFacetFrame);
+    alphaAllPlot.grab();
+    check(alphaAllPlot.error().isEmpty(),
+          "ggnative draws color, size and alpha legends together");
 
     check(!sizeImage.isNull() && !sizeColorImage.isNull() &&
               sizePlot.error().isEmpty() && sizeColorPlot.error().isEmpty() &&
