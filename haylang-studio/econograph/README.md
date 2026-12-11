@@ -465,6 +465,9 @@ parameters) and both honour `coord_flip()`.
 use `"tr"` for the top/right, or any combination). `length` is the fraction of
 the panel occupied by each tick.
 
+`geom_area` and `geom_ribbon` fill their polygon with `fill`/`alpha`; setting
+`color` also draws the outline with `linewidth` and `linetype`.
+
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
 
@@ -892,6 +895,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_bin2d` and `geom_hex` density grids with a count legend;
 - left/right closed histogram bins;
 - summary layers with independent center/lower/upper functions;
+- ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - custom tick labels on continuous and date scales;
 - manual/brewer scales with limits, labels and titles;
 - linear secondary y axes through `sec_axis`.

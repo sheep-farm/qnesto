@@ -2802,6 +2802,25 @@ void runGraphSpecTest() {
               grid.outGraphs[0].facet.value("cols").toString() == "year",
           "@GRAPH parses facet_grid rows and columns");
 
+    Node ribbonOutlineGraph;
+    ribbonOutlineGraph.type = NodeType::Script;
+    ribbonOutlineGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y, ymin = lo, ymax = hi)\n"
+                                "  geom_ribbon(fill = \"#4e79a7\", alpha = 0.3,\n"
+                                "              color = \"#1f4e79\", linetype = \"dashed\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(ribbonOutlineGraph);
+
+    Node ribbonBaseGraph;
+    ribbonBaseGraph.type = NodeType::Script;
+    ribbonBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, ymin = lo, ymax = hi)\n"
+                             "  geom_ribbon(fill = \"#4e79a7\", alpha = 0.3)\n"
+                             "}\n";
+    graph.setupHayScriptNode(ribbonBaseGraph);
+
     Node advanced;
     advanced.type = NodeType::Script;
     advanced.script =
@@ -2855,6 +2874,24 @@ void runGraphSpecTest() {
     const QImage advancedImage = advancedPlot.grab().toImage();
     check(!advancedImage.isNull() && advancedPlot.error().isEmpty(),
           "facets, bars, errorbars, annotations and log scales render");
+
+    GrammarPlot ribbonOutlinePlot;
+    ribbonOutlinePlot.setBackend(plotBackend);
+    ribbonOutlinePlot.resize(420, 320);
+    ribbonOutlinePlot.setSpec(ribbonOutlineGraph.outGraphs[0]);
+    ribbonOutlinePlot.setFrame(advancedFrame);
+    const QImage ribbonOutlineImage = ribbonOutlinePlot.grab().toImage();
+    GrammarPlot ribbonBasePlot;
+    ribbonBasePlot.setBackend(plotBackend);
+    ribbonBasePlot.resize(420, 320);
+    ribbonBasePlot.setSpec(ribbonBaseGraph.outGraphs[0]);
+    ribbonBasePlot.setFrame(advancedFrame);
+    const QImage ribbonBaseImage = ribbonBasePlot.grab().toImage();
+    check(!ribbonOutlineImage.isNull() && !ribbonBaseImage.isNull() &&
+              ribbonOutlinePlot.error().isEmpty() &&
+              ribbonBasePlot.error().isEmpty() &&
+              ribbonOutlineImage != ribbonBaseImage,
+          "ggnative outlines ribbons and areas");
 
     QJsonArray gradientColumns;
     gradientColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},

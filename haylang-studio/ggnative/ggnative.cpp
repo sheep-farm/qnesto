@@ -2963,6 +2963,18 @@ public:
                     painter.setPen(Qt::NoPen);
                     painter.setBrush(color);
                     painter.drawPolygon(polygon);
+                    if (fixedColor.isValid()) {
+                        QColor outline = fixedColor;
+                        outline.setAlphaF(alpha);
+                        painter.setPen(QPen(
+                            outline,
+                            std::clamp(params.value(QStringLiteral("linewidth"))
+                                           .toDouble(1.0),
+                                       0.5, 4.0),
+                            lineStyle()));
+                        painter.setBrush(Qt::NoBrush);
+                        painter.drawPolygon(polygon);
+                    }
                 }
             } else if (geom == QLatin1String("smooth")) {
                 const bool byGroup = groupedLayer.size() > 1;
