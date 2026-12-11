@@ -27,6 +27,7 @@ void paintLegend(LegendState& state) {
     const bool hasAlphaLegend = state.hasAlphaLegend;
     const bool hasShapeLegend = state.hasShapeLegend;
     const bool hasLineTypeLegend = state.hasLineTypeLegend;
+    const bool hasLineWidthLegend = state.hasLineWidthLegend;
     const bool hasCountLegend = state.hasCountLegend;
     const bool continuousColor = state.continuousColor;
     const int right = state.right;
@@ -54,6 +55,8 @@ void paintLegend(LegendState& state) {
     const int lineTypeColumns = state.lineTypeColumns;
     const int lineTypeRows = state.lineTypeRows;
     const int lineTypeEntryWidth = state.lineTypeEntryWidth;
+    const int lineWidthTitleHeight = state.lineWidthTitleHeight;
+    const int lineWidthBlockHeight = state.lineWidthBlockHeight;
     const int countTitleHeight = state.countTitleHeight;
     const int countBlockHeight = state.countBlockHeight;
     const double colorMinimum = state.colorMinimum;
@@ -72,11 +75,15 @@ void paintLegend(LegendState& state) {
     const QString& alphaLegendTitle = state.alphaLegendTitle;
     const QString& shapeLegendTitle = state.shapeLegendTitle;
     const QString& lineTypeLegendTitle = state.lineTypeLegendTitle;
+    const QString& lineWidthLegendTitle = state.lineWidthLegendTitle;
     const QString& countLegendTitle = state.countLegendTitle;
     const QStringList& legendGroups = state.legendGroups;
     const QStringList& shapeLabels = state.shapeLabels;
     const QStringList& lineTypeLabels = state.lineTypeLabels;
     const QVector<int>& lineTypeStyles = state.lineTypeStyles;
+    const QJsonObject lineWidthScale = state.lineWidthScale;
+    const double lineWidthMinimum = state.lineWidthMinimum;
+    const double lineWidthMaximum = state.lineWidthMaximum;
     const QVector<QColor>& palette = state.palette;
     const auto& sizeRadius = state.sizeRadius;
     const auto& alphaLevel = state.alphaLevel;
@@ -105,13 +112,15 @@ void paintLegend(LegendState& state) {
         const QStringList defaultOrder{
             QStringLiteral("color"), QStringLiteral("size"),
             QStringLiteral("alpha"), QStringLiteral("shape"),
-            QStringLiteral("linetype"), QStringLiteral("count")};
+            QStringLiteral("linetype"), QStringLiteral("linewidth"),
+            QStringLiteral("count")};
         auto blockVisible = [&](const QString& name) {
             if (name == QLatin1String("color")) return hasColorLegend;
             if (name == QLatin1String("size")) return hasSizeLegend;
             if (name == QLatin1String("alpha")) return hasAlphaLegend;
             if (name == QLatin1String("shape")) return hasShapeLegend;
             if (name == QLatin1String("linetype")) return hasLineTypeLegend;
+            if (name == QLatin1String("linewidth")) return hasLineWidthLegend;
             if (name == QLatin1String("count")) return hasCountLegend;
             return false;
         };
@@ -146,6 +155,9 @@ void paintLegend(LegendState& state) {
                     ? std::max(1, lineTypeRows) * (metrics.height() + 3)
                     : std::min(8, int(lineTypeLabels.size())) *
                           (metrics.height() + 3));
+            if (name == QLatin1String("linewidth"))
+                return lineWidthTitleHeight + (horizontalLegend
+                    ? metrics.height() : 3 * (metrics.height() + 3));
             if (name == QLatin1String("count"))
                 return countTitleHeight + (horizontalLegend
                     ? 10 + metrics.height() + 2 : 70);
@@ -542,6 +554,72 @@ void paintLegend(LegendState& state) {
                     Qt::AlignLeft | Qt::AlignVCenter,
                     metrics.elidedText(lineTypeLabels[i], Qt::ElideRight,
                                        qMax(8, labelWidth - 2)));
+            }
+            painter.setFont(font);
+        }
+        if (hasLineWidthLegend) {
+            int widthY = blockStart.value(QStringLiteral("linewidth"),
+                                          legendStartY);
+            if (!lineWidthLegendTitle.isEmpty()) {
+                QFont titleFont = font;
+                titleFont.setBold(true);
+                if (legendTitleSize > 0)
+                    titleFont.setPointSize(legendTitleSize);
+                painter.setFont(titleFont);
+                painter.setPen(ink);
+                painter.drawText(
+                    QRectF(legendX, widthY, titleWidth, metrics.height()),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    metrics.elidedText(lineWidthLegendTitle, Qt::ElideRight,
+                                       qMax(10, titleWidth - 4)));
+                painter.setFont(font);
+                widthY += metrics.height() + 3;
+            }
+            const QJsonArray range =
+                lineWidthScale.value(QStringLiteral("range")).toArray();
+            const bool haveRange = range.size() >= 2;
+            const double rangeLow =
+                haveRange ? std::max(0.0, range.at(0).toDouble()) : 0.8;
+            const double rangeHigh =
+                haveRange ? std::max(rangeLow, range.at(1).toDouble()) : 4.0;
+            const QJsonArray limits =
+                lineWidthScale.value(QStringLiteral("limits")).toArray();
+            const bool haveLimits = limits.size() >= 2;
+            const double low = haveLimits
+                ? std::min(limits.at(0).toDouble(), limits.at(1).toDouble())
+                : lineWidthMinimum;
+            const double high = haveLimits
+                ? std::max(limits.at(0).toDouble(), limits.at(1).toDouble())
+                : lineWidthMaximum;
+            auto mappedWidth = [&](double value) {
+                double t = high > low ? (value - low) / (high - low) : 0.5;
+                t = std::clamp(t, 0.0, 1.0);
+                return rangeLow + (rangeHigh - rangeLow) * t;
+            };
+            const double values[3] = {
+                lineWidthMinimum,
+                (lineWidthMinimum + lineWidthMaximum) / 2.0,
+                lineWidthMaximum};
+            const int entryWidth = qMax(80, int(plot.width()) / 3);
+            for (int i = 0; i < 3; ++i) {
+                const int ex = horizontalLegend
+                    ? legendX + i * entryWidth : legendX;
+                const int ey = horizontalLegend
+                    ? widthY
+                    : widthY + i * (metrics.height() + 3);
+                const double middle = ey + metrics.height() / 2.0;
+                painter.setPen(QPen(ink, mappedWidth(values[i]),
+                                    Qt::SolidLine, Qt::RoundCap));
+                painter.drawLine(QPointF(ex + 4, middle),
+                                 QPointF(ex + 34, middle));
+                painter.setPen(ink);
+                painter.drawText(
+                    QRectF(ex + 40, ey,
+                           horizontalLegend ? entryWidth - 42
+                                            : titleWidth - 38,
+                           metrics.height()),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    format(values[i], lineWidthMaximum - lineWidthMinimum));
             }
             painter.setFont(font);
         }

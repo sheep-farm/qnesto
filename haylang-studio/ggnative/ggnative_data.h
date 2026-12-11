@@ -24,6 +24,7 @@ struct DataPrep {
     QString alphaName;
     QString shapeName;
     QString linetypeName;
+    QString lineWidthName;
     QString angleName;
     QString radiusName;
     QJsonObject xScaleSpec;
@@ -52,11 +53,13 @@ struct DataPrep {
     QJsonObject scale;
     QJsonObject sizeScale;
     QJsonObject alphaScale;
+    QJsonObject lineWidthScale;
     bool continuousColor = false;
     bool hasSizeScale = false;
     bool hasAlphaScale = false;
     bool hasShapeScale = false;
     bool hasLineTypeScale = false;
+    bool hasLineWidthScale = false;
     bool hasBin2d = false;
     bool haveBinCount = false;
     double colorMinimum = 0.0;
@@ -65,6 +68,8 @@ struct DataPrep {
     double sizeMaximum = 1.0;
     double alphaMinimum = 0.0;
     double alphaMaximum = 1.0;
+    double lineWidthMinimum = 0.0;
+    double lineWidthMaximum = 1.0;
     double binCountMinimum = 0.0;
     double binCountMaximum = 0.0;
     double xMin = 0.0;

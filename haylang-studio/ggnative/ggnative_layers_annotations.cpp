@@ -79,6 +79,9 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
     auto pointAlpha = [&](const Point& point, double layerAlpha) {
         return c.pointAlpha(point, layerAlpha);
     };
+    auto lineWidthFor = [&](int pointIndex, double fallback) {
+        return c.lineWidthFor(pointIndex, fallback);
+    };
     auto drawLineLabel = [&](const QString& text, const QPointF& position,
                              double degrees) {
         c.drawLineLabel(text, position, degrees);
@@ -133,8 +136,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, penStyle(point.index),
-                                Qt::RoundCap));
+            painter.setPen(QPen(color, lineWidthFor(point.index, width),
+                                penStyle(point.index), Qt::RoundCap));
             const QPointF start = at(point.x, point.y);
             const QPointF end = at(point.xend, point.yend);
             painter.drawLine(start, end);
@@ -157,8 +160,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, penStyle(point.index),
-                                Qt::RoundCap));
+            painter.setPen(QPen(color, lineWidthFor(point.index, width),
+                                penStyle(point.index), Qt::RoundCap));
             const QPointF start = at(point.x, point.y);
             const QPointF end = at(point.xend, point.yend);
             painter.drawLine(start, end);

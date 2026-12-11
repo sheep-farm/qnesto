@@ -58,6 +58,9 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     ink = state.ink;
     sizeScale = state.sizeScale;
     alphaScale = state.alphaScale;
+    lineWidthScale = state.lineWidthScale;
+    lineWidthMinimum = state.lineWidthMinimum;
+    lineWidthMaximum = state.lineWidthMaximum;
     sizeMinimum = state.sizeMinimum;
     sizeMaximum = state.sizeMaximum;
     alphaMinimum = state.alphaMinimum;
@@ -214,6 +217,31 @@ double LayerPaintContext::pointAlpha(const Point& point,
     t = std::clamp(t, 0.0, 1.0);
     return std::clamp(layerAlpha * (rangeLow + (rangeHigh - rangeLow) * t),
                       0.02, 1.0);
+}
+
+double LayerPaintContext::lineWidthFor(int pointIndex,
+                                       double fallback) const {
+    const Point point = points.value(pointIndex);
+    if (!point.hasLineWidth) return fallback;
+    const QJsonArray range =
+        lineWidthScale.value(QStringLiteral("range")).toArray();
+    const bool haveRange = range.size() >= 2;
+    const double rangeLow =
+        haveRange ? std::max(0.0, range.at(0).toDouble()) : 0.8;
+    const double rangeHigh =
+        haveRange ? std::max(rangeLow, range.at(1).toDouble()) : 4.0;
+    const QJsonArray limits =
+        lineWidthScale.value(QStringLiteral("limits")).toArray();
+    const bool haveLimits = limits.size() >= 2;
+    const double low = haveLimits
+        ? std::min(limits.at(0).toDouble(), limits.at(1).toDouble())
+        : lineWidthMinimum;
+    const double high = haveLimits
+        ? std::max(limits.at(0).toDouble(), limits.at(1).toDouble())
+        : lineWidthMaximum;
+    double t = high > low ? (point.lineWidthValue - low) / (high - low) : 0.5;
+    t = std::clamp(t, 0.0, 1.0);
+    return rangeLow + (rangeHigh - rangeLow) * t;
 }
 
 void LayerPaintContext::drawLineLabel(const QString& text,

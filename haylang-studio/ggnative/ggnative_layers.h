@@ -75,6 +75,9 @@ struct LayerRenderState {
     double alphaMinimum = 0.0;
     double alphaMaximum = 1.0;
     QJsonObject alphaScale;
+    QJsonObject lineWidthScale;
+    double lineWidthMinimum = 0.0;
+    double lineWidthMaximum = 1.0;
     QVector<BinGrid> binGrids;
     QVector<HexGrid> hexGrids;
     bool haveBinCount = false;
@@ -140,6 +143,9 @@ struct LayerPaintContext {
     QColor ink;
     QJsonObject sizeScale;
     QJsonObject alphaScale;
+    QJsonObject lineWidthScale;
+    double lineWidthMinimum = 0.0;
+    double lineWidthMaximum = 1.0;
     double sizeMinimum = 0.0;
     double sizeMaximum = 1.0;
     double alphaMinimum = 0.0;
@@ -164,6 +170,7 @@ struct LayerPaintContext {
     double axisStepFor(bool vertical) const;
     double sizeRadius(double value, double configured) const;
     double pointAlpha(const Point& point, double layerAlpha) const;
+    double lineWidthFor(int pointIndex, double fallback) const;
     void drawLineLabel(const QString& text, const QPointF& position,
                        double degrees);
     QString connectorLabel(const Point& point) const;

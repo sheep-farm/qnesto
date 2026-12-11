@@ -84,6 +84,9 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
     auto pointAlpha = [&](const Point& point, double layerAlpha) {
         return c.pointAlpha(point, layerAlpha);
     };
+    auto lineWidthFor = [&](int pointIndex, double fallback) {
+        return c.lineWidthFor(pointIndex, fallback);
+    };
 
     if (geom == QLatin1String("freqpoly")) {
 
@@ -109,8 +112,10 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                        colorMinimum, colorMaximum, scale)
                        : palette[group % palette.size()]);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, lineWidth, groupStyle(group),
-                                Qt::RoundCap));
+            painter.setPen(QPen(color,
+                                lineWidthFor(groupedLayer[group].value(0).index,
+                                             lineWidth),
+                                groupStyle(group), Qt::RoundCap));
             QPainterPath path;
             for (int bin = 0; bin < counts.size(); ++bin) {
                 const double value =
@@ -391,7 +396,9 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                        colorMinimum, colorMaximum, scale)
                        : palette[group % palette.size()]);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width,
+            painter.setPen(QPen(color,
+                                lineWidthFor(groupedLayer[group].value(0).index,
+                                             width),
                                 penStyle(groupedLayer[group].first().index),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
@@ -463,7 +470,9 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                        colorMinimum, colorMaximum, scale)
                        : palette[group % palette.size()]);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width,
+            painter.setPen(QPen(color,
+                                lineWidthFor(groupedLayer[group].value(0).index,
+                                             width),
                                 penStyle(groupedLayer[group].first().index),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
@@ -715,8 +724,10 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
             const double cap =
                 std::max((xMax - xMin) / 200.0, slot * 0.35);
-            painter.setPen(QPen(color, lineWidth, groupStyle(group),
-                                Qt::RoundCap));
+            painter.setPen(QPen(color,
+                                lineWidthFor(groupedLayer[group].value(0).index,
+                                             lineWidth),
+                                groupStyle(group), Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
             painter.drawLine(at(centerX, low), at(centerX, high));
             painter.drawLine(at(centerX - cap, low),

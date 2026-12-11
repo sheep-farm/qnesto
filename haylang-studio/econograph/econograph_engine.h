@@ -84,6 +84,7 @@ struct GraphAes {
     std::string alpha;
     std::string shape;
     std::string linetype;
+    std::string linewidth;
     std::string angle;
     std::string radius;
     std::string ymin;

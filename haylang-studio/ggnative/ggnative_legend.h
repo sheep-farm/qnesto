@@ -31,6 +31,7 @@ struct LegendState {
     bool hasAlphaLegend = false;
     bool hasShapeLegend = false;
     bool hasLineTypeLegend = false;
+    bool hasLineWidthLegend = false;
     bool hasCountLegend = false;
     bool continuousColor = false;
     int right = 12;
@@ -58,6 +59,8 @@ struct LegendState {
     int lineTypeColumns = 1;
     int lineTypeRows = 0;
     int lineTypeEntryWidth = 0;
+    int lineWidthTitleHeight = 0;
+    int lineWidthBlockHeight = 0;
     int countTitleHeight = 0;
     int countBlockHeight = 0;
     double colorMinimum = 0.0;
@@ -77,11 +80,15 @@ struct LegendState {
     QString alphaLegendTitle;
     QString shapeLegendTitle;
     QString lineTypeLegendTitle;
+    QString lineWidthLegendTitle;
     QString countLegendTitle;
     QStringList legendGroups;
     QStringList shapeLabels;
     QStringList lineTypeLabels;
     QVector<int> lineTypeStyles;
+    QJsonObject lineWidthScale;
+    double lineWidthMinimum = 0.0;
+    double lineWidthMaximum = 1.0;
     QVector<QColor> palette;
     std::function<double(double, double)> sizeRadius;
     std::function<double(double)> alphaLevel;

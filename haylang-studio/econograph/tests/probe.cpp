@@ -2493,6 +2493,22 @@ void runGraphSpecTest() {
               density2dGraph.outGraphs[0].layers[0].geom == "density_2d",
           "@GRAPH parses 2D density contours");
 
+    Node lineWidthGraph;
+    lineWidthGraph.type = NodeType::Script;
+    lineWidthGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = value, color = group, linewidth = score)\n"
+                            "  geom_ecdf(linewidth = 2)\n"
+                            "  scale_linewidth_continuous(range = [1, 4])\n"
+                            "}\n";
+    graph.setupHayScriptNode(lineWidthGraph);
+    check(lineWidthGraph.outGraphs.size() == 1 &&
+              lineWidthGraph.outGraphs[0].error.isEmpty() &&
+              lineWidthGraph.outGraphs[0].aes.linewidth == "score" &&
+              lineWidthGraph.outGraphs[0].scales.value("linewidth").toObject()
+                      .value("range").toArray().size() == 2,
+          "@GRAPH parses linewidth mappings");
+
     Node lineTypeGraph;
     lineTypeGraph.type = NodeType::Script;
     lineTypeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4231,6 +4247,16 @@ void runGraphSpecTest() {
     ecdfPlot.setSpec(ecdfGraph.outGraphs[0]);
     ecdfPlot.setFrame(layerAesFrame);
     const QImage ecdfImage = ecdfPlot.grab().toImage();
+    GrammarPlot lineWidthPlot;
+    lineWidthPlot.setBackend(plotBackend);
+    lineWidthPlot.resize(420, 320);
+    lineWidthPlot.setSpec(lineWidthGraph.outGraphs[0]);
+    lineWidthPlot.setFrame(layerAesFrame);
+    const QImage lineWidthImage = lineWidthPlot.grab().toImage();
+    check(!lineWidthImage.isNull() && !ecdfImage.isNull() &&
+              lineWidthPlot.error().isEmpty() && lineWidthImage != ecdfImage,
+          "ggnative maps line widths and draws their legend");
+
     GrammarPlot lineTypePlot;
     lineTypePlot.setBackend(plotBackend);
     lineTypePlot.resize(420, 320);
