@@ -1944,6 +1944,21 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node ablineGraph;
+    ablineGraph.type = NodeType::Script;
+    ablineGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point()\n"
+                         "  geom_abline(slope = 1, intercept = 0,\n"
+                         "              linetype = \"dashed\", color = \"#e15759\")\n"
+                         "}\n";
+    graph.setupHayScriptNode(ablineGraph);
+    check(ablineGraph.outGraphs.size() == 1 &&
+              ablineGraph.outGraphs[0].error.isEmpty() &&
+              ablineGraph.outGraphs[0].layers[1].geom == "abline",
+          "@GRAPH parses geom_abline");
+
     Node stackedDensityGraph;
     stackedDensityGraph.type = NodeType::Script;
     stackedDensityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2576,6 +2591,15 @@ void runGraphSpecTest() {
     densityPlot.grab();
     check(densityPlot.error().isEmpty(),
           "ggnative renders densities without y");
+
+    GrammarPlot ablinePlot;
+    ablinePlot.setBackend(plotBackend);
+    ablinePlot.resize(420, 320);
+    ablinePlot.setSpec(ablineGraph.outGraphs[0]);
+    ablinePlot.setFrame(gradientFacetFrame);
+    ablinePlot.grab();
+    check(ablinePlot.error().isEmpty(),
+          "ggnative renders slope/intercept lines");
 
     GrammarPlot stackedDensityPlot;
     stackedDensityPlot.setBackend(plotBackend);

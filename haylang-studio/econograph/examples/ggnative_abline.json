@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Wage fit",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet m = ols(lwage ~ educ, df)\npredict df lwage_hat = m\nlet fit = keep(df, lwage_hat, lwage)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = lwage_hat, y = lwage)\n  geom_point(alpha = 0.4, size = 1.6)\n  geom_abline(slope = 1, intercept = 0,\n              color = \"#e15759\", linetype = \"dashed\", linewidth = 1.5)\n  labs(title = \"Predicted vs actual log wage\",\n       subtitle = \"Dashed line: y = x\",\n       x = \"Predicted log wage\",\n       y = \"Actual log wage\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

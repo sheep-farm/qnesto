@@ -1400,6 +1400,23 @@ public:
                 barPosition = layer.value(QStringLiteral("params")).toObject()
                                   .value(QStringLiteral("position")).toString();
             }
+            if (geom == QLatin1String("abline")) {
+                const QJsonObject params =
+                    layer.value(QStringLiteral("params")).toObject();
+                const double slope =
+                    params.value(QStringLiteral("slope")).toDouble(1.0);
+                const double intercept =
+                    params.value(QStringLiteral("intercept")).toDouble(0.0);
+                for (int i = 0; i <= 32; ++i) {
+                    const double xValue = xMin + (xMax - xMin) * i / 32.0;
+                    const double dataX = untransform(xValue, xTransKind);
+                    const double dataY = intercept + slope * dataX;
+                    if (yTransKind == 1 && dataY <= 0.0) continue;
+                    const double yValue = transform(dataY, yTransKind);
+                    yMin = std::min(yMin, yValue);
+                    yMax = std::max(yMax, yValue);
+                }
+            }
             if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
                 const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
                 if (geom == QLatin1String("hline")) {
@@ -2899,6 +2916,35 @@ public:
                                          QPointF(bottom.x() + width, bottom.y()));
                     }
                 }
+            } else if (geom == QLatin1String("abline")) {
+                const double slope =
+                    params.value(QStringLiteral("slope")).toDouble(1.0);
+                const double intercept =
+                    params.value(QStringLiteral("intercept")).toDouble(0.0);
+                QColor color = fixed.isValid() ? fixed : palette[0];
+                painter.setPen(QPen(color, std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.2),
+                    0.5, 4.0), lineStyle()));
+                QPainterPath path;
+                bool started = false;
+                for (int i = 0; i <= 64; ++i) {
+                    const double xValue = xMin + (xMax - xMin) * i / 64.0;
+                    const double dataX = untransform(xValue, xTransKind);
+                    const double dataY = intercept + slope * dataX;
+                    if (yTransKind == 1 && dataY <= 0.0) {
+                        started = false;
+                        continue;
+                    }
+                    const QPointF screen = at(xValue, transform(dataY, yTransKind));
+                    if (!started) {
+                        path.moveTo(screen);
+                        started = true;
+                    } else {
+                        path.lineTo(screen);
+                    }
+                }
+                painter.setBrush(Qt::NoBrush);
+                painter.drawPath(path);
             } else if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
                 const bool horizontal = geom == QLatin1String("hline");
                 const double raw = horizontal

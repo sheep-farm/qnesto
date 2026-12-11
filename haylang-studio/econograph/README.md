@@ -396,6 +396,7 @@ layer shares the same scales.
 | `geom_summary` | Point plus error bar per x group (`fun`, `error`) | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
 | `geom_vline` | Vertical reference line | `xintercept` |
+| `geom_abline` | Line with a slope and intercept | `x`, `y` (for the range) |
 | `geom_text` | Text labels (`stat`, `position`, automatic labels) | `x`, `y`, `label` optional |
 | `geom_label` | Text labels in a rounded box | `x`, `y`, `label` optional |
 | `geom_histogram` | Binned or weighted counts (`bins`, `binwidth`, `boundary`, `center`) | `x`, optional `weight` |
@@ -409,7 +410,9 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `error`, `position`, `stat`, `bins`, `binwidth`, `boundary`, `center`.
 
 `geom_smooth` currently supports `method = ols` (the default). `se = true`
-draws the confidence band.
+draws the confidence band. `geom_abline(slope = ..., intercept = ...)` draws a
+straight reference line (for example `slope = 1, intercept = 0` for y = x); it
+follows log axes by sampling across the x range.
 
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
@@ -754,6 +757,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - true vector PDF/SVG export through `VectorPlotBackendInterface`;
 - `geom_summary` points with standard-error, SD or range bars;
 - `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins;
+- `geom_abline` reference lines with a slope and intercept;
 - automatic text labels for bar values, counts and percentages.
 
 It supports character x and y columns as ordered categories, categorical
@@ -784,6 +788,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_density_groups.json` | Stacked wage densities by sex |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
+| `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1055,6 +1060,7 @@ Examples:
 | `ggnative_density_groups.json` | Stacked densities with a relabeled legend |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
+| `ggnative_abline.json` | `geom_abline` on a calibration plot |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
