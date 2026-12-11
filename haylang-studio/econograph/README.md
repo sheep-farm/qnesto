@@ -389,7 +389,7 @@ layer shares the same scales.
 | `geom_bar` / `geom_col` | Bars from zero/baseline | `x` numeric, `y` |
 | `geom_area` | Filled area to zero/baseline | `x`, `y` |
 | `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
-| `geom_boxplot` | Box/whiskers/outliers by x group | `x`, `y` |
+| `geom_boxplot` | Box/whiskers/outliers by x group (`notch`, `varwidth`) | `x`, `y` |
 | `geom_violin` | Kernel-density violin by x group | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
@@ -403,7 +403,7 @@ layer shares the same scales.
 | `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
-`linetype`, `width`, `se`, `method`, `label`.
+`linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`.
 
 `geom_smooth` currently supports `method = ols` (the default). `se = true`
 draws the confidence band.
@@ -729,7 +729,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_bars.json` | Two-node pipeline: collapse, bars, labels and a rule |
 | `ggnative_log.json` | Log–log axes, gradient color and the dark theme |
 | `ggnative_distributions.json` | Categorical violin + boxplot and dodged bars |
-| `ggnative_flip.json` | Horizontal boxplot through `coord_flip()` |
+| `ggnative_flip.json` | Horizontal notched boxplot with variable width |
 | `ggnative_stacked.json` | Default stacked bars with rotated categories |
 | `ggnative_histogram.json` | Binned wage distribution without a y aesthetic |
 | `ggnative_density.json` | Kernel density without a y aesthetic |
@@ -982,7 +982,7 @@ Examples:
 | `ggnative_bars.json` | Collapse pipeline with bars and labels |
 | `ggnative_log.json` | Log axes and dark theme in `ggnative` |
 | `ggnative_distributions.json` | Categorical violin/boxplot and dodged bars |
-| `ggnative_flip.json` | `coord_flip()` with a categorical boxplot |
+| `ggnative_flip.json` | `coord_flip()` with a notched boxplot |
 | `ggnative_stacked.json` | Stacked categorical bars and rotated labels |
 | `ggnative_histogram.json` | Histogram with `aes(x=wage)` only |
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |

@@ -1451,7 +1451,7 @@ void runGraphSpecTest() {
     flipGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
                        "@GRAPH(fit) {\n"
                        "  aes(x = group, y = value)\n"
-                       "  geom_boxplot()\n"
+                       "  geom_boxplot(notch = true, varwidth = true)\n"
                        "  coord_flip()\n"
                        "}\n";
     graph.setupHayScriptNode(flipGraph);
@@ -1520,6 +1520,22 @@ void runGraphSpecTest() {
               flipViolinGraph.outGraphs[0].error.isEmpty() &&
               flipViolinGraph.outGraphs[0].coord == "flip",
           "@GRAPH parses flipped violins");
+
+    Node notchGraph;
+    notchGraph.type = NodeType::Script;
+    notchGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = group, y = value)\n"
+                        "  geom_boxplot(notch = true, varwidth = true)\n"
+                        "}\n";
+    graph.setupHayScriptNode(notchGraph);
+    check(notchGraph.outGraphs.size() == 1 &&
+              notchGraph.outGraphs[0].error.isEmpty() &&
+              notchGraph.outGraphs[0].layers[0].params
+                      .value(QStringLiteral("notch")).toBool() &&
+              notchGraph.outGraphs[0].layers[0].params
+                      .value(QStringLiteral("varwidth")).toBool(),
+          "@GRAPH parses notched boxplots");
 
     Node violinGraph;
     violinGraph.type = NodeType::Script;
@@ -1968,6 +1984,15 @@ void runGraphSpecTest() {
     boxPlot.grab();
     check(boxPlot.error().isEmpty(),
           "ggnative renders categorical boxplots");
+
+    GrammarPlot notchPlot;
+    notchPlot.setBackend(plotBackend);
+    notchPlot.resize(420, 320);
+    notchPlot.setSpec(notchGraph.outGraphs[0]);
+    notchPlot.setFrame(boxFrame);
+    notchPlot.grab();
+    check(notchPlot.error().isEmpty(),
+          "ggnative renders notched boxes with variable width");
 
     GrammarPlot flipPlot;
     flipPlot.setBackend(plotBackend);

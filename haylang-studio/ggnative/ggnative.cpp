@@ -2180,6 +2180,15 @@ public:
                 const bool dodge = layerGroupCount > 1 &&
                     params.value(QStringLiteral("position")).toString() !=
                         QLatin1String("identity");
+                const bool notch = params.value(QStringLiteral("notch")).toBool(false);
+                const bool varwidth =
+                    params.value(QStringLiteral("varwidth")).toBool(false);
+                double maxSqrt = 0.0;
+                if (varwidth) {
+                    for (const auto& sample : samples)
+                        maxSqrt = std::max(maxSqrt,
+                                           std::sqrt(double(sample.second.size())));
+                }
 
                 auto quantile = [](const QVector<double>& sorted, double p) {
                     if (sorted.isEmpty()) return 0.0;
@@ -2206,6 +2215,8 @@ public:
                         slot = baseWidth / std::max(1, count);
                         center = x + (position - (count - 1) / 2.0) * slot;
                     }
+                    if (!violin && varwidth && maxSqrt > 0.0)
+                        slot *= std::sqrt(double(values.size())) / maxSqrt;
                     QColor fill = fixedFill.isValid()
                         ? fixedFill
                         : (continuousColor
@@ -2234,6 +2245,12 @@ public:
                             if (value >= lowFence) { whiskerLow = value; break; }
                         for (int i = values.size() - 1; i >= 0; --i)
                             if (values[i] <= highFence) { whiskerHigh = values[i]; break; }
+                        const double notchHalf = notch && iqr > 0.0
+                            ? std::min(1.58 * iqr /
+                                           std::sqrt(double(values.size())),
+                                       iqr / 2.0)
+                            : 0.0;
+                        const bool notched = notchHalf > 0.0;
                         painter.setPen(QPen(outline, lineWidth));
                         painter.setBrush(fill);
                         if (flip) {
@@ -2245,8 +2262,27 @@ public:
                             const double bottom = std::max(v0, v1);
                             const double left = std::min(h0, h1);
                             const double right = std::max(h0, h1);
-                            painter.drawRect(QRectF(QPointF(left, top),
-                                                    QPointF(right, bottom)));
+                            if (notched) {
+                                const double middle = mx(center);
+                                const double medianX = my(median);
+                                const double notchLow = my(median - notchHalf);
+                                const double notchHigh = my(median + notchHalf);
+                                QPolygonF polygon;
+                                polygon << QPointF(left, top)
+                                        << QPointF(notchLow, top)
+                                        << QPointF(medianX, middle)
+                                        << QPointF(notchHigh, top)
+                                        << QPointF(right, top)
+                                        << QPointF(right, bottom)
+                                        << QPointF(notchHigh, bottom)
+                                        << QPointF(medianX, middle)
+                                        << QPointF(notchLow, bottom)
+                                        << QPointF(left, bottom);
+                                painter.drawPolygon(polygon);
+                            } else {
+                                painter.drawRect(QRectF(QPointF(left, top),
+                                                        QPointF(right, bottom)));
+                            }
                             painter.drawLine(QPointF(my(median), top),
                                              QPointF(my(median), bottom));
                             const double middle = mx(center);
@@ -2271,8 +2307,28 @@ public:
                             const double right = mx(center + slot / 2.0);
                             const double top = my(q3);
                             const double bottom = my(q1);
-                            painter.drawRect(QRectF(QPointF(left, std::min(top, bottom)),
-                                                    QPointF(right, std::max(top, bottom))));
+                            if (notched) {
+                                const double middle = mx(center);
+                                const double medianY = my(median);
+                                const double notchLow = my(median - notchHalf);
+                                const double notchHigh = my(median + notchHalf);
+                                QPolygonF polygon;
+                                polygon << QPointF(left, bottom)
+                                        << QPointF(left, notchLow)
+                                        << QPointF(middle, medianY)
+                                        << QPointF(left, notchHigh)
+                                        << QPointF(left, top)
+                                        << QPointF(right, top)
+                                        << QPointF(right, notchHigh)
+                                        << QPointF(middle, medianY)
+                                        << QPointF(right, notchLow)
+                                        << QPointF(right, bottom);
+                                painter.drawPolygon(polygon);
+                            } else {
+                                painter.drawRect(
+                                    QRectF(QPointF(left, std::min(top, bottom)),
+                                           QPointF(right, std::max(top, bottom))));
+                            }
                             painter.drawLine(QPointF(left, my(median)),
                                              QPointF(right, my(median)));
                             const double middle = mx(center);
