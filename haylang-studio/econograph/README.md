@@ -341,6 +341,7 @@ aes(x = educ,
     label = name,
     size = experience,
     alpha = experience,
+    shape = region,
     ymin = lower,
     ymax = upper,
     xend = x2,
@@ -360,6 +361,9 @@ aes(x = educ,
   `limits` to clamp the mapped range.
 - `alpha` maps marker opacity for point/jitter layers and draws a three-step
   transparency legend; it is also a global mapping.
+- `shape` maps a discrete column to marker shapes for point/jitter layers and
+  draws a shape legend; `scale_shape_discrete(labels = [...])` renames the
+  entries.
 - `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
 - `xend` / `yend` feed `geom_segment`.
 - `weight` feeds weighted histogram counts.
@@ -551,6 +555,7 @@ scale_color_gradient2(low = "#2166ac", mid = "#f7f7f7",
 scale_color_gradientn(colors = ["#1b1f6b", "#2a9d8f", "#e9c46a"],
                       values = [0, 0.5, 1])
 scale_size_continuous(range = [2, 12])
+scale_shape_discrete(labels = ["Control", "Treated"])
 ```
 
 ### Facets
@@ -839,6 +844,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - area-proportional `aes(size)` mappings with a size legend and
   `scale_size_continuous(range = [...])`;
 - `aes(alpha)` mappings with a transparency legend;
+- `aes(shape)` mappings with a shape legend and relabeling;
 - `max_points` caps for very large point clouds;
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
@@ -893,6 +899,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_count_bars.json` | Row counts by sex without a y column |
 | `ggnative_size.json` | Point area mapped to experience with a custom range |
 | `ggnative_alpha.json` | Point opacity mapped to experience |
+| `ggnative_shape_map.json` | Jittered wages with marker shapes by sex |
 | `ggnative_label_position.json` | Rotated labels inside airfare bars |
 | `ggnative_gradientn.json` | Four-stop color ramp for education |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
@@ -1178,6 +1185,7 @@ Examples:
 | `ggnative_count_bars.json` | `geom_bar(stat = "count")` on raw data |
 | `ggnative_size.json` | `aes(size = exper)` plus `scale_size_continuous` |
 | `ggnative_alpha.json` | `aes(alpha = exper)` with a transparency legend |
+| `ggnative_shape_map.json` | `aes(shape = female)` with a shape legend |
 | `ggnative_label_position.json` | `geom_text` with nudge/angle/justification |
 | `ggnative_gradientn.json` | `scale_color_gradientn` with four stops |
 | `ggnative_layer_aes.json` | Different mappings per layer |

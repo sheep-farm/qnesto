@@ -314,6 +314,10 @@ struct Point {
     bool hasSize = false;
     double alphaValue = 0.0;
     bool hasAlpha = false;
+    QString shapeValue;
+    int shapeCode = 16;
+    bool hasShapeCode = false;
+    bool hasShape = false;
     QString label;
 };
 
@@ -359,6 +363,10 @@ Fit fit(const QVector<Point>& points) {
     result.sigma = result.n > 2 ? std::sqrt(sse / (result.n - 2)) : 0.0;
     return result;
 }
+
+const int kLegendShapes[] = {16, 17, 15, 18, 8, 3, 4};
+const int kLegendShapeCount =
+    int(sizeof(kLegendShapes) / sizeof(kLegendShapes[0]));
 
 int parsePointShape(const QJsonObject& params) {
     const QString shapeName =
@@ -943,6 +951,7 @@ public:
         const QString groupName = columnName(aes, "group");
         const QString sizeName = columnName(aes, "size");
         const QString alphaName = columnName(aes, "alpha");
+        const QString shapeName = columnName(aes, "shape");
         const QJsonArray columns = data.value(QStringLiteral("columns")).toArray();
         QHash<QString, QJsonArray> values;
         for (const QJsonValue& entry : columns) {
@@ -959,6 +968,7 @@ public:
         const QJsonArray colorValues = values.value(colorName);
         const QJsonArray sizeValues = values.value(sizeName);
         const QJsonArray alphaValues = values.value(alphaName);
+        const QJsonArray shapeValues = values.value(shapeName);
         const QJsonArray groupValues = values.value(groupName);
         const QString labelName = columnName(aes, "label");
         const QString weightName = columnName(aes, "weight");
@@ -1187,6 +1197,14 @@ public:
                     point.hasAlpha = true;
                 }
             }
+            if (!shapeName.isEmpty() && i < shapeValues.size()) {
+                const QString shapeKey =
+                    shapeValues.at(i).toVariant().toString();
+                if (!shapeKey.isEmpty()) {
+                    point.shapeValue = shapeKey;
+                    point.hasShape = true;
+                }
+            }
             point.sourceRow = i;
             point.index = points.size();
             point.x = transform(x, xTransKind);
@@ -1321,6 +1339,48 @@ public:
                 alphaMaximum = std::max(alphaMaximum, point.alphaValue);
             }
         }
+        QStringList shapeKeys;
+        QStringList shapeLabels;
+        QJsonObject shapeScale;
+        if (!shapeName.isEmpty()) {
+            for (const Point& point : points) {
+                if (point.hasShape && !shapeKeys.contains(point.shapeValue))
+                    shapeKeys << point.shapeValue;
+            }
+            std::sort(shapeKeys.begin(), shapeKeys.end());
+            shapeScale =
+                spec.value(QStringLiteral("scales")).toObject()
+                    .value(QStringLiteral("shape")).toObject();
+            const QJsonArray limits =
+                shapeScale.value(QStringLiteral("limits")).toArray();
+            if (!limits.isEmpty()) {
+                QStringList ordered;
+                for (const QJsonValue& value : limits) {
+                    const QString key = value.toVariant().toString();
+                    if (!key.isEmpty() && !ordered.contains(key))
+                        ordered << key;
+                }
+                for (const QString& key : shapeKeys)
+                    if (!ordered.contains(key)) ordered << key;
+                shapeKeys = ordered;
+            }
+            QHash<QString, int> shapeIndex;
+            for (int i = 0; i < shapeKeys.size(); ++i)
+                shapeIndex[shapeKeys[i]] = i;
+            for (Point& point : points) {
+                if (!point.hasShape) continue;
+                const int index = shapeIndex.value(point.shapeValue, 0);
+                point.shapeCode = kLegendShapes[index % kLegendShapeCount];
+                point.hasShapeCode = true;
+            }
+            shapeLabels = shapeKeys;
+            const QJsonArray labels =
+                shapeScale.value(QStringLiteral("labels")).toArray();
+            if (labels.size() == shapeKeys.size())
+                for (int i = 0; i < shapeKeys.size(); ++i)
+                    shapeLabels[i] = labels.at(i).toString();
+        }
+        const bool hasShapeScale = !shapeKeys.isEmpty();
         double colorMinimum = 0.0, colorMaximum = 1.0;
         if (continuousColor) {
             bool first = true;
@@ -2081,8 +2141,11 @@ public:
             showLegend && hasSizeScale && !sizeName.isEmpty();
         const bool hasAlphaLegend =
             showLegend && hasAlphaScale && !alphaName.isEmpty();
+        const bool hasShapeLegend =
+            showLegend && hasShapeScale && !shapeName.isEmpty();
         const bool hasLegendContent =
-            showLegend && (hasColorLegend || hasSizeLegend || hasAlphaLegend);
+            showLegend && (hasColorLegend || hasSizeLegend ||
+                           hasAlphaLegend || hasShapeLegend);
         const bool legendBottom =
             hasLegendContent && legendPosition == QLatin1String("bottom");
         const bool legendTop =
@@ -2133,6 +2196,25 @@ public:
         QString alphaLegendTitle =
             labs.value(QStringLiteral("alpha")).toString();
         if (alphaLegendTitle.isEmpty()) alphaLegendTitle = alphaName;
+        QString shapeLegendTitle =
+            labs.value(QStringLiteral("shape")).toString();
+        if (shapeLegendTitle.isEmpty()) shapeLegendTitle = shapeName;
+        int shapeColumns = 1;
+        int shapeRows = 0;
+        int shapeEntryWidth = 0;
+        if (hasShapeLegend) {
+            const int count = std::min(8, int(shapeLabels.size()));
+            for (int i = 0; i < count; ++i)
+                shapeEntryWidth = std::max(
+                    shapeEntryWidth,
+                    metrics.horizontalAdvance(shapeLabels[i]) + 22);
+            if (horizontalLegend) {
+                const int available = size.width() - left - right;
+                shapeColumns =
+                    std::max(1, available / std::max(1, shapeEntryWidth));
+                shapeRows = (count + shapeColumns - 1) / shapeColumns;
+            }
+        }
         const int legendTitleHeight =
             (hasColorLegend && !legendTitle.isEmpty())
                 ? metrics.height() + 3 : 0;
@@ -2164,10 +2246,24 @@ public:
                                 : 3 * (metrics.height() + 3) + 6);
         const int alphaBlockHeight =
             hasAlphaLegend ? alphaTitleHeight + alphaContentHeight : 0;
+        const int shapeTitleHeight =
+            (hasShapeLegend && !shapeLegendTitle.isEmpty())
+                ? metrics.height() + 3 : 0;
+        const int shapeContentHeight = !hasShapeLegend
+            ? 0
+            : (horizontalLegend
+                   ? shapeRows * (metrics.height() + 3) + 6
+                   : std::min(8, int(shapeLabels.size())) *
+                             (metrics.height() + 3) + 6);
+        const int shapeBlockHeight =
+            hasShapeLegend ? shapeTitleHeight + shapeContentHeight : 0;
+        const bool hasPriorLegend =
+            hasColorLegend || hasSizeLegend || hasAlphaLegend;
         const int legendHeight = colorBlockHeight +
             ((hasColorLegend && hasSizeLegend) ? 8 : 0) + sizeBlockHeight +
             (((hasColorLegend || hasSizeLegend) && hasAlphaLegend) ? 8 : 0) +
-            alphaBlockHeight;
+            alphaBlockHeight +
+            ((hasPriorLegend && hasShapeLegend) ? 8 : 0) + shapeBlockHeight;
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
         if (categoricalX && !flip && !xCategories.isEmpty()) {
@@ -2453,7 +2549,7 @@ public:
                 const double configuredSize =
                     params.value(QStringLiteral("size")).toDouble(4.0);
                 const double radius = configuredSize / 2.0;
-                const int shape = parsePointShape(params);
+                const int layerShape = parsePointShape(params);
                 const bool jitter = geom == QLatin1String("jitter");
                 double width = 0.0;
                 double height = 0.0;
@@ -2486,8 +2582,10 @@ public:
                     const double markerRadius = point.hasSize
                         ? sizeRadius(point.sizeValue, configuredSize)
                         : radius;
-                    drawPointMarker(painter, at(x, y), shape, color,
-                                    markerRadius);
+                    drawPointMarker(
+                        painter, at(x, y),
+                        point.hasShapeCode ? point.shapeCode : layerShape,
+                        color, markerRadius);
                 }
             } else if (geom == QLatin1String("line") || geom == QLatin1String("path") ||
                        geom == QLatin1String("step")) {
@@ -3843,6 +3941,7 @@ public:
                 : (legendLeft ? legendPanel - 20 : right - 12);
             int colorEndY = legendStartY;
             int sizeEndY = legendStartY;
+            int alphaEndY = legendStartY;
             if (hasColorLegend) {
                 if (!legendTitle.isEmpty()) {
                     QFont titleFont = font;
@@ -4043,6 +4142,7 @@ public:
                     ? metrics.height() : 3 * (metrics.height() + 3));
                 painter.setFont(font);
             }
+            alphaEndY = sizeEndY;
             if (hasAlphaLegend) {
                 int alphaY = (hasColorLegend || hasSizeLegend)
                     ? sizeEndY + 8 : legendStartY;
@@ -4093,6 +4193,51 @@ public:
                     painter.drawText(
                         textRect, Qt::AlignLeft | Qt::AlignVCenter,
                         format(values[i], alphaMaximum - alphaMinimum));
+                }
+                alphaEndY = alphaY +
+                    (horizontalLegend ? metrics.height()
+                                      : 3 * (metrics.height() + 3));
+                painter.setFont(font);
+            }
+            if (hasShapeLegend) {
+                int shapeY = hasPriorLegend ? alphaEndY + 8 : legendStartY;
+                if (!shapeLegendTitle.isEmpty()) {
+                    QFont titleFont = font;
+                    titleFont.setBold(true);
+                    if (legendTitleSize > 0)
+                        titleFont.setPointSize(legendTitleSize);
+                    painter.setFont(titleFont);
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(legendX, shapeY, titleWidth,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(shapeLegendTitle, Qt::ElideRight,
+                                           qMax(10, titleWidth - 4)));
+                    painter.setFont(font);
+                    shapeY += metrics.height() + 3;
+                }
+                const int count = std::min(8, int(shapeLabels.size()));
+                for (int i = 0; i < count; ++i) {
+                    const int col = horizontalLegend ? i % shapeColumns : 0;
+                    const int row = horizontalLegend ? i / shapeColumns : i;
+                    const int ex = horizontalLegend
+                        ? int(plot.left()) + col * shapeEntryWidth
+                        : legendX;
+                    const int ey =
+                        shapeY + row * (metrics.height() + 3);
+                    drawPointMarker(
+                        painter, QPointF(ex + 8, ey + metrics.height() / 2.0),
+                        kLegendShapes[i % kLegendShapeCount], ink, 4.5);
+                    painter.setPen(ink);
+                    const int labelWidth = horizontalLegend
+                        ? shapeEntryWidth - 20 : titleWidth - 18;
+                    painter.drawText(
+                        QRectF(ex + 18, ey, labelWidth,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(shapeLabels[i], Qt::ElideRight,
+                                           qMax(8, labelWidth - 2)));
                 }
                 painter.setFont(font);
             }

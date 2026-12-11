@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Wage by sex",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, female, lwage)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = female, y = lwage, shape = female)\n  geom_jitter(width = 0.2, height = 0.02, size = 4, alpha = 0.5)\n  scale_x_discrete(labels = [\"Male\", \"Female\"])\n  scale_shape_discrete(labels = [\"Male\", \"Female\"])\n  labs(title = \"Log wage by sex\",\n       subtitle = \"Marker shape follows sex\",\n       x = \"\",\n       y = \"Log wage\",\n       shape = \"Sex\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

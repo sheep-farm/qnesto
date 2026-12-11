@@ -2325,6 +2325,31 @@ void runGraphSpecTest() {
                              "}\n";
     graph.setupHayScriptNode(fullPointsGraph);
 
+    Node shapeMapGraph;
+    shapeMapGraph.type = NodeType::Script;
+    shapeMapGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = value, y = group, shape = group)\n"
+                           "  geom_point(size = 7)\n"
+                           "  scale_shape_discrete(labels = [\"Alpha\", \"Beta\"])\n"
+                           "}\n";
+    graph.setupHayScriptNode(shapeMapGraph);
+    check(shapeMapGraph.outGraphs.size() == 1 &&
+              shapeMapGraph.outGraphs[0].error.isEmpty() &&
+              shapeMapGraph.outGraphs[0].aes.shape == "group" &&
+              shapeMapGraph.outGraphs[0].scales.value("shape").toObject()
+                      .value("labels").toArray().size() == 2,
+          "@GRAPH parses shape aesthetics and labels");
+
+    Node shapeMapBaseGraph;
+    shapeMapBaseGraph.type = NodeType::Script;
+    shapeMapBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = value, y = group)\n"
+                               "  geom_point(size = 7)\n"
+                               "}\n";
+    graph.setupHayScriptNode(shapeMapBaseGraph);
+
     Node alphaGraph;
     alphaGraph.type = NodeType::Script;
     alphaGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2738,6 +2763,25 @@ void runGraphSpecTest() {
     check(!boxCoefImage.isNull() && !boxImage.isNull() &&
               boxCoefPlot.error().isEmpty() && boxCoefImage != boxImage,
           "ggnative applies the boxplot whisker coefficient");
+
+    GrammarPlot shapeMapPlot;
+    shapeMapPlot.setBackend(plotBackend);
+    shapeMapPlot.resize(420, 320);
+    shapeMapPlot.setSpec(shapeMapGraph.outGraphs[0]);
+    shapeMapPlot.setFrame(boxFrame);
+    const QImage shapeMapImage = shapeMapPlot.grab().toImage();
+    GrammarPlot shapeMapBasePlot;
+    shapeMapBasePlot.setBackend(plotBackend);
+    shapeMapBasePlot.resize(420, 320);
+    shapeMapBasePlot.setSpec(shapeMapBaseGraph.outGraphs[0]);
+    shapeMapBasePlot.setFrame(boxFrame);
+    const QImage shapeMapBaseImage = shapeMapBasePlot.grab().toImage();
+    check(!shapeMapImage.isNull() && !shapeMapBaseImage.isNull() &&
+              shapeMapPlot.error().isEmpty() &&
+              shapeMapBasePlot.error().isEmpty() &&
+              shapeMapImage != shapeMapBaseImage,
+          "ggnative maps point shapes with a legend");
+
 
     GrammarPlot stepVhPlot;
     stepVhPlot.setBackend(plotBackend);
