@@ -747,8 +747,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         if (layer.geom == "smooth") {
             const QString method = layer.params.value(QStringLiteral("method")).toString();
             if (!method.isEmpty() && method != QLatin1String("ols") &&
-                method != QLatin1String("lm")) {
-                *error = QStringLiteral("line %1: geom_smooth only supports method = ols")
+                method != QLatin1String("lm") &&
+                method != QLatin1String("loess")) {
+                *error = QStringLiteral(
+                             "line %1: geom_smooth supports method = ols or loess")
                              .arg(lineNumber);
                 return;
             }

@@ -309,6 +309,71 @@ Fit fit(const QVector<Point>& points) {
     return result;
 }
 
+struct LoessCurve {
+    bool valid = false;
+    QVector<double> x;
+    QVector<double> y;
+    QVector<double> se;
+};
+
+// Local linear regression with tricube weights, evaluated on a grid. The
+// standard errors use the global residual variance from the OLS fit.
+LoessCurve loessFit(const QVector<Point>& points, double span, double xMin,
+                    double xMax) {
+    LoessCurve result;
+    const int n = points.size();
+    if (n < 3 || !(xMax > xMin)) return result;
+    span = std::clamp(span, 0.05, 1.0);
+    int neighbors = std::max(3, int(std::ceil(span * n)));
+    neighbors = std::min(neighbors, n);
+    const Fit global = fit(points);
+    const double sigma2 = global.sigma * global.sigma;
+    const int steps = 80;
+    result.x.resize(steps + 1);
+    result.y.resize(steps + 1);
+    result.se.resize(steps + 1);
+    std::vector<std::pair<double, int>> distances(n);
+    for (int step = 0; step <= steps; ++step) {
+        const double target = xMin + (xMax - xMin) * step / steps;
+        for (int i = 0; i < n; ++i)
+            distances[i] = {std::abs(points[i].x - target), i};
+        std::partial_sort(distances.begin(), distances.begin() + neighbors,
+                          distances.end());
+        const double maxDistance = std::max(1e-12, distances[neighbors - 1].first);
+        double s00 = 0.0, s01 = 0.0, s11 = 0.0;
+        double sy = 0.0, sxy = 0.0;
+        for (int i = 0; i < neighbors; ++i) {
+            const int index = distances[i].second;
+            const double u = distances[i].first / maxDistance;
+            double weight = std::pow(1.0 - u * u * u, 3.0);
+            if (!(weight > 0.0)) weight = 1e-9;
+            const double x = points[index].x;
+            const double y = points[index].y;
+            s00 += weight;
+            s01 += weight * x;
+            s11 += weight * x * x;
+            sy += weight * y;
+            sxy += weight * x * y;
+        }
+        double a = 0.0, b = 0.0, variance = 0.0;
+        const double det = s00 * s11 - s01 * s01;
+        if (std::abs(det) > 1e-12) {
+            a = (s11 * sy - s01 * sxy) / det;
+            b = (s00 * sxy - s01 * sy) / det;
+            variance = sigma2 * (s11 - 2.0 * target * s01 +
+                                 target * target * s00) / det;
+        } else {
+            a = s00 > 0.0 ? sy / s00 : 0.0;
+            variance = s00 > 0.0 ? sigma2 / s00 : 0.0;
+        }
+        result.x[step] = target;
+        result.y[step] = a + b * target;
+        result.se[step] = std::sqrt(std::max(0.0, variance));
+    }
+    result.valid = true;
+    return result;
+}
+
 } // namespace
 
 class GgNativePlugin : public QObject, public PluginInterface,
@@ -2231,29 +2296,52 @@ public:
             } else if (geom == QLatin1String("smooth")) {
                 const bool byGroup = groupedLayer.size() > 1;
                 const int count = byGroup ? groupedLayer.size() : 1;
+                const QString method =
+                    params.value(QStringLiteral("method")).toString().toLower();
+                const bool loess = method == QLatin1String("loess");
+                const double span =
+                    params.value(QStringLiteral("span")).toDouble(0.75);
                 for (int group = 0; group < count; ++group) {
-                    const QVector<Point> set = byGroup ? groupedLayer[group] : points;
-                    const Fit result = fit(set);
-                    if (!result.valid) continue;
+                    const QVector<Point> set =
+                        byGroup ? groupedLayer[group] : points;
                     QColor color = fixed.isValid() ? fixed
                         : (continuousColor
                                ? gradientColor((colorMinimum + colorMaximum) / 2.0,
                                                colorMinimum, colorMaximum, scale)
                                : palette[group % palette.size()]);
-                    const bool se = params.value(QStringLiteral("se")).toBool(true);
-                    if (se && result.n > 2) {
+                    const bool se =
+                        params.value(QStringLiteral("se")).toBool(true);
+                    QVector<double> curveX;
+                    QVector<double> curveY;
+                    QVector<double> curveSe;
+                    if (loess) {
+                        const LoessCurve curve =
+                            loessFit(set, span, xMin, xMax);
+                        if (!curve.valid) continue;
+                        curveX = curve.x;
+                        curveY = curve.y;
+                        curveSe = curve.se;
+                    } else {
+                        const Fit result = fit(set);
+                        if (!result.valid) continue;
+                        curveX = {xMin, xMax};
+                        curveY = {result.at(xMin), result.at(xMax)};
+                        curveSe = {result.se(xMin), result.se(xMax)};
+                        if (result.n <= 2) curveSe = {0.0, 0.0};
+                    }
+                    if (se && curveX.size() >= 2) {
                         QPainterPath band;
                         QVector<QPointF> lower, upper;
-                        for (int i = 0; i <= 60; ++i) {
-                            const double x = xMin + (xMax - xMin) * i / 60.0;
-                            const double y = result.at(x);
-                            const double width = 1.96 * result.se(x);
-                            lower << at(x, y - width);
-                            upper << at(x, y + width);
+                        for (int i = 0; i < curveX.size(); ++i) {
+                            const double width = 1.96 * curveSe.value(i, 0.0);
+                            lower << at(curveX[i], curveY[i] - width);
+                            upper << at(curveX[i], curveY[i] + width);
                         }
                         band.moveTo(lower.first());
-                        for (int i = 1; i < lower.size(); ++i) band.lineTo(lower[i]);
-                        for (int i = upper.size() - 1; i >= 0; --i) band.lineTo(upper[i]);
+                        for (int i = 1; i < lower.size(); ++i)
+                            band.lineTo(lower[i]);
+                        for (int i = upper.size() - 1; i >= 0; --i)
+                            band.lineTo(upper[i]);
                         band.closeSubpath();
                         QColor fill = color;
                         fill.setAlpha(42);
@@ -2261,9 +2349,21 @@ public:
                         painter.setBrush(fill);
                         painter.drawPath(band);
                     }
-                    painter.setPen(QPen(color, params.value(QStringLiteral("linewidth")).toDouble(2.0),
+                    painter.setPen(QPen(color,
+                                        params.value(QStringLiteral("linewidth"))
+                                            .toDouble(2.0),
                                         Qt::SolidLine, Qt::RoundCap));
-                    painter.drawLine(at(xMin, result.at(xMin)), at(xMax, result.at(xMax)));
+                    painter.setBrush(Qt::NoBrush);
+                    if (loess) {
+                        QPainterPath path;
+                        path.moveTo(at(curveX.first(), curveY.first()));
+                        for (int i = 1; i < curveX.size(); ++i)
+                            path.lineTo(at(curveX[i], curveY[i]));
+                        painter.drawPath(path);
+                    } else {
+                        painter.drawLine(at(curveX.first(), curveY.first()),
+                                         at(curveX.last(), curveY.last()));
+                    }
                 }
             } else if (geom == QLatin1String("bar") || geom == QLatin1String("col")) {
                 double width = params.value(QStringLiteral("width")).toDouble(0.0);

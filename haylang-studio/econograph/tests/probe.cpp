@@ -1944,6 +1944,31 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node loessGraph;
+    loessGraph.type = NodeType::Script;
+    loessGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y)\n"
+                        "  geom_smooth(method = \"loess\", span = 0.6, se = true)\n"
+                        "}\n";
+    graph.setupHayScriptNode(loessGraph);
+    check(loessGraph.outGraphs.size() == 1 &&
+              loessGraph.outGraphs[0].error.isEmpty() &&
+              loessGraph.outGraphs[0].layers[0].params
+                      .value("method").toString() == "loess" &&
+              loessGraph.outGraphs[0].layers[0].params
+                      .value("span").toDouble() == 0.6,
+          "@GRAPH parses loess smooths");
+
+    Node olsSmoothGraph;
+    olsSmoothGraph.type = NodeType::Script;
+    olsSmoothGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_smooth(method = \"ols\", se = true)\n"
+                            "}\n";
+    graph.setupHayScriptNode(olsSmoothGraph);
+
     Node shapeGraph;
     shapeGraph.type = NodeType::Script;
     shapeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2614,6 +2639,23 @@ void runGraphSpecTest() {
     densityPlot.grab();
     check(densityPlot.error().isEmpty(),
           "ggnative renders densities without y");
+
+    GrammarPlot loessPlot;
+    loessPlot.setBackend(plotBackend);
+    loessPlot.resize(420, 320);
+    loessPlot.setSpec(loessGraph.outGraphs[0]);
+    loessPlot.setFrame(gradientFacetFrame);
+    const QImage loessImage = loessPlot.grab().toImage();
+    GrammarPlot olsSmoothPlot;
+    olsSmoothPlot.setBackend(plotBackend);
+    olsSmoothPlot.resize(420, 320);
+    olsSmoothPlot.setSpec(olsSmoothGraph.outGraphs[0]);
+    olsSmoothPlot.setFrame(gradientFacetFrame);
+    const QImage olsSmoothImage = olsSmoothPlot.grab().toImage();
+    check(!loessImage.isNull() && !olsSmoothImage.isNull() &&
+              loessPlot.error().isEmpty() && olsSmoothPlot.error().isEmpty() &&
+              loessImage != olsSmoothImage,
+          "ggnative draws loess curves differently from OLS lines");
 
     GrammarPlot shapePlot;
     shapePlot.setBackend(plotBackend);

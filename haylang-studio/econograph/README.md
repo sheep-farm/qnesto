@@ -407,17 +407,20 @@ layer shares the same scales.
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
-`error`, `position`, `stat`, `shape`, `bins`, `binwidth`, `boundary`,
-`center`.
+`error`, `position`, `stat`, `shape`, `span`, `bins`, `binwidth`,
+`boundary`, `center`.
 
 `geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
 `"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
 (also R `pch` codes 0–5, 15–18 and 3/4/8). The default is a filled circle.
 
-`geom_smooth` currently supports `method = ols` (the default). `se = true`
-draws the confidence band. `geom_abline(slope = ..., intercept = ...)` draws a
-straight reference line (for example `slope = 1, intercept = 0` for y = x); it
-follows log axes by sampling across the x range.
+`geom_smooth` supports `method = "ols"` (the default) and `"loess"`. `se = true`
+draws the confidence band; `span` (default 0.75) controls the loess
+neighbourhood, and loess curves follow transformed (log/date) axes.
+
+`geom_abline(slope = ..., intercept = ...)` draws a straight reference line
+(for example `slope = 1, intercept = 0` for y = x); it follows log axes by
+sampling across the x range.
 
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
@@ -764,6 +767,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins;
 - `geom_abline` reference lines with a slope and intercept;
 - point shapes (circle, square, triangle, diamond, plus, cross, star);
+- loess smoothers with `span` and an approximate confidence band;
 - automatic text labels for bar values, counts and percentages.
 
 It supports character x and y columns as ordered categories, categorical
@@ -779,6 +783,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | --- | --- |
 | `ggnative_dates.json` | Date axis, line, dashed rule, caption |
 | `ggnative_gradient.json` | Viridis gradient plus an OLS confidence band |
+| `ggnative_loess.json` | Loess wage curve with a confidence band |
 | `ggnative_gradient_facets.json` | One shared gradient range across `facet_wrap` panels |
 | `ggnative_free_scales.json` | `facet_wrap(scales = "free_y")` for sex-specific wage ranges |
 | `ggnative_areas.json` | Layered area + line and a vertical rule |
@@ -1052,6 +1057,7 @@ Examples:
 | `graph_backend.json` | Backend selection |
 | `ggnative_dates.json` | Date axis and reference rule in `ggnative` |
 | `ggnative_gradient.json` | Continuous color and OLS band in `ggnative` |
+| `ggnative_loess.json` | `geom_smooth(method = "loess")` |
 | `ggnative_gradient_facets.json` | Shared gradient across facets |
 | `ggnative_free_scales.json` | Free y scales per facet |
 | `ggnative_areas.json` | Area and line layers in `ggnative` |
