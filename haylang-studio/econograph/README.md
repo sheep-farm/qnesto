@@ -506,7 +506,8 @@ counts, and `geom_text(stat = "count")` labels them at the bar tops.
 
 Label placement accepts `nudge_x` / `nudge_y` (pixel offsets from the anchor),
 `angle` (degrees), and `hjust` / `vjust` (`left|center|right` and
-`top|middle|bottom`).
+`top|middle|bottom`). `geom_label` also accepts `fill` for the box background,
+`label.padding`, `label.radius` and `linewidth` for the border.
 
 `geom_summary` aggregates the y values of each x group and draws a point with
 an error bar:
@@ -641,7 +642,8 @@ The legend sits on the right by default; `legend.position = "top"`,
 `"bottom"` and `"left"` move it around the plot (top/bottom wrap entries,
 left/right stack them) and `"none"` hides it. `labs(color=...)` /
 `labs(fill=...)` set its title. `labs(caption=...)` is drawn at the bottom
-right, below the axis title and any bottom legend.
+right, below the axis title and any bottom legend; `labs(tag = "A")` draws a
+bold panel tag at the top left and shifts the title to its right.
 
 `scale_color_gradient2` / `scale_fill_gradient2` build diverging gradients
 around `midpoint` (default 0), useful for residuals and signed effects.
@@ -916,6 +918,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - left/right closed histogram bins;
 - summary layers with independent center/lower/upper functions;
 - empirical CDFs through `geom_ecdf`;
+- styled label boxes and panel tags;
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
@@ -967,6 +970,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_density.json` | Kernel density without a y aesthetic |
 | `ggnative_density_groups.json` | Stacked wage densities by sex |
 | `ggnative_ecdf.json` | Cumulative wage distributions by sex |
+| `ggnative_annotations.json` | Boxed airfare labels and a panel tag |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
 | `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
@@ -1260,6 +1264,7 @@ Examples:
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |
 | `ggnative_density_groups.json` | Stacked densities with a relabeled legend |
 | `ggnative_ecdf.json` | Grouped ECDF without a y aesthetic |
+| `ggnative_annotations.json` | `geom_label` fill and `labs(tag)` |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
 | `ggnative_abline.json` | `geom_abline` on a calibration plot |

@@ -2490,6 +2490,40 @@ void runGraphSpecTest() {
                                 "}\n";
     graph.setupHayScriptNode(filledDensityGraph);
 
+    Node labelStyledGraph;
+    labelStyledGraph.type = NodeType::Script;
+    labelStyledGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y, label = lab)\n"
+                              "  geom_label(fill = \"#fff3bf\", color = \"#7a4f01\",\n"
+                              "             label.padding = 8, label.radius = 6)\n"
+                              "}\n";
+    graph.setupHayScriptNode(labelStyledGraph);
+
+    Node tagGraph;
+    tagGraph.type = NodeType::Script;
+    tagGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                      "@GRAPH(fit) {\n"
+                      "  aes(x = x, y = y)\n"
+                      "  geom_point(size = 6)\n"
+                      "  labs(tag = \"A\", title = \"Tagged panel\")\n"
+                      "}\n";
+    graph.setupHayScriptNode(tagGraph);
+    check(tagGraph.outGraphs.size() == 1 &&
+              tagGraph.outGraphs[0].error.isEmpty() &&
+              tagGraph.outGraphs[0].labs.value("tag").toString() == "A",
+          "@GRAPH parses panel tags");
+
+    Node tagBaseGraph;
+    tagBaseGraph.type = NodeType::Script;
+    tagBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x, y = y)\n"
+                          "  geom_point(size = 6)\n"
+                          "  labs(title = \"Tagged panel\")\n"
+                          "}\n";
+    graph.setupHayScriptNode(tagBaseGraph);
+
     Node labelTextGraph;
     labelTextGraph.type = NodeType::Script;
     labelTextGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4043,6 +4077,35 @@ void runGraphSpecTest() {
     labelRender.grab();
     check(labelRender.error().isEmpty(),
           "ggnative renders boxed labels");
+
+    GrammarPlot labelStyledPlot;
+    labelStyledPlot.setBackend(plotBackend);
+    labelStyledPlot.resize(420, 320);
+    labelStyledPlot.setSpec(labelStyledGraph.outGraphs[0]);
+    labelStyledPlot.setFrame(labelFrame);
+    const QImage labelStyledImage = labelStyledPlot.grab().toImage();
+    const QImage labelDefaultImage = labelRender.grab().toImage();
+    check(!labelStyledImage.isNull() && !labelDefaultImage.isNull() &&
+              labelStyledPlot.error().isEmpty() &&
+              labelStyledImage != labelDefaultImage,
+          "ggnative styles label backgrounds and padding");
+
+    GrammarPlot tagPlot;
+    tagPlot.setBackend(plotBackend);
+    tagPlot.resize(420, 320);
+    tagPlot.setSpec(tagGraph.outGraphs[0]);
+    tagPlot.setFrame(gradientFacetFrame);
+    const QImage tagImage = tagPlot.grab().toImage();
+    GrammarPlot tagBasePlot;
+    tagBasePlot.setBackend(plotBackend);
+    tagBasePlot.resize(420, 320);
+    tagBasePlot.setSpec(tagBaseGraph.outGraphs[0]);
+    tagBasePlot.setFrame(gradientFacetFrame);
+    const QImage tagBaseImage = tagBasePlot.grab().toImage();
+    check(!tagImage.isNull() && !tagBaseImage.isNull() &&
+              tagPlot.error().isEmpty() && tagBasePlot.error().isEmpty() &&
+              tagImage != tagBaseImage,
+          "ggnative draws panel tags");
 
     GrammarPlot labelTextPlot;
     labelTextPlot.setBackend(plotBackend);

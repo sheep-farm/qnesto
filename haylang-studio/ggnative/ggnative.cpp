@@ -2278,6 +2278,7 @@ public:
         const QString title = labs.value(QStringLiteral("title")).toString();
         const QString subtitle = labs.value(QStringLiteral("subtitle")).toString();
         const QString caption = labs.value(QStringLiteral("caption")).toString();
+        const QString tag = labs.value(QStringLiteral("tag")).toString();
         QString xLabel = labs.value(QStringLiteral("x")).toString();
         if (xLabel.isEmpty()) {
             xLabel = xScaleSpec.value(QStringLiteral("title")).toString();
@@ -2314,8 +2315,11 @@ public:
             labs.value(QStringLiteral("legendTitleSize")).toInt(0);
         const int plotTitleSize =
             labs.value(QStringLiteral("titleSize")).toInt(0);
-        const int topBase = 10 + (title.isEmpty() ? 0 : metrics.height() + 7) +
-                            (subtitle.isEmpty() ? 0 : metrics.height() + 2);
+        const bool hasHeaderLine = !title.isEmpty() || !tag.isEmpty();
+        const int topBase = 10 +
+                            (hasHeaderLine ? metrics.height() + 7 : 0) +
+                            (subtitle.isEmpty() ? 0 : metrics.height() + 2) +
+                            (tag.isEmpty() ? 0 : 4);
         int left = 58 + metrics.height();
         if (flip && categoricalX) {
             int labelWidth = 0;
@@ -4114,6 +4118,17 @@ public:
                 const QFontMetrics textMetrics(textFont);
                 const QColor background = surfaceDark
                     ? QColor("#1e1e1e") : QColor("#ffffff");
+                const QColor labelFill =
+                    fixedFill.isValid() ? fixedFill : background;
+                const double labelPadding = std::clamp(
+                    params.value(QStringLiteral("label.padding")).toDouble(4.0),
+                    0.0, 20.0);
+                const double labelRadius = std::clamp(
+                    params.value(QStringLiteral("label.radius")).toDouble(3.0),
+                    0.0, 12.0);
+                const double labelBorder = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(0.8),
+                    0.0, 4.0);
                 QString position =
                     params.value(QStringLiteral("position")).toString();
                 const QString stat =
@@ -4186,7 +4201,10 @@ public:
                             label = format(point.y, yMax - yMin);
                         }
                     }
-                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+                    QColor color = boxed
+                        ? (fixedColor.isValid() ? fixedColor
+                                                : colorOf(point.index))
+                        : (fixed.isValid() ? fixed : colorOf(point.index));
                     const double nudgeX =
                         params.value(QStringLiteral("nudge_x")).toDouble(4.0);
                     const double nudgeY =
@@ -4216,11 +4234,12 @@ public:
                     painter.rotate(angle);
                     if (boxed) {
                         QRectF box = bounds;
-                        box.adjust(-4, -2, 4, 2);
+                        box.adjust(-labelPadding, -labelPadding / 2.0,
+                                   labelPadding, labelPadding / 2.0);
                         box.moveCenter(QPointF(shiftX, baselineY));
-                        painter.setPen(QPen(color, 0.8));
-                        painter.setBrush(background);
-                        painter.drawRoundedRect(box, 3, 3);
+                        painter.setPen(QPen(color, labelBorder));
+                        painter.setBrush(labelFill);
+                        painter.drawRoundedRect(box, labelRadius, labelRadius);
                         painter.setPen(color);
                         painter.drawText(box, Qt::AlignCenter, label);
                     } else {
@@ -4291,21 +4310,39 @@ public:
         painter.restore();
 
         painter.setPen(ink);
+        int headerX = 10;
+        if (!tag.isEmpty()) {
+            QFont tagFont = font;
+            tagFont.setBold(true);
+            tagFont.setPointSize(font.pointSize() + 4);
+            painter.setFont(tagFont);
+            painter.setPen(ink);
+            const QFontMetrics tagMetrics(tagFont);
+            const int tagWidth = tagMetrics.horizontalAdvance(tag);
+            painter.drawText(QRectF(10, 4, tagWidth + 6, metrics.height() + 6),
+                             Qt::AlignLeft | Qt::AlignVCenter, tag);
+            headerX = 10 + tagWidth + 10;
+            painter.setFont(font);
+        }
         if (!title.isEmpty()) {
             QFont titleFont = font;
             titleFont.setBold(true);
             titleFont.setPointSize(plotTitleSize > 0 ? plotTitleSize
                                                      : font.pointSize() + 2);
             painter.setFont(titleFont);
-            painter.drawText(QRectF(10, 4, size.width() - 20, metrics.height() + 6),
-                             Qt::AlignLeft | Qt::AlignVCenter, title);
+            painter.drawText(
+                QRectF(headerX, 4, size.width() - headerX - 10,
+                       metrics.height() + 6),
+                Qt::AlignLeft | Qt::AlignVCenter, title);
             painter.setFont(font);
         }
         if (!subtitle.isEmpty()) {
             painter.setPen(QColor(ink.red(), ink.green(), ink.blue(), 170));
-            painter.drawText(QRectF(10, 4 + (title.isEmpty() ? 0 : metrics.height() + 7),
-                                    size.width() - 20, metrics.height()),
-                             Qt::AlignLeft | Qt::AlignVCenter, subtitle);
+            painter.drawText(
+                QRectF(headerX,
+                       4 + (hasHeaderLine ? metrics.height() + 7 : 0),
+                       size.width() - headerX - 10, metrics.height()),
+                Qt::AlignLeft | Qt::AlignVCenter, subtitle);
         }
         painter.setFont(font);
         if (showAxes) {
