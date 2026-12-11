@@ -2243,16 +2243,30 @@ public:
         const QString title = labs.value(QStringLiteral("title")).toString();
         const QString subtitle = labs.value(QStringLiteral("subtitle")).toString();
         const QString caption = labs.value(QStringLiteral("caption")).toString();
-        const QString xLabel = labs.value(QStringLiteral("x")).toString().isEmpty()
-            ? xName : labs.value(QStringLiteral("x")).toString();
-        const QString yLabel = labs.value(QStringLiteral("y")).toString().isEmpty()
-            ? yName : labs.value(QStringLiteral("y")).toString();
+        QString xLabel = labs.value(QStringLiteral("x")).toString();
+        if (xLabel.isEmpty()) {
+            xLabel = xScaleSpec.value(QStringLiteral("title")).toString();
+            if (xLabel.isEmpty())
+                xLabel = xScaleSpec.value(QStringLiteral("name")).toString();
+            if (xLabel.isEmpty()) xLabel = xName;
+        }
+        QString yLabel = labs.value(QStringLiteral("y")).toString();
+        if (yLabel.isEmpty()) {
+            yLabel = yScaleSpec.value(QStringLiteral("title")).toString();
+            if (yLabel.isEmpty())
+                yLabel = yScaleSpec.value(QStringLiteral("name")).toString();
+            if (yLabel.isEmpty()) yLabel = yName;
+        }
         const QString coordKind = spec.value(QStringLiteral("coord")).toString();
         const bool flip = coordKind == QLatin1String("flip");
         const bool fixedAspect = coordKind == QLatin1String("fixed");
         QString legendTitle = labs.value(QStringLiteral("color")).toString();
         if (legendTitle.isEmpty())
             legendTitle = labs.value(QStringLiteral("fill")).toString();
+        if (legendTitle.isEmpty())
+            legendTitle = scale.value(QStringLiteral("title")).toString();
+        if (legendTitle.isEmpty())
+            legendTitle = scale.value(QStringLiteral("name")).toString();
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "color");
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "fill");
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "group");

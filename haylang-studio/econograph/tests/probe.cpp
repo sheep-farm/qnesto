@@ -1609,6 +1609,40 @@ void runGraphSpecTest() {
                   QStringLiteral("stat = count")),
           "@GRAPH rejects unknown text stats");
 
+    Node manualScaleGraph;
+    manualScaleGraph.type = NodeType::Script;
+    manualScaleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = value, y = score, color = group)\n"
+                              "  geom_point(size = 6)\n"
+                              "  scale_color_manual(values = [\"#1f78b4\", \"#e31a1c\"],\n"
+                              "                      limits = [\"B\", \"A\"],\n"
+                              "                      labels = [\"Bee\", \"Ay\"],\n"
+                              "                      title = \"Cohort\")\n"
+                              "  scale_x_continuous(title = \"Value axis\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(manualScaleGraph);
+    check(manualScaleGraph.outGraphs.size() == 1 &&
+              manualScaleGraph.outGraphs[0].error.isEmpty() &&
+              manualScaleGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("limits").toArray().size() == 2 &&
+              manualScaleGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("labels").toArray().size() == 2 &&
+              manualScaleGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("title").toString() == "Cohort" &&
+              manualScaleGraph.outGraphs[0].xScale
+                      .value("title").toString() == "Value axis",
+          "@GRAPH parses manual limits, labels and titles");
+
+    Node manualScaleBaseGraph;
+    manualScaleBaseGraph.type = NodeType::Script;
+    manualScaleBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                  "@GRAPH(fit) {\n"
+                                  "  aes(x = value, y = score, color = group)\n"
+                                  "  geom_point(size = 6)\n"
+                                  "}\n";
+    graph.setupHayScriptNode(manualScaleBaseGraph);
+
     Node legendOrderGraph;
     legendOrderGraph.type = NodeType::Script;
     legendOrderGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3187,6 +3221,24 @@ void runGraphSpecTest() {
     layerAesPlot.grab();
     check(layerAesPlot.error().isEmpty(),
           "ggnative renders per-layer color mappings");
+
+    GrammarPlot manualScalePlot;
+    manualScalePlot.setBackend(plotBackend);
+    manualScalePlot.resize(420, 320);
+    manualScalePlot.setSpec(manualScaleGraph.outGraphs[0]);
+    manualScalePlot.setFrame(layerAesFrame);
+    const QImage manualScaleImage = manualScalePlot.grab().toImage();
+    GrammarPlot manualScaleBasePlot;
+    manualScaleBasePlot.setBackend(plotBackend);
+    manualScaleBasePlot.resize(420, 320);
+    manualScaleBasePlot.setSpec(manualScaleBaseGraph.outGraphs[0]);
+    manualScaleBasePlot.setFrame(layerAesFrame);
+    const QImage manualScaleBaseImage = manualScaleBasePlot.grab().toImage();
+    check(!manualScaleImage.isNull() && !manualScaleBaseImage.isNull() &&
+              manualScalePlot.error().isEmpty() &&
+              manualScaleBasePlot.error().isEmpty() &&
+              manualScaleImage != manualScaleBaseImage,
+          "ggnative applies manual scale values, order and titles");
 
     GrammarPlot legendOrderPlot;
     legendOrderPlot.setBackend(plotBackend);

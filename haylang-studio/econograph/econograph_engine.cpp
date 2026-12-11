@@ -699,7 +699,11 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
-            if (key == "palette") value[QStringLiteral("palette")] = parseGraphValue(raw, error);
+            if (key == "palette")
+                value[QStringLiteral("palette")] = parseGraphValue(raw, error);
+            else if (key == "limits" || key == "labels" || key == "title" ||
+                     key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         const QString key = name == "scale_fill_brewer" ? QStringLiteral("fill")
                                                          : QStringLiteral("color");
@@ -785,7 +789,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
-            if (key == "values") value[QStringLiteral("values")] = parseGraphValue(raw, error);
+            if (key == "values" || key == "limits" || key == "labels" ||
+                key == "title" || key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[name == "scale_fill_manual" ? QStringLiteral("fill")
                                                 : QStringLiteral("color")] = value;

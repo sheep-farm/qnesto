@@ -559,6 +559,10 @@ Discrete color/fill:
 ```hay
 scale_color_discrete(limits = ["Control", "Treated"],
                      labels = ["Control", "Treatment"])
+scale_color_manual(values = ["#1f78b4", "#e31a1c"],
+                   limits = ["B", "A"],
+                   labels = ["Bee", "Ay"],
+                   title = "Cohort")
 scale_fill_discrete(labels = ["Low", "High"])
 scale_x_reverse()
 scale_y_reverse()
@@ -631,6 +635,10 @@ On continuous and date scales, `breaks = [...]` chooses the tick positions and
 discrete scales for categories. `scale_x_reverse()` / `scale_y_reverse()` flip
 an axis visually without
 reordering the data; they accept the usual `limits`, `breaks` and `labels`.
+
+`scale_color_manual` and `scale_color_brewer` accept `values`/`palette` plus
+`limits`, `labels` and `title` (or `name`). A scale `title` also becomes the
+axis title when `labs(x=...)` / `labs(y=...)` are absent.
 
 Legend entries can be reordered, renamed or extended with
 `scale_color_discrete(limits = [...], labels = [...])` (or `scale_fill_...`).
@@ -878,6 +886,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_bin2d` and `geom_hex` density grids with a count legend;
 - left/right closed histogram bins;
 - custom tick labels on continuous and date scales;
+- manual/brewer scales with limits, labels and titles.
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
