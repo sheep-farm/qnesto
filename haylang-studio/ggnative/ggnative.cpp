@@ -309,6 +309,104 @@ Fit fit(const QVector<Point>& points) {
     return result;
 }
 
+int parsePointShape(const QJsonObject& params) {
+    const QString shapeName =
+        params.value(QStringLiteral("shape")).toString().toLower();
+    bool numericShape = false;
+    int shape = shapeName.toInt(&numericShape);
+    if (numericShape) return shape;
+    if (shapeName == QLatin1String("square")) return 15;
+    if (shapeName == QLatin1String("triangle")) return 17;
+    if (shapeName == QLatin1String("diamond")) return 18;
+    if (shapeName == QLatin1String("plus")) return 3;
+    if (shapeName == QLatin1String("cross")) return 4;
+    if (shapeName == QLatin1String("star")) return 8;
+    if (shapeName == QLatin1String("open_circle") ||
+        shapeName == QLatin1String("circle_open"))
+        return 1;
+    if (shapeName == QLatin1String("open_square") ||
+        shapeName == QLatin1String("square_open"))
+        return 0;
+    if (shapeName == QLatin1String("open_triangle") ||
+        shapeName == QLatin1String("triangle_open"))
+        return 2;
+    if (shapeName == QLatin1String("open_diamond") ||
+        shapeName == QLatin1String("diamond_open"))
+        return 5;
+    return 16;
+}
+
+void drawPointMarker(QPainter& painter, const QPointF& center, int shape,
+                     const QColor& color, double radius) {
+    const bool filled = shape >= 15 && shape <= 20;
+    const bool stroke = shape == 3 || shape == 4 || shape == 8;
+    const double r = stroke ? radius * 1.6 : radius;
+    painter.setPen(QPen(color.darker(125),
+                        stroke ? std::max(1.2, radius * 0.45) : 0.8));
+    painter.setBrush(filled ? color : Qt::NoBrush);
+    switch (shape) {
+    case 0:
+    case 15:
+        painter.drawRect(QRectF(center.x() - r, center.y() - r, 2 * r,
+                                2 * r));
+        break;
+    case 1:
+    case 16:
+        painter.drawEllipse(center, r, r);
+        break;
+    case 2:
+    case 17: {
+        QPolygonF triangle;
+        triangle << QPointF(center.x(), center.y() - r * 1.15)
+                 << QPointF(center.x() - r, center.y() + r * 0.85)
+                 << QPointF(center.x() + r, center.y() + r * 0.85);
+        painter.drawPolygon(triangle);
+        break;
+    }
+    case 5:
+    case 18: {
+        QPolygonF diamond;
+        diamond << QPointF(center.x(), center.y() - r * 1.2)
+                << QPointF(center.x() + r * 1.2, center.y())
+                << QPointF(center.x(), center.y() + r * 1.2)
+                << QPointF(center.x() - r * 1.2, center.y());
+        painter.drawPolygon(diamond);
+        break;
+    }
+    case 3:
+        painter.drawLine(QPointF(center.x() - r, center.y()),
+                         QPointF(center.x() + r, center.y()));
+        painter.drawLine(QPointF(center.x(), center.y() - r),
+                         QPointF(center.x(), center.y() + r));
+        break;
+    case 4:
+        painter.drawLine(QPointF(center.x() - r, center.y() - r),
+                         QPointF(center.x() + r, center.y() + r));
+        painter.drawLine(QPointF(center.x() - r, center.y() + r),
+                         QPointF(center.x() + r, center.y() - r));
+        break;
+    case 8:
+        painter.drawLine(QPointF(center.x() - r, center.y()),
+                         QPointF(center.x() + r, center.y()));
+        painter.drawLine(QPointF(center.x(), center.y() - r),
+                         QPointF(center.x(), center.y() + r));
+        painter.drawLine(QPointF(center.x() - r * 0.7, center.y() - r * 0.7),
+                         QPointF(center.x() + r * 0.7, center.y() + r * 0.7));
+        painter.drawLine(QPointF(center.x() - r * 0.7, center.y() + r * 0.7),
+                         QPointF(center.x() + r * 0.7, center.y() - r * 0.7));
+        break;
+    default:
+        painter.drawEllipse(center, r, r);
+        break;
+    }
+}
+
+double jitterUnit(int index, double salt) {
+    const double value =
+        std::sin(double(index) * 12.9898 + salt) * 43758.5453;
+    return (value - std::floor(value)) * 2.0 - 1.0;
+}
+
 struct LoessCurve {
     bool valid = false;
     QVector<double> x;
@@ -2074,111 +2172,32 @@ public:
                 if (style == QLatin1String("dotted")) return Qt::DotLine;
                 return Qt::SolidLine;
             };
-            if (geom == QLatin1String("point")) {
+            if (geom == QLatin1String("point") ||
+                geom == QLatin1String("jitter")) {
                 const double radius =
                     params.value(QStringLiteral("size")).toDouble(4.0) / 2.0;
-                const QString shapeName =
-                    params.value(QStringLiteral("shape")).toString().toLower();
-                bool numericShape = false;
-                int shape = shapeName.toInt(&numericShape);
-                if (!numericShape) {
-                    if (shapeName == QLatin1String("square")) shape = 15;
-                    else if (shapeName == QLatin1String("triangle"))
-                        shape = 17;
-                    else if (shapeName == QLatin1String("diamond"))
-                        shape = 18;
-                    else if (shapeName == QLatin1String("plus"))
-                        shape = 3;
-                    else if (shapeName == QLatin1String("cross"))
-                        shape = 4;
-                    else if (shapeName == QLatin1String("star"))
-                        shape = 8;
-                    else if (shapeName == QLatin1String("open_circle") ||
-                             shapeName == QLatin1String("circle_open"))
-                        shape = 1;
-                    else if (shapeName == QLatin1String("open_square") ||
-                             shapeName == QLatin1String("square_open"))
-                        shape = 0;
-                    else if (shapeName == QLatin1String("open_triangle") ||
-                             shapeName == QLatin1String("triangle_open"))
-                        shape = 2;
-                    else if (shapeName == QLatin1String("open_diamond") ||
-                             shapeName == QLatin1String("diamond_open"))
-                        shape = 5;
-                    else shape = 16;
+                const int shape = parsePointShape(params);
+                const bool jitter = geom == QLatin1String("jitter");
+                double width = 0.0;
+                double height = 0.0;
+                if (jitter) {
+                    width = params.contains(QStringLiteral("width"))
+                        ? params.value(QStringLiteral("width")).toDouble(0.4)
+                        : axisStepFor(false) * 0.4;
+                    height = params.contains(QStringLiteral("height"))
+                        ? params.value(QStringLiteral("height")).toDouble(0.4)
+                        : axisStepFor(true) * 0.4;
                 }
-                const bool filled = shape >= 15 && shape <= 20;
-                const bool stroke = shape == 3 || shape == 4 || shape == 8;
-                const double r = stroke ? radius * 1.6 : radius;
                 for (const Point& point : points) {
                     QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-                    painter.setPen(QPen(color.darker(125),
-                                        stroke ? std::max(1.2, radius * 0.45)
-                                               : 0.8));
-                    painter.setBrush(filled ? color : Qt::NoBrush);
-                    const QPointF center = at(point.x, point.y);
-                    switch (shape) {
-                    case 0:
-                    case 15: {
-                        const QRectF box(center.x() - r, center.y() - r,
-                                         2 * r, 2 * r);
-                        painter.drawRect(box);
-                        break;
+                    double x = point.x;
+                    double y = point.y;
+                    if (jitter) {
+                        x += jitterUnit(point.index, 1.0) * width / 2.0;
+                        y += jitterUnit(point.index, 78.233) * height / 2.0;
                     }
-                    case 1:
-                    case 16:
-                        painter.drawEllipse(center, r, r);
-                        break;
-                    case 2:
-                    case 17: {
-                        QPolygonF triangle;
-                        triangle << QPointF(center.x(), center.y() - r * 1.15)
-                                 << QPointF(center.x() - r,
-                                            center.y() + r * 0.85)
-                                 << QPointF(center.x() + r,
-                                            center.y() + r * 0.85);
-                        painter.drawPolygon(triangle);
-                        break;
-                    }
-                    case 5:
-                    case 18: {
-                        QPolygonF diamond;
-                        diamond << QPointF(center.x(), center.y() - r * 1.2)
-                                << QPointF(center.x() + r * 1.2, center.y())
-                                << QPointF(center.x(), center.y() + r * 1.2)
-                                << QPointF(center.x() - r * 1.2, center.y());
-                        painter.drawPolygon(diamond);
-                        break;
-                    }
-                    case 3:
-                        painter.drawLine(QPointF(center.x() - r, center.y()),
-                                         QPointF(center.x() + r, center.y()));
-                        painter.drawLine(QPointF(center.x(), center.y() - r),
-                                         QPointF(center.x(), center.y() + r));
-                        break;
-                    case 4:
-                        painter.drawLine(QPointF(center.x() - r, center.y() - r),
-                                         QPointF(center.x() + r, center.y() + r));
-                        painter.drawLine(QPointF(center.x() - r, center.y() + r),
-                                         QPointF(center.x() + r, center.y() - r));
-                        break;
-                    case 8:
-                        painter.drawLine(QPointF(center.x() - r, center.y()),
-                                         QPointF(center.x() + r, center.y()));
-                        painter.drawLine(QPointF(center.x(), center.y() - r),
-                                         QPointF(center.x(), center.y() + r));
-                        painter.drawLine(
-                            QPointF(center.x() - r * 0.7, center.y() - r * 0.7),
-                            QPointF(center.x() + r * 0.7, center.y() + r * 0.7));
-                        painter.drawLine(
-                            QPointF(center.x() - r * 0.7, center.y() + r * 0.7),
-                            QPointF(center.x() + r * 0.7, center.y() - r * 0.7));
-                        break;
-                    default:
-                        painter.drawEllipse(center, r, r);
-                        break;
-                    }
+                    drawPointMarker(painter, at(x, y), shape, color, radius);
                 }
             } else if (geom == QLatin1String("line") || geom == QLatin1String("path") ||
                        geom == QLatin1String("step")) {

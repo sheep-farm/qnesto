@@ -383,6 +383,7 @@ layer shares the same scales.
 | Function | What it draws | Required data |
 | --- | --- | --- |
 | `geom_point` | Points (`shape`) | `x`, `y` |
+| `geom_jitter` | Jittered points (`width`, `height`, `shape`) | `x`, `y` |
 | `geom_line` | Polyline sorted by x | `x`, `y` |
 | `geom_path` | Polyline in data order | `x`, `y` |
 | `geom_step` | Step polyline | `x`, `y` |
@@ -416,6 +417,10 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
 `"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
 (also R `pch` codes 0–5, 15–18 and 3/4/8). The default is a filled circle.
+
+`geom_jitter` offsets each point deterministically by up to `width`/`height`
+(default 40% of the axis resolution) and accepts the same `shape`, `size`,
+`color` and `alpha` parameters as `geom_point`.
 
 `geom_smooth` supports `method = "ols"` (the default) and `"loess"`. `se = true`
 draws the confidence band; `span` (default 0.75) controls the loess
@@ -778,6 +783,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins;
 - `geom_abline` reference lines with a slope and intercept;
 - point shapes (circle, square, triangle, diamond, plus, cross, star);
+- deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
 - `geom_rug` marginal ticks;
@@ -815,6 +821,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
 | `ggnative_shapes.json` | Diamond markers and a connecting line |
 | `ggnative_rug.json` | Marginal rugs on a wage scatter |
+| `ggnative_jitter.json` | Jittered log wages by sex |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1090,6 +1097,7 @@ Examples:
 | `ggnative_abline.json` | `geom_abline` on a calibration plot |
 | `ggnative_shapes.json` | `geom_point(shape = "diamond")` |
 | `ggnative_rug.json` | `geom_rug(sides = "bl")` |
+| `ggnative_jitter.json` | `geom_jitter` with a discrete x axis |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 

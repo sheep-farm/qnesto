@@ -1944,6 +1944,21 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node jitterGraph;
+    jitterGraph.type = NodeType::Script;
+    jitterGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_jitter(size = 6, width = 0.4, height = 0.4)\n"
+                         "}\n";
+    graph.setupHayScriptNode(jitterGraph);
+    check(jitterGraph.outGraphs.size() == 1 &&
+              jitterGraph.outGraphs[0].error.isEmpty() &&
+              jitterGraph.outGraphs[0].layers[0].geom == "jitter" &&
+              jitterGraph.outGraphs[0].layers[0].params
+                      .value("width").toDouble() == 0.4,
+          "@GRAPH parses jittered points");
+
     Node rugGraph;
     rugGraph.type = NodeType::Script;
     rugGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2736,6 +2751,16 @@ void runGraphSpecTest() {
               linerangePlot.error().isEmpty() &&
               pointrangeImage != linerangeImage,
           "ggnative draws point ranges and line ranges");
+
+    GrammarPlot jitterPlot;
+    jitterPlot.setBackend(plotBackend);
+    jitterPlot.resize(420, 320);
+    jitterPlot.setSpec(jitterGraph.outGraphs[0]);
+    jitterPlot.setFrame(gradientFacetFrame);
+    const QImage jitterImage = jitterPlot.grab().toImage();
+    check(!jitterImage.isNull() && !circleImage.isNull() &&
+              jitterPlot.error().isEmpty() && jitterImage != circleImage,
+          "ggnative jitters points deterministically");
 
     GrammarPlot rugPlot;
     rugPlot.setBackend(plotBackend);
