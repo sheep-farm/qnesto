@@ -289,7 +289,9 @@ from the loaded backend; on desktop, a second action exports the **saved
 project** through `qnesto-daemon run ... --render`, using exactly the headless
 vector path (a saved project and `qnesto-daemon` are required). A third action
 exports **all panels** to a directory as PDF, SVG or PNG, with a progress
-dialog and a summary of failures.
+dialog and a summary of failures. A fourth action exports **all DataFrames**
+through `qnesto-daemon run --out DIR`, writing the CSV files and
+`results.json`.
 
 The direct export saves the visible panel as PDF, SVG or PNG. PDF and SVG are truly
 vector when the active backend implements `VectorPlotBackendInterface`
@@ -350,6 +352,8 @@ aes(x = educ,
     size = experience,
     alpha = experience,
     shape = region,
+    angle = theta,
+    radius = length,
     ymin = lower,
     ymax = upper,
     xend = x2,
@@ -374,6 +378,7 @@ aes(x = educ,
 - `shape` maps a discrete column to marker shapes for point/jitter layers and
   draws a shape legend; `scale_shape_discrete(labels = [...])` renames the
   entries.
+- `angle` / `radius` feed `geom_spoke` (radians and data units).
 - `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
 - `xend` / `yend` feed `geom_segment`.
 - `weight` feeds weighted histogram counts.
@@ -430,6 +435,8 @@ layer shares the same scales.
 | `geom_density` | Kernel density estimate (`adjust`, stack/fill) | `x` (y optional) |
 | `geom_ecdf` | Empirical cumulative distribution | `x` (y optional) |
 | `geom_density_2d` | 2D kernel-density contours (`bins`, `levels`, `adjust`) | `x`, `y` |
+| `geom_density_2d_filled` | Filled 2D density bands (`bins`, `levels`) | `x`, `y` |
+| `geom_spoke` | Segment from `(x, y)` using `angle` and `radius` | `x`, `y`, `angle`, `radius` |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_rect` | Rectangle from `xmin`/`xmax`/`ymin`/`ymax` | ranges only |
 | `geom_bin2d` | 2D bin counts with a count legend (`bins`, `binwidth`) | `x`, `y` |
@@ -495,6 +502,10 @@ function from 0 to 1; `linewidth`, `linetype`, `color` and grouping apply.
 `geom_density_2d` evaluates a Gaussian kernel density on a rectangular grid
 (`bins`, default 60) and draws marching-squares contours (`levels`, default 5)
 for each colour/group; `adjust` scales the bandwidth.
+`geom_density_2d_filled` uses the same density grid and fills the bands with a
+viridis ramp instead of drawing lines. `geom_spoke` draws a segment from each
+point at `angle` (radians) and `radius` (data units), with optional
+`arrow`/`arrow.size`.
 
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
@@ -671,6 +682,11 @@ around `midpoint` (default 0), useful for residuals and signed effects.
 `scale_color_gradientn` / `scale_fill_gradientn` interpolate any number of
 colour stops; `values` sets their normalised positions (default evenly
 spaced).
+
+`scale_color_binned` / `scale_fill_binned` (aliases `scale_*_steps`) quantise a
+continuous colour mapping into `bins` steps between `low` and `high`; the
+legend colorbar shows the steps. They also drive the count colours of
+`geom_bin2d`/`geom_hex`, so binned count maps are possible.
 
 `scale_x_binned` / `scale_y_binned` replace continuous ticks with interval
 labels for `bins` (default 10) equal-width bins; `breaks` and `labels` override
@@ -948,7 +964,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - styled label boxes and panel tags;
 - arrowheads and curved connectors;
 - annotated rectangles through `geom_rect` without x/y;
-- 2D density contours, binned axes, connector labels and batch daemon export.
+- 2D density contours (lines and filled bands), binned axes/colors, spokes,
+  connector labels and batch panel/data export.
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
@@ -1002,6 +1019,9 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_ecdf.json` | Cumulative wage distributions by sex |
 | `ggnative_annotations.json` | Boxed airfare labels and a panel tag |
 | `ggnative_density2d.json` | Wage density contours |
+| `ggnative_density2d_filled.json` | Filled wage density bands |
+| `ggnative_spoke.json` | Angle/radius spokes with arrows |
+| `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |
 | `ggnative_decimal_dates.json` | Numeric decimal years with `date = true` |
@@ -1301,6 +1321,9 @@ Examples:
 | `ggnative_ecdf.json` | Grouped ECDF without a y aesthetic |
 | `ggnative_annotations.json` | `geom_label` fill and `labs(tag)` |
 | `ggnative_density2d.json` | `geom_density_2d` contours |
+| `ggnative_density2d_filled.json` | `geom_density_2d_filled` bands |
+| `ggnative_spoke.json` | `geom_spoke` with angle/radius |
+| `ggnative_binned_counts.json` | `scale_*_binned` axes and colors |
 | `ggnative_binned.json` | `scale_x_binned(bins = 6)` |
 | `ggnative_binned_dates.json` | Automatic date strings with a binned axis |
 | `ggnative_decimal_dates.json` | `scale_x_binned(date = true)` for decimal years |

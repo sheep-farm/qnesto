@@ -135,6 +135,13 @@ QColor gradientColor(double value, double minimum, double maximum,
             t = std::clamp(t, 0.0, 1.0);
         }
     }
+    if (scale.contains(QStringLiteral("bins"))) {
+        const int bins = std::clamp(
+            scale.value(QStringLiteral("bins")).toInt(5), 1, 20);
+        t = bins <= 1 ? 0.0
+                      : std::floor(t * bins) / double(bins - 1);
+        t = std::clamp(t, 0.0, 1.0);
+    }
     if (mid.isValid()) {
         if (t <= 0.5) {
             const double u = t * 2.0;
@@ -989,6 +996,8 @@ public:
         const QString sizeName = columnName(aes, "size");
         const QString alphaName = columnName(aes, "alpha");
         const QString shapeName = columnName(aes, "shape");
+        const QString angleName = columnName(aes, "angle");
+        const QString radiusName = columnName(aes, "radius");
         const QJsonArray columns = data.value(QStringLiteral("columns")).toArray();
         QHash<QString, QJsonArray> values;
         for (const QJsonValue& entry : columns) {
@@ -1015,6 +1024,8 @@ public:
         const QJsonArray sizeValues = values.value(sizeName);
         const QJsonArray alphaValues = values.value(alphaName);
         const QJsonArray shapeValues = values.value(shapeName);
+        const QJsonArray angleValues = values.value(angleName);
+        const QJsonArray radiusValues = values.value(radiusName);
         const QJsonArray groupValues = values.value(groupName);
         const QString labelName = columnName(aes, "label");
         const QString weightName = columnName(aes, "weight");
@@ -1272,6 +1283,16 @@ public:
                 if (number(alphaValues.at(i), &alphaValue)) {
                     point.alphaValue = alphaValue;
                     point.hasAlpha = true;
+                }
+            }
+            if (!angleValues.isEmpty() && !radiusValues.isEmpty() &&
+                i < angleValues.size() && i < radiusValues.size()) {
+                double angle = 0.0, radius = 0.0;
+                if (number(angleValues.at(i), &angle) &&
+                    number(radiusValues.at(i), &radius)) {
+                    point.xend = point.x + radius * std::cos(angle);
+                    point.yend = point.y + radius * std::sin(angle);
+                    point.hasEnd = true;
                 }
             }
             if (!shapeName.isEmpty() && i < shapeValues.size()) {
@@ -2313,6 +2334,19 @@ public:
             accountCounts(grid.counts);
             binGrids[layerIndex] = grid;
         }
+
+        QJsonObject binColorScale{
+            {QStringLiteral("low"), QStringLiteral("#440154")},
+            {QStringLiteral("mid"), QStringLiteral("#21918c")},
+            {QStringLiteral("high"), QStringLiteral("#fde725")}};
+        const QJsonObject declaredScales =
+            spec.value(QStringLiteral("scales")).toObject();
+        QJsonObject binSpec =
+            declaredScales.value(QStringLiteral("fill")).toObject();
+        if (binSpec.isEmpty())
+            binSpec = declaredScales.value(QStringLiteral("color")).toObject();
+        if (!binSpec.isEmpty())
+            binColorScale = binSpec;
 
         const QString themeName =
             spec.value(QStringLiteral("theme")).toString().toLower();
@@ -3546,6 +3580,94 @@ public:
                         }
                     }
                 }
+            } else if (geom == QLatin1String("density_2d_filled")) {
+                const int gridSize = std::clamp(
+                    params.value(QStringLiteral("bins")).toInt(50), 20, 120);
+                const int bandCount = std::clamp(
+                    params.value(QStringLiteral("levels")).toInt(6), 2, 12);
+                const double adjust = std::clamp(
+                    params.value(QStringLiteral("adjust")).toDouble(1.0),
+                    0.05, 10.0);
+                const double alphaFill = std::clamp(
+                    params.value(QStringLiteral("alpha")).toDouble(0.75),
+                    0.05, 1.0);
+                const double dx = (xMax - xMin) / gridSize;
+                const double dy = (yMax - yMin) / gridSize;
+                if (!(dx > 0.0) || !(dy > 0.0)) continue;
+                const QJsonObject bandScale{
+                    {QStringLiteral("low"), QStringLiteral("#440154")},
+                    {QStringLiteral("mid"), QStringLiteral("#21918c")},
+                    {QStringLiteral("high"), QStringLiteral("#fde725")}};
+                for (int group = 0; group < groupedLayer.size(); ++group) {
+                    const QVector<Point>& set = groupedLayer[group];
+                    if (set.size() < 3) continue;
+                    double meanX = 0.0, meanY = 0.0;
+                    for (const Point& point : set) {
+                        meanX += point.x;
+                        meanY += point.y;
+                    }
+                    meanX /= set.size();
+                    meanY /= set.size();
+                    double varX = 0.0, varY = 0.0;
+                    for (const Point& point : set) {
+                        varX += (point.x - meanX) * (point.x - meanX);
+                        varY += (point.y - meanY) * (point.y - meanY);
+                    }
+                    varX /= std::max(1, int(set.size()) - 1);
+                    varY /= std::max(1, int(set.size()) - 1);
+                    const double factor =
+                        1.06 * std::pow(double(set.size()), -0.2) * adjust;
+                    double bx = std::sqrt(varX) * factor;
+                    double by = std::sqrt(varY) * factor;
+                    if (!(bx > 0.0)) bx = std::max(1e-9, (xMax - xMin) / 10.0);
+                    if (!(by > 0.0)) by = std::max(1e-9, (yMax - yMin) / 10.0);
+                    const int side = gridSize + 1;
+                    QVector<double> density(side * side, 0.0);
+                    double maximum = 0.0;
+                    const double norm =
+                        1.0 / (2.0 * 3.14159265358979323846 * bx * by *
+                               double(set.size()));
+                    for (int j = 0; j <= gridSize; ++j) {
+                        const double gy = yMin + j * dy;
+                        for (int i = 0; i <= gridSize; ++i) {
+                            const double gx = xMin + i * dx;
+                            double total = 0.0;
+                            for (const Point& point : set) {
+                                const double zx = (gx - point.x) / bx;
+                                const double zy = (gy - point.y) / by;
+                                total += std::exp(-0.5 * (zx * zx + zy * zy));
+                            }
+                            const double value = total * norm;
+                            density[j * side + i] = value;
+                            maximum = std::max(maximum, value);
+                        }
+                    }
+                    if (!(maximum > 0.0)) continue;
+                    painter.setPen(Qt::NoPen);
+                    for (int j = 0; j < gridSize; ++j) {
+                        for (int i = 0; i < gridSize; ++i) {
+                            const double value = density[j * side + i];
+                            if (value < maximum / bandCount) continue;
+                            const int band = std::clamp(
+                                int(value / maximum * bandCount), 1,
+                                bandCount - 1);
+                            QColor color = gradientColor(
+                                double(band) / double(bandCount), 0.0, 1.0,
+                                bandScale);
+                            color.setAlphaF(alphaFill);
+                            painter.setBrush(color);
+                            const double x0 = xMin + i * dx;
+                            const double y0 = yMin + j * dy;
+                            const QPointF a = at(x0, y0);
+                            const QPointF b = at(x0 + dx, y0 + dy);
+                            painter.drawRect(
+                                QRectF(QPointF(std::min(a.x(), b.x()),
+                                               std::min(a.y(), b.y())),
+                                       QPointF(std::max(a.x(), b.x()),
+                                               std::max(a.y(), b.y()))));
+                        }
+                    }
+                }
             } else if (geom == QLatin1String("density_2d")) {
                 const int gridSize = std::clamp(
                     params.value(QStringLiteral("bins")).toInt(60), 20, 120);
@@ -3813,6 +3935,27 @@ public:
                                QPointF(std::max(a.x(), b.x()),
                                        std::max(a.y(), b.y()))));
                 }
+            } else if (geom == QLatin1String("spoke")) {
+                const double width = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.4),
+                    0.5, 6.0);
+                const bool arrow =
+                    params.value(QStringLiteral("arrow")).toBool(false);
+                const double arrowSize = std::clamp(
+                    params.value(QStringLiteral("arrow.size")).toDouble(9.0),
+                    2.0, 30.0);
+                for (const Point& point : points) {
+                    if (!point.hasEnd) continue;
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    painter.setPen(QPen(color, width, lineStyle(),
+                                        Qt::RoundCap));
+                    const QPointF start = at(point.x, point.y);
+                    const QPointF end = at(point.xend, point.yend);
+                    painter.drawLine(start, end);
+                    if (arrow)
+                        drawArrowHead(painter, end, start, arrowSize, color);
+                }
             } else if (geom == QLatin1String("segment")) {
                 const double width = std::clamp(
                     params.value(QStringLiteral("linewidth")).toDouble(1.4),
@@ -3914,10 +4057,6 @@ public:
                 if (layerIndex >= binGrids.size() || !haveBinCount) continue;
                 const BinGrid& grid = binGrids[layerIndex];
                 if (grid.nx <= 0 || grid.ny <= 0) continue;
-                const QJsonObject binScale{
-                    {QStringLiteral("low"), QStringLiteral("#440154")},
-                    {QStringLiteral("mid"), QStringLiteral("#21918c")},
-                    {QStringLiteral("high"), QStringLiteral("#fde725")}};
                 const double countLow = binCountMaximum > binCountMinimum
                     ? binCountMinimum : 0.0;
                 for (auto it = grid.counts.constBegin();
@@ -3931,7 +4070,7 @@ public:
                     const double y0 = yMin + iy * grid.wy;
                     const double y1 = y0 + grid.wy;
                     QColor color = gradientColor(
-                        count, countLow, binCountMaximum, binScale);
+                        count, countLow, binCountMaximum, binColorScale);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color.darker(115), 0.5));
                     painter.setBrush(color);
@@ -3949,10 +4088,6 @@ public:
                 if (layerIndex >= hexGrids.size() || !haveBinCount) continue;
                 const HexGrid& grid = hexGrids[layerIndex];
                 if (grid.counts.isEmpty()) continue;
-                const QJsonObject hexScale{
-                    {QStringLiteral("low"), QStringLiteral("#440154")},
-                    {QStringLiteral("mid"), QStringLiteral("#21918c")},
-                    {QStringLiteral("high"), QStringLiteral("#fde725")}};
                 const double countLow = binCountMaximum > binCountMinimum
                     ? binCountMinimum : 0.0;
                 const double dx = 1.5 * grid.radius;
@@ -3977,7 +4112,7 @@ public:
                                           grid.radius * std::sin(angle));
                     }
                     QColor color = gradientColor(
-                        count, countLow, binCountMaximum, hexScale);
+                        count, countLow, binCountMaximum, binColorScale);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color.darker(115), 0.5));
                     painter.setBrush(color);
@@ -5372,10 +5507,6 @@ public:
                     painter.setFont(font);
                     countY += metrics.height() + 3;
                 }
-                const QJsonObject binScale{
-                    {QStringLiteral("low"), QStringLiteral("#440154")},
-                    {QStringLiteral("mid"), QStringLiteral("#21918c")},
-                    {QStringLiteral("high"), QStringLiteral("#fde725")}};
                 const double countLow = binCountMaximum > binCountMinimum
                     ? binCountMinimum : 0.0;
                 if (horizontalLegend) {
@@ -5386,7 +5517,7 @@ public:
                         painter.setPen(gradientColor(
                             countLow +
                                 (binCountMaximum - countLow) * t,
-                            countLow, binCountMaximum, binScale));
+                            countLow, binCountMaximum, binColorScale));
                         painter.drawLine(QPointF(legendX + i, countY),
                                          QPointF(legendX + i,
                                                  countY + barHeight));
@@ -5416,7 +5547,7 @@ public:
                         painter.setPen(gradientColor(
                             countLow +
                                 (binCountMaximum - countLow) * t,
-                            countLow, binCountMaximum, binScale));
+                            countLow, binCountMaximum, binColorScale));
                         painter.drawLine(QPointF(legendX, countY + i),
                                          QPointF(legendX + 12, countY + i));
                     }

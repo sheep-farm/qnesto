@@ -489,6 +489,8 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             QStringLiteral("Export saved project via daemon..."));
         QAction* allPanels = menu.addAction(
             QStringLiteral("Export all panels via daemon..."));
+        QAction* allData = menu.addAction(
+            QStringLiteral("Export all data via daemon..."));
         QAction* chosen = menu.exec(exportButton->mapToGlobal(
             QPoint(0, exportButton->height())));
         if (chosen == direct)
@@ -497,6 +499,8 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             exportViaDaemon();
         else if (chosen == allPanels)
             exportAllPanelsViaDaemon();
+        else if (chosen == allData)
+            exportAllDataViaDaemon();
 #endif
     });
 
@@ -689,6 +693,78 @@ void LiveGraphView::exportAllPanelsViaDaemon() {
         QMessageBox::warning(this, QStringLiteral("Export all panels"), summary);
     } else {
         QMessageBox::information(this, QStringLiteral("Export all panels"),
+                                 summary);
+    }
+#endif
+}
+
+void LiveGraphView::exportAllDataViaDaemon() {
+#if !defined(Q_OS_WASM)
+    if (!source_) return;
+    const QString project = source_->projectPath();
+    if (project.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("Save the project before exporting through the daemon."));
+        return;
+    }
+    const QString daemon = findDaemonExecutable(project);
+    if (daemon.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("qnesto-daemon was not found. Set QNESTO_DAEMON."));
+        return;
+    }
+    const QString directory = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("Export all data"), QDir::homePath());
+    if (directory.isEmpty()) return;
+    QProcess process;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"),
+                       QStringLiteral("offscreen"));
+    process.setProcessEnvironment(environment);
+    process.start(daemon, {QStringLiteral("run"), project,
+                           QStringLiteral("--out"), directory,
+                           QStringLiteral("--quiet")});
+    if (!process.waitForStarted(10000)) {
+        QMessageBox::warning(this, QStringLiteral("Export failed"),
+                             process.errorString());
+        return;
+    }
+    if (!process.waitForFinished(180000)) {
+        process.kill();
+        process.waitForFinished(2000);
+        QMessageBox::warning(this, QStringLiteral("Export failed"),
+                             QStringLiteral("The daemon timed out."));
+        return;
+    }
+    const QString stdoutText =
+        QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed();
+    const QString stderrText =
+        QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+    const QString results =
+        QDir(directory).filePath(QStringLiteral("results.json"));
+    const bool wroteResults =
+        QFileInfo(results).isFile() && QFileInfo(results).size() > 0;
+    if (!wroteResults) {
+        QString error = stderrText;
+        if (error.isEmpty()) error = stdoutText;
+        if (error.isEmpty())
+            error = QStringLiteral("The daemon could not export the data.");
+        QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+        return;
+    }
+    const int csvCount =
+        QDir(directory).entryList({QStringLiteral("*.csv")}, QDir::Files).size();
+    QString summary = QStringLiteral("Exported %1 DataFrame files and results.json to %2.")
+                          .arg(csvCount)
+                          .arg(directory);
+    if (process.exitStatus() != QProcess::NormalExit ||
+        process.exitCode() != 0) {
+        summary += QStringLiteral("\n\nSome nodes reported errors; see results.json.");
+        QMessageBox::warning(this, QStringLiteral("Export all data"), summary);
+    } else {
+        QMessageBox::information(this, QStringLiteral("Export all data"),
                                  summary);
     }
 #endif

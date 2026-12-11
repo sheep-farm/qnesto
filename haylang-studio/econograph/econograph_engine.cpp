@@ -451,6 +451,8 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
         else if (name == "size") aes.size = text.toStdString();
         else if (name == "alpha") aes.alpha = text.toStdString();
         else if (name == "shape") aes.shape = text.toStdString();
+        else if (name == "angle") aes.angle = text.toStdString();
+        else if (name == "radius") aes.radius = text.toStdString();
         else if (name == "ymin") aes.ymin = text.toStdString();
         else if (name == "ymax") aes.ymax = text.toStdString();
         else if (name == "xmin") aes.xmin = text.toStdString();
@@ -775,6 +777,26 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                                                            : QStringLiteral("color")] = value;
         return;
     }
+    if (name == "scale_color_binned" || name == "scale_fill_binned" ||
+        name == "scale_colour_binned" || name == "scale_color_steps" ||
+        name == "scale_fill_steps") {
+        QJsonObject value{
+            {QStringLiteral("type"), QStringLiteral("gradient")},
+            {QStringLiteral("low"), QStringLiteral("#132b43")},
+            {QStringLiteral("high"), QStringLiteral("#56b1f7")},
+            {QStringLiteral("bins"), 5}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "low" || key == "high" || key == "mid" ||
+                key == "bins" || key == "limits")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        spec.scales[name.find("fill") != std::string::npos
+                        ? QStringLiteral("fill") : QStringLiteral("color")] =
+            value;
+        return;
+    }
     if (name == "scale_color_gradient2" || name == "scale_fill_gradient2" ||
         name == "scale_colour_gradient2") {
         QJsonObject value{
@@ -886,7 +908,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_tile", "geom_segment", "geom_summary", "geom_freqpoly",
         "geom_abline", "geom_pointrange", "geom_linerange", "geom_rug",
         "geom_jitter", "geom_bin2d", "geom_hex", "geom_ecdf",
-        "geom_curve", "geom_rect", "geom_density_2d"};
+        "geom_curve", "geom_rect", "geom_density_2d", "geom_spoke",
+        "geom_density_2d_filled"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
@@ -905,7 +928,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     !layerAes.ymin.empty() || !layerAes.ymax.empty() ||
                     !layerAes.xmin.empty() || !layerAes.xmax.empty() ||
                     !layerAes.size.empty() || !layerAes.alpha.empty() ||
-                    !layerAes.shape.empty()) {
+                    !layerAes.shape.empty() || !layerAes.angle.empty() ||
+                    !layerAes.radius.empty()) {
                     *error = QStringLiteral(
                                  "line %1: per-layer aes() supports color, fill, group and label")
                                  .arg(lineNumber);
@@ -1169,6 +1193,8 @@ QJsonObject graphAesJson(const GraphAes& aes) {
     if (!aes.size.empty()) out[QStringLiteral("size")] = QString::fromStdString(aes.size);
     if (!aes.alpha.empty()) out[QStringLiteral("alpha")] = QString::fromStdString(aes.alpha);
     if (!aes.shape.empty()) out[QStringLiteral("shape")] = QString::fromStdString(aes.shape);
+    if (!aes.angle.empty()) out[QStringLiteral("angle")] = QString::fromStdString(aes.angle);
+    if (!aes.radius.empty()) out[QStringLiteral("radius")] = QString::fromStdString(aes.radius);
     if (!aes.ymin.empty()) out[QStringLiteral("ymin")] = QString::fromStdString(aes.ymin);
     if (!aes.ymax.empty()) out[QStringLiteral("ymax")] = QString::fromStdString(aes.ymax);
     if (!aes.xmin.empty()) out[QStringLiteral("xmin")] = QString::fromStdString(aes.xmin);

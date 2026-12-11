@@ -71,6 +71,7 @@ private:
     void exportGraph();
     void exportViaDaemon();
     void exportAllPanelsViaDaemon();
+    void exportAllDataViaDaemon();
     bool runDaemonRender(const QString& project, const QString& daemon,
                          const QString& backend, const QString& path,
                          int nodeId, int port, QString* error);

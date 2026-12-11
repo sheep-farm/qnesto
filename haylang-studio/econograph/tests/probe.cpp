@@ -2420,6 +2420,51 @@ void runGraphSpecTest() {
                                 "}\n";
     graph.setupHayScriptNode(density2dBaseGraph);
 
+    Node spokeGraph;
+    spokeGraph.type = NodeType::Script;
+    spokeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y, angle = angle, radius = radius)\n"
+                        "  geom_spoke(linewidth = 2, arrow = true)\n"
+                        "}\n";
+    graph.setupHayScriptNode(spokeGraph);
+    check(spokeGraph.outGraphs.size() == 1 &&
+              spokeGraph.outGraphs[0].error.isEmpty() &&
+              spokeGraph.outGraphs[0].aes.angle == "angle" &&
+              spokeGraph.outGraphs[0].aes.radius == "radius",
+          "@GRAPH parses spokes");
+
+    Node spokeBaseGraph;
+    spokeBaseGraph.type = NodeType::Script;
+    spokeBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point(size = 6)\n"
+                            "}\n";
+    graph.setupHayScriptNode(spokeBaseGraph);
+
+    Node filledBaseGraph;
+    filledBaseGraph.type = NodeType::Script;
+    filledBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_point(size = 6)\n"
+                             "}\n";
+    graph.setupHayScriptNode(filledBaseGraph);
+
+    Node filledGraph;
+    filledGraph.type = NodeType::Script;
+    filledGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_density_2d_filled(bins = 24, levels = 4)\n"
+                         "}\n";
+    graph.setupHayScriptNode(filledGraph);
+    check(filledGraph.outGraphs.size() == 1 &&
+              filledGraph.outGraphs[0].error.isEmpty() &&
+              filledGraph.outGraphs[0].layers[0].geom == "density_2d_filled",
+          "@GRAPH parses filled density contours");
+
     Node density2dGraph;
     density2dGraph.type = NodeType::Script;
     density2dGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2957,6 +3002,38 @@ void runGraphSpecTest() {
                              "}\n";
     graph.setupHayScriptNode(sizeBottomGraph);
 
+    Node binnedColorGraph;
+    binnedColorGraph.type = NodeType::Script;
+    binnedColorGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y, color = z)\n"
+                              "  geom_point(size = 6)\n"
+                              "  scale_color_binned(bins = 3, low = \"#132b43\",\n"
+                              "                     high = \"#56b1f7\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(binnedColorGraph);
+    check(binnedColorGraph.outGraphs.size() == 1 &&
+              binnedColorGraph.outGraphs[0].error.isEmpty() &&
+              binnedColorGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("bins").toInt() == 3,
+          "@GRAPH parses binned color scales");
+
+    Node binnedFillGraph;
+    binnedFillGraph.type = NodeType::Script;
+    binnedFillGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_bin2d(bins = 8)\n"
+                             "  scale_fill_binned(bins = 3, low = \"#132b43\",\n"
+                             "                    high = \"#56b1f7\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(binnedFillGraph);
+    check(binnedFillGraph.outGraphs.size() == 1 &&
+              binnedFillGraph.outGraphs[0].error.isEmpty() &&
+              binnedFillGraph.outGraphs[0].scales.value("fill").toObject()
+                      .value("bins").toInt() == 3,
+          "@GRAPH parses binned count colors");
+
     Node gradientn;
     gradientn.type = NodeType::Script;
     gradientn.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3163,6 +3240,17 @@ void runGraphSpecTest() {
     check(!gradientImage.isNull() && gradientPlot.error().isEmpty(),
           "continuous color renders with a gradient legend");
 
+    GrammarPlot binnedColorPlot;
+    binnedColorPlot.setBackend(plotBackend);
+    binnedColorPlot.resize(420, 320);
+    binnedColorPlot.setSpec(binnedColorGraph.outGraphs[0]);
+    binnedColorPlot.setFrame(gradientFrame);
+    const QImage binnedColorImage = binnedColorPlot.grab().toImage();
+    check(!binnedColorImage.isNull() && !gradientImage.isNull() &&
+              binnedColorPlot.error().isEmpty() &&
+              binnedColorImage != gradientImage,
+          "ggnative steps continuous colors into bins");
+
     QJsonArray divergingColumns;
     divergingColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
                                         {"values", QJsonArray{1, 2, 3, 4, 5}}});
@@ -3279,6 +3367,24 @@ void runGraphSpecTest() {
     fullPointsPlot.setSpec(fullPointsGraph.outGraphs[0]);
     fullPointsPlot.setFrame(bigFrame);
     const QImage fullPointsImage = fullPointsPlot.grab().toImage();
+    GrammarPlot binnedFillPlot;
+    binnedFillPlot.setBackend(plotBackend);
+    binnedFillPlot.resize(420, 320);
+    binnedFillPlot.setSpec(binnedFillGraph.outGraphs[0]);
+    binnedFillPlot.setFrame(bigFrame);
+    const QImage binnedFillImage = binnedFillPlot.grab().toImage();
+    GrammarPlot bin2dDefaultPlot;
+    bin2dDefaultPlot.setBackend(plotBackend);
+    bin2dDefaultPlot.resize(420, 320);
+    bin2dDefaultPlot.setSpec(bin2dGraph.outGraphs[0]);
+    bin2dDefaultPlot.setFrame(bigFrame);
+    const QImage bin2dDefaultImage = bin2dDefaultPlot.grab().toImage();
+    check(!binnedFillImage.isNull() && !bin2dDefaultImage.isNull() &&
+              binnedFillPlot.error().isEmpty() &&
+              binnedFillPlot.error().isEmpty() &&
+              binnedFillImage != bin2dDefaultImage,
+          "ggnative uses binned fill colors for bin counts");
+
     GrammarPlot bin2dPlot;
     bin2dPlot.setBackend(plotBackend);
     bin2dPlot.resize(420, 320);
@@ -3970,6 +4076,55 @@ void runGraphSpecTest() {
     dodgeHistogramPlot.grab();
     check(dodgeHistogramPlot.error().isEmpty(),
           "ggnative dodges grouped histograms");
+
+    QJsonArray spokeColumns;
+    spokeColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 2, 3, 4}}});
+    spokeColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 2, 1, 2}}});
+    spokeColumns.append(QJsonObject{{"name", "angle"}, {"type", "float"},
+                                    {"values", QJsonArray{0, 1.5708, 3.1416,
+                                                          0}}});
+    spokeColumns.append(QJsonObject{{"name", "radius"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 1, 1, 2}}});
+    PortValue spokeFrame;
+    spokeFrame.kind = PortKind::DataFrame;
+    spokeFrame.hasValue = true;
+    spokeFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                  {"columns", spokeColumns}};
+    GrammarPlot spokePlot;
+    spokePlot.setBackend(plotBackend);
+    spokePlot.resize(420, 320);
+    spokePlot.setSpec(spokeGraph.outGraphs[0]);
+    spokePlot.setFrame(spokeFrame);
+    const QImage spokeImage = spokePlot.grab().toImage();
+    GrammarPlot spokeBasePlot;
+    spokeBasePlot.setBackend(plotBackend);
+    spokeBasePlot.resize(420, 320);
+    spokeBasePlot.setSpec(spokeBaseGraph.outGraphs[0]);
+    spokeBasePlot.setFrame(spokeFrame);
+    const QImage spokeBaseImage = spokeBasePlot.grab().toImage();
+    check(!spokeImage.isNull() && !spokeBaseImage.isNull() &&
+              spokePlot.error().isEmpty() && spokeBasePlot.error().isEmpty() &&
+              spokeImage != spokeBaseImage,
+          "ggnative renders spokes");
+
+    GrammarPlot filledPlot;
+    filledPlot.setBackend(plotBackend);
+    filledPlot.resize(420, 320);
+    filledPlot.setSpec(filledGraph.outGraphs[0]);
+    filledPlot.setFrame(gradientFacetFrame);
+    const QImage filledImage = filledPlot.grab().toImage();
+    GrammarPlot filledBasePlot;
+    filledBasePlot.setBackend(plotBackend);
+    filledBasePlot.resize(420, 320);
+    filledBasePlot.setSpec(filledBaseGraph.outGraphs[0]);
+    filledBasePlot.setFrame(gradientFacetFrame);
+    const QImage filledBaseImage = filledBasePlot.grab().toImage();
+    check(!filledImage.isNull() && !filledBaseImage.isNull() &&
+              filledPlot.error().isEmpty() && filledBasePlot.error().isEmpty() &&
+              filledImage != filledBaseImage,
+          "ggnative renders filled density contours");
 
     GrammarPlot density2dPlot;
     density2dPlot.setBackend(plotBackend);
