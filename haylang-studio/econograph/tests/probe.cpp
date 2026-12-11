@@ -1944,6 +1944,29 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node stackedDensityGraph;
+    stackedDensityGraph.type = NodeType::Script;
+    stackedDensityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = value, color = group)\n"
+                                 "  geom_density(position = \"stack\")\n"
+                                 "}\n";
+    graph.setupHayScriptNode(stackedDensityGraph);
+    check(stackedDensityGraph.outGraphs.size() == 1 &&
+              stackedDensityGraph.outGraphs[0].error.isEmpty() &&
+              stackedDensityGraph.outGraphs[0].layers[0].params
+                      .value("position").toString() == "stack",
+          "@GRAPH parses stacked densities");
+
+    Node filledDensityGraph;
+    filledDensityGraph.type = NodeType::Script;
+    filledDensityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = value, color = group)\n"
+                                "  geom_density(position = \"fill\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(filledDensityGraph);
+
     Node labelGraph;
     labelGraph.type = NodeType::Script;
     labelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2553,6 +2576,27 @@ void runGraphSpecTest() {
     densityPlot.grab();
     check(densityPlot.error().isEmpty(),
           "ggnative renders densities without y");
+
+    GrammarPlot stackedDensityPlot;
+    stackedDensityPlot.setBackend(plotBackend);
+    stackedDensityPlot.resize(420, 320);
+    stackedDensityPlot.setSpec(stackedDensityGraph.outGraphs[0]);
+    stackedDensityPlot.setFrame(layerAesFrame);
+    const QImage stackedDensityImage = stackedDensityPlot.grab().toImage();
+    check(!stackedDensityImage.isNull() &&
+              stackedDensityPlot.error().isEmpty(),
+          "ggnative stacks grouped densities");
+
+    GrammarPlot filledDensityPlot;
+    filledDensityPlot.setBackend(plotBackend);
+    filledDensityPlot.resize(420, 320);
+    filledDensityPlot.setSpec(filledDensityGraph.outGraphs[0]);
+    filledDensityPlot.setFrame(layerAesFrame);
+    const QImage filledDensityImage = filledDensityPlot.grab().toImage();
+    check(!filledDensityImage.isNull() &&
+              filledDensityPlot.error().isEmpty() &&
+              filledDensityImage != stackedDensityImage,
+          "ggnative fills grouped densities");
 
     QJsonArray labelColumns;
     labelColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},

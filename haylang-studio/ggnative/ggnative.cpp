@@ -1637,11 +1637,30 @@ public:
                     continue;
                 const QJsonObject params =
                     layer.value(QStringLiteral("params")).toObject();
+                const QString position =
+                    params.value(QStringLiteral("position")).toString();
+                const bool stack = position == QLatin1String("stack") ||
+                                   position == QLatin1String("fill");
+                const bool fill = position == QLatin1String("fill");
+                QVector<double> totals;
                 for (const QVector<Point>& group : groupedPoints) {
                     QVector<double> curveX;
                     QVector<double> curveY;
                     densityFor(group, params, &curveX, &curveY);
-                    for (double value : curveY)
+                    if (stack) {
+                        if (totals.size() < curveY.size())
+                            totals.resize(curveY.size());
+                        for (int i = 0; i < curveY.size(); ++i)
+                            totals[i] += curveY[i];
+                    } else {
+                        for (double value : curveY)
+                            yMax = std::max(yMax, value);
+                    }
+                }
+                if (fill) {
+                    yMax = std::max(yMax, 1.0);
+                } else if (stack) {
+                    for (double value : totals)
                         yMax = std::max(yMax, value);
                 }
             }
@@ -2387,15 +2406,47 @@ public:
                     }
                 }
             } else if (geom == QLatin1String("density")) {
+                const QString position =
+                    params.value(QStringLiteral("position")).toString();
+                const bool stack = layerGroupCount > 1 &&
+                                   (position == QLatin1String("stack") ||
+                                    position == QLatin1String("fill"));
+                const bool fillPosition = position == QLatin1String("fill");
                 const double fillAlpha = params.contains(QStringLiteral("alpha"))
-                    ? std::clamp(alpha, 0.05, 1.0) : 0.25;
+                    ? std::clamp(alpha, 0.05, 1.0)
+                    : (stack ? 0.5 : 0.25);
                 const double lineWidth = std::clamp(
                     params.value(QStringLiteral("linewidth")).toDouble(1.4),
                     0.5, 4.0);
+                QVector<QVector<double>> curvesX;
+                QVector<QVector<double>> curvesY;
+                curvesX.reserve(groupedLayer.size());
+                curvesY.reserve(groupedLayer.size());
+                QVector<double> totals;
+                if (fillPosition) {
+                    for (const QVector<Point>& group : groupedLayer) {
+                        QVector<double> curveX;
+                        QVector<double> curveY;
+                        densityFor(group, params, &curveX, &curveY);
+                        if (totals.size() < curveY.size())
+                            totals.resize(curveY.size());
+                        for (int i = 0; i < curveY.size(); ++i)
+                            totals[i] += curveY[i];
+                        curvesX << curveX;
+                        curvesY << curveY;
+                    }
+                }
+                QVector<double> base;
                 for (int group = 0; group < groupedLayer.size(); ++group) {
                     QVector<double> curveX;
                     QVector<double> curveY;
-                    densityFor(groupedLayer[group], params, &curveX, &curveY);
+                    if (fillPosition) {
+                        curveX = curvesX.value(group);
+                        curveY = curvesY.value(group);
+                    } else {
+                        densityFor(groupedLayer[group], params, &curveX,
+                                   &curveY);
+                    }
                     if (curveX.isEmpty()) continue;
                     QColor color = fixedColor.isValid()
                         ? fixedColor
@@ -2406,14 +2457,41 @@ public:
                     QColor fill = fixedFill.isValid() ? fixedFill : color;
                     fill.setAlphaF(fillAlpha);
                     QPolygonF polygon;
-                    polygon << at(xMin, 0.0);
                     QPainterPath path;
-                    path.moveTo(at(curveX.first(), curveY.first()));
-                    for (int i = 0; i < curveX.size(); ++i) {
-                        polygon << at(curveX[i], curveY[i]);
-                        if (i > 0) path.lineTo(at(curveX[i], curveY[i]));
+                    QPolygonF linePolygon;
+                    if (stack) {
+                        if (base.size() < curveY.size()) base.resize(curveY.size());
+                        QVector<double> high(curveY.size());
+                        for (int i = 0; i < curveY.size(); ++i) {
+                            double value = curveY[i];
+                            if (fillPosition)
+                                value = totals[i] > 0.0 ? value / totals[i]
+                                                        : 0.0;
+                            high[i] = base[i] + value;
+                            base[i] = high[i];
+                            linePolygon << at(curveX[i], high[i]);
+                        }
+                        polygon = linePolygon;
+                        for (int i = curveY.size() - 1; i >= 0; --i)
+                            polygon << at(curveX[i],
+                                          high[i] -
+                                              (fillPosition
+                                                   ? (totals[i] > 0.0
+                                                          ? curveY[i] / totals[i]
+                                                          : 0.0)
+                                                   : curveY[i]));
+                        path.moveTo(linePolygon.first());
+                        for (int i = 1; i < linePolygon.size(); ++i)
+                            path.lineTo(linePolygon[i]);
+                    } else {
+                        polygon << at(xMin, 0.0);
+                        path.moveTo(at(curveX.first(), curveY.first()));
+                        for (int i = 0; i < curveX.size(); ++i) {
+                            polygon << at(curveX[i], curveY[i]);
+                            if (i > 0) path.lineTo(at(curveX[i], curveY[i]));
+                        }
+                        polygon << at(xMax, 0.0);
                     }
-                    polygon << at(xMax, 0.0);
                     painter.setPen(Qt::NoPen);
                     painter.setBrush(fill);
                     painter.drawPolygon(polygon);

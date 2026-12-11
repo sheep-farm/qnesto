@@ -400,7 +400,7 @@ layer shares the same scales.
 | `geom_label` | Text labels in a rounded box | `x`, `y`, `label` optional |
 | `geom_histogram` | Binned or weighted counts (`bins`, `binwidth`, `boundary`, `center`) | `x`, optional `weight` |
 | `geom_freqpoly` | Frequency polygon of the same bins | `x`, optional `weight` |
-| `geom_density` | Kernel density estimate | `x` (y optional) |
+| `geom_density` | Kernel density estimate (`adjust`, stack/fill) | `x` (y optional) |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
 
@@ -410,6 +410,9 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 
 `geom_smooth` currently supports `method = ols` (the default). `se = true`
 draws the confidence band.
+
+`geom_density` accepts `adjust` and, when a color/group is mapped,
+`position = "stack"` or `"fill"`; the default overlays the curves.
 
 `geom_histogram` and `geom_freqpoly` share the same binning. `bins` sets the
 target number of bins, `binwidth` the width, and `boundary` / `center` anchor
@@ -736,6 +739,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - points, lines/path/step, OLS smooths with confidence bands;
 - bars/cols with identity, stack (default with color), fill and dodge;
 - areas with identity, stack (default with color) and fill;
+- densities with identity, stack and fill;
 - histograms with `bins`/`binwidth`, optional `weight`, and identity/stack/fill/dodge positions;
 - kernel densities with `adjust`;
 - heatmaps (`geom_tile`) with categorical x/y or numeric grids;
@@ -777,6 +781,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_stacked.json` | Default stacked bars with rotated categories |
 | `ggnative_histogram.json` | Binned wage distribution without a y aesthetic |
 | `ggnative_density.json` | Kernel density without a y aesthetic |
+| `ggnative_density_groups.json` | Stacked wage densities by sex |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
@@ -1047,6 +1052,7 @@ Examples:
 | `ggnative_stacked.json` | Stacked categorical bars and rotated labels |
 | `ggnative_histogram.json` | Histogram with `aes(x=wage)` only |
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |
+| `ggnative_density_groups.json` | Stacked densities with a relabeled legend |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
 | `ggnative_layer_aes.json` | Different mappings per layer |
