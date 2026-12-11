@@ -1560,6 +1560,35 @@ void runGraphSpecTest() {
               !layerAesRejected.outGraphs[0].error.isEmpty(),
           "per-layer x/y aes() is rejected with a clear error");
 
+    Node segmentGraph;
+    segmentGraph.type = NodeType::Script;
+    segmentGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x0, y = y0, xend = x1, yend = y1)\n"
+                          "  geom_segment(linewidth = 2)\n"
+                          "}\n";
+    graph.setupHayScriptNode(segmentGraph);
+    check(segmentGraph.outGraphs.size() == 1 &&
+              segmentGraph.outGraphs[0].error.isEmpty() &&
+              segmentGraph.outGraphs[0].layers[0].geom == "segment" &&
+              segmentGraph.outGraphs[0].aes.xend == "x1" &&
+              segmentGraph.outGraphs[0].aes.yend == "y1",
+          "@GRAPH parses segments");
+
+    Node tileGraph;
+    tileGraph.type = NodeType::Script;
+    tileGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = region, y = year, fill = value)\n"
+                       "  geom_tile()\n"
+                       "  scale_fill_gradient(low = \"#132b43\", high = \"#56b1f7\")\n"
+                       "}\n";
+    graph.setupHayScriptNode(tileGraph);
+    check(tileGraph.outGraphs.size() == 1 &&
+              tileGraph.outGraphs[0].error.isEmpty() &&
+              tileGraph.outGraphs[0].layers[0].geom == "tile",
+          "@GRAPH parses heatmap tiles");
+
     Node histogramGraph;
     histogramGraph.type = NodeType::Script;
     histogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1922,6 +1951,51 @@ void runGraphSpecTest() {
     layerAesPlot.grab();
     check(!layerAesPlot.error().isEmpty(),
           "ggnative reports that per-layer aes() is not supported");
+
+    QJsonArray segmentColumns;
+    segmentColumns.append(QJsonObject{{"name", "x0"}, {"type", "float"},
+                                      {"values", QJsonArray{1, 2, 3}}});
+    segmentColumns.append(QJsonObject{{"name", "y0"}, {"type", "float"},
+                                      {"values", QJsonArray{1, 3, 2}}});
+    segmentColumns.append(QJsonObject{{"name", "x1"}, {"type", "float"},
+                                      {"values", QJsonArray{4, 5, 6}}});
+    segmentColumns.append(QJsonObject{{"name", "y1"}, {"type", "float"},
+                                      {"values", QJsonArray{4, 1, 5}}});
+    PortValue segmentFrame;
+    segmentFrame.kind = PortKind::DataFrame;
+    segmentFrame.hasValue = true;
+    segmentFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                    {"columns", segmentColumns}};
+    GrammarPlot segmentPlot;
+    segmentPlot.setBackend(plotBackend);
+    segmentPlot.resize(420, 320);
+    segmentPlot.setSpec(segmentGraph.outGraphs[0]);
+    segmentPlot.setFrame(segmentFrame);
+    segmentPlot.grab();
+    check(segmentPlot.error().isEmpty(),
+          "ggnative renders segments");
+
+    QJsonArray tileColumns;
+    tileColumns.append(QJsonObject{{"name", "region"}, {"type", "string"},
+                                   {"values", QJsonArray{"A", "A", "B", "B"}}});
+    tileColumns.append(QJsonObject{{"name", "year"}, {"type", "string"},
+                                   {"values", QJsonArray{"2020", "2021",
+                                                         "2020", "2021"}}});
+    tileColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 2, 3, 4}}});
+    PortValue tileFrame;
+    tileFrame.kind = PortKind::DataFrame;
+    tileFrame.hasValue = true;
+    tileFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                 {"columns", tileColumns}};
+    GrammarPlot tilePlot;
+    tilePlot.setBackend(plotBackend);
+    tilePlot.resize(420, 320);
+    tilePlot.setSpec(tileGraph.outGraphs[0]);
+    tilePlot.setFrame(tileFrame);
+    tilePlot.grab();
+    check(tilePlot.error().isEmpty(),
+          "ggnative renders categorical heatmaps");
 
     QJsonArray statColumns;
     statColumns.append(QJsonObject{{"name", "wage"}, {"type", "float"},

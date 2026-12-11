@@ -337,7 +337,9 @@ aes(x = educ,
     group = region,
     label = name,
     ymin = lower,
-    ymax = upper)
+    ymax = upper,
+    xend = x2,
+    yend = y2)
 ```
 
 - Bare names map to DataFrame columns.
@@ -347,6 +349,7 @@ aes(x = educ,
   back to `color`.
 - `label` feeds `geom_text` and `geom_label`.
 - `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
+- `xend` / `yend` feed `geom_segment`.
 
 Per-layer fixed aesthetics override the global mapping:
 
@@ -391,6 +394,8 @@ scales.
 | `geom_label` | Text labels in a rounded box | `x`, `y`, `label` |
 | `geom_histogram` | Binned counts | `x` (y optional) |
 | `geom_density` | Kernel density estimate | `x` (y optional) |
+| `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
+| `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`.
@@ -675,6 +680,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - bars/cols with identity, stack (default with color), fill and dodge;
 - histograms with `bins`/`binwidth` and identity/stack/fill/dodge positions;
 - kernel densities with `adjust`;
+- heatmaps (`geom_tile`) with categorical x/y or numeric grids;
+- segments from `xend`/`yend`;
 - areas, ribbons, error bars, reference lines, text and boxed labels;
 - `facet_wrap` and `facet_grid`, with shared ranges;
 - base-10 log axes, date axes and custom limits/breaks/labels;
@@ -682,8 +689,9 @@ The backend panel status shows `ggnative` or `backend missing`.
 - dark/light surfaces;
 - cached images in the panel.
 
-It supports character x columns as ordered categories, categorical boxplots
-and violins, dodged bars/boxes/violins and `coord_flip()` for every geometry.
+It supports character x and y columns as ordered categories, categorical
+boxplots and violins, dodged bars/boxes/violins and `coord_flip()` for every
+geometry.
 It does **not** yet support per-layer `aes()`; that spec is parsed, but the
 panel reports the unsupported feature instead of drawing something else.
 
@@ -704,6 +712,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_stacked.json` | Default stacked bars with rotated categories |
 | `ggnative_histogram.json` | Binned wage distribution without a y aesthetic |
 | `ggnative_density.json` | Kernel density without a y aesthetic |
+| `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
+| `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
 
 Open one with **File → Open Project**; the panel header already shows
 `ggnative`. The same specs render from the CLI:
@@ -940,6 +950,8 @@ Examples:
 | `ggnative_stacked.json` | Stacked categorical bars and rotated labels |
 | `ggnative_histogram.json` | Histogram with `aes(x=wage)` only |
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |
+| `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
+| `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
 The wasm build lives in the root `wasm/` directory:

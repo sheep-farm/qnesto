@@ -452,6 +452,8 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
         else if (name == "ymax") aes.ymax = text.toStdString();
         else if (name == "xmin") aes.xmin = text.toStdString();
         else if (name == "xmax") aes.xmax = text.toStdString();
+        else if (name == "xend") aes.xend = text.toStdString();
+        else if (name == "yend") aes.yend = text.toStdString();
         else {
             *error = QStringLiteral("unsupported aesthetic '%1'").arg(QString::fromStdString(name));
             return false;
@@ -667,7 +669,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_point", "geom_line", "geom_path", "geom_step", "geom_smooth",
         "geom_bar", "geom_col", "geom_errorbar", "geom_hline", "geom_vline",
         "geom_text", "geom_label", "geom_area", "geom_ribbon",
-        "geom_boxplot", "geom_violin", "geom_histogram", "geom_density"};
+        "geom_boxplot", "geom_violin", "geom_histogram", "geom_density",
+        "geom_tile", "geom_segment"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
@@ -866,6 +869,8 @@ QJsonObject graphAesJson(const GraphAes& aes) {
     if (!aes.ymax.empty()) out[QStringLiteral("ymax")] = QString::fromStdString(aes.ymax);
     if (!aes.xmin.empty()) out[QStringLiteral("xmin")] = QString::fromStdString(aes.xmin);
     if (!aes.xmax.empty()) out[QStringLiteral("xmax")] = QString::fromStdString(aes.xmax);
+    if (!aes.xend.empty()) out[QStringLiteral("xend")] = QString::fromStdString(aes.xend);
+    if (!aes.yend.empty()) out[QStringLiteral("yend")] = QString::fromStdString(aes.yend);
     return out;
 }
 
