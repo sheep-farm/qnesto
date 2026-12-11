@@ -670,7 +670,10 @@ right). `panel.grid` (`true/false` or `"none"`), `axis.line` and
 `panel.border` toggle the grid, the axis lines and a panel border.
 `legend.order` reorders the legend blocks (`color`, `size`, `alpha`, `shape`,
 `count`; unspecified blocks follow in the default order) and `legend.spacing`
-sets the pixel gap between them.
+sets the pixel gap between them. Continuous colour and count legends stretch
+across the full available width when placed at the top/bottom, and across the
+remaining height when placed at the left/right (sharing the space if both
+gradients are present).
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
@@ -901,7 +904,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - left/right closed histogram bins;
 - summary layers with independent center/lower/upper functions;
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
-- configurable legend block order and spacing.
+- configurable legend block order and spacing, with full-height vertical
+  gradients.
 - custom tick labels on continuous and date scales;
 - manual/brewer scales with limits, labels and titles;
 - linear secondary y axes through `sec_axis`.

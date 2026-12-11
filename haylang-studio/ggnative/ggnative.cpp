@@ -4395,11 +4395,35 @@ public:
                 if (blockVisible(name) && !resolvedOrder.contains(name))
                     resolvedOrder << name;
             }
+            int blockCount = 0;
+            int fixedHeight = 0;
+            int gradientCount = 0;
+            for (const QString& name : resolvedOrder) {
+                ++blockCount;
+                const bool gradient = !horizontalLegend &&
+                    ((name == QLatin1String("color") && continuousColor) ||
+                     name == QLatin1String("count"));
+                if (gradient)
+                    ++gradientCount;
+                else
+                    fixedHeight += blockHeight(name);
+            }
+            const int gradientHeight = gradientCount > 0
+                ? std::max(36, (int(plot.height()) - fixedHeight -
+                                legendGap * std::max(0, blockCount - 1)) /
+                                   gradientCount)
+                : 0;
+            auto finalHeight = [&](const QString& name) {
+                const bool gradient = !horizontalLegend &&
+                    ((name == QLatin1String("color") && continuousColor) ||
+                     name == QLatin1String("count"));
+                return gradient ? gradientHeight : blockHeight(name);
+            };
             QHash<QString, int> blockStart;
             int cursorY = legendStartY;
             for (const QString& name : resolvedOrder) {
                 blockStart[name] = cursorY;
-                cursorY += blockHeight(name) + legendGap;
+                cursorY += finalHeight(name) + legendGap;
             }
             int legendY = blockStart.value(QStringLiteral("color"),
                                            legendStartY);
@@ -4478,9 +4502,11 @@ public:
                     }
                     colorEndY = legendStartY + colorBlockHeight;
                 } else if (continuousColor) {
-                    const int barHeight = qMax(30, qMin(120,
-                        int((plot.height() -
-                             (legendY - int(plot.top()))) / 2)));
+                    const int colorStart = blockStart.value(
+                        QStringLiteral("color"), legendStartY);
+                    const int barHeight = std::max(
+                        20, finalHeight(QStringLiteral("color")) -
+                                (legendY - colorStart) - 6);
                     for (int i = 0; i < barHeight; ++i) {
                         const double t =
                             1.0 - double(i) / qMax(1, barHeight - 1);
@@ -4764,7 +4790,11 @@ public:
                         format(binCountMaximum,
                                binCountMaximum - countLow));
                 } else {
-                    const int barHeight = 70;
+                    const int countStart = blockStart.value(
+                        QStringLiteral("count"), legendStartY);
+                    const int barHeight = std::max(
+                        20, finalHeight(QStringLiteral("count")) -
+                                (countY - countStart) - 6);
                     for (int i = 0; i < barHeight; ++i) {
                         const double t =
                             1.0 - double(i) / qMax(1, barHeight - 1);
