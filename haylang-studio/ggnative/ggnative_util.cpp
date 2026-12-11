@@ -143,15 +143,22 @@ QString format(double value, double span) {
 
 int transKind(const QJsonObject& scale) {
     const QString trans = scale.value(QStringLiteral("trans")).toString().toLower();
-    return (trans == QLatin1String("log") || trans == QLatin1String("log10")) ? 1 : 0;
+    if (trans == QLatin1String("log") || trans == QLatin1String("log10"))
+        return 1;
+    if (trans == QLatin1String("sqrt")) return 2;
+    return 0;
 }
 
 double transform(double value, int kind) {
-    return kind == 1 ? std::log10(value) : value;
+    if (kind == 1) return std::log10(value);
+    if (kind == 2) return std::sqrt(value);
+    return value;
 }
 
 double untransform(double value, int kind) {
-    return kind == 1 ? std::pow(10.0, value) : value;
+    if (kind == 1) return std::pow(10.0, value);
+    if (kind == 2) return value * value;
+    return value;
 }
 
 bool dateDays(const QJsonValue& value, double* days) {
@@ -235,7 +242,7 @@ QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
 }
 
 QString axisText(double value, int kind, double span) {
-    if (kind == 1) return QString::number(untransform(value, kind), 'g', 4);
+    if (kind != 0) return QString::number(untransform(value, kind), 'g', 4);
     return format(value, span);
 }
 
@@ -245,7 +252,7 @@ QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo, double h
     if (breaks.size() >= 2) {
         for (const QJsonValue& entry : breaks) {
             double value = entry.toDouble();
-            if (kind == 1 && value <= 0.0) continue;
+            if (kind != 0 && value <= 0.0) continue;
             value = transform(value, kind);
             if (value >= lo && value <= hi) ticks << value;
         }
@@ -280,7 +287,7 @@ bool limitsFor(const QJsonObject& scale, int kind, double* lo, double* hi) {
     if (limits.size() < 2) return false;
     double low = limits.at(0).toDouble();
     double high = limits.at(1).toDouble();
-    if (kind == 1 && (low <= 0.0 || high <= 0.0)) return false;
+    if (kind != 0 && (low <= 0.0 || high <= 0.0)) return false;
     low = transform(low, kind);
     high = transform(high, kind);
     if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;

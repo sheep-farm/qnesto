@@ -571,7 +571,8 @@ scale_y_log10()
 ```
 
 - Linear scales are the default.
-- `log10` is supported for x and/or y; non-positive rows are skipped.
+- `log10` and `sqrt` are supported for x and/or y; non-positive rows are
+  skipped.
 - Date axes use ISO-like date strings in the DataFrame; `scale_x_date` /
   `scale_y_date` are optional because ISO-looking string columns are detected
   automatically. Numeric decimal years such as `1996.85` are accepted when a
@@ -944,7 +945,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - per-layer `color`/`fill`/`group`/`label` mappings;
 - areas, ribbons, error bars, reference lines, text and boxed labels;
 - `facet_wrap` and `facet_grid`, with shared or free panel ranges;
-- base-10 log axes, date axes, discrete x/y scales and custom limits/breaks/labels;
+- base-10 log and square-root axes, date axes, discrete x/y scales and custom
+  limits/breaks/labels;
 - continuous color gradients, including across facets with a shared range;
 - dark/light surfaces;
 - cached images in the panel;
@@ -1026,6 +1028,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |
+| `ggnative_sqrt.json` | Square-root wage axis |
 | `ggnative_decimal_dates.json` | Numeric decimal years with `date = true` |
 | `ggnative_rects.json` | Annotation-only recession bands |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
@@ -1328,6 +1331,7 @@ Examples:
 | `ggnative_binned_counts.json` | `scale_*_binned` axes and colors |
 | `ggnative_binned.json` | `scale_x_binned(bins = 6)` |
 | `ggnative_binned_dates.json` | Automatic date strings with a binned axis |
+| `ggnative_sqrt.json` | `scale_y_sqrt()` |
 | `ggnative_decimal_dates.json` | `scale_x_binned(date = true)` for decimal years |
 | `ggnative_rects.json` | `geom_rect` without x/y |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |

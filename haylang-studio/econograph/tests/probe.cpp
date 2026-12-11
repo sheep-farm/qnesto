@@ -2396,6 +2396,21 @@ void runGraphSpecTest() {
                                     "}\n";
     graph.setupHayScriptNode(binnedDecimalBaseGraph);
 
+    Node sqrtGraph;
+    sqrtGraph.type = NodeType::Script;
+    sqrtGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y)\n"
+                       "  geom_point(size = 6)\n"
+                       "  scale_y_sqrt()\n"
+                       "}\n";
+    graph.setupHayScriptNode(sqrtGraph);
+    check(sqrtGraph.outGraphs.size() == 1 &&
+              sqrtGraph.outGraphs[0].error.isEmpty() &&
+              sqrtGraph.outGraphs[0].yScale
+                      .value("trans").toString() == "sqrt",
+          "@GRAPH parses sqrt scales");
+
     Node binnedGraph;
     binnedGraph.type = NodeType::Script;
     binnedGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4166,6 +4181,16 @@ void runGraphSpecTest() {
               binnedDecimalBasePlot.error().isEmpty() &&
               binnedDecimalImage != binnedDecimalBaseImage,
           "ggnative formats decimal-year axes as dates");
+
+    GrammarPlot sqrtPlot;
+    sqrtPlot.setBackend(plotBackend);
+    sqrtPlot.resize(420, 320);
+    sqrtPlot.setSpec(sqrtGraph.outGraphs[0]);
+    sqrtPlot.setFrame(gradientFacetFrame);
+    const QImage sqrtImage = sqrtPlot.grab().toImage();
+    check(!sqrtImage.isNull() && !density2dBaseImage.isNull() &&
+              sqrtPlot.error().isEmpty() && sqrtImage != density2dBaseImage,
+          "ggnative applies sqrt transforms");
 
     GrammarPlot binnedPlot;
     binnedPlot.setBackend(plotBackend);

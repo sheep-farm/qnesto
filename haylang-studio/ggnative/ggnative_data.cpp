@@ -259,11 +259,11 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         xScaleSpec.value(QStringLiteral("reverse")).toBool(false);
     const bool yReverse =
         yScaleSpec.value(QStringLiteral("reverse")).toBool(false);
-    if ((xDate && xTransKind == 1) || (yDate && yTransKind == 1))
+    if ((xDate && xTransKind != 0) || (yDate && yTransKind != 0))
         return fail(QStringLiteral("ggnative: date axes cannot be logarithmic"));
-    if (categoricalX && xTransKind == 1)
+    if (categoricalX && xTransKind != 0)
         return fail(QStringLiteral("ggnative: categorical x axes cannot be logarithmic"));
-    if (categoricalY && yTransKind == 1)
+    if (categoricalY && yTransKind != 0)
         return fail(QStringLiteral("ggnative: categorical y axes cannot be logarithmic"));
     QJsonObject scale = spec.value(QStringLiteral("scales")).toObject()
                             .value(QStringLiteral("color")).toObject();
@@ -302,7 +302,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         } else if (!number(yValues.at(i), &y)) {
             continue;
         }
-        if ((xTransKind == 1 && x <= 0.0) || (yTransKind == 1 && y <= 0.0))
+        if ((xTransKind != 0 && x <= 0.0) || (yTransKind != 0 && y <= 0.0))
             continue;
         Point point;
         if (!weightValues.isEmpty() && i < weightValues.size()) {
@@ -407,7 +407,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             i < yminValues.size() && i < ymaxValues.size()) {
             double lo = 0.0, hi = 0.0;
             if (number(yminValues.at(i), &lo) && number(ymaxValues.at(i), &hi) &&
-                !(yTransKind == 1 && (lo <= 0.0 || hi <= 0.0))) {
+                !(yTransKind != 0 && (lo <= 0.0 || hi <= 0.0))) {
                 point.lo = transform(lo, yTransKind);
                 point.hi = transform(hi, yTransKind);
                 point.hasLo = point.hasHi = true;
@@ -417,7 +417,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             i < xminValues.size() && i < xmaxValues.size()) {
             double lo = 0.0, hi = 0.0;
             if (number(xminValues.at(i), &lo) && number(xmaxValues.at(i), &hi) &&
-                !(xTransKind == 1 && (lo <= 0.0 || hi <= 0.0))) {
+                !(xTransKind != 0 && (lo <= 0.0 || hi <= 0.0))) {
                 point.xlo = transform(lo, xTransKind);
                 point.xhi = transform(hi, xTransKind);
                 point.hasXRange = true;
@@ -862,7 +862,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 const double xValue = xMin + (xMax - xMin) * i / 32.0;
                 const double dataX = untransform(xValue, xTransKind);
                 const double dataY = intercept + slope * dataX;
-                if (yTransKind == 1 && dataY <= 0.0) continue;
+                if (yTransKind != 0 && dataY <= 0.0) continue;
                 const double yValue = transform(dataY, yTransKind);
                 yMin = std::min(yMin, yValue);
                 yMax = std::max(yMax, yValue);
@@ -1087,7 +1087,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             if (!number(limits.at(0), &low) ||
                 !number(limits.at(1), &high))
                 return;
-            if (kind == 1 && (low <= 0.0 || high <= 0.0)) return;
+            if (kind != 0 && (low <= 0.0 || high <= 0.0)) return;
             low = transform(low, kind);
             high = transform(high, kind);
         }

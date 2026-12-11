@@ -742,6 +742,19 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.scales[key] = value;
         return;
     }
+    if (name == "scale_x_sqrt" || name == "scale_y_sqrt") {
+        QJsonObject& scale = name == "scale_x_sqrt" ? spec.xScale : spec.yScale;
+        scale[QStringLiteral("trans")] = QStringLiteral("sqrt");
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "title" || key == "name")
+                scale[QStringLiteral("title")] = parseGraphValue(raw, error);
+            else if (key == "limits")
+                scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
+        }
+        return;
+    }
     if (name == "scale_x_log10" || name == "scale_y_log10") {
         QJsonObject& scale = name == "scale_x_log10" ? spec.xScale : spec.yScale;
         scale[QStringLiteral("trans")] = QStringLiteral("log10");
