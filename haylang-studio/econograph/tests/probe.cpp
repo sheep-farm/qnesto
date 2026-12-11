@@ -1825,6 +1825,27 @@ void runGraphSpecTest() {
                       .value("fixedRatio").toDouble() == 2.0,
           "@GRAPH parses coord_fixed ratios");
 
+    Node captionGraph;
+    captionGraph.type = NodeType::Script;
+    captionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x, y = y)\n"
+                          "  geom_point(size = 6)\n"
+                          "  labs(title = \"Caption test\",\n"
+                          "       caption = \"Source: probe frame\")\n"
+                          "}\n";
+    graph.setupHayScriptNode(captionGraph);
+
+    Node captionBaseGraph;
+    captionBaseGraph.type = NodeType::Script;
+    captionBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_point(size = 6)\n"
+                              "  labs(title = \"Caption test\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(captionBaseGraph);
+
     Node themeGrayGraph;
     themeGrayGraph.type = NodeType::Script;
     themeGrayGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3304,6 +3325,24 @@ void runGraphSpecTest() {
     check(!rugImage.isNull() && !circleImage.isNull() &&
               rugPlot.error().isEmpty() && rugImage != circleImage,
           "ggnative draws marginal rugs");
+
+    GrammarPlot captionPlot;
+    captionPlot.setBackend(plotBackend);
+    captionPlot.resize(420, 320);
+    captionPlot.setSpec(captionGraph.outGraphs[0]);
+    captionPlot.setFrame(gradientFacetFrame);
+    const QImage captionImage = captionPlot.grab().toImage();
+    GrammarPlot captionBasePlot;
+    captionBasePlot.setBackend(plotBackend);
+    captionBasePlot.resize(420, 320);
+    captionBasePlot.setSpec(captionBaseGraph.outGraphs[0]);
+    captionBasePlot.setFrame(gradientFacetFrame);
+    const QImage captionBaseImage = captionBasePlot.grab().toImage();
+    check(!captionImage.isNull() && !captionBaseImage.isNull() &&
+              captionPlot.error().isEmpty() &&
+              captionBasePlot.error().isEmpty() &&
+              captionImage != captionBaseImage,
+          "ggnative draws plot captions");
 
     GrammarPlot themeGrayPlot;
     themeGrayPlot.setBackend(plotBackend);

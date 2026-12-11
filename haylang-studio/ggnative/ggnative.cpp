@@ -2110,6 +2110,7 @@ public:
         const QJsonObject labs = spec.value(QStringLiteral("labs")).toObject();
         const QString title = labs.value(QStringLiteral("title")).toString();
         const QString subtitle = labs.value(QStringLiteral("subtitle")).toString();
+        const QString caption = labs.value(QStringLiteral("caption")).toString();
         const QString xLabel = labs.value(QStringLiteral("x")).toString().isEmpty()
             ? xName : labs.value(QStringLiteral("x")).toString();
         const QString yLabel = labs.value(QStringLiteral("y")).toString().isEmpty()
@@ -2301,6 +2302,7 @@ public:
             bottom += std::min(80, int(std::sin(radians) * labelWidth) + 14);
         }
         if (legendBottom) bottom += legendHeight + 4;
+        if (!caption.isEmpty()) bottom += metrics.height() + 4;
         int top = topBase;
         if (legendTop) top += legendHeight + 4;
         QRectF plot(left, top, size.width() - left - right,
@@ -4273,6 +4275,16 @@ public:
                 }
                 painter.setFont(font);
             }
+        }
+        if (!caption.isEmpty()) {
+            painter.setFont(font);
+            painter.setPen(QColor(ink.red(), ink.green(), ink.blue(), 170));
+            painter.drawText(
+                QRectF(10, size.height() - metrics.height() - 4,
+                       size.width() - 20, metrics.height()),
+                Qt::AlignRight | Qt::AlignVCenter,
+                metrics.elidedText(caption, Qt::ElideRight,
+                                   qMax(10, size.width() - 20)));
         }
         return true;
     }

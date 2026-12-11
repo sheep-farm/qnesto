@@ -601,7 +601,8 @@ theme_minimal(legend.position = "none") // hide the legend
 The legend sits on the right by default; `legend.position = "top"`,
 `"bottom"` and `"left"` move it around the plot (top/bottom wrap entries,
 left/right stack them) and `"none"` hides it. `labs(color=...)` /
-`labs(fill=...)` set its title.
+`labs(fill=...)` set its title. `labs(caption=...)` is drawn at the bottom
+right, below the axis title and any bottom legend.
 
 `scale_color_gradient2` / `scale_fill_gradient2` build diverging gradients
 around `midpoint` (default 0), useful for residuals and signed effects.
@@ -865,6 +866,7 @@ The backend panel status shows `ggnative` or `backend missing`.
   rotation and justification controls;
 - `geom_bar(stat = "count")` directly from raw categorical data;
 - theme control for tick size/angle, plot title and legend title sizes;
+- plot captions through `labs(caption = ...)`;
 - `theme_gray`, `theme_light` and `theme_void` surfaces.
 
 It supports character x and y columns as ordered categories, categorical
