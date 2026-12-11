@@ -9,6 +9,7 @@ DESTDIR = $$PWD/..
 SOURCES += \
     ggnative.cpp \
     ggnative_data.cpp \
+    ggnative_data_bins.cpp \
     ggnative_util.cpp \
     ggnative_facets.cpp \
     ggnative_stats.cpp \
@@ -20,6 +21,7 @@ SOURCES += \
 HEADERS += \
     ggnative_types.h \
     ggnative_data.h \
+    ggnative_data_bins.h \
     ggnative_util.h \
     ggnative_facets.h \
     ggnative_stats.h \
