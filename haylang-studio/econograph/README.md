@@ -339,6 +339,7 @@ aes(x = educ,
     fill = region,
     group = region,
     label = name,
+    size = experience,
     ymin = lower,
     ymax = upper,
     xend = x2,
@@ -352,6 +353,8 @@ aes(x = educ,
 - `color` and `fill` are used for grouping and color. For points, `fill` falls
   back to `color`.
 - `label` feeds `geom_text` and `geom_label`.
+- `size` feeds point/jitter markers (area-proportional) and draws a size
+  legend; it is a global mapping, not a per-layer override.
 - `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
 - `xend` / `yend` feed `geom_segment`.
 - `weight` feeds weighted histogram counts.
@@ -363,7 +366,7 @@ geom_point(alpha = 0.4, size = 2, color = "#4e79a7")
 ```
 
 A layer can map its own `color`, `fill`, `group` and `label` on top of the
-global `x`/`y`:
+global `x`/`y` (the global `size` mapping still applies):
 
 ```hay
 @GRAPH(fit) {
@@ -382,7 +385,7 @@ layer shares the same scales.
 
 | Function | What it draws | Required data |
 | --- | --- | --- |
-| `geom_point` | Points (`shape`) | `x`, `y` |
+| `geom_point` | Points (`shape`, `aes(size)`) | `x`, `y` |
 | `geom_jitter` | Jittered points (`width`, `height`, `shape`) | `x`, `y` |
 | `geom_line` | Polyline sorted by x | `x`, `y` |
 | `geom_path` | Polyline in data order | `x`, `y` |
@@ -812,6 +815,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins;
 - `geom_abline` reference lines with a slope and intercept;
 - point shapes (circle, square, triangle, diamond, plus, cross, star);
+- area-proportional `aes(size)` mappings with a size legend;
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
@@ -862,6 +866,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
 | `ggnative_count_bars.json` | Row counts by sex without a y column |
+| `ggnative_size.json` | Point area mapped to years of experience |
 | `ggnative_gradientn.json` | Four-stop color ramp for education |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
@@ -1144,6 +1149,7 @@ Examples:
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |
 | `ggnative_count_bars.json` | `geom_bar(stat = "count")` on raw data |
+| `ggnative_size.json` | `aes(size = exper)` with a size legend |
 | `ggnative_gradientn.json` | `scale_color_gradientn` with four stops |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |

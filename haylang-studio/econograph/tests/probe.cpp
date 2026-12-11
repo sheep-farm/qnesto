@@ -2222,6 +2222,38 @@ void runGraphSpecTest() {
                       .value("type").toString() == "gradient",
           "@GRAPH parses continuous color scales");
 
+    Node sizeGraph;
+    sizeGraph.type = NodeType::Script;
+    sizeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y, size = z)\n"
+                       "  geom_point(size = 8, alpha = 0.6)\n"
+                       "}\n";
+    graph.setupHayScriptNode(sizeGraph);
+    check(sizeGraph.outGraphs.size() == 1 &&
+              sizeGraph.outGraphs[0].error.isEmpty() &&
+              sizeGraph.outGraphs[0].aes.size == "z",
+          "@GRAPH parses size aesthetics");
+
+    Node sizeColorGraph;
+    sizeColorGraph.type = NodeType::Script;
+    sizeColorGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, color = z, size = z)\n"
+                            "  geom_point(size = 8)\n"
+                            "}\n";
+    graph.setupHayScriptNode(sizeColorGraph);
+
+    Node sizeBottomGraph;
+    sizeBottomGraph.type = NodeType::Script;
+    sizeBottomGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, size = z)\n"
+                             "  geom_point(size = 8)\n"
+                             "  theme_minimal(legend.position = \"bottom\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(sizeBottomGraph);
+
     Node gradientn;
     gradientn.type = NodeType::Script;
     gradientn.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2446,6 +2478,33 @@ void runGraphSpecTest() {
     const QImage gradientFacetImage = gradientFacetPlot.grab().toImage();
     check(!gradientFacetImage.isNull() && gradientFacetPlot.error().isEmpty(),
           "continuous color renders inside facets");
+
+    GrammarPlot sizePlot;
+    sizePlot.setBackend(plotBackend);
+    sizePlot.resize(420, 320);
+    sizePlot.setSpec(sizeGraph.outGraphs[0]);
+    sizePlot.setFrame(gradientFacetFrame);
+    const QImage sizeImage = sizePlot.grab().toImage();
+    GrammarPlot sizeColorPlot;
+    sizeColorPlot.setBackend(plotBackend);
+    sizeColorPlot.resize(420, 320);
+    sizeColorPlot.setSpec(sizeColorGraph.outGraphs[0]);
+    sizeColorPlot.setFrame(gradientFacetFrame);
+    const QImage sizeColorImage = sizeColorPlot.grab().toImage();
+    GrammarPlot sizeBottomPlot;
+    sizeBottomPlot.setBackend(plotBackend);
+    sizeBottomPlot.resize(420, 320);
+    sizeBottomPlot.setSpec(sizeBottomGraph.outGraphs[0]);
+    sizeBottomPlot.setFrame(gradientFacetFrame);
+    sizeBottomPlot.grab();
+    check(sizeBottomPlot.error().isEmpty(),
+          "ggnative places a size legend below the plot");
+
+    check(!sizeImage.isNull() && !sizeColorImage.isNull() &&
+              sizePlot.error().isEmpty() && sizeColorPlot.error().isEmpty() &&
+              sizeImage != sizeColorImage,
+          "ggnative draws sized points with color and size legends");
+
 
     GrammarPlot freeFacetPlot;
     freeFacetPlot.setBackend(plotBackend);

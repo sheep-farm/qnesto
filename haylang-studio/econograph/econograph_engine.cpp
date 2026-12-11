@@ -448,6 +448,7 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
         else if (name == "fill") aes.fill = text.toStdString();
         else if (name == "group") aes.group = text.toStdString();
         else if (name == "label") aes.label = text.toStdString();
+        else if (name == "size") aes.size = text.toStdString();
         else if (name == "ymin") aes.ymin = text.toStdString();
         else if (name == "ymax") aes.ymax = text.toStdString();
         else if (name == "xmin") aes.xmin = text.toStdString();
@@ -816,7 +817,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 }
                 if (!layerAes.x.empty() || !layerAes.y.empty() ||
                     !layerAes.ymin.empty() || !layerAes.ymax.empty() ||
-                    !layerAes.xmin.empty() || !layerAes.xmax.empty()) {
+                    !layerAes.xmin.empty() || !layerAes.xmax.empty() ||
+                    !layerAes.size.empty()) {
                     *error = QStringLiteral(
                                  "line %1: per-layer aes() supports color, fill, group and label")
                                  .arg(lineNumber);
@@ -1043,6 +1045,7 @@ QJsonObject graphAesJson(const GraphAes& aes) {
     if (!aes.fill.empty()) out[QStringLiteral("fill")] = QString::fromStdString(aes.fill);
     if (!aes.group.empty()) out[QStringLiteral("group")] = QString::fromStdString(aes.group);
     if (!aes.label.empty()) out[QStringLiteral("label")] = QString::fromStdString(aes.label);
+    if (!aes.size.empty()) out[QStringLiteral("size")] = QString::fromStdString(aes.size);
     if (!aes.ymin.empty()) out[QStringLiteral("ymin")] = QString::fromStdString(aes.ymin);
     if (!aes.ymax.empty()) out[QStringLiteral("ymax")] = QString::fromStdString(aes.ymax);
     if (!aes.xmin.empty()) out[QStringLiteral("xmin")] = QString::fromStdString(aes.xmin);

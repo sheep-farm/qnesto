@@ -80,6 +80,7 @@ struct GraphAes {
     std::string fill;
     std::string group;
     std::string label;
+    std::string size;
     std::string ymin;
     std::string ymax;
     std::string xmin;
