@@ -284,9 +284,11 @@ The refresh policy is stored per view in `QSettings`, keyed by project path,
 node and port. Backend images are cached per spec/data/size and invalidated by
 a new publication or a resize.
 
-**Export** saves the visible panel as PDF (vector, rendered at 2× for print) or
-PNG (raster). The exported image is exactly what the panel shows: the active
-backend, theme and size. The dialog defaults to the node/output name.
+**Export** saves the visible panel as PDF or PNG. The PDF is rendered at 2× for
+print, but the backend currently supplies a raster image, so the PDF embeds
+that image; true vector backend export is future work. The exported image is
+exactly what the panel shows: the active backend, theme and size. The dialog
+defaults to the node/output name.
 
 ---
 
@@ -486,16 +488,22 @@ labs(title = "Wage equation",
 theme_minimal(base_size = 11)
 theme_classic()
 theme_dark()
+
+labs(color = "Region")                 // legend title
+theme_minimal(legend.position = "none") // hide the legend
 ```
+
+The legend sits on the right. `labs(color=...)` / `labs(fill=...)` set its
+title; `legend.position = "none"` hides it.
 
 `theme_minimal` uses grid lines; `theme_classic` removes the grid;
 `theme_dark` uses a dark surface. `base_size` controls the base font.
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
-color/group. `coord_flip()` swaps the axes for every geometry. Per-layer
-`aes()` is still rejected by `ggnative`; the panel reports the unsupported spec
-instead of silently drawing something else.
+color/group. `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
+ylim = [...])` zooms without dropping rows, so geoms outside the window are
+clipped rather than removed. Per-layer `x`/`y` mappings are still rejected.
 
 ### Unsupported input
 

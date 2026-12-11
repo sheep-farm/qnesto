@@ -1575,6 +1575,39 @@ void runGraphSpecTest() {
               segmentGraph.outGraphs[0].aes.yend == "y1",
           "@GRAPH parses segments");
 
+    Node coordGraph;
+    coordGraph.type = NodeType::Script;
+    coordGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = value, y = score)\n"
+                        "  geom_point()\n"
+                        "  coord_cartesian(xlim = [2, 4], ylim = [1, 3])\n"
+                        "}\n";
+    graph.setupHayScriptNode(coordGraph);
+    check(coordGraph.outGraphs.size() == 1 &&
+              coordGraph.outGraphs[0].error.isEmpty() &&
+              coordGraph.outGraphs[0].xlim.size() == 2 &&
+              coordGraph.outGraphs[0].ylim.size() == 2,
+          "@GRAPH parses coord_cartesian limits");
+
+    Node legendGraph;
+    legendGraph.type = NodeType::Script;
+    legendGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = value, y = score, color = group)\n"
+                         "  geom_point()\n"
+                         "  labs(color = \"Group\")\n"
+                         "  theme_minimal(legend.position = \"none\")\n"
+                         "}\n";
+    graph.setupHayScriptNode(legendGraph);
+    check(legendGraph.outGraphs.size() == 1 &&
+              legendGraph.outGraphs[0].error.isEmpty() &&
+              legendGraph.outGraphs[0].labs.value("legendPosition").toString() ==
+                  "none" &&
+              legendGraph.outGraphs[0].labs.value("color").toString() ==
+                  "Group",
+          "@GRAPH parses legend title and position");
+
     Node weightedHistogramGraph;
     weightedHistogramGraph.type = NodeType::Script;
     weightedHistogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2073,6 +2106,24 @@ void runGraphSpecTest() {
     weightedFrame.hasValue = true;
     weightedFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
                                      {"columns", weightedColumns}};
+    GrammarPlot coordPlot;
+    coordPlot.setBackend(plotBackend);
+    coordPlot.resize(420, 320);
+    coordPlot.setSpec(coordGraph.outGraphs[0]);
+    coordPlot.setFrame(layerAesFrame);
+    coordPlot.grab();
+    check(coordPlot.error().isEmpty(),
+          "ggnative applies coord_cartesian zoom");
+
+    GrammarPlot legendPlot;
+    legendPlot.setBackend(plotBackend);
+    legendPlot.resize(420, 320);
+    legendPlot.setSpec(legendGraph.outGraphs[0]);
+    legendPlot.setFrame(layerAesFrame);
+    legendPlot.grab();
+    check(legendPlot.error().isEmpty(),
+          "ggnative renders a titled or hidden legend");
+
     GrammarPlot weightedPlot;
     weightedPlot.setBackend(plotBackend);
     weightedPlot.resize(420, 320);

@@ -517,11 +517,25 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "base_size" || key == "baseSize")
                 spec.baseSize = qMax(6, QJsonValue(parseGraphValue(raw, error)).toInt(11));
+            else if (key == "legend.position" || key == "legend_position")
+                spec.labs[QStringLiteral("legendPosition")] =
+                    parseGraphValue(raw, error);
         }
         return;
     }
     if (name == "coord_flip") {
         spec.coord = QStringLiteral("flip");
+        return;
+    }
+    if (name == "coord_cartesian") {
+        spec.coord = QStringLiteral("cartesian");
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            const QJsonValue value = parseGraphValue(raw, error);
+            if (key == "xlim") spec.xlim = value.toArray();
+            else if (key == "ylim") spec.ylim = value.toArray();
+        }
         return;
     }
     if (name == "scale_x_date" || name == "scale_y_date") {
@@ -914,6 +928,8 @@ QJsonObject GraphSpec::toJson() const {
     out[QStringLiteral("scales")] = scales;
     out[QStringLiteral("facet")] = facet;
     if (!backend.isEmpty()) out[QStringLiteral("backend")] = backend;
+    if (!xlim.isEmpty()) out[QStringLiteral("xlim")] = xlim;
+    if (!ylim.isEmpty()) out[QStringLiteral("ylim")] = ylim;
     out[QStringLiteral("coord")] = coord;
     out[QStringLiteral("theme")] = theme;
     out[QStringLiteral("baseSize")] = baseSize;
