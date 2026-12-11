@@ -1349,7 +1349,9 @@ public:
         for (const QJsonValue& entry : layerArray) {
             const QJsonObject layer = entry.toObject();
             const QString geom = layer.value(QStringLiteral("geom")).toString();
-            if (geom == QLatin1String("histogram")) hasHistogram = true;
+            if (geom == QLatin1String("histogram") ||
+                geom == QLatin1String("freqpoly"))
+                hasHistogram = true;
             if (geom == QLatin1String("density")) hasDensity = true;
             if (geom == QLatin1String("tile")) hasTile = true;
             if (geom == QLatin1String("area")) {
@@ -1471,16 +1473,29 @@ public:
             if (!(binwidth > 0.0))
                 binwidth = high > low ? (high - low) / bins : 1.0;
             if (!(binwidth > 0.0)) binwidth = 1.0;
-            int count = int(std::ceil((high - low) / binwidth));
+            double start = low;
+            if (params.contains(QStringLiteral("boundary"))) {
+                const double boundary =
+                    params.value(QStringLiteral("boundary")).toDouble();
+                start = boundary +
+                        std::floor((low - boundary) / binwidth) * binwidth;
+            } else if (params.contains(QStringLiteral("center"))) {
+                const double boundary =
+                    params.value(QStringLiteral("center")).toDouble() -
+                    binwidth / 2.0;
+                start = boundary +
+                        std::floor((low - boundary) / binwidth) * binwidth;
+            }
+            int count = int(std::ceil((high - start) / binwidth));
             if (count < 1) count = 1;
             count = std::min(count, 10000);
             edges->resize(count + 1);
             counts->fill(0.0, count);
             for (int i = 0; i <= count; ++i)
-                (*edges)[i] = low + i * binwidth;
+                (*edges)[i] = start + i * binwidth;
             for (const Point& point : source) {
                 const int index = std::clamp(
-                    int((point.x - low) / binwidth), 0, count - 1);
+                    int((point.x - start) / binwidth), 0, count - 1);
                 (*counts)[index] += point.weight;
             }
         };
@@ -1551,15 +1566,18 @@ public:
             yMin = std::min(yMin, 0.0);
             for (const QJsonValue& entry : layerArray) {
                 const QJsonObject layer = entry.toObject();
-                if (layer.value(QStringLiteral("geom")).toString() !=
-                    QLatin1String("histogram"))
+                const QString geomName =
+                    layer.value(QStringLiteral("geom")).toString();
+                if (geomName != QLatin1String("histogram") &&
+                    geomName != QLatin1String("freqpoly"))
                     continue;
                 const QJsonObject params =
                     layer.value(QStringLiteral("params")).toObject();
                 QString position = params.value(QStringLiteral("position")).toString();
                 if (position.isEmpty())
-                    position = groups.size() > 1 ? QStringLiteral("stack")
-                                                 : QStringLiteral("identity");
+                    position = (geomName == QLatin1String("histogram") &&
+                                groups.size() > 1)
+                        ? QStringLiteral("stack") : QStringLiteral("identity");
                 QVector<double> edges;
                 QVector<QVector<double>> countsByGroup(groupedPoints.size());
                 for (int group = 0; group < groupedPoints.size(); ++group)
@@ -2174,6 +2192,44 @@ public:
                         }
                         drawBar(point.index, baseline, point.y, center, slot);
                     }
+                }
+            } else if (geom == QLatin1String("freqpoly")) {
+                QString position =
+                    params.value(QStringLiteral("position")).toString();
+                const bool stack = position == QLatin1String("stack") &&
+                                   layerGroupCount > 1;
+                const double lineWidth = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.6),
+                    0.5, 6.0);
+                QVector<double> edges;
+                QVector<QVector<double>> countsByGroup(groupedLayer.size());
+                for (int group = 0; group < groupedLayer.size(); ++group)
+                    histogramFor(groupedLayer[group], params, &edges,
+                                  &countsByGroup[group]);
+                QVector<double> base(edges.size() - 1, 0.0);
+                for (int group = 0; group < countsByGroup.size(); ++group) {
+                    const QVector<double>& counts = countsByGroup[group];
+                    if (counts.isEmpty()) continue;
+                    QColor color = fixed.isValid() ? fixed
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    painter.setPen(QPen(color, lineWidth, lineStyle(),
+                                        Qt::RoundCap));
+                    QPainterPath path;
+                    for (int bin = 0; bin < counts.size(); ++bin) {
+                        const double value =
+                            stack ? base[bin] + counts[bin] : counts[bin];
+                        if (stack) base[bin] = value;
+                        const QPointF screen =
+                            at((edges[bin] + edges[bin + 1]) / 2.0, value);
+                        if (bin == 0) path.moveTo(screen);
+                        else path.lineTo(screen);
+                    }
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawPath(path);
                 }
             } else if (geom == QLatin1String("histogram")) {
                 QString position = params.value(QStringLiteral("position")).toString();

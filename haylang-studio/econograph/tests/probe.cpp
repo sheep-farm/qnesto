@@ -1566,6 +1566,20 @@ void runGraphSpecTest() {
                   QStringLiteral("error = se")),
           "@GRAPH rejects unknown summary errors");
 
+    Node freqpolyGraph;
+    freqpolyGraph.type = NodeType::Script;
+    freqpolyGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x)\n"
+                           "  geom_freqpoly(binwidth = 1, boundary = 1,\n"
+                           "                color = \"#e15759\")\n"
+                           "}\n";
+    graph.setupHayScriptNode(freqpolyGraph);
+    check(freqpolyGraph.outGraphs.size() == 1 &&
+              freqpolyGraph.outGraphs[0].error.isEmpty() &&
+              freqpolyGraph.outGraphs[0].layers[0].geom == "freqpoly",
+          "@GRAPH parses geom_freqpoly without y");
+
     Node violinGraph;
     violinGraph.type = NodeType::Script;
     violinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2061,6 +2075,15 @@ void runGraphSpecTest() {
     boxPlot.grab();
     check(boxPlot.error().isEmpty(),
           "ggnative renders categorical boxplots");
+
+    GrammarPlot freqpolyPlot;
+    freqpolyPlot.setBackend(plotBackend);
+    freqpolyPlot.resize(420, 320);
+    freqpolyPlot.setSpec(freqpolyGraph.outGraphs[0]);
+    freqpolyPlot.setFrame(gradientFacetFrame);
+    freqpolyPlot.grab();
+    check(freqpolyPlot.error().isEmpty(),
+          "ggnative renders frequency polygons");
 
     GrammarPlot summaryPlot;
     summaryPlot.setBackend(plotBackend);

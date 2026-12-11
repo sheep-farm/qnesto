@@ -398,17 +398,23 @@ layer shares the same scales.
 | `geom_vline` | Vertical reference line | `xintercept` |
 | `geom_text` | Text labels | `x`, `y`, `label` |
 | `geom_label` | Text labels in a rounded box | `x`, `y`, `label` |
-| `geom_histogram` | Binned or weighted counts | `x`, optional `weight` |
+| `geom_histogram` | Binned or weighted counts (`bins`, `binwidth`, `boundary`, `center`) | `x`, optional `weight` |
+| `geom_freqpoly` | Frequency polygon of the same bins | `x`, optional `weight` |
 | `geom_density` | Kernel density estimate | `x` (y optional) |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
-`error`, `position`.
+`error`, `position`, `bins`, `binwidth`, `boundary`, `center`.
 
 `geom_smooth` currently supports `method = ols` (the default). `se = true`
 draws the confidence band.
+
+`geom_histogram` and `geom_freqpoly` share the same binning. `bins` sets the
+target number of bins, `binwidth` the width, and `boundary` / `center` anchor
+the edges or the centers at an exact x value. `geom_freqpoly` draws the counts
+as a line through the bin centers and supports `position = "stack"`.
 
 `geom_summary` aggregates the y values of each x group and draws a point with
 an error bar:
@@ -727,7 +733,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - dark/light surfaces;
 - cached images in the panel;
 - true vector PDF/SVG export through `VectorPlotBackendInterface`;
-- `geom_summary` points with standard-error, SD or range bars.
+- `geom_summary` points with standard-error, SD or range bars;
+- `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
@@ -749,6 +756,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_distributions.json` | Categorical violin + boxplot and dodged bars |
 | `ggnative_flip.json` | Horizontal notched boxplot with variable width |
 | `ggnative_summary.json` | Mean fare by year with standard-error bars |
+| `ggnative_freqpoly.json` | Frequency polygon with bins anchored at zero |
 | `ggnative_stacked.json` | Default stacked bars with rotated categories |
 | `ggnative_histogram.json` | Binned wage distribution without a y aesthetic |
 | `ggnative_density.json` | Kernel density without a y aesthetic |
@@ -1017,6 +1025,7 @@ Examples:
 | `ggnative_distributions.json` | Categorical violin/boxplot and dodged bars |
 | `ggnative_flip.json` | `coord_flip()` with a notched boxplot |
 | `ggnative_summary.json` | `geom_summary` mean and standard error |
+| `ggnative_freqpoly.json` | `geom_freqpoly` with `binwidth` and `boundary` |
 | `ggnative_stacked.json` | Stacked categorical bars and rotated labels |
 | `ggnative_histogram.json` | Histogram with `aes(x=wage)` only |
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |

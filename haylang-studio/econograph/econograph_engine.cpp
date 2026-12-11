@@ -701,7 +701,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_bar", "geom_col", "geom_errorbar", "geom_hline", "geom_vline",
         "geom_text", "geom_label", "geom_area", "geom_ribbon",
         "geom_boxplot", "geom_violin", "geom_histogram", "geom_density",
-        "geom_tile", "geom_segment", "geom_summary"};
+        "geom_tile", "geom_segment", "geom_summary", "geom_freqpoly"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
@@ -832,7 +832,8 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
     }
     bool needsY = false;
     for (const GraphLayer& layer : spec.layers)
-        if (layer.geom != "histogram" && layer.geom != "density")
+        if (layer.geom != "histogram" && layer.geom != "density" &&
+            layer.geom != "freqpoly")
             needsY = true;
     if (spec.aes.x.empty() || (needsY && spec.aes.y.empty())) {
         spec.error = needsY
