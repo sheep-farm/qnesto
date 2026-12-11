@@ -116,7 +116,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                        QPointF(std::max(a.x(), b.x()),
                                std::max(a.y(), b.y()))));
         }
-    
+
     }
     else if (geom == QLatin1String("spoke")) {
 
@@ -140,7 +140,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (arrow)
                 drawArrowHead(painter, end, start, arrowSize, color);
         }
-    
+
     }
     else if (geom == QLatin1String("segment")) {
 
@@ -180,7 +180,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                 drawLineLabel(text, position, degrees);
             }
         }
-    
+
     }
     else if (geom == QLatin1String("curve")) {
 
@@ -243,7 +243,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                 drawLineLabel(text, position, degrees);
             }
         }
-    
+
     }
     else if (geom == QLatin1String("tile")) {
 
@@ -281,7 +281,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                            QPointF(std::max(x0, x1), std::max(y0, y1))));
             }
         }
-    
+
     }
     else if (geom == QLatin1String("rug")) {
 
@@ -339,7 +339,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                 horizontalTick(alongY, left, rightSide);
             }
         }
-    
+
     }
     else if (geom == QLatin1String("abline")) {
 
@@ -406,7 +406,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                               degrees);
             }
         }
-    
+
     }
     else if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
 
@@ -435,7 +435,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             painter.drawLine(QPointF(mx(value), plot.top()),
                              QPointF(mx(value), plot.bottom()));
         }
-    
+
     }
     else if (geom == QLatin1String("text") || geom == QLatin1String("label")) {
 
@@ -660,7 +660,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             }
         }
         painter.setFont(font);
-    
+
     }
     return true;
 }

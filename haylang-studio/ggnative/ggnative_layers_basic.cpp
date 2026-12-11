@@ -122,7 +122,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                 point.hasShapeCode ? point.shapeCode : layerShape,
                 color, markerRadius);
         }
-    
+
     }
     else if (geom == QLatin1String("line") || geom == QLatin1String("path") || geom == QLatin1String("step")) {
 
@@ -161,7 +161,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             }
             painter.drawPath(path);
         }
-    
+
     }
     else if (geom == QLatin1String("area") || geom == QLatin1String("ribbon")) {
 
@@ -262,7 +262,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                 painter.drawPolygon(polygon);
             }
         }
-    
+
     }
     else if (geom == QLatin1String("smooth")) {
 
@@ -337,7 +337,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                                  at(curveX.last(), curveY.last()));
             }
         }
-    
+
     }
     else if (geom == QLatin1String("bar") || geom == QLatin1String("col")) {
 
@@ -478,7 +478,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                 drawBar(point.index, baseline, point.y, center, slot);
             }
         }
-    
+
     }
     else if (geom == QLatin1String("errorbar")) {
 
@@ -505,7 +505,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                                  QPointF(bottom.x() + width, bottom.y()));
             }
         }
-    
+
     }
     else if (geom == QLatin1String("linerange") || geom == QLatin1String("pointrange")) {
 
@@ -532,7 +532,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                                     size / 2.0, size / 2.0);
             }
         }
-    
+
     }
     return true;
 }

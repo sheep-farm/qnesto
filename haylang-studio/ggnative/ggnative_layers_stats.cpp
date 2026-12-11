@@ -119,7 +119,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             painter.setBrush(Qt::NoBrush);
             painter.drawPath(path);
         }
-    
+
     }
     else if (geom == QLatin1String("histogram")) {
 
@@ -227,7 +227,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                 }
             }
         }
-    
+
     }
     else if (geom == QLatin1String("density_2d_filled")) {
 
@@ -318,7 +318,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                 }
             }
         }
-    
+
     }
     else if (geom == QLatin1String("density_2d")) {
 
@@ -438,7 +438,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                 painter.drawPath(path);
             }
         }
-    
+
     }
     else if (geom == QLatin1String("ecdf")) {
 
@@ -471,7 +471,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             }
             painter.drawPath(path);
         }
-    
+
     }
     else if (geom == QLatin1String("density")) {
 
@@ -568,7 +568,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             painter.setPen(QPen(color, lineWidth));
             painter.drawPath(path);
         }
-    
+
     }
     else if (geom == QLatin1String("bin2d")) {
 
@@ -603,7 +603,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                        QPointF(std::max(sx0, sx1),
                                std::max(sy0, sy1))));
         }
-    
+
     }
     else if (geom == QLatin1String("hex")) {
 
@@ -641,7 +641,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             painter.setBrush(color);
             painter.drawPolygon(polygon);
         }
-    
+
     }
     else if (geom == QLatin1String("summary")) {
 
@@ -721,7 +721,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             painter.drawEllipse(at(centerX, center), size / 2.0,
                                 size / 2.0);
         }
-    
+
     }
     else if (geom == QLatin1String("boxplot") || geom == QLatin1String("violin")) {
 
@@ -996,7 +996,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                 painter.drawPolygon(polygon);
             }
         }
-    
+
     }
     return true;
 }
