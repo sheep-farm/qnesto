@@ -312,8 +312,9 @@ let fit = keep(df, educ, lwage, yhat)
 ```
 
 The argument points at the output label (`fit`) or its one-based index
-(`@GRAPH(1)`). The output must be a `DataFrame`. Multiple outputs can have
-their own graphs:
+(`@GRAPH(1)`). The output must be a `DataFrame`. `aes(x)` alone is enough for
+`geom_histogram` and `geom_density`; every other layer needs both `x` and `y`.
+Multiple outputs can have their own graphs:
 
 ```hay
 @GRAPH(fit) { ... }
@@ -344,7 +345,7 @@ aes(x = educ,
   as categories.
 - `color` and `fill` are used for grouping and color. For points, `fill` falls
   back to `color`.
-- `label` feeds `geom_text`.
+- `label` feeds `geom_text` and `geom_label`.
 - `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
 
 Per-layer fixed aesthetics override the global mapping:
@@ -387,6 +388,9 @@ scales.
 | `geom_hline` | Horizontal reference line | `yintercept` |
 | `geom_vline` | Vertical reference line | `xintercept` |
 | `geom_text` | Text labels | `x`, `y`, `label` |
+| `geom_label` | Text labels in a rounded box | `x`, `y`, `label` |
+| `geom_histogram` | Binned counts | `x` (y optional) |
+| `geom_density` | Kernel density estimate | `x` (y optional) |
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`.
@@ -473,7 +477,7 @@ Errors are explicit rather than silent:
 
 - missing output label or port index;
 - output that is not a `DataFrame`;
-- missing x/y columns;
+- missing `x`, or `y` on a geom that needs it;
 - unsupported geom, scale or function;
 - missing `ymin`/`ymax` for `errorbar`/`ribbon`;
 - per-layer `x`/`y`/range mappings;
@@ -579,6 +583,17 @@ Grouped bars:
 }
 ```
 
+Histogram and density need only `x`:
+
+```hay
+@GRAPH(fit) {
+  aes(x = wage)
+  geom_histogram(bins = 30, fill = "#4e79a7")
+  labs(title = "Wage distribution", x = "Wage", y = "Count")
+  theme_minimal()
+}
+```
+
 Stacked bars are the default when a color is mapped; `position = "fill"`
 normalizes each x to a unit total:
 
@@ -644,7 +659,9 @@ The backend panel status shows `ggnative` or `backend missing`.
 `haylang-studio/ggnative` is the renderer. It supports:
 
 - points, lines/path/step, OLS smooths with confidence bands;
-- bars/cols with identity, stack (default with color), fill and dodge, plus areas, ribbons, error bars, reference lines and text labels;
+- bars/cols with identity, stack (default with color), fill and dodge;
+- histograms with `bins`/`binwidth` and kernel densities with `adjust`;
+- areas, ribbons, error bars, reference lines, text and boxed labels;
 - `facet_wrap` and `facet_grid`, with shared ranges;
 - base-10 log axes, date axes and custom limits/breaks/labels;
 - continuous color gradients, including across facets with a shared range;
@@ -671,6 +688,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_distributions.json` | Categorical violin + boxplot and dodged bars |
 | `ggnative_flip.json` | Horizontal boxplot through `coord_flip()` |
 | `ggnative_stacked.json` | Default stacked bars with rotated categories |
+| `ggnative_histogram.json` | Binned wage distribution without a y aesthetic |
+| `ggnative_density.json` | Kernel density without a y aesthetic |
 
 Open one with **File → Open Project**; the panel header already shows
 `ggnative`. The same specs render from the CLI:
@@ -905,6 +924,8 @@ Examples:
 | `ggnative_distributions.json` | Categorical violin/boxplot and dodged bars |
 | `ggnative_flip.json` | `coord_flip()` with a categorical boxplot |
 | `ggnative_stacked.json` | Stacked categorical bars and rotated labels |
+| `ggnative_histogram.json` | Histogram with `aes(x=wage)` only |
+| `ggnative_density.json` | Density curve with `aes(x=wage)` only |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
 The wasm build lives in the root `wasm/` directory:

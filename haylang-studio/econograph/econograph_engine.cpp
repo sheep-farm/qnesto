@@ -652,8 +652,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
     static const std::set<std::string> geoms = {
         "geom_point", "geom_line", "geom_path", "geom_step", "geom_smooth",
         "geom_bar", "geom_col", "geom_errorbar", "geom_hline", "geom_vline",
-        "geom_text", "geom_area", "geom_ribbon", "geom_boxplot",
-        "geom_violin"};
+        "geom_text", "geom_label", "geom_area", "geom_ribbon",
+        "geom_boxplot", "geom_violin", "geom_histogram", "geom_density"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
@@ -755,8 +755,14 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
         spec.error = QStringLiteral("@GRAPH needs at least one geom_* layer");
         return;
     }
-    if (spec.aes.x.empty() || spec.aes.y.empty()) {
-        spec.error = QStringLiteral("@GRAPH needs aes(x = ..., y = ...)");
+    bool needsY = false;
+    for (const GraphLayer& layer : spec.layers)
+        if (layer.geom != "histogram" && layer.geom != "density")
+            needsY = true;
+    if (spec.aes.x.empty() || (needsY && spec.aes.y.empty())) {
+        spec.error = needsY
+            ? QStringLiteral("@GRAPH needs aes(x = ..., y = ...)")
+            : QStringLiteral("@GRAPH needs aes(x = ...)");
         return;
     }
 }

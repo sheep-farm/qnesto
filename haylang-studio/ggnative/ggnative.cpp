@@ -697,10 +697,12 @@ public:
             values.insert(column.value(QStringLiteral("name")).toString(),
                           column.value(QStringLiteral("values")).toArray());
         }
-        if (!values.contains(xName) || !values.contains(yName))
+        if (!values.contains(xName) ||
+            (!yName.isEmpty() && !values.contains(yName)))
             return fail(QStringLiteral("ggnative: x/y column not found"));
         const QJsonArray xValues = values.value(xName);
-        const QJsonArray yValues = values.value(yName);
+        const QJsonArray yValues = yName.isEmpty() ? QJsonArray()
+                                                   : values.value(yName);
         const QJsonArray colorValues = values.value(colorName);
         const QJsonArray groupValues = values.value(groupName);
         const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
@@ -782,7 +784,8 @@ public:
         QStringList groups;
         QHash<QString, int> groupIndex;
         QVector<Point> points;
-        for (int i = 0; i < xValues.size() && i < yValues.size(); ++i) {
+        for (int i = 0; i < xValues.size(); ++i) {
+            if (!yName.isEmpty() && i >= yValues.size()) continue;
             double x = 0.0, y = 0.0;
             if (xDate) {
                 if (!dateDays(xValues.at(i), &x)) continue;
@@ -793,7 +796,9 @@ public:
             } else if (!number(xValues.at(i), &x)) {
                 continue;
             }
-            if (yDate) {
+            if (yName.isEmpty()) {
+                y = 0.0;
+            } else if (yDate) {
                 if (!dateDays(yValues.at(i), &y)) continue;
             } else if (!number(yValues.at(i), &y)) {
                 continue;
@@ -887,6 +892,9 @@ public:
             palette = namedPalette(scale.value(QStringLiteral("palette")).toString());
         }
         if (palette.isEmpty()) palette << QColor("#4e79a7");
+        QVector<QVector<Point>> groupedPoints(qMax(1, groups.size()));
+        for (const Point& point : points)
+            groupedPoints[point.group < 0 ? 0 : point.group].append(point);
 
         double xMin = points.first().x, xMax = xMin;
         double yMin = points.first().y, yMax = yMin;
@@ -899,9 +907,13 @@ public:
         }
         const QJsonArray layerArray = spec.value(QStringLiteral("layers")).toArray();
         QString barPosition;
+        bool hasHistogram = false;
+        bool hasDensity = false;
         for (const QJsonValue& entry : layerArray) {
             const QJsonObject layer = entry.toObject();
             const QString geom = layer.value(QStringLiteral("geom")).toString();
+            if (geom == QLatin1String("histogram")) hasHistogram = true;
+            if (geom == QLatin1String("density")) hasDensity = true;
             if (geom == QLatin1String("bar") || geom == QLatin1String("col")) {
                 hasBar = true;
                 barPosition = layer.value(QStringLiteral("params")).toObject()
@@ -966,6 +978,73 @@ public:
             yMin = std::min(yMin, 0.0);
             yMax = std::max(yMax, 0.0);
         }
+        const double dataXMin = xMin;
+        const double dataXMax = xMax;
+        auto histogramFor = [&](const QVector<Point>& source,
+                                const QJsonObject& params,
+                                QVector<double>* edges,
+                                QVector<int>* counts) {
+            const double low = dataXMin;
+            const double high = dataXMax;
+            int bins = params.value(QStringLiteral("bins")).toInt(30);
+            if (bins < 1) bins = 30;
+            double binwidth = params.value(QStringLiteral("binwidth")).toDouble(0.0);
+            if (!(binwidth > 0.0))
+                binwidth = high > low ? (high - low) / bins : 1.0;
+            if (!(binwidth > 0.0)) binwidth = 1.0;
+            int count = int(std::ceil((high - low) / binwidth));
+            if (count < 1) count = 1;
+            count = std::min(count, 10000);
+            edges->resize(count + 1);
+            counts->fill(0, count);
+            for (int i = 0; i <= count; ++i)
+                (*edges)[i] = low + i * binwidth;
+            for (const Point& point : source) {
+                const int index = std::clamp(
+                    int((point.x - low) / binwidth), 0, count - 1);
+                ++(*counts)[index];
+            }
+        };
+        auto densityFor = [&](const QVector<Point>& source,
+                              const QJsonObject& params,
+                              QVector<double>* curveX,
+                              QVector<double>* curveY) {
+            if (source.size() < 2) return;
+            QVector<double> values;
+            values.reserve(source.size());
+            for (const Point& point : source) values << point.x;
+            std::sort(values.begin(), values.end());
+            double sum = 0.0;
+            for (double value : values) sum += value;
+            const double mean = sum / values.size();
+            double variance = 0.0;
+            for (double value : values)
+                variance += (value - mean) * (value - mean);
+            variance /= std::max(1, int(values.size()) - 1);
+            double bandwidth = 1.06 * std::sqrt(variance) *
+                               std::pow(double(values.size()), -0.2);
+            if (!(bandwidth > 0.0))
+                bandwidth = std::max(1e-9, (values.last() - values.first()) / 5.0);
+            bandwidth *= std::clamp(
+                params.value(QStringLiteral("adjust")).toDouble(1.0), 0.05, 10.0);
+            const int steps = 128;
+            curveX->resize(steps + 1);
+            curveY->resize(steps + 1);
+            for (int i = 0; i <= steps; ++i) {
+                const double x = xMin + (xMax - xMin) * i / steps;
+                double total = 0.0;
+                for (double value : values) {
+                    const double z = (x - value) / bandwidth;
+                    total += std::exp(-0.5 * z * z);
+                }
+                (*curveX)[i] = x;
+                (*curveY)[i] = total /
+                    (values.size() * bandwidth * 2.50662827463);
+            }
+        };
+        if ((hasHistogram || hasDensity) && categoricalX)
+            return fail(QStringLiteral(
+                "ggnative: histogram/density need a continuous x axis"));
         if (categoricalX) {
             xMin = -0.5;
             xMax = std::max(0.5, double(xCategories.size()) - 0.5);
@@ -983,6 +1062,42 @@ public:
             *lo -= span * 0.05; *hi += span * 0.05;
         };
         if (!categoricalX) pad(&xMin, &xMax, xLimited);
+        if (hasHistogram) {
+            yMin = std::min(yMin, 0.0);
+            for (const QJsonValue& entry : layerArray) {
+                const QJsonObject layer = entry.toObject();
+                if (layer.value(QStringLiteral("geom")).toString() !=
+                    QLatin1String("histogram"))
+                    continue;
+                const QJsonObject params =
+                    layer.value(QStringLiteral("params")).toObject();
+                for (const QVector<Point>& group : groupedPoints) {
+                    QVector<double> edges;
+                    QVector<int> counts;
+                    histogramFor(group, params, &edges, &counts);
+                    for (int count : counts)
+                        yMax = std::max(yMax, double(count));
+                }
+            }
+        }
+        if (hasDensity) {
+            yMin = std::min(yMin, 0.0);
+            for (const QJsonValue& entry : layerArray) {
+                const QJsonObject layer = entry.toObject();
+                if (layer.value(QStringLiteral("geom")).toString() !=
+                    QLatin1String("density"))
+                    continue;
+                const QJsonObject params =
+                    layer.value(QStringLiteral("params")).toObject();
+                for (const QVector<Point>& group : groupedPoints) {
+                    QVector<double> curveX;
+                    QVector<double> curveY;
+                    densityFor(group, params, &curveX, &curveY);
+                    for (double value : curveY)
+                        yMax = std::max(yMax, value);
+                }
+            }
+        }
         pad(&yMin, &yMax, yLimited);
 
         QImage image(size, QImage::Format_ARGB32_Premultiplied);
@@ -1377,6 +1492,80 @@ public:
                         drawBar(point, baseline, point.y, center, slot);
                     }
                 }
+            } else if (geom == QLatin1String("histogram")) {
+                const double fillAlpha = params.contains(QStringLiteral("alpha"))
+                    ? std::clamp(alpha, 0.05, 1.0) : 0.75;
+                for (int group = 0; group < groupedPoints.size(); ++group) {
+                    QVector<double> edges;
+                    QVector<int> counts;
+                    histogramFor(groupedPoints[group], params, &edges, &counts);
+                    QColor color = fixedFill.isValid()
+                        ? fixedFill
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
+                    const QColor outline = fixedColor.isValid()
+                        ? fixedColor : color.darker(130);
+                    color.setAlphaF(fillAlpha);
+                    painter.setPen(QPen(outline, 0.8));
+                    painter.setBrush(color);
+                    for (int i = 0; i < counts.size(); ++i) {
+                        if (counts[i] <= 0) continue;
+                        if (flip) {
+                            const double v0 = mx(edges[i]);
+                            const double v1 = mx(edges[i + 1]);
+                            const double h0 = my(0.0);
+                            const double h1 = my(counts[i]);
+                            painter.drawRect(
+                                QRectF(QPointF(std::min(h0, h1), std::min(v0, v1)),
+                                       QPointF(std::max(h0, h1), std::max(v0, v1))));
+                        } else {
+                            const double x0 = mx(edges[i]);
+                            const double x1 = mx(edges[i + 1]);
+                            const double y0 = my(0.0);
+                            const double y1 = my(counts[i]);
+                            painter.drawRect(
+                                QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
+                                       QPointF(std::max(x0, x1), std::max(y0, y1))));
+                        }
+                    }
+                }
+            } else if (geom == QLatin1String("density")) {
+                const double fillAlpha = params.contains(QStringLiteral("alpha"))
+                    ? std::clamp(alpha, 0.05, 1.0) : 0.25;
+                const double lineWidth = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.4),
+                    0.5, 4.0);
+                for (int group = 0; group < groupedPoints.size(); ++group) {
+                    QVector<double> curveX;
+                    QVector<double> curveY;
+                    densityFor(groupedPoints[group], params, &curveX, &curveY);
+                    if (curveX.isEmpty()) continue;
+                    QColor color = fixedColor.isValid()
+                        ? fixedColor
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
+                    QColor fill = fixedFill.isValid() ? fixedFill : color;
+                    fill.setAlphaF(fillAlpha);
+                    QPolygonF polygon;
+                    polygon << at(xMin, 0.0);
+                    QPainterPath path;
+                    path.moveTo(at(curveX.first(), curveY.first()));
+                    for (int i = 0; i < curveX.size(); ++i) {
+                        polygon << at(curveX[i], curveY[i]);
+                        if (i > 0) path.lineTo(at(curveX[i], curveY[i]));
+                    }
+                    polygon << at(xMax, 0.0);
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(fill);
+                    painter.drawPolygon(polygon);
+                    painter.setBrush(Qt::NoBrush);
+                    painter.setPen(QPen(color, lineWidth));
+                    painter.drawPath(path);
+                }
             } else if (geom == QLatin1String("boxplot") ||
                        geom == QLatin1String("violin")) {
                 const bool violin = geom == QLatin1String("violin");
@@ -1627,18 +1816,35 @@ public:
                     painter.drawLine(QPointF(mx(value), plot.top()),
                                      QPointF(mx(value), plot.bottom()));
                 }
-            } else if (geom == QLatin1String("text")) {
+            } else if (geom == QLatin1String("text") ||
+                       geom == QLatin1String("label")) {
+                const bool boxed = geom == QLatin1String("label");
                 QFont textFont = font;
                 textFont.setPointSizeF(std::clamp(
                     params.value(QStringLiteral("size")).toDouble(9.0), 6.0, 24.0));
                 painter.setFont(textFont);
+                const QFontMetrics textMetrics(textFont);
+                const QColor background = dark ? QColor("#1e1e1e")
+                                               : QColor("#ffffff");
                 for (const Point& point : points) {
                     QString label = point.label;
                     if (label.isEmpty()) label = params.value(QStringLiteral("label")).toString();
                     if (label.isEmpty()) continue;
                     QColor color = fixed.isValid() ? fixed : pointColor(point);
-                    painter.setPen(color);
-                    painter.drawText(at(point.x, point.y) + QPointF(4, -4), label);
+                    const QPointF position = at(point.x, point.y) + QPointF(4, -4);
+                    if (boxed) {
+                        QRectF box = textMetrics.boundingRect(label);
+                        box.adjust(-4, -2, 4, 2);
+                        box.moveCenter(position);
+                        painter.setPen(QPen(color, 0.8));
+                        painter.setBrush(background);
+                        painter.drawRoundedRect(box, 3, 3);
+                        painter.setPen(color);
+                        painter.drawText(box, Qt::AlignCenter, label);
+                    } else {
+                        painter.setPen(color);
+                        painter.drawText(position, label);
+                    }
                 }
                 painter.setFont(font);
             } else {

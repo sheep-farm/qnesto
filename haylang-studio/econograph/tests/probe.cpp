@@ -1560,6 +1560,47 @@ void runGraphSpecTest() {
               !layerAesRejected.outGraphs[0].error.isEmpty(),
           "per-layer x/y aes() is rejected with a clear error");
 
+    Node histogramGraph;
+    histogramGraph.type = NodeType::Script;
+    histogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = wage)\n"
+                            "  geom_histogram(bins = 10)\n"
+                            "}\n";
+    graph.setupHayScriptNode(histogramGraph);
+    check(histogramGraph.outGraphs.size() == 1 &&
+              histogramGraph.outGraphs[0].error.isEmpty() &&
+              histogramGraph.outGraphs[0].layers.size() == 1 &&
+              histogramGraph.outGraphs[0].layers[0].geom == "histogram",
+          "@GRAPH parses y-less histograms");
+
+    Node densityGraph;
+    densityGraph.type = NodeType::Script;
+    densityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = wage)\n"
+                          "  geom_density()\n"
+                          "}\n";
+    graph.setupHayScriptNode(densityGraph);
+    check(densityGraph.outGraphs.size() == 1 &&
+              densityGraph.outGraphs[0].error.isEmpty() &&
+              densityGraph.outGraphs[0].layers.size() == 1 &&
+              densityGraph.outGraphs[0].layers[0].geom == "density",
+          "@GRAPH parses y-less densities");
+
+    Node labelGraph;
+    labelGraph.type = NodeType::Script;
+    labelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y, label = lab)\n"
+                        "  geom_label()\n"
+                        "}\n";
+    graph.setupHayScriptNode(labelGraph);
+    check(labelGraph.outGraphs.size() == 1 &&
+              labelGraph.outGraphs[0].error.isEmpty() &&
+              labelGraph.outGraphs[0].layers[0].geom == "label",
+          "@GRAPH parses geom_label");
+
     Node dateGraph;
     dateGraph.type = NodeType::Script;
     dateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1836,6 +1877,55 @@ void runGraphSpecTest() {
     layerAesPlot.grab();
     check(!layerAesPlot.error().isEmpty(),
           "ggnative reports that per-layer aes() is not supported");
+
+    QJsonArray statColumns;
+    statColumns.append(QJsonObject{{"name", "wage"}, {"type", "float"},
+                                   {"values", QJsonArray{1.2, 1.8, 2.1, 2.4,
+                                                         2.9, 3.2, 3.6, 4.1,
+                                                         4.4, 5.0, 5.7, 6.3}}});
+    PortValue statFrame;
+    statFrame.kind = PortKind::DataFrame;
+    statFrame.hasValue = true;
+    statFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 12},
+                                 {"columns", statColumns}};
+    GrammarPlot histogramPlot;
+    histogramPlot.setBackend(plotBackend);
+    histogramPlot.resize(420, 320);
+    histogramPlot.setSpec(histogramGraph.outGraphs[0]);
+    histogramPlot.setFrame(statFrame);
+    histogramPlot.grab();
+    check(histogramPlot.error().isEmpty(),
+          "ggnative renders histograms without y");
+
+    GrammarPlot densityPlot;
+    densityPlot.setBackend(plotBackend);
+    densityPlot.resize(420, 320);
+    densityPlot.setSpec(densityGraph.outGraphs[0]);
+    densityPlot.setFrame(statFrame);
+    densityPlot.grab();
+    check(densityPlot.error().isEmpty(),
+          "ggnative renders densities without y");
+
+    QJsonArray labelColumns;
+    labelColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 2, 3}}});
+    labelColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                    {"values", QJsonArray{2, 3, 2.5}}});
+    labelColumns.append(QJsonObject{{"name", "lab"}, {"type", "string"},
+                                    {"values", QJsonArray{"A", "B", "C"}}});
+    PortValue labelFrame;
+    labelFrame.kind = PortKind::DataFrame;
+    labelFrame.hasValue = true;
+    labelFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                  {"columns", labelColumns}};
+    GrammarPlot labelRender;
+    labelRender.setBackend(plotBackend);
+    labelRender.resize(420, 320);
+    labelRender.setSpec(labelGraph.outGraphs[0]);
+    labelRender.setFrame(labelFrame);
+    labelRender.grab();
+    check(labelRender.error().isEmpty(),
+          "ggnative renders boxed labels");
 
     QJsonArray dateColumns;
     dateColumns.append(QJsonObject{{"name", "date"}, {"type", "date"},
