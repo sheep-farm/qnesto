@@ -7,7 +7,7 @@ wasm {
     QMAKE_CXXFLAGS += -std=c++26 -freflection
 }
 QT += widgets
-!wasm: QT += network
+!wasm: QT += network svg
 INCLUDEPATH += ../../src
 TARGET = econograph
 DESTDIR = $$PWD/..

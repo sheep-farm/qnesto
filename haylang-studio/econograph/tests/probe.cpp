@@ -1417,6 +1417,19 @@ void runGraphSpecTest() {
     } else {
         std::fprintf(stderr, "[EXPORT] %s\n", exportError.toUtf8().constData());
     }
+    const QString svgPath = exportDir.filePath(QStringLiteral("graph.svg"));
+    const bool svgSaved = plot.saveImage(svgPath, &exportError);
+    check(svgSaved && QFile::exists(svgPath),
+          "the graph exports to SVG");
+    if (svgSaved) {
+        QFile svg(svgPath);
+        const bool opened = svg.open(QIODevice::ReadOnly);
+        const QByteArray svgBytes = opened ? svg.readAll() : QByteArray();
+        check(svgBytes.contains("<svg") && !svgBytes.contains("<image"),
+              "the ggnative SVG export is vector");
+    } else {
+        std::fprintf(stderr, "[EXPORT] %s\n", exportError.toUtf8().constData());
+    }
     const QString pngPath = exportDir.filePath(QStringLiteral("graph.png"));
     check(plot.saveImage(pngPath, &exportError) && QFile::exists(pngPath),
           "the graph exports to PNG");

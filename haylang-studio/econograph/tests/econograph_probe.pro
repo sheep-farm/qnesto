@@ -4,7 +4,7 @@ CONFIG += plugin
 CONFIG -= app_bundle
 QMAKE_CXXFLAGS += -std=c++26 -freflection
 QT += widgets
-QT += network
+QT += network svg
 INCLUDEPATH += ../../../src ../
 TARGET = econograph_probe
 DESTDIR = $$PWD/build

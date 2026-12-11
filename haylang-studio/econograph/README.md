@@ -284,11 +284,12 @@ The refresh policy is stored per view in `QSettings`, keyed by project path,
 node and port. Backend images are cached per spec/data/size and invalidated by
 a new publication or a resize.
 
-**Export** saves the visible panel as PDF or PNG. PDF is truly vector when the
-active backend implements `VectorPlotBackendInterface` (`ggnative` does): the
-backend paints directly into the PDF at 2×. Other backends fall back to the
-widget raster image embedded in the PDF. The exported image matches the active
-backend, theme and size; the dialog defaults to the node/output name.
+**Export** saves the visible panel as PDF, SVG or PNG. PDF and SVG are truly
+vector when the active backend implements `VectorPlotBackendInterface`
+(`ggnative` does): the backend paints directly into the PDF/SVG painter.
+Other backends fall back to the widget raster image embedded in the PDF. SVG
+is desktop-only (the wasm build has no QtSvg). The exported image matches the
+active backend, theme and size; the dialog defaults to the node/output name.
 
 ---
 
@@ -708,7 +709,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - continuous color gradients, including across facets with a shared range;
 - dark/light surfaces;
 - cached images in the panel;
-- true vector PDF export through `VectorPlotBackendInterface`.
+- true vector PDF/SVG export through `VectorPlotBackendInterface`.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
@@ -743,7 +744,7 @@ Open one with **File → Open Project**; the panel header already shows
 ./qnesto-daemon run haylang-studio/econograph/examples/ggnative_dates.json
 ```
 
-and export from the graph header as PDF or PNG.
+and export from the graph header as PDF, SVG or PNG.
 
 ### Backend API
 
@@ -770,7 +771,7 @@ if (host && host->shell())
     host->shell()->plotBackends().add(backend);
 ```
 
-For vector PDF export, also implement `VectorPlotBackendInterface`:
+For vector PDF/SVG export, also implement `VectorPlotBackendInterface`:
 
 ```cpp
 class MyBackend : public qnesto::sdk::PlotBackendInterface,
@@ -782,8 +783,8 @@ public:
 };
 ```
 
-The shell calls `renderTo` with the PDF painter; if the cast or the call
-fails, it falls back to the raster widget export.
+The shell calls `renderTo` with the PDF or SVG painter; if the cast or the
+call fails, it falls back to the raster widget export for PDF.
 
 The API lives in `src/sdk/qnesto_plot.h`. Backends run in-process; a backend
 with a crash can take the UI down. The next isolation step is a separate

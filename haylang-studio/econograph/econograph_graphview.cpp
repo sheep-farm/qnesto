@@ -16,6 +16,9 @@
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
+#if !defined(Q_OS_WASM)
+#include <QSvgGenerator>
+#endif
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -71,6 +74,46 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
     if (path.isEmpty()) {
         if (error) *error = QStringLiteral("empty file name");
         return false;
+    }
+    if (path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)) {
+#if !defined(Q_OS_WASM)
+        auto* vector = dynamic_cast<qnesto::sdk::VectorPlotBackendInterface*>(
+            backend_);
+        if (!vector || !value_.hasValue || value_.kind != PortKind::DataFrame) {
+            if (error)
+                *error = QStringLiteral(
+                    "SVG export needs a vector backend and a DataFrame");
+            return false;
+        }
+        QSvgGenerator generator;
+        generator.setFileName(path);
+        generator.setSize(QSize(size().width() * 2, size().height() * 2));
+        generator.setViewBox(QRect(0, 0, size().width(), size().height()));
+        generator.setTitle(title().isEmpty() ? QStringLiteral("Graph") : title());
+        generator.setDescription(QStringLiteral("QNesto Econograph export"));
+        QPainter painter;
+        if (!painter.begin(&generator)) {
+            if (error) *error = QStringLiteral("could not open the SVG file");
+            return false;
+        }
+        const bool dark = spec_.theme == QLatin1String("dark") ||
+                          palette().color(QPalette::Window).lightness() < 128;
+        QString vectorError;
+        const bool ok = vector->renderTo(
+            &painter, spec_.toJson(), portValueEnvelope(value_), size(), dark,
+            &vectorError);
+        painter.end();
+        if (!ok) {
+            QFile::remove(path);
+            if (error) *error = vectorError;
+            return false;
+        }
+        return true;
+#else
+        if (error)
+            *error = QStringLiteral("SVG export is not available in wasm");
+        return false;
+#endif
     }
     if (path.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) {
         const double scale = 2.0;
@@ -297,7 +340,11 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
 
     auto* exportButton = new QPushButton(QStringLiteral("Export"), this);
     exportButton->setObjectName(QStringLiteral("econographGraphExport"));
+#if !defined(Q_OS_WASM)
+    exportButton->setToolTip(QStringLiteral("Export this graph as PDF, SVG or PNG"));
+#else
     exportButton->setToolTip(QStringLiteral("Export this graph as PDF or PNG"));
+#endif
     exportButton->setAccessibleName(QStringLiteral("Export graph"));
     header->addWidget(exportButton);
     layout->addLayout(header);
@@ -382,7 +429,11 @@ void LiveGraphView::exportGraph() {
     QString path = QFileDialog::getSaveFileName(
         this, QStringLiteral("Export graph"),
         QDir::home().filePath(suggested + QStringLiteral(".pdf")),
+#if !defined(Q_OS_WASM)
+        QStringLiteral("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png)"));
+#else
         QStringLiteral("PDF (*.pdf);;PNG image (*.png)"));
+#endif
     if (path.isEmpty()) return;
     if (!path.contains(QLatin1Char('.'))) path += QStringLiteral(".pdf");
     QString error;
