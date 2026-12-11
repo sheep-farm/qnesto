@@ -1,8 +1,10 @@
 {
-  "Data": ["DataFrame 24x2"],
+  "Data": [
+    "DataFrame 526x24"
+  ],
   "OLS fit": [
-    "DataFrame 24x2",
-    "DataFrame 24x1",
-    "OLS(k=2, n=24), R2=0.9973"
+    "DataFrame 526x2",
+    "DataFrame 526x1",
+    "OLS(k=4, n=526), R2=0.3160"
   ]
 }
