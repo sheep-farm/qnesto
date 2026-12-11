@@ -284,11 +284,11 @@ The refresh policy is stored per view in `QSettings`, keyed by project path,
 node and port. Backend images are cached per spec/data/size and invalidated by
 a new publication or a resize.
 
-**Export** saves the visible panel as PDF or PNG. The PDF is rendered at 2× for
-print, but the backend currently supplies a raster image, so the PDF embeds
-that image; true vector backend export is future work. The exported image is
-exactly what the panel shows: the active backend, theme and size. The dialog
-defaults to the node/output name.
+**Export** saves the visible panel as PDF or PNG. PDF is truly vector when the
+active backend implements `VectorPlotBackendInterface` (`ggnative` does): the
+backend paints directly into the PDF at 2×. Other backends fall back to the
+widget raster image embedded in the PDF. The exported image matches the active
+backend, theme and size; the dialog defaults to the node/output name.
 
 ---
 
@@ -707,12 +707,13 @@ The backend panel status shows `ggnative` or `backend missing`.
 - base-10 log axes, date axes, discrete x/y scales and custom limits/breaks/labels;
 - continuous color gradients, including across facets with a shared range;
 - dark/light surfaces;
-- cached images in the panel.
+- cached images in the panel;
+- true vector PDF export through `VectorPlotBackendInterface`.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
 geometry, and per-layer `color`/`fill`/`group`/`label` mappings. It does not
-support per-layer `x`/`y`/range mappings or an explicit discrete y scale yet.
+support per-layer `x`/`y`/range mappings yet.
 
 ### `ggnative` gallery
 
@@ -768,6 +769,21 @@ and registers it during `PluginInterface::initialize`:
 if (host && host->shell())
     host->shell()->plotBackends().add(backend);
 ```
+
+For vector PDF export, also implement `VectorPlotBackendInterface`:
+
+```cpp
+class MyBackend : public qnesto::sdk::PlotBackendInterface,
+                  public qnesto::sdk::VectorPlotBackendInterface {
+public:
+    bool renderTo(QPainter* painter, const QJsonObject& spec,
+                  const QJsonObject& data, const QSize& size,
+                  bool dark, QString* error) override;
+};
+```
+
+The shell calls `renderTo` with the PDF painter; if the cast or the call
+fails, it falls back to the raster widget export.
 
 The API lives in `src/sdk/qnesto_plot.h`. Backends run in-process; a backend
 with a crash can take the UI down. The next isolation step is a separate

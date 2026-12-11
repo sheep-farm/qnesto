@@ -34,6 +34,7 @@
 using qnesto::sdk::HostContext;
 using qnesto::sdk::PlotBackendInterface;
 using qnesto::sdk::PluginInterface;
+using qnesto::sdk::VectorPlotBackendInterface;
 
 namespace {
 
@@ -311,10 +312,12 @@ Fit fit(const QVector<Point>& points) {
 } // namespace
 
 class GgNativePlugin : public QObject, public PluginInterface,
-                       public PlotBackendInterface {
+                       public PlotBackendInterface,
+                       public VectorPlotBackendInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "ggnative.json")
-    Q_INTERFACES(qnesto::sdk::PluginInterface qnesto::sdk::PlotBackendInterface)
+    Q_INTERFACES(qnesto::sdk::PluginInterface qnesto::sdk::PlotBackendInterface
+                     qnesto::sdk::VectorPlotBackendInterface)
 public:
     void initialize(HostContext* host) override {
         host_ = host;
@@ -330,9 +333,27 @@ public:
 
     QImage render(const QJsonObject& spec, const QJsonObject& data,
                   const QSize& size, bool dark, QString* error) override {
+        QImage image(size, QImage::Format_ARGB32_Premultiplied);
+        QPainter painter(&image);
+        if (!paintInto(painter, spec, data, size, dark, error))
+            return QImage();
+        painter.end();
+        return image;
+    }
+
+    bool renderTo(QPainter* target, const QJsonObject& spec,
+                  const QJsonObject& data, const QSize& size, bool dark,
+                  QString* error) override {
+        if (!target) return false;
+        return paintInto(*target, spec, data, size, dark, error);
+    }
+
+    bool paintInto(QPainter& painter, const QJsonObject& spec,
+                   const QJsonObject& data, const QSize& size, bool dark,
+                   QString* error) {
         auto fail = [error](const QString& message) {
             if (error) *error = message;
-            return QImage();
+            return false;
         };
         if (size.width() < 80 || size.height() < 60)
             return fail(QStringLiteral("ggnative: panel too small"));
@@ -515,9 +536,6 @@ public:
             const int panelHeight = (size.height() - gap * (nrow - 1)) / nrow;
             if (panelWidth < 80 || panelHeight < 60)
                 return fail(QStringLiteral("ggnative: facets need a larger panel"));
-            QImage out(size, QImage::Format_ARGB32_Premultiplied);
-            out.fill(dark ? QColor("#1e1e1e") : QColor("#ffffff"));
-            QPainter outPainter(&out);
             for (int index = 0; index < keys.size(); ++index) {
                 const QString& key = keys[index];
                 const QVector<int>& selected = selections[key];
@@ -572,20 +590,22 @@ public:
                 labs[QStringLiteral("title")] = by + QStringLiteral(": ") + key;
                 labs.remove(QStringLiteral("subtitle"));
                 subSpec[QStringLiteral("labs")] = labs;
-                QString panelError;
-                const QImage panel = render(subSpec, subData,
-                                            QSize(panelWidth, panelHeight),
-                                            dark, &panelError);
-                if (panel.isNull()) {
-                    if (error) *error = panelError;
-                    return QImage();
-                }
                 const int col = index % ncol;
                 const int row = index / ncol;
-                outPainter.drawImage(col * (panelWidth + gap),
-                                     row * (panelHeight + gap), panel);
+                painter.save();
+                painter.translate(col * (panelWidth + gap),
+                                  row * (panelHeight + gap));
+                QString panelError;
+                const bool panelOk = paintInto(painter, subSpec, subData,
+                                               QSize(panelWidth, panelHeight),
+                                               dark, &panelError);
+                painter.restore();
+                if (!panelOk) {
+                    if (error) *error = panelError;
+                    return false;
+                }
             }
-            return out;
+            return true;
         }
         if (facetType == QLatin1String("grid")) {
             const QString rowName = facetSpec.value(QStringLiteral("rows")).toString();
@@ -683,7 +703,7 @@ public:
                 {QStringLiteral("type"), QStringLiteral("wrap")},
                 {QStringLiteral("by"), keyColumn},
                 {QStringLiteral("ncol"), colName.isEmpty() ? 1 : colKeys.size()}};
-            return render(subSpec, subData, size, dark, error);
+            return paintInto(painter, subSpec, subData, size, dark, error);
         }
         if (!facetType.isEmpty())
             return fail(QStringLiteral("ggnative: unknown facet type"));
@@ -1493,9 +1513,8 @@ public:
         applyCoordLimit(spec.value(QStringLiteral("xlim")).toArray(), true);
         applyCoordLimit(spec.value(QStringLiteral("ylim")).toArray(), false);
 
-        QImage image(size, QImage::Format_ARGB32_Premultiplied);
-        image.fill(dark ? QColor("#1e1e1e") : QColor("#ffffff"));
-        QPainter painter(&image);
+        painter.fillRect(QRectF(0, 0, size.width(), size.height()),
+                         dark ? QColor("#1e1e1e") : QColor("#ffffff"));
         painter.setRenderHint(QPainter::Antialiasing, true);
         const QColor ink = dark ? QColor("#d4d4d4") : QColor("#222222");
         const QColor grid = dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 24);
@@ -2505,8 +2524,7 @@ public:
                 }
             }
         }
-        painter.end();
-        return image;
+        return true;
     }
 
 private:

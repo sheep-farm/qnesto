@@ -1407,9 +1407,13 @@ void runGraphSpecTest() {
           "the graph exports to a vector PDF");
     if (pdfSaved) {
         QFile pdf(pdfPath);
-        check(pdf.open(QIODevice::ReadOnly) &&
-                  pdf.read(4) == QByteArray("%PDF"),
+        const bool opened = pdf.open(QIODevice::ReadOnly);
+        const QByteArray pdfBytes = opened ? pdf.readAll() : QByteArray();
+        check(opened && pdfBytes.startsWith("%PDF"),
               "the PDF export carries a PDF header");
+        check(!pdfBytes.contains("/Subtype /Image") &&
+                  !pdfBytes.contains("/Subtype/Image"),
+              "the ggnative PDF export is vector");
     } else {
         std::fprintf(stderr, "[EXPORT] %s\n", exportError.toUtf8().constData());
     }

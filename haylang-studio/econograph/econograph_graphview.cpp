@@ -74,13 +74,39 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
     }
     if (path.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) {
         const double scale = 2.0;
+        auto configure = [&](QPdfWriter& writer) {
+            writer.setResolution(96);
+            writer.setPageSize(QPageSize(QSizeF(size()) * scale * 0.75,
+                                         QPageSize::Point, QString()));
+            writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
+            writer.setTitle(title().isEmpty() ? QStringLiteral("Graph")
+                                              : title());
+            writer.setCreator(QStringLiteral("QNesto Econograph"));
+        };
+        const bool dark = spec_.theme == QLatin1String("dark") ||
+                          palette().color(QPalette::Window).lightness() < 128;
+        auto* vector = dynamic_cast<qnesto::sdk::VectorPlotBackendInterface*>(
+            backend_);
+        if (vector && value_.hasValue && value_.kind == PortKind::DataFrame) {
+            QPdfWriter writer(path);
+            configure(writer);
+            QPainter painter;
+            if (painter.begin(&writer)) {
+                painter.scale(scale, scale);
+                QString vectorError;
+                const bool ok = vector->renderTo(
+                    &painter, spec_.toJson(), portValueEnvelope(value_),
+                    size(), dark, &vectorError);
+                painter.end();
+                if (ok) return true;
+                if (error) *error = vectorError;
+            }
+            QFile::remove(path);
+            // Fall through to the raster widget path if the vector backend
+            // refuses the spec.
+        }
         QPdfWriter writer(path);
-        writer.setResolution(96);
-        writer.setPageSize(QPageSize(QSizeF(size()) * scale * 0.75,
-                                     QPageSize::Point, QString()));
-        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
-        writer.setTitle(title().isEmpty() ? QStringLiteral("Graph") : title());
-        writer.setCreator(QStringLiteral("QNesto Econograph"));
+        configure(writer);
         QPainter painter;
         if (!painter.begin(&writer)) {
             if (error) *error = QStringLiteral("could not open the PDF file");

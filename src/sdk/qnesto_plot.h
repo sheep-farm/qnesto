@@ -23,6 +23,8 @@
 #include <QSize>
 #include <QString>
 
+class QPainter;
+
 namespace qnesto::sdk {
 
 // Compact columnar snapshot of a DataFrame envelope, used by the optional
@@ -158,6 +160,19 @@ public:
     }
 };
 
+// Optional companion interface for true vector export. A backend implements
+// this in addition to PlotBackendInterface when it can paint directly into an
+// arbitrary QPainter (for example a QPdfWriter or QSvgGenerator). The shell
+// falls back to the raster render() when the cast fails.
+class VectorPlotBackendInterface {
+public:
+    virtual ~VectorPlotBackendInterface() = default;
+
+    virtual bool renderTo(QPainter* painter, const QJsonObject& spec,
+                          const QJsonObject& data, const QSize& size,
+                          bool dark, QString* error) = 0;
+};
+
 class PlotBackendRegistry {
 public:
     // Replacing an existing id is intentional: a reloaded development plugin
@@ -190,3 +205,5 @@ private:
 
 Q_DECLARE_INTERFACE(qnesto::sdk::PlotBackendInterface,
                     "dev.qnesto.QNesto.PlotBackend/1.0")
+Q_DECLARE_INTERFACE(qnesto::sdk::VectorPlotBackendInterface,
+                    "dev.qnesto.QNEsto.VectorPlotBackend/1.0")
