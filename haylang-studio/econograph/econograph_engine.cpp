@@ -537,6 +537,15 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             else if (key == "plot.title.size" || key == "plot_title_size")
                 spec.labs[QStringLiteral("titleSize")] =
                     parseGraphValue(raw, error);
+            else if (key == "panel.grid" || key == "panel_grid")
+                spec.labs[QStringLiteral("panelGrid")] =
+                    parseGraphValue(raw, error);
+            else if (key == "axis.line" || key == "axis_line")
+                spec.labs[QStringLiteral("axisLine")] =
+                    parseGraphValue(raw, error);
+            else if (key == "panel.border" || key == "panel_border")
+                spec.labs[QStringLiteral("panelBorder")] =
+                    parseGraphValue(raw, error);
         }
         return;
     }

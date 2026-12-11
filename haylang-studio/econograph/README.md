@@ -600,7 +600,10 @@ theme_void()
 theme_minimal(axis.text.size = 10,
               axis.text.angle = -45,
               plot.title.size = 18,
-              legend.title.size = 12)
+              legend.title.size = 12,
+              panel.grid = "none",
+              panel.border = true,
+              axis.line = false)
 
 labs(color = "Region")                 // legend title
 theme_minimal(legend.position = "none") // hide the legend
@@ -636,7 +639,8 @@ Explicit `theme_gray`/`theme_light` keep a light surface even in a dark UI.
 `axis.text.size`, `axis.text.angle`, `plot.title.size` and
 `legend.title.size` tune the tick labels, their x rotation, the title and the
 legend title (the angle is applied to x tick labels; negative values lean
-right).
+right). `panel.grid` (`true/false` or `"none"`), `axis.line` and
+`panel.border` toggle the grid, the axis lines and a panel border.
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
@@ -877,7 +881,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_bar(stat = "count")` directly from raw categorical data;
 - theme control for tick size/angle, plot title and legend title sizes;
 - plot captions through `labs(caption = ...)`;
-- `theme_gray`, `theme_light` and `theme_void` surfaces.
+- `theme_gray`, `theme_light` and `theme_void` surfaces;
+- grid/axis-line/panel-border toggles.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every

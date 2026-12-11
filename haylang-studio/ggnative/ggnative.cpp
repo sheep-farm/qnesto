@@ -2153,9 +2153,34 @@ public:
             themeName == QLatin1String("grey");
         const bool lightTheme = themeName == QLatin1String("light");
         const bool voidTheme = themeName == QLatin1String("void");
-        const bool showGrid =
+        const QJsonObject themeLabs =
+            spec.value(QStringLiteral("labs")).toObject();
+        bool showGrid =
             themeName != QLatin1String("classic") && !voidTheme;
+        const QJsonValue gridSetting =
+            themeLabs.value(QStringLiteral("panelGrid"));
+        if (gridSetting.isBool())
+            showGrid = gridSetting.toBool();
+        else if (gridSetting.isString()) {
+            const QString value = gridSetting.toString().toLower();
+            showGrid = value != QLatin1String("none") &&
+                       value != QLatin1String("blank") &&
+                       value != QLatin1String("false");
+        }
         const bool showAxes = !voidTheme;
+        bool showAxisLine = showAxes;
+        const QJsonValue lineSetting =
+            themeLabs.value(QStringLiteral("axisLine"));
+        if (lineSetting.isBool())
+            showAxisLine = lineSetting.toBool();
+        else if (lineSetting.isString()) {
+            const QString value = lineSetting.toString().toLower();
+            showAxisLine = value != QLatin1String("none") &&
+                           value != QLatin1String("blank") &&
+                           value != QLatin1String("false");
+        }
+        const bool panelBorder =
+            themeLabs.value(QStringLiteral("panelBorder")).toBool(false);
         const bool surfaceDark = dark && !grayTheme && !lightTheme;
         painter.fillRect(QRectF(0, 0, size.width(), size.height()),
                          surfaceDark ? QColor("#1e1e1e") : QColor("#ffffff"));
@@ -2619,7 +2644,7 @@ public:
                                  yTickText(tick));
             }
         }
-        if (showAxes) {
+        if (showAxisLine) {
             painter.setPen(QPen(ink, 1));
             painter.drawLine(plot.bottomLeft(), plot.bottomRight());
             painter.drawLine(plot.topLeft(), plot.bottomLeft());
@@ -4094,8 +4119,8 @@ public:
                 painter.restore();
             }
         }
-        if (lightTheme) {
-            painter.setPen(QPen(QColor(0, 0, 0, 40), 1));
+        if (lightTheme || panelBorder) {
+            painter.setPen(QPen(QColor(0, 0, 0, panelBorder ? 80 : 40), 1));
             painter.setBrush(Qt::NoBrush);
             painter.drawRect(plot);
         }

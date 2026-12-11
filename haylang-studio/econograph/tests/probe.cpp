@@ -1825,6 +1825,37 @@ void runGraphSpecTest() {
                       .value("fixedRatio").toDouble() == 2.0,
           "@GRAPH parses coord_fixed ratios");
 
+    Node panelOptionsGraph;
+    panelOptionsGraph.type = NodeType::Script;
+    panelOptionsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x, y = y)\n"
+                               "  geom_point(size = 6)\n"
+                               "  theme_minimal(panel.grid = \"none\",\n"
+                               "                axis.line = false,\n"
+                               "                panel.border = true)\n"
+                               "}\n";
+    graph.setupHayScriptNode(panelOptionsGraph);
+    check(panelOptionsGraph.outGraphs.size() == 1 &&
+              panelOptionsGraph.outGraphs[0].error.isEmpty() &&
+              panelOptionsGraph.outGraphs[0].labs
+                      .value("panelGrid").toString() == "none" &&
+              panelOptionsGraph.outGraphs[0].labs
+                      .value("axisLine").toBool() == false &&
+              panelOptionsGraph.outGraphs[0].labs
+                      .value("panelBorder").toBool() == true,
+          "@GRAPH parses panel and axis options");
+
+    Node panelBaseGraph;
+    panelBaseGraph.type = NodeType::Script;
+    panelBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point(size = 6)\n"
+                            "  theme_minimal()\n"
+                            "}\n";
+    graph.setupHayScriptNode(panelBaseGraph);
+
     Node captionGraph;
     captionGraph.type = NodeType::Script;
     captionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3395,6 +3426,24 @@ void runGraphSpecTest() {
     check(!rugImage.isNull() && !circleImage.isNull() &&
               rugPlot.error().isEmpty() && rugImage != circleImage,
           "ggnative draws marginal rugs");
+
+    GrammarPlot panelOptionsPlot;
+    panelOptionsPlot.setBackend(plotBackend);
+    panelOptionsPlot.resize(420, 320);
+    panelOptionsPlot.setSpec(panelOptionsGraph.outGraphs[0]);
+    panelOptionsPlot.setFrame(gradientFacetFrame);
+    const QImage panelOptionsImage = panelOptionsPlot.grab().toImage();
+    GrammarPlot panelBasePlot;
+    panelBasePlot.setBackend(plotBackend);
+    panelBasePlot.resize(420, 320);
+    panelBasePlot.setSpec(panelBaseGraph.outGraphs[0]);
+    panelBasePlot.setFrame(gradientFacetFrame);
+    const QImage panelBaseImage = panelBasePlot.grab().toImage();
+    check(!panelOptionsImage.isNull() && !panelBaseImage.isNull() &&
+              panelOptionsPlot.error().isEmpty() &&
+              panelBasePlot.error().isEmpty() &&
+              panelOptionsImage != panelBaseImage,
+          "ggnative applies panel and axis options");
 
     GrammarPlot captionPlot;
     captionPlot.setBackend(plotBackend);
