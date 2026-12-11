@@ -458,7 +458,8 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         const QString daemon = findDaemonExecutable();
         QAction* viaDaemon = menu.addAction(
             QStringLiteral("Export saved project via daemon..."));
-        viaDaemon->setEnabled(!project.isEmpty() && !daemon.isEmpty());
+        Q_UNUSED(project);
+        Q_UNUSED(daemon);
         QAction* chosen = menu.exec(exportButton->mapToGlobal(
             QPoint(0, exportButton->height())));
         if (chosen == direct)
