@@ -1580,6 +1580,35 @@ void runGraphSpecTest() {
               freqpolyGraph.outGraphs[0].layers[0].geom == "freqpoly",
           "@GRAPH parses geom_freqpoly without y");
 
+    Node autoLabelGraph;
+    autoLabelGraph.type = NodeType::Script;
+    autoLabelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = group, y = value)\n"
+                            "  geom_col(position = \"fill\", fill = \"#4e79a7\")\n"
+                            "  geom_text(stat = \"percent\", position = \"fill\",\n"
+                            "            color = \"white\", size = 9)\n"
+                            "}\n";
+    graph.setupHayScriptNode(autoLabelGraph);
+    check(autoLabelGraph.outGraphs.size() == 1 &&
+              autoLabelGraph.outGraphs[0].error.isEmpty() &&
+              autoLabelGraph.outGraphs[0].layers[1].params
+                      .value(QStringLiteral("stat")).toString() == "percent",
+          "@GRAPH parses automatic percent labels");
+
+    Node badLabelGraph;
+    badLabelGraph.type = NodeType::Script;
+    badLabelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = group, y = value)\n"
+                           "  geom_text(stat = \"bogus\")\n"
+                           "}\n";
+    graph.setupHayScriptNode(badLabelGraph);
+    check(badLabelGraph.outGraphs.size() == 1 &&
+              badLabelGraph.outGraphs[0].error.contains(
+                  QStringLiteral("stat = count")),
+          "@GRAPH rejects unknown text stats");
+
     Node violinGraph;
     violinGraph.type = NodeType::Script;
     violinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2075,6 +2104,15 @@ void runGraphSpecTest() {
     boxPlot.grab();
     check(boxPlot.error().isEmpty(),
           "ggnative renders categorical boxplots");
+
+    GrammarPlot autoLabelPlot;
+    autoLabelPlot.setBackend(plotBackend);
+    autoLabelPlot.resize(420, 320);
+    autoLabelPlot.setSpec(autoLabelGraph.outGraphs[0]);
+    autoLabelPlot.setFrame(boxFrame);
+    autoLabelPlot.grab();
+    check(autoLabelPlot.error().isEmpty(),
+          "ggnative draws automatic percent labels");
 
     GrammarPlot freqpolyPlot;
     freqpolyPlot.setBackend(plotBackend);

@@ -396,8 +396,8 @@ layer shares the same scales.
 | `geom_summary` | Point plus error bar per x group (`fun`, `error`) | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
 | `geom_vline` | Vertical reference line | `xintercept` |
-| `geom_text` | Text labels | `x`, `y`, `label` |
-| `geom_label` | Text labels in a rounded box | `x`, `y`, `label` |
+| `geom_text` | Text labels (`stat`, `position`, automatic labels) | `x`, `y`, `label` optional |
+| `geom_label` | Text labels in a rounded box | `x`, `y`, `label` optional |
 | `geom_histogram` | Binned or weighted counts (`bins`, `binwidth`, `boundary`, `center`) | `x`, optional `weight` |
 | `geom_freqpoly` | Frequency polygon of the same bins | `x`, optional `weight` |
 | `geom_density` | Kernel density estimate | `x` (y optional) |
@@ -406,7 +406,7 @@ layer shares the same scales.
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
-`error`, `position`, `bins`, `binwidth`, `boundary`, `center`.
+`error`, `position`, `stat`, `bins`, `binwidth`, `boundary`, `center`.
 
 `geom_smooth` currently supports `method = ols` (the default). `se = true`
 draws the confidence band.
@@ -415,6 +415,12 @@ draws the confidence band.
 target number of bins, `binwidth` the width, and `boundary` / `center` anchor
 the edges or the centers at an exact x value. `geom_freqpoly` draws the counts
 as a line through the bin centers and supports `position = "stack"`.
+
+`geom_text` / `geom_label` label the `y` value when no `label` is mapped.
+`stat = "percent"` labels each y as a share of its x total (with `%`), and
+`stat = "count"` labels the number of rows per x/group. Labels follow
+`position = "stack"` / `"fill"` (at each segment's midpoint) and
+`position = "dodge"` (shifted by group).
 
 `geom_summary` aggregates the y values of each x group and draws a point with
 an error bar:
@@ -734,7 +740,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - cached images in the panel;
 - true vector PDF/SVG export through `VectorPlotBackendInterface`;
 - `geom_summary` points with standard-error, SD or range bars;
-- `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins.
+- `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins;
+- automatic text labels for bar values, counts and percentages.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every

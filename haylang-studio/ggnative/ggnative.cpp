@@ -2806,16 +2806,74 @@ public:
                 const QFontMetrics textMetrics(textFont);
                 const QColor background = dark ? QColor("#1e1e1e")
                                                : QColor("#ffffff");
-                for (const Point& point : points) {
+                QString position =
+                    params.value(QStringLiteral("position")).toString();
+                const QString stat =
+                    params.value(QStringLiteral("stat")).toString().toLower();
+                const bool fillPosition = position == QLatin1String("fill");
+                const bool stackPosition =
+                    position == QLatin1String("stack") || fillPosition;
+                const bool dodgePosition =
+                    position == QLatin1String("dodge");
+                const bool percent = stat == QLatin1String("percent") ||
+                                     fillPosition;
+                const bool count = stat == QLatin1String("count");
+                QHash<double, double> positiveTotal;
+                QHash<double, double> negativeTotal;
+                if (percent) {
+                    for (const Point& point : points) {
+                        if (point.y >= 0.0) positiveTotal[point.x] += point.y;
+                        else negativeTotal[point.x] += -point.y;
+                    }
+                }
+                std::map<std::pair<double, int>, int> counts;
+                if (count) {
+                    for (const Point& point : points)
+                        counts[{point.x, groupOf(point.index)}] += 1;
+                }
+                std::map<double, std::set<int>> xGroups;
+                if (dodgePosition)
+                    for (const Point& point : points)
+                        xGroups[point.x].insert(groupOf(point.index));
+                double labelWidth = 0.0;
+                if (dodgePosition) {
+                    QVector<double> xs;
+                    for (const Point& point : points) xs << point.x;
+                    std::sort(xs.begin(), xs.end());
+                    for (int i = 1; i < xs.size(); ++i) {
+                        const double delta = xs[i] - xs[i - 1];
+                        if (delta > 0.0 &&
+                            (labelWidth == 0.0 || delta < labelWidth))
+                            labelWidth = delta;
+                    }
+                    if (!(labelWidth > 0.0))
+                        labelWidth = (xMax - xMin) / 20.0;
+                    labelWidth *= 0.8;
+                }
+                auto drawLabel = [&](const Point& point, double x, double y,
+                                     double value, double total) {
                     QString label = labelOf(point.index);
-                    if (label.isEmpty()) label = params.value(QStringLiteral("label")).toString();
-                    if (label.isEmpty()) continue;
+                    if (label.isEmpty())
+                        label = params.value(QStringLiteral("label")).toString();
+                    if (label.isEmpty()) {
+                        if (count) {
+                            label = QString::number(
+                                counts[{point.x, groupOf(point.index)}]);
+                        } else if (percent) {
+                            const double share =
+                                total > 0.0 ? 100.0 * value / total : 0.0;
+                            label = QString::number(share, 'f', 1) +
+                                    QLatin1Char('%');
+                        } else {
+                            label = format(point.y, yMax - yMin);
+                        }
+                    }
                     QColor color = fixed.isValid() ? fixed : colorOf(point.index);
-                    const QPointF position = at(point.x, point.y) + QPointF(4, -4);
+                    const QPointF screen = at(x, y) + QPointF(4, -4);
                     if (boxed) {
                         QRectF box = textMetrics.boundingRect(label);
                         box.adjust(-4, -2, 4, 2);
-                        box.moveCenter(position);
+                        box.moveCenter(screen);
                         painter.setPen(QPen(color, 0.8));
                         painter.setBrush(background);
                         painter.drawRoundedRect(box, 3, 3);
@@ -2823,7 +2881,56 @@ public:
                         painter.drawText(box, Qt::AlignCenter, label);
                     } else {
                         painter.setPen(color);
-                        painter.drawText(position, label);
+                        painter.drawText(screen, label);
+                    }
+                };
+                if (stackPosition) {
+                    QHash<double, double> positiveBase;
+                    QHash<double, double> negativeBase;
+                    for (int group = 0; group < layerGroupCount; ++group) {
+                        for (const Point& point : points) {
+                            if (groupOf(point.index) != group) continue;
+                            double value = point.y;
+                            double total = 1.0;
+                            if (percent) {
+                                total = point.y >= 0.0
+                                    ? positiveTotal.value(point.x)
+                                    : negativeTotal.value(point.x);
+                                value = total > 0.0 ? point.y / total : 0.0;
+                            }
+                            double low = 0.0;
+                            double high = 0.0;
+                            if (value >= 0.0) {
+                                low = positiveBase.value(point.x);
+                                high = low + value;
+                                positiveBase[point.x] = high;
+                            } else {
+                                high = negativeBase.value(point.x);
+                                low = high + value;
+                                negativeBase[point.x] = low;
+                            }
+                            drawLabel(point, point.x, (low + high) / 2.0,
+                                      point.y, total);
+                        }
+                    }
+                } else {
+                    for (const Point& point : points) {
+                        double x = point.x;
+                        if (dodgePosition) {
+                            const std::set<int>& set = xGroups[point.x];
+                            const int count = int(set.size());
+                            const int index = int(std::distance(
+                                set.begin(), set.find(groupOf(point.index))));
+                            const double slot =
+                                labelWidth / std::max(1, count);
+                            x += (index - (count - 1) / 2.0) * slot;
+                        }
+                        double total = 1.0;
+                        if (percent)
+                            total = point.y >= 0.0
+                                ? positiveTotal.value(point.x)
+                                : negativeTotal.value(point.x);
+                        drawLabel(point, x, point.y, point.y, total);
                     }
                 }
                 painter.setFont(font);

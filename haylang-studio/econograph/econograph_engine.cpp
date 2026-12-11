@@ -739,6 +739,17 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 return;
             }
         }
+        if (layer.geom == "text" || layer.geom == "label") {
+            const QString stat =
+                layer.params.value(QStringLiteral("stat")).toString().toLower();
+            if (!stat.isEmpty() && stat != QLatin1String("count") &&
+                stat != QLatin1String("percent")) {
+                *error = QStringLiteral(
+                             "line %1: geom_text supports stat = count or percent")
+                             .arg(lineNumber);
+                return;
+            }
+        }
         if (layer.geom == "summary") {
             const QString fun = layer.params.contains(QStringLiteral("fun"))
                 ? layer.params.value(QStringLiteral("fun")).toString()
