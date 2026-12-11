@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPainter>
+#include <QPointF>
 #include <QRectF>
 #include <QString>
 #include <QStringList>
@@ -87,8 +88,91 @@ struct LayerRenderState {
     QString yName;
 };
 
-// Draws every layer in spec order. The painter is clipped to the plot panel
-// for the duration of the call.
+// Everything one layer needs while it paints: shared scales plus the
+// per-layer grouping, style and prepared geometry.
+struct LayerPaintContext {
+    LayerPaintContext(LayerRenderState& state, int layerIndex);
+
+    LayerRenderState& state;
+    QPainter& painter;
+    const QRectF& plot;
+    const QVector<Point>& points;
+    const QVector<LayerAes>& layerAes;
+    const QJsonArray& layers;
+    const QVector<QColor>& palette;
+    const QJsonObject& scale;
+    const QStringList& groups;
+    const QVector<BinGrid>& binGrids;
+    const QVector<HexGrid>& hexGrids;
+
+    QJsonObject layer;
+    const LayerAes& la;
+    int layerIndex = 0;
+    QString geom;
+    QJsonObject params;
+    QColor fixedColor;
+    QColor fixedFill;
+    QColor fixed;
+    double alpha = 0.85;
+    int layerGroupCount = 1;
+    QVector<QVector<Point>> groupedLayer;
+
+    double colorMinimum = 0.0;
+    double colorMaximum = 1.0;
+    bool continuousColor = false;
+    bool flip = false;
+    bool categoricalX = false;
+    bool categoricalY = false;
+    bool surfaceDark = false;
+    int xTransKind = 0;
+    int yTransKind = 0;
+    bool xReverse = false;
+    bool yReverse = false;
+    double xMin = 0.0;
+    double xMax = 1.0;
+    double yMin = 0.0;
+    double yMax = 1.0;
+    double dataXMin = 0.0;
+    double dataXMax = 1.0;
+    QString xName;
+    QString yName;
+    QFont font;
+    QColor ink;
+    QJsonObject sizeScale;
+    QJsonObject alphaScale;
+    double sizeMinimum = 0.0;
+    double sizeMaximum = 1.0;
+    double alphaMinimum = 0.0;
+    double alphaMaximum = 1.0;
+    bool haveBinCount = false;
+    double binCountMinimum = 0.0;
+    double binCountMaximum = 0.0;
+    QJsonObject binColorScale;
+
+    int groupOf(int pointIndex) const;
+    QColor colorOf(int pointIndex) const;
+    QString labelOf(int pointIndex) const;
+    Qt::PenStyle lineStyle() const;
+    double ax(double x) const;
+    double ay(double y) const;
+    double fx(double x) const;
+    double fy(double y) const;
+    QPointF at(double x, double y) const;
+    double mx(double x) const;
+    double my(double y) const;
+    double axisStepFor(bool vertical) const;
+    double sizeRadius(double value, double configured) const;
+    double pointAlpha(const Point& point, double layerAlpha) const;
+    void drawLineLabel(const QString& text, const QPointF& position,
+                       double degrees);
+    QString connectorLabel(const Point& point) const;
+    static double readableAngle(double degrees);
+};
+
+bool paintBasicLayer(LayerPaintContext& context, QString* error);
+bool paintStatsLayer(LayerPaintContext& context, QString* error);
+bool paintAnnotationLayer(LayerPaintContext& context, QString* error);
+
 bool paintLayers(LayerRenderState& state, QString* error);
 
 } // namespace ggnative

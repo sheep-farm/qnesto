@@ -12,6 +12,9 @@ SOURCES += \
     ggnative_facets.cpp \
     ggnative_stats.cpp \
     ggnative_layers.cpp \
+    ggnative_layers_basic.cpp \
+    ggnative_layers_stats.cpp \
+    ggnative_layers_annotations.cpp \
     ggnative_legend.cpp
 HEADERS += \
     ggnative_types.h \

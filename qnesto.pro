@@ -84,6 +84,9 @@ wasm {
         haylang-studio/ggnative/ggnative_facets.cpp \
         haylang-studio/ggnative/ggnative_stats.cpp \
         haylang-studio/ggnative/ggnative_layers.cpp \
+        haylang-studio/ggnative/ggnative_layers_basic.cpp \
+        haylang-studio/ggnative/ggnative_layers_stats.cpp \
+        haylang-studio/ggnative/ggnative_layers_annotations.cpp \
         haylang-studio/ggnative/ggnative_legend.cpp
     HEADERS += \
         src/host/static_plugins.h \
