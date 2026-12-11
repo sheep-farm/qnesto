@@ -513,7 +513,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         return;
     }
     if (name == "theme_minimal" || name == "theme_classic" ||
-        name == "theme_dark") {
+        name == "theme_dark" || name == "theme_gray" ||
+        name == "theme_grey" || name == "theme_light" ||
+        name == "theme_void") {
         spec.theme = QString::fromStdString(name.substr(6));
         for (const std::string& arg : args) {
             std::string key, raw;

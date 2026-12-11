@@ -2080,11 +2080,28 @@ public:
         applyCoordLimit(spec.value(QStringLiteral("xlim")).toArray(), true);
         applyCoordLimit(spec.value(QStringLiteral("ylim")).toArray(), false);
 
+        const QString themeName =
+            spec.value(QStringLiteral("theme")).toString().toLower();
+        const bool grayTheme =
+            themeName == QLatin1String("gray") ||
+            themeName == QLatin1String("grey");
+        const bool lightTheme = themeName == QLatin1String("light");
+        const bool voidTheme = themeName == QLatin1String("void");
+        const bool showGrid =
+            themeName != QLatin1String("classic") && !voidTheme;
+        const bool showAxes = !voidTheme;
+        const bool surfaceDark = dark && !grayTheme && !lightTheme;
         painter.fillRect(QRectF(0, 0, size.width(), size.height()),
-                         dark ? QColor("#1e1e1e") : QColor("#ffffff"));
+                         surfaceDark ? QColor("#1e1e1e") : QColor("#ffffff"));
         painter.setRenderHint(QPainter::Antialiasing, true);
-        const QColor ink = dark ? QColor("#d4d4d4") : QColor("#222222");
-        const QColor grid = dark ? QColor(255, 255, 255, 30) : QColor(0, 0, 0, 24);
+        const QColor ink = surfaceDark ? QColor("#d4d4d4")
+            : ((grayTheme || lightTheme) ? QColor("#333333")
+                                         : QColor("#222222"));
+        QColor grid = surfaceDark ? QColor(255, 255, 255, 30)
+            : (grayTheme ? QColor(255, 255, 255, 235)
+                         : QColor(0, 0, 0, lightTheme ? 28 : 24));
+        if (!showGrid) grid.setAlpha(0);
+        const QColor tickInk = showAxes ? ink : QColor(0, 0, 0, 0);
         QFont font = painter.font();
         font.setPointSize(int(spec.value(QStringLiteral("baseSize")).toInt(11)));
         painter.setFont(font);
@@ -2305,6 +2322,10 @@ public:
         }
         if (plot.width() < 30 || plot.height() < 30)
             return fail(QStringLiteral("ggnative: panel too small"));
+        if (grayTheme)
+            painter.fillRect(plot, QColor("#EBEBEB"));
+        if (lightTheme)
+            painter.fillRect(plot, QColor("#FFFFFF"));
         const int axisInkX = legendLeft ? legendPanel : 0;
         auto ax = [&](double x) {
             const double t = (x - xMin) / (xMax - xMin);
@@ -2432,7 +2453,7 @@ public:
                 const double y = ay(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-                painter.setPen(ink);
+                painter.setPen(tickInk);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
                                         std::max(8.0, plot.left() - 8.0 -
@@ -2446,7 +2467,7 @@ public:
                 const double x = ax(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-                painter.setPen(ink);
+                painter.setPen(tickInk);
                 const int xAngle = axisTextAngle != 0
                     ? axisTextAngle : (rotateXLabels ? -45 : 0);
                 if (xAngle != 0) {
@@ -2472,7 +2493,7 @@ public:
                 const double y = fx(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-                painter.setPen(ink);
+                painter.setPen(tickInk);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
                                         std::max(8.0, plot.left() - 8.0 -
@@ -2486,16 +2507,18 @@ public:
                 const double x = fy(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-                painter.setPen(ink);
+                painter.setPen(tickInk);
                 painter.drawText(QRectF(x - 50, plot.bottom() + 4,
                                         100, metrics.height()),
                                  Qt::AlignHCenter | Qt::AlignTop,
                                  yTickText(tick));
             }
         }
-        painter.setPen(QPen(ink, 1));
-        painter.drawLine(plot.bottomLeft(), plot.bottomRight());
-        painter.drawLine(plot.topLeft(), plot.bottomLeft());
+        if (showAxes) {
+            painter.setPen(QPen(ink, 1));
+            painter.drawLine(plot.bottomLeft(), plot.bottomRight());
+            painter.drawLine(plot.topLeft(), plot.bottomLeft());
+        }
 
         painter.save();
         painter.setClipRect(plot);
@@ -3716,8 +3739,8 @@ public:
                     params.value(QStringLiteral("size")).toDouble(9.0), 6.0, 24.0));
                 painter.setFont(textFont);
                 const QFontMetrics textMetrics(textFont);
-                const QColor background = dark ? QColor("#1e1e1e")
-                                               : QColor("#ffffff");
+                const QColor background = surfaceDark
+                    ? QColor("#1e1e1e") : QColor("#ffffff");
                 QString position =
                     params.value(QStringLiteral("position")).toString();
                 const QString stat =
@@ -3912,20 +3935,29 @@ public:
                              Qt::AlignLeft | Qt::AlignVCenter, subtitle);
         }
         painter.setFont(font);
-        painter.setPen(ink);
-        const QString bottomLabel = flip ? yLabel : xLabel;
-        const QString leftLabel = flip ? xLabel : yLabel;
-        painter.drawText(QRectF(plot.left(), plot.bottom() + 4 + metrics.height(),
-                                plot.width(), metrics.height()),
-                         Qt::AlignHCenter | Qt::AlignTop, bottomLabel);
-        if (!leftLabel.isEmpty()) {
-            painter.save();
-            painter.translate(4 + axisInkX, plot.center().y());
-            painter.rotate(-90);
-            painter.drawText(QRectF(-plot.height() / 2.0, 0,
-                                    plot.height(), metrics.height() + 2),
-                             Qt::AlignCenter, leftLabel);
-            painter.restore();
+        if (showAxes) {
+            painter.setPen(ink);
+            const QString bottomLabel = flip ? yLabel : xLabel;
+            const QString leftLabel = flip ? xLabel : yLabel;
+            painter.drawText(
+                QRectF(plot.left(), plot.bottom() + 4 + metrics.height(),
+                       plot.width(), metrics.height()),
+                Qt::AlignHCenter | Qt::AlignTop, bottomLabel);
+            if (!leftLabel.isEmpty()) {
+                painter.save();
+                painter.translate(4 + axisInkX, plot.center().y());
+                painter.rotate(-90);
+                painter.drawText(
+                    QRectF(-plot.height() / 2.0, 0, plot.height(),
+                           metrics.height() + 2),
+                    Qt::AlignCenter, leftLabel);
+                painter.restore();
+            }
+        }
+        if (lightTheme) {
+            painter.setPen(QPen(QColor(0, 0, 0, 40), 1));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(plot);
         }
 
         if (hasLegendContent) {

@@ -586,6 +586,9 @@ labs(title = "Wage equation",
 theme_minimal(base_size = 11)
 theme_classic()
 theme_dark()
+theme_gray()
+theme_light()
+theme_void()
 theme_minimal(axis.text.size = 10,
               axis.text.angle = -45,
               plot.title.size = 18,
@@ -615,8 +618,12 @@ Legend entries can be reordered, renamed or extended with
 as an entry; `labels` overrides the displayed text. The same ordering applies
 to per-layer `aes(color/group)` legends.
 
-`theme_minimal` uses grid lines; `theme_classic` removes the grid;
-`theme_dark` uses a dark surface. `base_size` controls the base font.
+`theme_minimal` uses dotted grid lines; `theme_classic` removes the grid;
+`theme_dark` uses a dark surface; `theme_gray` draws a grey panel with a white
+grid (ggplot's default look); `theme_light` uses a white panel, a light grid
+and a thin border; `theme_void` removes the grid, axes, ticks and axis titles.
+Explicit `theme_gray`/`theme_light` keep a light surface even in a dark UI.
+`base_size` controls the base font.
 `axis.text.size`, `axis.text.angle`, `plot.title.size` and
 `legend.title.size` tune the tick labels, their x rotation, the title and the
 legend title (the angle is applied to x tick labels; negative values lean
@@ -857,7 +864,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - automatic text labels for bar values, counts and percentages, with nudge,
   rotation and justification controls;
 - `geom_bar(stat = "count")` directly from raw categorical data;
-- theme control for tick size/angle, plot title and legend title sizes.
+- theme control for tick size/angle, plot title and legend title sizes;
+- `theme_gray`, `theme_light` and `theme_void` surfaces.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
@@ -893,6 +901,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_rug.json` | Marginal rugs on a wage scatter |
 | `ggnative_jitter.json` | Jittered log wages by sex |
 | `ggnative_theme.json` | Rotated year labels and a larger title |
+| `ggnative_theme_gray.json` | Grey panel with a white grid |
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
@@ -1179,6 +1188,7 @@ Examples:
 | `ggnative_rug.json` | `geom_rug(sides = "bl")` |
 | `ggnative_jitter.json` | `geom_jitter` with a discrete x axis |
 | `ggnative_theme.json` | Theme text sizes and x label angle |
+| `ggnative_theme_gray.json` | `theme_gray` panel and grid |
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |

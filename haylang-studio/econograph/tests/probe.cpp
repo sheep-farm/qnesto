@@ -1825,6 +1825,40 @@ void runGraphSpecTest() {
                       .value("fixedRatio").toDouble() == 2.0,
           "@GRAPH parses coord_fixed ratios");
 
+    Node themeGrayGraph;
+    themeGrayGraph.type = NodeType::Script;
+    themeGrayGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point(size = 6)\n"
+                            "  theme_gray()\n"
+                            "}\n";
+    graph.setupHayScriptNode(themeGrayGraph);
+    check(themeGrayGraph.outGraphs.size() == 1 &&
+              themeGrayGraph.outGraphs[0].error.isEmpty() &&
+              themeGrayGraph.outGraphs[0].theme == "gray",
+          "@GRAPH parses gray themes");
+
+    Node themeLightGraph;
+    themeLightGraph.type = NodeType::Script;
+    themeLightGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_point(size = 6)\n"
+                             "  theme_light()\n"
+                             "}\n";
+    graph.setupHayScriptNode(themeLightGraph);
+
+    Node themeVoidGraph;
+    themeVoidGraph.type = NodeType::Script;
+    themeVoidGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point(size = 6)\n"
+                            "  theme_void()\n"
+                            "}\n";
+    graph.setupHayScriptNode(themeVoidGraph);
+
     Node themeTuningGraph;
     themeTuningGraph.type = NodeType::Script;
     themeTuningGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3270,6 +3304,39 @@ void runGraphSpecTest() {
     check(!rugImage.isNull() && !circleImage.isNull() &&
               rugPlot.error().isEmpty() && rugImage != circleImage,
           "ggnative draws marginal rugs");
+
+    GrammarPlot themeGrayPlot;
+    themeGrayPlot.setBackend(plotBackend);
+    themeGrayPlot.resize(420, 320);
+    themeGrayPlot.setSpec(themeGrayGraph.outGraphs[0]);
+    themeGrayPlot.setFrame(gradientFacetFrame);
+    const QImage themeGrayImage = themeGrayPlot.grab().toImage();
+    check(!themeGrayImage.isNull() && !circleImage.isNull() &&
+              themeGrayPlot.error().isEmpty() &&
+              themeGrayImage != circleImage,
+          "ggnative renders a gray panel theme");
+
+    GrammarPlot themeLightPlot;
+    themeLightPlot.setBackend(plotBackend);
+    themeLightPlot.resize(420, 320);
+    themeLightPlot.setSpec(themeLightGraph.outGraphs[0]);
+    themeLightPlot.setFrame(gradientFacetFrame);
+    const QImage themeLightImage = themeLightPlot.grab().toImage();
+    check(!themeLightImage.isNull() && !circleImage.isNull() &&
+              themeLightPlot.error().isEmpty() &&
+              themeLightImage != circleImage,
+          "ggnative renders a light panel theme");
+
+    GrammarPlot themeVoidPlot;
+    themeVoidPlot.setBackend(plotBackend);
+    themeVoidPlot.resize(420, 320);
+    themeVoidPlot.setSpec(themeVoidGraph.outGraphs[0]);
+    themeVoidPlot.setFrame(gradientFacetFrame);
+    const QImage themeVoidImage = themeVoidPlot.grab().toImage();
+    check(!themeVoidImage.isNull() && !circleImage.isNull() &&
+              themeVoidPlot.error().isEmpty() &&
+              themeVoidImage != circleImage,
+          "ggnative renders the void theme");
 
     check(!shapeImage.isNull() && !circleImage.isNull() &&
               shapePlot.error().isEmpty() && circlePlot.error().isEmpty() &&
