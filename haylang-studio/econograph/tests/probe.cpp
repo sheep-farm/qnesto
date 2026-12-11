@@ -1575,6 +1575,19 @@ void runGraphSpecTest() {
               segmentGraph.outGraphs[0].aes.yend == "y1",
           "@GRAPH parses segments");
 
+    Node weightedHistogramGraph;
+    weightedHistogramGraph.type = NodeType::Script;
+    weightedHistogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                    "@GRAPH(fit) {\n"
+                                    "  aes(x = wage, weight = w)\n"
+                                    "  geom_histogram(bins = 5)\n"
+                                    "}\n";
+    graph.setupHayScriptNode(weightedHistogramGraph);
+    check(weightedHistogramGraph.outGraphs.size() == 1 &&
+              weightedHistogramGraph.outGraphs[0].error.isEmpty() &&
+              weightedHistogramGraph.outGraphs[0].aes.weight == "w",
+          "@GRAPH parses histogram weights");
+
     Node tileGraph;
     tileGraph.type = NodeType::Script;
     tileGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1620,6 +1633,42 @@ void runGraphSpecTest() {
               discreteScaleGraph.outGraphs[0].xScale
                       .value(QStringLiteral("limits")).toArray().size() == 2,
           "@GRAPH parses discrete x scales");
+
+    Node colorScaleGraph;
+    colorScaleGraph.type = NodeType::Script;
+    colorScaleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = group, y = value, color = series)\n"
+                             "  geom_col()\n"
+                             "  scale_color_discrete(limits = [\"Y\", \"X\"],\n"
+                             "                      labels = [\"Why\", \"Ex\"])\n"
+                             "}\n";
+    graph.setupHayScriptNode(colorScaleGraph);
+    check(colorScaleGraph.outGraphs.size() == 1 &&
+              colorScaleGraph.outGraphs[0].error.isEmpty() &&
+              colorScaleGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("type").toString() == "discrete" &&
+              colorScaleGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("limits").toArray().size() == 2,
+          "@GRAPH parses discrete color scales");
+
+    Node yDiscreteGraph;
+    yDiscreteGraph.type = NodeType::Script;
+    yDiscreteGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = region, y = year, fill = value)\n"
+                            "  geom_tile()\n"
+                            "  scale_y_discrete(limits = [\"2021\", \"2020\"],\n"
+                            "                   labels = [\"Y21\", \"Y20\"])\n"
+                            "}\n";
+    graph.setupHayScriptNode(yDiscreteGraph);
+    check(yDiscreteGraph.outGraphs.size() == 1 &&
+              yDiscreteGraph.outGraphs[0].error.isEmpty() &&
+              yDiscreteGraph.outGraphs[0].yScale
+                      .value("type").toString() == "discrete" &&
+              yDiscreteGraph.outGraphs[0].yScale
+                      .value("limits").toArray().size() == 2,
+          "@GRAPH parses discrete y scales");
 
     Node stackHistogramGraph;
     stackHistogramGraph.type = NodeType::Script;
@@ -2012,6 +2061,27 @@ void runGraphSpecTest() {
     check(tilePlot.error().isEmpty(),
           "ggnative renders categorical heatmaps");
 
+    QJsonArray weightedColumns;
+    weightedColumns.append(QJsonObject{{"name", "wage"}, {"type", "float"},
+                                       {"values", QJsonArray{1.2, 1.8, 2.1, 2.4,
+                                                             2.9, 3.2, 3.6, 4.1}}});
+    weightedColumns.append(QJsonObject{{"name", "w"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 1, 3,
+                                                             1, 2, 1, 4}}});
+    PortValue weightedFrame;
+    weightedFrame.kind = PortKind::DataFrame;
+    weightedFrame.hasValue = true;
+    weightedFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
+                                     {"columns", weightedColumns}};
+    GrammarPlot weightedPlot;
+    weightedPlot.setBackend(plotBackend);
+    weightedPlot.resize(420, 320);
+    weightedPlot.setSpec(weightedHistogramGraph.outGraphs[0]);
+    weightedPlot.setFrame(weightedFrame);
+    weightedPlot.grab();
+    check(weightedPlot.error().isEmpty(),
+          "ggnative renders weighted histograms");
+
     QJsonArray statColumns;
     statColumns.append(QJsonObject{{"name", "wage"}, {"type", "float"},
                                    {"values", QJsonArray{1.2, 1.8, 2.1, 2.4,
@@ -2039,6 +2109,24 @@ void runGraphSpecTest() {
     discreteScalePlot.grab();
     check(discreteScalePlot.error().isEmpty(),
           "ggnative applies discrete x limits and labels");
+
+    GrammarPlot colorScalePlot;
+    colorScalePlot.setBackend(plotBackend);
+    colorScalePlot.resize(420, 320);
+    colorScalePlot.setSpec(colorScaleGraph.outGraphs[0]);
+    colorScalePlot.setFrame(dodgeFrame);
+    colorScalePlot.grab();
+    check(colorScalePlot.error().isEmpty(),
+          "ggnative applies discrete color limits and labels");
+
+    GrammarPlot yDiscretePlot;
+    yDiscretePlot.setBackend(plotBackend);
+    yDiscretePlot.resize(420, 320);
+    yDiscretePlot.setSpec(yDiscreteGraph.outGraphs[0]);
+    yDiscretePlot.setFrame(tileFrame);
+    yDiscretePlot.grab();
+    check(yDiscretePlot.error().isEmpty(),
+          "ggnative applies discrete y limits and labels");
 
     GrammarPlot stackHistogramPlot;
     stackHistogramPlot.setBackend(plotBackend);

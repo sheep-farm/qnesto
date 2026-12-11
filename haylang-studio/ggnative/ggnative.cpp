@@ -261,6 +261,7 @@ struct Point {
     int group = -1;
     int sourceRow = -1;
     int index = -1;
+    double weight = 1.0;
     QString label;
 };
 
@@ -709,6 +710,8 @@ public:
         const QJsonArray colorValues = values.value(colorName);
         const QJsonArray groupValues = values.value(groupName);
         const QString labelName = columnName(aes, "label");
+        const QString weightName = columnName(aes, "weight");
+        const QJsonArray weightValues = values.value(weightName);
         const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
         const QJsonArray ymaxValues = values.value(columnName(aes, "ymax"));
         const QJsonArray xendValues = values.value(columnName(aes, "xend"));
@@ -814,7 +817,10 @@ public:
                                           yType == QLatin1String("text") ||
                                           yType == QLatin1String("category") ||
                                           yType == QLatin1String("factor");
-            categoricalY = declaredDiscrete ||
+            const bool discreteScale =
+                yScaleSpec.value(QStringLiteral("type")).toString() ==
+                QLatin1String("discrete");
+            categoricalY = discreteScale || declaredDiscrete ||
                            (total > 0 && numeric * 2 < total);
         }
         QStringList yCategories;
@@ -836,9 +842,25 @@ public:
             for (int i = 0; i < yCategories.size(); ++i)
                 yCategoryIndex[yCategories[i]] = i;
         }
+        const QJsonArray yConfiguredLimits =
+            yScaleSpec.value(QStringLiteral("limits")).toArray();
+        const bool yCategoriesLimited =
+            categoricalY && !yConfiguredLimits.isEmpty();
+        if (yCategoriesLimited) {
+            yCategories.clear();
+            yCategoryIndex.clear();
+            for (const QJsonValue& value : yConfiguredLimits) {
+                const QString key = value.isString() ? value.toString()
+                                                     : value.toVariant().toString();
+                if (key.isEmpty() || yCategoryIndex.contains(key)) continue;
+                yCategoryIndex[key] = yCategories.size();
+                yCategories << key;
+            }
+        }
         auto yCategoryFor = [&](const QJsonValue& value) {
             const QString key = value.toVariant().toString();
             if (!yCategoryIndex.contains(key)) {
+                if (yCategoriesLimited) return -1;
                 yCategoryIndex[key] = yCategories.size();
                 yCategories << key;
             }
@@ -883,13 +905,19 @@ public:
             } else if (categoricalY) {
                 if (yValues.at(i).isNull() || yValues.at(i).isUndefined())
                     continue;
-                y = double(yCategoryFor(yValues.at(i)));
+                const int category = yCategoryFor(yValues.at(i));
+                if (category < 0) continue;
+                y = double(category);
             } else if (!number(yValues.at(i), &y)) {
                 continue;
             }
             if ((xTransKind == 1 && x <= 0.0) || (yTransKind == 1 && y <= 0.0))
                 continue;
             Point point;
+            if (!weightValues.isEmpty() && i < weightValues.size()) {
+                double weight = 0.0;
+                if (number(weightValues.at(i), &weight)) point.weight = weight;
+            }
             point.sourceRow = i;
             point.index = points.size();
             point.x = transform(x, xTransKind);
@@ -981,6 +1009,25 @@ public:
         }
         if (continuousColor)
             groups = QStringList{QString()};
+        if (!continuousColor) {
+            const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+            if (!limits.isEmpty()) {
+                QStringList ordered;
+                auto addUnique = [&](const QString& key) {
+                    if (!key.isEmpty() && !ordered.contains(key)) ordered << key;
+                };
+                for (const QJsonValue& value : limits)
+                    addUnique(value.isString() ? value.toString()
+                                               : value.toVariant().toString());
+                for (const QString& group : groups) addUnique(group);
+                QHash<int, int> remap;
+                for (int i = 0; i < groups.size(); ++i)
+                    remap[i] = std::max(0, int(ordered.indexOf(groups[i])));
+                for (Point& point : points)
+                    point.group = remap.value(point.group, point.group);
+                groups = ordered;
+            }
+        }
         double colorMinimum = 0.0, colorMaximum = 1.0;
         if (continuousColor) {
             bool first = true;
@@ -1110,6 +1157,11 @@ public:
                 legendGroups = la.names;
                 break;
             }
+        }
+        const QJsonArray colorLabels = scale.value(QStringLiteral("labels")).toArray();
+        if (colorLabels.size() == legendGroups.size()) {
+            for (int i = 0; i < legendGroups.size(); ++i)
+                legendGroups[i] = colorLabels.at(i).toString();
         }
         if (continuousColor) {
             bool first = true;
@@ -1263,7 +1315,7 @@ public:
         auto histogramFor = [&](const QVector<Point>& source,
                                 const QJsonObject& params,
                                 QVector<double>* edges,
-                                QVector<int>* counts) {
+                                QVector<double>* counts) {
             const double low = dataXMin;
             const double high = dataXMax;
             int bins = params.value(QStringLiteral("bins")).toInt(30);
@@ -1276,13 +1328,13 @@ public:
             if (count < 1) count = 1;
             count = std::min(count, 10000);
             edges->resize(count + 1);
-            counts->fill(0, count);
+            counts->fill(0.0, count);
             for (int i = 0; i <= count; ++i)
                 (*edges)[i] = low + i * binwidth;
             for (const Point& point : source) {
                 const int index = std::clamp(
                     int((point.x - low) / binwidth), 0, count - 1);
-                ++(*counts)[index];
+                (*counts)[index] += point.weight;
             }
         };
         auto densityFor = [&](const QVector<Point>& source,
@@ -1362,24 +1414,24 @@ public:
                     position = groups.size() > 1 ? QStringLiteral("stack")
                                                  : QStringLiteral("identity");
                 QVector<double> edges;
-                QVector<QVector<int>> countsByGroup(groupedPoints.size());
+                QVector<QVector<double>> countsByGroup(groupedPoints.size());
                 for (int group = 0; group < groupedPoints.size(); ++group)
                     histogramFor(groupedPoints[group], params, &edges,
                                   &countsByGroup[group]);
                 if (position == QLatin1String("stack") &&
                     groups.size() > 1) {
                     for (int bin = 0; bin < edges.size() - 1; ++bin) {
-                        int total = 0;
-                        for (const QVector<int>& counts : countsByGroup)
-                            total += counts.value(bin, 0);
-                        yMax = std::max(yMax, double(total));
+                        double total = 0.0;
+                        for (const QVector<double>& counts : countsByGroup)
+                            total += counts.value(bin, 0.0);
+                        yMax = std::max(yMax, total);
                     }
                 } else if (position == QLatin1String("fill")) {
                     yMax = std::max(yMax, 1.0);
                 } else {
-                    for (const QVector<int>& counts : countsByGroup)
-                        for (int count : counts)
-                            yMax = std::max(yMax, double(count));
+                    for (const QVector<double>& counts : countsByGroup)
+                        for (double count : counts)
+                            yMax = std::max(yMax, count);
                 }
             }
         }
@@ -1499,9 +1551,13 @@ public:
         QVector<double> yTicks;
         QStringList yTickLabels;
         if (categoricalY) {
+            const QJsonArray configured =
+                yScaleSpec.value(QStringLiteral("labels")).toArray();
             for (int i = 0; i < yCategories.size(); ++i) {
                 yTicks << i;
-                yTickLabels << yCategories.at(i);
+                yTickLabels << (configured.size() == yCategories.size()
+                                    ? configured.at(i).toString()
+                                    : yCategories.at(i));
             }
         } else {
             yTicks = yDate ? dateTicks(yScaleSpec, yMin, yMax)
@@ -1856,7 +1912,7 @@ public:
                 const double fillAlpha = params.contains(QStringLiteral("alpha"))
                     ? std::clamp(alpha, 0.05, 1.0) : 0.75;
                 QVector<double> edges;
-                QVector<QVector<int>> countsByGroup(groupedLayer.size());
+                QVector<QVector<double>> countsByGroup(groupedLayer.size());
                 for (int group = 0; group < groupedLayer.size(); ++group)
                     histogramFor(groupedLayer[group], params, &edges,
                                   &countsByGroup[group]);
@@ -1902,14 +1958,14 @@ public:
                 };
                 for (int bin = 0; bin < edges.size() - 1; ++bin) {
                     if (fill) {
-                        int total = 0;
-                        for (const QVector<int>& counts : countsByGroup)
-                            total += counts.value(bin, 0);
-                        if (total <= 0) continue;
+                        double total = 0.0;
+                        for (const QVector<double>& counts : countsByGroup)
+                            total += counts.value(bin, 0.0);
+                        if (total <= 0.0) continue;
                         double accumulator = 0.0;
                         for (int group = 0; group < countsByGroup.size(); ++group) {
-                            const int count = countsByGroup[group].value(bin, 0);
-                            if (count <= 0) continue;
+                            const double count = countsByGroup[group].value(bin, 0.0);
+                            if (count <= 0.0) continue;
                             const double bottom = accumulator / total;
                             const double top = (accumulator + count) / total;
                             drawHistogramBar(edges[bin], edges[bin + 1],
@@ -1920,8 +1976,8 @@ public:
                     } else if (stack) {
                         double accumulator = 0.0;
                         for (int group = 0; group < countsByGroup.size(); ++group) {
-                            const int count = countsByGroup[group].value(bin, 0);
-                            if (count <= 0) continue;
+                            const double count = countsByGroup[group].value(bin, 0.0);
+                            if (count <= 0.0) continue;
                             drawHistogramBar(edges[bin], edges[bin + 1],
                                              accumulator, accumulator + count,
                                              fillColor(group), outlineColor(group));
@@ -1932,16 +1988,16 @@ public:
                         const double slot =
                             (edges[bin + 1] - edges[bin]) / ng;
                         for (int group = 0; group < countsByGroup.size(); ++group) {
-                            const int count = countsByGroup[group].value(bin, 0);
-                            if (count <= 0) continue;
+                            const double count = countsByGroup[group].value(bin, 0.0);
+                            if (count <= 0.0) continue;
                             const double left = edges[bin] + slot * group;
                             drawHistogramBar(left, left + slot, 0.0, count,
                                              fillColor(group), outlineColor(group));
                         }
                     } else {
                         for (int group = 0; group < countsByGroup.size(); ++group) {
-                            const int count = countsByGroup[group].value(bin, 0);
-                            if (count <= 0) continue;
+                            const double count = countsByGroup[group].value(bin, 0.0);
+                            if (count <= 0.0) continue;
                             drawHistogramBar(edges[bin], edges[bin + 1], 0.0,
                                              count, fillColor(group),
                                              outlineColor(group));

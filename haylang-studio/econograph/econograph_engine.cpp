@@ -454,6 +454,7 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
         else if (name == "xmax") aes.xmax = text.toStdString();
         else if (name == "xend") aes.xend = text.toStdString();
         else if (name == "yend") aes.yend = text.toStdString();
+        else if (name == "weight") aes.weight = text.toStdString();
         else {
             *error = QStringLiteral("unsupported aesthetic '%1'").arg(QString::fromStdString(name));
             return false;
@@ -540,18 +541,34 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         }
         return;
     }
-    if (name == "scale_x_discrete") {
-        spec.xScale[QStringLiteral("type")] = QStringLiteral("discrete");
+    if (name == "scale_x_discrete" || name == "scale_y_discrete") {
+        QJsonObject& scale = name == "scale_x_discrete" ? spec.xScale : spec.yScale;
+        scale[QStringLiteral("type")] = QStringLiteral("discrete");
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "title" || key == "name")
-                spec.xScale[QStringLiteral("title")] = parseGraphValue(raw, error);
+                scale[QStringLiteral("title")] = parseGraphValue(raw, error);
             else if (key == "limits")
-                spec.xScale[QStringLiteral("limits")] = parseGraphValue(raw, error);
+                scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "labels")
-                spec.xScale[QStringLiteral("labels")] = parseGraphValue(raw, error);
+                scale[QStringLiteral("labels")] = parseGraphValue(raw, error);
         }
+        return;
+    }
+    if (name == "scale_color_discrete" || name == "scale_fill_discrete" ||
+        name == "scale_colour_discrete") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("discrete")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "limits")
+                value[QStringLiteral("limits")] = parseGraphValue(raw, error);
+            else if (key == "labels")
+                value[QStringLiteral("labels")] = parseGraphValue(raw, error);
+        }
+        spec.scales[name == "scale_fill_discrete" ? QStringLiteral("fill")
+                                                  : QStringLiteral("color")] = value;
         return;
     }
     if (name == "scale_x_continuous" || name == "scale_y_continuous") {
@@ -871,6 +888,7 @@ QJsonObject graphAesJson(const GraphAes& aes) {
     if (!aes.xmax.empty()) out[QStringLiteral("xmax")] = QString::fromStdString(aes.xmax);
     if (!aes.xend.empty()) out[QStringLiteral("xend")] = QString::fromStdString(aes.xend);
     if (!aes.yend.empty()) out[QStringLiteral("yend")] = QString::fromStdString(aes.yend);
+    if (!aes.weight.empty()) out[QStringLiteral("weight")] = QString::fromStdString(aes.weight);
     return out;
 }
 

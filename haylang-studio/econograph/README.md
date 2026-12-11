@@ -339,7 +339,8 @@ aes(x = educ,
     ymin = lower,
     ymax = upper,
     xend = x2,
-    yend = y2)
+    yend = y2,
+    weight = w)
 ```
 
 - Bare names map to DataFrame columns.
@@ -350,6 +351,7 @@ aes(x = educ,
 - `label` feeds `geom_text` and `geom_label`.
 - `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
 - `xend` / `yend` feed `geom_segment`.
+- `weight` feeds weighted histogram counts.
 
 Per-layer fixed aesthetics override the global mapping:
 
@@ -392,7 +394,7 @@ layer shares the same scales.
 | `geom_vline` | Vertical reference line | `xintercept` |
 | `geom_text` | Text labels | `x`, `y`, `label` |
 | `geom_label` | Text labels in a rounded box | `x`, `y`, `label` |
-| `geom_histogram` | Binned counts | `x` (y optional) |
+| `geom_histogram` | Binned or weighted counts | `x`, optional `weight` |
 | `geom_density` | Kernel density estimate | `x` (y optional) |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
@@ -439,15 +441,24 @@ scale_color_manual(values = ["#1f78b4", "#e31a1c"])
 scale_fill_manual(values = ["#4e79a7", "#f28e2b"])
 ```
 
-Discrete x:
+Discrete x and y:
 
 ```hay
 scale_x_discrete(limits = ["Low", "Medium", "High"],
                  labels = ["Low", "Middle", "High"])
+scale_y_discrete(limits = ["A", "B"])
 ```
 
-`limits` orders and filters categories (and turns numeric x into categories);
-`labels` renames the ticks.
+`limits` orders and filters categories (and turns numeric axes into
+categories); `labels` renames the ticks.
+
+Discrete color/fill:
+
+```hay
+scale_color_discrete(limits = ["Control", "Treated"],
+                     labels = ["Control", "Treatment"])
+scale_fill_discrete(labels = ["Low", "High"])
+```
 
 ### Facets
 
@@ -678,14 +689,14 @@ The backend panel status shows `ggnative` or `backend missing`.
 
 - points, lines/path/step, OLS smooths with confidence bands;
 - bars/cols with identity, stack (default with color), fill and dodge;
-- histograms with `bins`/`binwidth` and identity/stack/fill/dodge positions;
+- histograms with `bins`/`binwidth`, optional `weight`, and identity/stack/fill/dodge positions;
 - kernel densities with `adjust`;
 - heatmaps (`geom_tile`) with categorical x/y or numeric grids;
 - segments from `xend`/`yend`;
 - per-layer `color`/`fill`/`group`/`label` mappings;
 - areas, ribbons, error bars, reference lines, text and boxed labels;
 - `facet_wrap` and `facet_grid`, with shared ranges;
-- base-10 log axes, date axes and custom limits/breaks/labels;
+- base-10 log axes, date axes, discrete x/y scales and custom limits/breaks/labels;
 - continuous color gradients, including across facets with a shared range;
 - dark/light surfaces;
 - cached images in the panel.
@@ -901,8 +912,7 @@ work.
   projects, files without a path and wasm run in-process.
 - One `hay-server` per project; projects do not share sessions.
 - `@GRAPH` does not support: per-layer `x`/`y`/range mappings.
-- `ggnative` does not support per-layer `x`/`y`/range mappings or a discrete
-  y scale yet.
+- `ggnative` does not support per-layer `x`/`y`/range mappings yet.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
@@ -977,7 +987,7 @@ the panel shows the error.
 `ggnative` is the only renderer. Check that `libggnative.so` is installed next
 to the studio (or set `ECONOGRAPH_GGNATIVE`). If the status shows `ggnative`
 and the panel still reports an error, the spec uses a feature the backend does
-not implement yet (for example a discrete y scale).
+not implement yet (for example per-layer x/y mappings).
 
 **Nothing updates in a live panel.**
 The policy is `Off` by default. Choose an interval or press **Refresh**. If the
