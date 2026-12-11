@@ -643,7 +643,9 @@ On continuous and date scales, `breaks = [...]` chooses the tick positions and
 `labels = [...]` overrides their text in order; the same arrays work on
 discrete scales for categories. `scale_y_continuous(sec_axis = m,
 sec_offset = b, sec_title = "...")` adds a linear secondary y axis on the
-right, showing `b + m * y` (non-flipped plots; useful for unit conversions). `scale_x_reverse()` / `scale_y_reverse()` flip
+right, and `scale_x_continuous(...)` adds one on the top, each showing
+`b + m * value`. With `coord_flip()` the secondary axes follow their primary
+axes (y goes to the top, x to the right). `scale_x_reverse()` / `scale_y_reverse()` flip
 an axis visually without
 reordering the data; they accept the usual `limits`, `breaks` and `labels`.
 
@@ -908,7 +910,7 @@ The backend panel status shows `ggnative` or `backend missing`.
   gradients.
 - custom tick labels on continuous and date scales;
 - manual/brewer scales with limits, labels and titles;
-- linear secondary y axes through `sec_axis`.
+- linear secondary x/y axes through `sec_axis`, including `coord_flip()`.
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;

@@ -2374,11 +2374,27 @@ public:
             if (!horizontalLegend && !legendLeft) right = legendPanel;
             if (legendLeft) left += legendPanel;
         }
-        const bool hasSecondaryY = !flip &&
+        const bool hasSecondaryY =
             yScaleSpec.contains(QStringLiteral("secAxis")) &&
             yScaleSpec.value(QStringLiteral("secAxis")).toDouble() != 0.0;
-        const int secondarySpace = hasSecondaryY ? 72 : 0;
-        if (hasSecondaryY) right += secondarySpace;
+        const bool hasSecondaryX =
+            xScaleSpec.contains(QStringLiteral("secAxis")) &&
+            xScaleSpec.value(QStringLiteral("secAxis")).toDouble() != 0.0;
+        const bool secondaryRight =
+            (hasSecondaryY && !flip) || (hasSecondaryX && flip);
+        const bool secondaryTop =
+            (hasSecondaryY && flip) || (hasSecondaryX && !flip);
+        const int secondarySpace = secondaryRight ? 72 : 0;
+        if (secondaryRight) right += secondarySpace;
+        const QString secondaryTopTitle = hasSecondaryX && !flip
+            ? xScaleSpec.value(QStringLiteral("secTitle")).toString()
+            : (hasSecondaryY && flip
+                   ? yScaleSpec.value(QStringLiteral("secTitle")).toString()
+                   : QString());
+        const int secondaryTopSpace = secondaryTop
+            ? (metrics.height() + 6 +
+               (secondaryTopTitle.isEmpty() ? 0 : metrics.height() + 4))
+            : 0;
         double sizeLegendMax = 8.0;
         for (const QJsonValue& entry :
              spec.value(QStringLiteral("layers")).toArray()) {
@@ -2505,6 +2521,7 @@ public:
         if (!caption.isEmpty()) bottom += metrics.height() + 4;
         int top = topBase;
         if (legendTop) top += legendHeight + 4;
+        if (secondaryTop) top += secondaryTopSpace;
         QRectF plot(left, top, size.width() - left - right,
                     size.height() - top - bottom);
         if (fixedAspect && xMax > xMin && yMax > yMin) {
@@ -4276,32 +4293,38 @@ public:
                 painter.restore();
             }
         }
-        if (hasSecondaryY) {
+        if (secondaryRight) {
+            const bool yAxis = hasSecondaryY && !flip;
+            const QJsonObject& scaleSpec = yAxis ? yScaleSpec : xScaleSpec;
+            const QVector<double>& ticks = yAxis ? yTicks : xTicks;
+            const int kind = yAxis ? yTransKind : xTransKind;
             const double multiplier =
-                yScaleSpec.value(QStringLiteral("secAxis")).toDouble();
+                scaleSpec.value(QStringLiteral("secAxis")).toDouble();
             const double offset =
-                yScaleSpec.value(QStringLiteral("secOffset")).toDouble();
-            const double dataLow = untransform(yMin, yTransKind);
-            const double dataHigh = untransform(yMax, yTransKind);
-            const double span =
-                std::abs(multiplier) * std::abs(dataHigh - dataLow);
+                scaleSpec.value(QStringLiteral("secOffset")).toDouble();
+            const double span = std::abs(multiplier) *
+                std::abs(untransform(yAxis ? yMax : xMax, kind) -
+                         untransform(yAxis ? yMin : xMin, kind));
             painter.setFont(tickFont);
             painter.setPen(ink);
-            for (double tick : yTicks) {
-                if (tick < yMin || tick > yMax) continue;
-                const double y = ay(tick);
+            for (double tick : ticks) {
+                if (tick < (yAxis ? yMin : xMin) ||
+                    tick > (yAxis ? yMax : xMax))
+                    continue;
+                const double position = yAxis ? ay(tick) : fx(tick);
                 const double value =
-                    offset + multiplier * untransform(tick, yTransKind);
-                painter.drawLine(QPointF(plot.right(), y),
-                                 QPointF(plot.right() + 3, y));
+                    offset + multiplier * untransform(tick, kind);
+                painter.drawLine(QPointF(plot.right(), position),
+                                 QPointF(plot.right() + 3, position));
                 painter.drawText(
-                    QRectF(plot.right() + 6, y - metrics.height() / 2.0,
-                           62, metrics.height()),
+                    QRectF(plot.right() + 6,
+                           position - metrics.height() / 2.0, 62,
+                           metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
                     format(value, span));
             }
             const QString secondaryTitle =
-                yScaleSpec.value(QStringLiteral("secTitle")).toString();
+                scaleSpec.value(QStringLiteral("secTitle")).toString();
             if (!secondaryTitle.isEmpty()) {
                 painter.save();
                 painter.translate(size.width() - 6, plot.center().y());
@@ -4311,6 +4334,46 @@ public:
                            metrics.height() + 2),
                     Qt::AlignCenter, secondaryTitle);
                 painter.restore();
+            }
+            painter.setFont(font);
+        }
+        if (secondaryTop) {
+            const bool yAxis = hasSecondaryY && flip;
+            const QJsonObject& scaleSpec = yAxis ? yScaleSpec : xScaleSpec;
+            const QVector<double>& ticks = yAxis ? yTicks : xTicks;
+            const int kind = yAxis ? yTransKind : xTransKind;
+            const double multiplier =
+                scaleSpec.value(QStringLiteral("secAxis")).toDouble();
+            const double offset =
+                scaleSpec.value(QStringLiteral("secOffset")).toDouble();
+            const double span = std::abs(multiplier) *
+                std::abs(untransform(yAxis ? yMax : xMax, kind) -
+                         untransform(yAxis ? yMin : xMin, kind));
+            painter.setFont(tickFont);
+            painter.setPen(ink);
+            for (double tick : ticks) {
+                if (tick < (yAxis ? yMin : xMin) ||
+                    tick > (yAxis ? yMax : xMax))
+                    continue;
+                const double position = yAxis ? fy(tick) : ax(tick);
+                const double value =
+                    offset + multiplier * untransform(tick, kind);
+                painter.drawLine(QPointF(position, plot.top() - 3),
+                                 QPointF(position, plot.top()));
+                painter.drawText(
+                    QRectF(position - 50,
+                           plot.top() - metrics.height() - 4, 100,
+                           metrics.height()),
+                    Qt::AlignHCenter | Qt::AlignBottom,
+                    format(value, span));
+            }
+            if (!secondaryTopTitle.isEmpty()) {
+                painter.drawText(
+                    QRectF(plot.left(),
+                           plot.top() - 2 * metrics.height() - 6,
+                           plot.width(), metrics.height()),
+                    Qt::AlignHCenter | Qt::AlignBottom,
+                    secondaryTopTitle);
             }
             painter.setFont(font);
         }

@@ -1949,6 +1949,34 @@ void runGraphSpecTest() {
                       .value("secTitle").toString() == "cm",
           "@GRAPH parses a secondary y axis");
 
+    Node secAxisXGraph;
+    secAxisXGraph.type = NodeType::Script;
+    secAxisXGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y)\n"
+                           "  geom_point(size = 6)\n"
+                           "  scale_x_continuous(sec_axis = -1,\n"
+                           "                     sec_title = \"mirror\")\n"
+                           "}\n";
+    graph.setupHayScriptNode(secAxisXGraph);
+    check(secAxisXGraph.outGraphs.size() == 1 &&
+              secAxisXGraph.outGraphs[0].error.isEmpty() &&
+              secAxisXGraph.outGraphs[0].xScale
+                      .value("secAxis").toDouble() == -1.0,
+          "@GRAPH parses a secondary x axis");
+
+    Node secAxisFlipGraph;
+    secAxisFlipGraph.type = NodeType::Script;
+    secAxisFlipGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_point(size = 6)\n"
+                              "  scale_y_continuous(sec_axis = 2.54,\n"
+                              "                     sec_title = \"cm\")\n"
+                              "  coord_flip()\n"
+                              "}\n";
+    graph.setupHayScriptNode(secAxisFlipGraph);
+
     Node secAxisLegendGraph;
     secAxisLegendGraph.type = NodeType::Script;
     secAxisLegendGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3789,6 +3817,26 @@ void runGraphSpecTest() {
     check(!secAxisImage.isNull() && !circleImage.isNull() &&
               secAxisPlot.error().isEmpty() && secAxisImage != circleImage,
           "ggnative draws a secondary y axis");
+
+    GrammarPlot secAxisXPlot;
+    secAxisXPlot.setBackend(plotBackend);
+    secAxisXPlot.resize(420, 320);
+    secAxisXPlot.setSpec(secAxisXGraph.outGraphs[0]);
+    secAxisXPlot.setFrame(gradientFacetFrame);
+    const QImage secAxisXImage = secAxisXPlot.grab().toImage();
+    check(!secAxisXImage.isNull() && !circleImage.isNull() &&
+              secAxisXPlot.error().isEmpty() &&
+              secAxisXImage != circleImage,
+          "ggnative draws a secondary x axis");
+
+    GrammarPlot secAxisFlipPlot;
+    secAxisFlipPlot.setBackend(plotBackend);
+    secAxisFlipPlot.resize(420, 320);
+    secAxisFlipPlot.setSpec(secAxisFlipGraph.outGraphs[0]);
+    secAxisFlipPlot.setFrame(gradientFacetFrame);
+    secAxisFlipPlot.grab();
+    check(secAxisFlipPlot.error().isEmpty(),
+          "ggnative moves a secondary axis with coord_flip");
 
     GrammarPlot secAxisLegendPlot;
     secAxisLegendPlot.setBackend(plotBackend);
