@@ -2465,7 +2465,15 @@ public:
                         ? params.value(QStringLiteral("height")).toDouble(0.4)
                         : axisStepFor(true) * 0.4;
                 }
-                for (const Point& point : points) {
+                const int maxPoints =
+                    params.value(QStringLiteral("max_points")).toInt(0);
+                int stride = 1;
+                if (maxPoints > 0 && points.size() > maxPoints)
+                    stride = (points.size() + maxPoints - 1) / maxPoints;
+                for (int pointIndex = 0; pointIndex < points.size();
+                     ++pointIndex) {
+                    if (stride > 1 && pointIndex % stride != 0) continue;
+                    const Point& point = points[pointIndex];
                     QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     color.setAlphaF(pointAlpha(point,
                                                std::clamp(alpha, 0.05, 1.0)));

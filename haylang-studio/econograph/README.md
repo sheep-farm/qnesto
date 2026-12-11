@@ -420,8 +420,8 @@ layer shares the same scales.
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
 `error`, `position`, `stat`, `shape`, `span`, `coef`, `adjust`,
-`direction`, `nudge_x`, `nudge_y`, `angle`, `hjust`, `vjust`, `bins`,
-`binwidth`, `boundary`, `center`.
+`direction`, `nudge_x`, `nudge_y`, `angle`, `hjust`, `vjust`, `max_points`,
+`bins`, `binwidth`, `boundary`, `center`.
 
 `geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
 `"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
@@ -430,6 +430,11 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `geom_jitter` offsets each point deterministically by up to `width`/`height`
 (default 40% of the axis resolution) and accepts the same `shape`, `size`,
 `color` and `alpha` parameters as `geom_point`.
+
+`geom_point` / `geom_jitter` accept `max_points = N` to cap large scatters:
+when the data has more rows, every k-th point is drawn (axes, ranges and
+legends still use the full data). This keeps dense plots responsive without
+changing the underlying result.
 
 `geom_boxplot` uses `coef` (default 1.5) for the whisker fence
 (`Q1 − coef·IQR` to `Q3 + coef·IQR`) and also accepts `outlier.size` /
@@ -834,6 +839,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - area-proportional `aes(size)` mappings with a size legend and
   `scale_size_continuous(range = [...])`;
 - `aes(alpha)` mappings with a transparency legend;
+- `max_points` caps for very large point clouds;
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;

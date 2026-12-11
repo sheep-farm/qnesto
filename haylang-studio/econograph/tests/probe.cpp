@@ -2302,6 +2302,29 @@ void runGraphSpecTest() {
                       .value("range").toArray().size() == 2,
           "@GRAPH parses size scale ranges");
 
+    Node cappedPointsGraph;
+    cappedPointsGraph.type = NodeType::Script;
+    cappedPointsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x, y = y)\n"
+                               "  geom_point(size = 2, max_points = 50)\n"
+                               "}\n";
+    graph.setupHayScriptNode(cappedPointsGraph);
+    check(cappedPointsGraph.outGraphs.size() == 1 &&
+              cappedPointsGraph.outGraphs[0].error.isEmpty() &&
+              cappedPointsGraph.outGraphs[0].layers[0].params
+                      .value("max_points").toInt() == 50,
+          "@GRAPH parses point caps");
+
+    Node fullPointsGraph;
+    fullPointsGraph.type = NodeType::Script;
+    fullPointsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_point(size = 2)\n"
+                             "}\n";
+    graph.setupHayScriptNode(fullPointsGraph);
+
     Node alphaGraph;
     alphaGraph.type = NodeType::Script;
     alphaGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2608,6 +2631,40 @@ void runGraphSpecTest() {
               sizeRangePlot.error().isEmpty() &&
               sizeRangeImage != sizeImage,
           "ggnative applies a custom size range");
+
+    QJsonArray bigX;
+    QJsonArray bigY;
+    for (int i = 0; i < 500; ++i) {
+        bigX.append(i % 50);
+        bigY.append((i * 37) % 100 / 10.0);
+    }
+    QJsonArray bigColumns;
+    bigColumns.append(QJsonObject{{"name", "x"}, {"type", "int"},
+                                  {"values", bigX}});
+    bigColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                  {"values", bigY}});
+    PortValue bigFrame;
+    bigFrame.kind = PortKind::DataFrame;
+    bigFrame.hasValue = true;
+    bigFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 500},
+                                {"columns", bigColumns}};
+    GrammarPlot cappedPointsPlot;
+    cappedPointsPlot.setBackend(plotBackend);
+    cappedPointsPlot.resize(420, 320);
+    cappedPointsPlot.setSpec(cappedPointsGraph.outGraphs[0]);
+    cappedPointsPlot.setFrame(bigFrame);
+    const QImage cappedPointsImage = cappedPointsPlot.grab().toImage();
+    GrammarPlot fullPointsPlot;
+    fullPointsPlot.setBackend(plotBackend);
+    fullPointsPlot.resize(420, 320);
+    fullPointsPlot.setSpec(fullPointsGraph.outGraphs[0]);
+    fullPointsPlot.setFrame(bigFrame);
+    const QImage fullPointsImage = fullPointsPlot.grab().toImage();
+    check(!cappedPointsImage.isNull() && !fullPointsImage.isNull() &&
+              cappedPointsPlot.error().isEmpty() &&
+              fullPointsPlot.error().isEmpty() &&
+              cappedPointsImage != fullPointsImage,
+          "ggnative caps the number of drawn points");
 
     GrammarPlot alphaPlot;
     alphaPlot.setBackend(plotBackend);
