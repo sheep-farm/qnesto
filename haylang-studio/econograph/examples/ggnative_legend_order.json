@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Wage by sex",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper, female)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage, color = female, shape = female,\n      size = exper, alpha = exper)\n  geom_point()\n  scale_color_discrete(labels = [\"Male\", \"Female\"])\n  scale_shape_discrete(labels = [\"Male\", \"Female\"])\n  scale_size_continuous(range = [2, 8])\n  scale_alpha_continuous(range = [0.2, 0.9])\n  theme_minimal(base_size = 11,\n                legend.order = [\"shape\", \"color\", \"size\", \"alpha\"],\n                legend.spacing = 14)\n  labs(title = \"Wage, education and experience\",\n       subtitle = \"Ordered and spaced legend blocks\",\n       x = \"Years of education\",\n       y = \"Log wage\",\n       color = \"Sex\", shape = \"Sex\", size = \"Experience\",\n       alpha = \"Experience\")\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

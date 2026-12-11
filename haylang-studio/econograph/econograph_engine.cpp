@@ -546,6 +546,12 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             else if (key == "panel.border" || key == "panel_border")
                 spec.labs[QStringLiteral("panelBorder")] =
                     parseGraphValue(raw, error);
+            else if (key == "legend.spacing" || key == "legend_spacing")
+                spec.labs[QStringLiteral("legendSpacing")] =
+                    parseGraphValue(raw, error);
+            else if (key == "legend.order" || key == "legend_order")
+                spec.labs[QStringLiteral("legendOrder")] =
+                    parseGraphValue(raw, error);
         }
         return;
     }

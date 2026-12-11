@@ -1649,6 +1649,38 @@ void runGraphSpecTest() {
                   QStringLiteral("stat = count")),
           "@GRAPH rejects unknown text stats");
 
+    Node legendOrderBlocksGraph;
+    legendOrderBlocksGraph.type = NodeType::Script;
+    legendOrderBlocksGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                    "@GRAPH(fit) {\n"
+                                    "  aes(x = value, y = score, color = group,\n"
+                                    "      shape = group, size = score, alpha = score)\n"
+                                    "  geom_point()\n"
+                                    "  scale_shape_discrete(labels = [\"Alpha\", \"Beta\"])\n"
+                                    "  theme_minimal(legend.order = [\"shape\", \"color\", \"size\", \"alpha\"],\n"
+                                    "                legend.spacing = 16)\n"
+                                    "}\n";
+    graph.setupHayScriptNode(legendOrderBlocksGraph);
+    check(legendOrderBlocksGraph.outGraphs.size() == 1 &&
+              legendOrderBlocksGraph.outGraphs[0].error.isEmpty() &&
+              legendOrderBlocksGraph.outGraphs[0].labs
+                      .value("legendOrder").toArray().size() == 4 &&
+              legendOrderBlocksGraph.outGraphs[0].labs
+                      .value("legendSpacing").toInt() == 16,
+          "@GRAPH parses legend order and spacing");
+
+    Node legendOrderBlocksBaseGraph;
+    legendOrderBlocksBaseGraph.type = NodeType::Script;
+    legendOrderBlocksBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                        "@GRAPH(fit) {\n"
+                                        "  aes(x = value, y = score, color = group,\n"
+                                        "      shape = group, size = score, alpha = score)\n"
+                                        "  geom_point()\n"
+                                        "  scale_shape_discrete(labels = [\"Alpha\", \"Beta\"])\n"
+                                        "  theme_minimal()\n"
+                                        "}\n";
+    graph.setupHayScriptNode(legendOrderBlocksBaseGraph);
+
     Node manualScaleGraph;
     manualScaleGraph.type = NodeType::Script;
     manualScaleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3345,6 +3377,27 @@ void runGraphSpecTest() {
     layerAesPlot.grab();
     check(layerAesPlot.error().isEmpty(),
           "ggnative renders per-layer color mappings");
+
+    GrammarPlot legendOrderBlocksPlot;
+    legendOrderBlocksPlot.setBackend(plotBackend);
+    legendOrderBlocksPlot.resize(420, 360);
+    legendOrderBlocksPlot.setSpec(legendOrderBlocksGraph.outGraphs[0]);
+    legendOrderBlocksPlot.setFrame(layerAesFrame);
+    const QImage legendOrderBlocksImage =
+        legendOrderBlocksPlot.grab().toImage();
+    GrammarPlot legendOrderBlocksBasePlot;
+    legendOrderBlocksBasePlot.setBackend(plotBackend);
+    legendOrderBlocksBasePlot.resize(420, 360);
+    legendOrderBlocksBasePlot.setSpec(legendOrderBlocksBaseGraph.outGraphs[0]);
+    legendOrderBlocksBasePlot.setFrame(layerAesFrame);
+    const QImage legendOrderBlocksBaseImage =
+        legendOrderBlocksBasePlot.grab().toImage();
+    check(!legendOrderBlocksImage.isNull() &&
+              !legendOrderBlocksBaseImage.isNull() &&
+              legendOrderBlocksPlot.error().isEmpty() &&
+              legendOrderBlocksBasePlot.error().isEmpty() &&
+              legendOrderBlocksImage != legendOrderBlocksBaseImage,
+          "ggnative orders and spaces legend blocks");
 
     GrammarPlot manualScalePlot;
     manualScalePlot.setBackend(plotBackend);

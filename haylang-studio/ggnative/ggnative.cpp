@@ -2350,6 +2350,8 @@ public:
         const bool legendLeft =
             hasLegendContent && legendPosition == QLatin1String("left");
         const bool horizontalLegend = legendBottom || legendTop;
+        const int legendGap = std::clamp(
+            labs.value(QStringLiteral("legendSpacing")).toInt(8), 0, 40);
         const int legendPanel = qMin(140, size.width() / 3);
         int right = 12;
         int legendColumns = 1;
@@ -2475,11 +2477,11 @@ public:
         const int countBlockHeight =
             hasCountLegend ? countTitleHeight + countContentHeight : 0;
         const int legendHeight = colorBlockHeight +
-            ((hasColorLegend && hasSizeLegend) ? 8 : 0) + sizeBlockHeight +
-            (((hasColorLegend || hasSizeLegend) && hasAlphaLegend) ? 8 : 0) +
+            ((hasColorLegend && hasSizeLegend) ? legendGap : 0) + sizeBlockHeight +
+            (((hasColorLegend || hasSizeLegend) && hasAlphaLegend) ? legendGap : 0) +
             alphaBlockHeight +
-            ((hasPriorLegend && hasShapeLegend) ? 8 : 0) + shapeBlockHeight +
-            ((hasPriorForCount && hasCountLegend) ? 8 : 0) + countBlockHeight;
+            ((hasPriorLegend && hasShapeLegend) ? legendGap : 0) + shapeBlockHeight +
+            ((hasPriorForCount && hasCountLegend) ? legendGap : 0) + countBlockHeight;
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
         if (categoricalX && !flip && !xCategories.isEmpty()) {
@@ -4327,10 +4329,80 @@ public:
                 ? int(plot.bottom()) + 4 + 2 * metrics.height()
                 : (legendTop ? int(plot.top()) - legendHeight - 4
                              : int(plot.top()));
-            int legendY = legendStartY;
             const int legendRight = right - secondarySpace;
             const int titleWidth = horizontalLegend ? int(plot.width())
                 : (legendLeft ? legendPanel - 20 : legendRight - 12);
+            QStringList requestedOrder;
+            const QJsonValue orderValue =
+                labs.value(QStringLiteral("legendOrder"));
+            if (orderValue.isArray()) {
+                for (const QJsonValue& value : orderValue.toArray())
+                    requestedOrder << value.toString().toLower();
+            } else if (orderValue.isString()) {
+                for (const QString& part :
+                     orderValue.toString().split(QLatin1Char(',')))
+                    requestedOrder << part.trimmed().toLower();
+            }
+            const QStringList defaultOrder{
+                QStringLiteral("color"), QStringLiteral("size"),
+                QStringLiteral("alpha"), QStringLiteral("shape"),
+                QStringLiteral("count")};
+            auto blockVisible = [&](const QString& name) {
+                if (name == QLatin1String("color")) return hasColorLegend;
+                if (name == QLatin1String("size")) return hasSizeLegend;
+                if (name == QLatin1String("alpha")) return hasAlphaLegend;
+                if (name == QLatin1String("shape")) return hasShapeLegend;
+                if (name == QLatin1String("count")) return hasCountLegend;
+                return false;
+            };
+            auto blockHeight = [&](const QString& name) {
+                if (name == QLatin1String("color")) {
+                    if (horizontalLegend) return colorBlockHeight;
+                    if (continuousColor) {
+                        const int contentStart =
+                            legendStartY + legendTitleHeight;
+                        const int barHeight = qMax(30, qMin(120,
+                            int((plot.height() -
+                                 (contentStart - plot.top())) / 2)));
+                        return legendTitleHeight + barHeight + 6;
+                    }
+                    return legendTitleHeight +
+                        std::min(8, int(legendGroups.size())) *
+                            (metrics.height() + 3);
+                }
+                if (name == QLatin1String("size"))
+                    return sizeTitleHeight + (horizontalLegend
+                        ? metrics.height() : 3 * (metrics.height() + 3));
+                if (name == QLatin1String("alpha"))
+                    return alphaTitleHeight + (horizontalLegend
+                        ? metrics.height() : 3 * (metrics.height() + 3));
+                if (name == QLatin1String("shape"))
+                    return shapeTitleHeight + (horizontalLegend
+                        ? std::max(1, shapeRows) * (metrics.height() + 3)
+                        : std::min(8, int(shapeLabels.size())) *
+                              (metrics.height() + 3));
+                if (name == QLatin1String("count"))
+                    return countTitleHeight + (horizontalLegend
+                        ? 10 + metrics.height() + 2 : 70);
+                return 0;
+            };
+            QStringList resolvedOrder;
+            for (const QString& name : requestedOrder) {
+                if (blockVisible(name) && !resolvedOrder.contains(name))
+                    resolvedOrder << name;
+            }
+            for (const QString& name : defaultOrder) {
+                if (blockVisible(name) && !resolvedOrder.contains(name))
+                    resolvedOrder << name;
+            }
+            QHash<QString, int> blockStart;
+            int cursorY = legendStartY;
+            for (const QString& name : resolvedOrder) {
+                blockStart[name] = cursorY;
+                cursorY += blockHeight(name) + legendGap;
+            }
+            int legendY = blockStart.value(QStringLiteral("color"),
+                                           legendStartY);
             int colorEndY = legendStartY;
             int sizeEndY = legendStartY;
             int alphaEndY = legendStartY;
@@ -4462,7 +4534,8 @@ public:
             }
             sizeEndY = colorEndY;
             if (hasSizeLegend) {
-                int sizeY = hasColorLegend ? colorEndY + 8 : legendStartY;
+                int sizeY = blockStart.value(QStringLiteral("size"),
+                                             legendStartY);
                 if (!sizeLegendTitle.isEmpty()) {
                     QFont titleFont = font;
                     titleFont.setBold(true);
@@ -4536,8 +4609,8 @@ public:
             }
             alphaEndY = sizeEndY;
             if (hasAlphaLegend) {
-                int alphaY = (hasColorLegend || hasSizeLegend)
-                    ? sizeEndY + 8 : legendStartY;
+                int alphaY = blockStart.value(QStringLiteral("alpha"),
+                                              legendStartY);
                 if (!alphaLegendTitle.isEmpty()) {
                     QFont titleFont = font;
                     titleFont.setBold(true);
@@ -4592,7 +4665,8 @@ public:
             }
             int shapeEndY = alphaEndY;
             if (hasShapeLegend) {
-                int shapeY = hasPriorLegend ? alphaEndY + 8 : legendStartY;
+                int shapeY = blockStart.value(QStringLiteral("shape"),
+                                              legendStartY);
                 if (!shapeLegendTitle.isEmpty()) {
                     QFont titleFont = font;
                     titleFont.setBold(true);
@@ -4639,8 +4713,8 @@ public:
                 painter.setFont(font);
             }
             if (hasCountLegend) {
-                int countY = hasPriorForCount ? shapeEndY + 8
-                                              : legendStartY;
+                int countY = blockStart.value(QStringLiteral("count"),
+                                              legendStartY);
                 if (!countLegendTitle.isEmpty()) {
                     QFont titleFont = font;
                     titleFont.setBold(true);

@@ -619,7 +619,9 @@ theme_minimal(axis.text.size = 10,
               legend.title.size = 12,
               panel.grid = "none",
               panel.border = true,
-              axis.line = false)
+              axis.line = false,
+              legend.order = ["shape", "color", "size", "alpha"],
+              legend.spacing = 14)
 
 labs(color = "Region")                 // legend title
 theme_minimal(legend.position = "none") // hide the legend
@@ -666,6 +668,9 @@ Explicit `theme_gray`/`theme_light` keep a light surface even in a dark UI.
 legend title (the angle is applied to x tick labels; negative values lean
 right). `panel.grid` (`true/false` or `"none"`), `axis.line` and
 `panel.border` toggle the grid, the axis lines and a panel border.
+`legend.order` reorders the legend blocks (`color`, `size`, `alpha`, `shape`,
+`count`; unspecified blocks follow in the default order) and `legend.spacing`
+sets the pixel gap between them.
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
@@ -896,6 +901,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - left/right closed histogram bins;
 - summary layers with independent center/lower/upper functions;
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
+- configurable legend block order and spacing.
 - custom tick labels on continuous and date scales;
 - manual/brewer scales with limits, labels and titles;
 - linear secondary y axes through `sec_axis`.
@@ -954,6 +960,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_hex.json` | Hexagonal wage density with a count legend |
 | `ggnative_sec_axis.json` | Hourly wage with an annual secondary axis |
 | `ggnative_summary_bounds.json` | Mean airfare with Q1–Q3 bars |
+| `ggnative_legend_order.json` | Reordered and spaced legend blocks |
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
@@ -1245,6 +1252,7 @@ Examples:
 | `ggnative_hex.json` | `geom_hex(bins = 16)` with a count legend |
 | `ggnative_sec_axis.json` | `scale_y_continuous(sec_axis = 2080)` |
 | `ggnative_summary_bounds.json` | `fun.min = q1, fun.max = q3` |
+| `ggnative_legend_order.json` | `legend.order` and `legend.spacing` |
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |
