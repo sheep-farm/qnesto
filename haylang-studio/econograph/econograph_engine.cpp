@@ -539,6 +539,21 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.coord = QStringLiteral("flip");
         return;
     }
+    if (name == "coord_fixed" || name == "coord_equal") {
+        spec.coord = QStringLiteral("fixed");
+        double ratio = 1.0;
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "ratio") {
+                const QJsonValue value = parseGraphValue(raw, error);
+                if (value.isDouble() && value.toDouble() > 0.0)
+                    ratio = value.toDouble();
+            }
+        }
+        spec.labs[QStringLiteral("fixedRatio")] = ratio;
+        return;
+    }
     if (name == "coord_cartesian") {
         spec.coord = QStringLiteral("cartesian");
         for (const std::string& arg : args) {

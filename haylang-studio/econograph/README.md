@@ -576,7 +576,9 @@ right).
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
-color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
+color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_fixed(ratio = 1)` keeps a fixed data aspect ratio (`ratio` is y units per
+x unit) and centres the panel; `coord_equal()` is an alias for `ratio = 1`.
+`coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
 ylim = [...])` zooms without dropping rows, so geoms outside the window are
 clipped rather than removed. On categorical axes, pass category names (for
 example `xlim = ["Low", "High"]`). Per-layer `x`/`y` mappings are still rejected.
@@ -795,6 +797,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
 - `geom_rug` marginal ticks;
+- fixed data aspect ratios with `coord_fixed()`;
 - automatic text labels for bar values, counts and percentages;
 - theme control for tick size/angle, plot title and legend title sizes.
 
@@ -832,6 +835,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_rug.json` | Marginal rugs on a wage scatter |
 | `ggnative_jitter.json` | Jittered log wages by sex |
 | `ggnative_theme.json` | Rotated year labels and a larger title |
+| `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1109,6 +1113,7 @@ Examples:
 | `ggnative_rug.json` | `geom_rug(sides = "bl")` |
 | `ggnative_jitter.json` | `geom_jitter` with a discrete x axis |
 | `ggnative_theme.json` | Theme text sizes and x label angle |
+| `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 

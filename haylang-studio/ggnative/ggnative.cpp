@@ -1904,8 +1904,9 @@ public:
             ? xName : labs.value(QStringLiteral("x")).toString();
         const QString yLabel = labs.value(QStringLiteral("y")).toString().isEmpty()
             ? yName : labs.value(QStringLiteral("y")).toString();
-        const bool flip = spec.value(QStringLiteral("coord")).toString() ==
-                          QLatin1String("flip");
+        const QString coordKind = spec.value(QStringLiteral("coord")).toString();
+        const bool flip = coordKind == QLatin1String("flip");
+        const bool fixedAspect = coordKind == QLatin1String("fixed");
         QString legendTitle = labs.value(QStringLiteral("color")).toString();
         if (legendTitle.isEmpty())
             legendTitle = labs.value(QStringLiteral("fill")).toString();
@@ -2005,8 +2006,23 @@ public:
         if (legendBottom) bottom += legendHeight + 4;
         int top = topBase;
         if (legendTop) top += legendHeight + 4;
-        const QRectF plot(left, top, size.width() - left - right,
-                          size.height() - top - bottom);
+        QRectF plot(left, top, size.width() - left - right,
+                    size.height() - top - bottom);
+        if (fixedAspect && xMax > xMin && yMax > yMin) {
+            const double ratio = std::max(
+                0.01, labs.value(QStringLiteral("fixedRatio")).toDouble(1.0));
+            const double desiredHeight =
+                plot.width() * ratio * (yMax - yMin) / (xMax - xMin);
+            const double desiredWidth =
+                plot.height() * (xMax - xMin) / (ratio * (yMax - yMin));
+            if (desiredHeight <= plot.height()) {
+                plot.moveTop(plot.top() + (plot.height() - desiredHeight) / 2.0);
+                plot.setHeight(desiredHeight);
+            } else {
+                plot.moveLeft(plot.left() + (plot.width() - desiredWidth) / 2.0);
+                plot.setWidth(desiredWidth);
+            }
+        }
         if (plot.width() < 30 || plot.height() < 30)
             return fail(QStringLiteral("ggnative: panel too small"));
         const int axisInkX = legendLeft ? legendPanel : 0;
@@ -2086,7 +2102,8 @@ public:
                 painter.setPen(ink);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
-                                        left - 12 - axisInkX,
+                                        std::max(8.0, plot.left() - 8.0 -
+                                                          (4 + axisInkX)),
                                         metrics.height()),
                                  Qt::AlignRight | Qt::AlignVCenter,
                                  yTickText(tick));
@@ -2125,7 +2142,8 @@ public:
                 painter.setPen(ink);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
-                                        left - 12 - axisInkX,
+                                        std::max(8.0, plot.left() - 8.0 -
+                                                          (4 + axisInkX)),
                                         metrics.height()),
                                  Qt::AlignRight | Qt::AlignVCenter,
                                  xTickText(tick));

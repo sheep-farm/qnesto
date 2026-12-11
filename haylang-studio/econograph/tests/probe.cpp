@@ -1794,6 +1794,22 @@ void runGraphSpecTest() {
                       .value("legendPosition").toString() == "left",
           "@GRAPH parses a left legend position");
 
+    Node fixedCoordGraph;
+    fixedCoordGraph.type = NodeType::Script;
+    fixedCoordGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_point(size = 6)\n"
+                             "  coord_fixed(ratio = 2)\n"
+                             "}\n";
+    graph.setupHayScriptNode(fixedCoordGraph);
+    check(fixedCoordGraph.outGraphs.size() == 1 &&
+              fixedCoordGraph.outGraphs[0].error.isEmpty() &&
+              fixedCoordGraph.outGraphs[0].coord == "fixed" &&
+              fixedCoordGraph.outGraphs[0].labs
+                      .value("fixedRatio").toDouble() == 2.0,
+          "@GRAPH parses coord_fixed ratios");
+
     Node themeTuningGraph;
     themeTuningGraph.type = NodeType::Script;
     themeTuningGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2829,6 +2845,18 @@ void runGraphSpecTest() {
               shapePlot.error().isEmpty() && circlePlot.error().isEmpty() &&
               shapeImage != circleImage,
           "ggnative draws diamond points differently from circles");
+
+    GrammarPlot fixedCoordPlot;
+    fixedCoordPlot.setBackend(plotBackend);
+    fixedCoordPlot.resize(420, 320);
+    fixedCoordPlot.setSpec(fixedCoordGraph.outGraphs[0]);
+    fixedCoordPlot.setFrame(gradientFacetFrame);
+    const QImage fixedCoordImage = fixedCoordPlot.grab().toImage();
+    check(!fixedCoordImage.isNull() && !circleImage.isNull() &&
+              fixedCoordPlot.error().isEmpty() &&
+              fixedCoordImage != circleImage,
+          "ggnative fixes the data aspect ratio");
+
 
     GrammarPlot ablinePlot;
     ablinePlot.setBackend(plotBackend);
