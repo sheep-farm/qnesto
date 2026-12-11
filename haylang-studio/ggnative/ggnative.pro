@@ -8,6 +8,7 @@ TARGET = ggnative
 DESTDIR = $$PWD/..
 SOURCES += \
     ggnative.cpp \
+    ggnative_data.cpp \
     ggnative_util.cpp \
     ggnative_facets.cpp \
     ggnative_stats.cpp \
@@ -18,6 +19,7 @@ SOURCES += \
     ggnative_legend.cpp
 HEADERS += \
     ggnative_types.h \
+    ggnative_data.h \
     ggnative_util.h \
     ggnative_facets.h \
     ggnative_stats.h \
