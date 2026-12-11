@@ -3113,6 +3113,31 @@ public:
                                          QPointF(bottom.x() + width, bottom.y()));
                     }
                 }
+            } else if (geom == QLatin1String("linerange") ||
+                       geom == QLatin1String("pointrange")) {
+                const bool drawPoint =
+                    geom == QLatin1String("pointrange");
+                const double width = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.4),
+                    0.5, 4.0);
+                const double size = std::clamp(
+                    params.value(QStringLiteral("size")).toDouble(5.0), 1.0,
+                    14.0);
+                for (const Point& point : points) {
+                    if (!point.hasLo || !point.hasHi) continue;
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+                    painter.setPen(QPen(color, width, lineStyle(),
+                                        Qt::RoundCap));
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawLine(at(point.x, point.lo),
+                                     at(point.x, point.hi));
+                    if (drawPoint) {
+                        painter.setPen(QPen(color.darker(125), 0.8));
+                        painter.setBrush(color);
+                        painter.drawEllipse(at(point.x, point.y),
+                                            size / 2.0, size / 2.0);
+                    }
+                }
             } else if (geom == QLatin1String("abline")) {
                 const double slope =
                     params.value(QStringLiteral("slope")).toDouble(1.0);

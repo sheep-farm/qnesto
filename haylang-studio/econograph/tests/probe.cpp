@@ -1944,6 +1944,28 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node pointrangeGraph;
+    pointrangeGraph.type = NodeType::Script;
+    pointrangeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, ymin = lo, ymax = hi)\n"
+                             "  geom_pointrange(color = \"#4e79a7\", size = 4)\n"
+                             "}\n";
+    graph.setupHayScriptNode(pointrangeGraph);
+    check(pointrangeGraph.outGraphs.size() == 1 &&
+              pointrangeGraph.outGraphs[0].error.isEmpty() &&
+              pointrangeGraph.outGraphs[0].layers[0].geom == "pointrange",
+          "@GRAPH parses point and line ranges");
+
+    Node linerangeGraph;
+    linerangeGraph.type = NodeType::Script;
+    linerangeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, ymin = lo, ymax = hi)\n"
+                            "  geom_linerange(color = \"#4e79a7\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(linerangeGraph);
+
     Node loessGraph;
     loessGraph.type = NodeType::Script;
     loessGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2669,6 +2691,38 @@ void runGraphSpecTest() {
     circlePlot.setSpec(circleGraph.outGraphs[0]);
     circlePlot.setFrame(gradientFacetFrame);
     const QImage circleImage = circlePlot.grab().toImage();
+    QJsonArray rangeColumns;
+    rangeColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 2, 3}}});
+    rangeColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                    {"values", QJsonArray{2, 3, 4}}});
+    rangeColumns.append(QJsonObject{{"name", "lo"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 2, 3}}});
+    rangeColumns.append(QJsonObject{{"name", "hi"}, {"type", "float"},
+                                    {"values", QJsonArray{3, 4, 5}}});
+    PortValue rangeFrame;
+    rangeFrame.kind = PortKind::DataFrame;
+    rangeFrame.hasValue = true;
+    rangeFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                  {"columns", rangeColumns}};
+    GrammarPlot pointrangePlot;
+    pointrangePlot.setBackend(plotBackend);
+    pointrangePlot.resize(420, 320);
+    pointrangePlot.setSpec(pointrangeGraph.outGraphs[0]);
+    pointrangePlot.setFrame(rangeFrame);
+    const QImage pointrangeImage = pointrangePlot.grab().toImage();
+    GrammarPlot linerangePlot;
+    linerangePlot.setBackend(plotBackend);
+    linerangePlot.resize(420, 320);
+    linerangePlot.setSpec(linerangeGraph.outGraphs[0]);
+    linerangePlot.setFrame(rangeFrame);
+    const QImage linerangeImage = linerangePlot.grab().toImage();
+    check(!pointrangeImage.isNull() && !linerangeImage.isNull() &&
+              pointrangePlot.error().isEmpty() &&
+              linerangePlot.error().isEmpty() &&
+              pointrangeImage != linerangeImage,
+          "ggnative draws point ranges and line ranges");
+
     check(!shapeImage.isNull() && !circleImage.isNull() &&
               shapePlot.error().isEmpty() && circlePlot.error().isEmpty() &&
               shapeImage != circleImage,

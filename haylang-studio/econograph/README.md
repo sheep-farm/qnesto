@@ -392,6 +392,8 @@ layer shares the same scales.
 | `geom_boxplot` | Box/whiskers/outliers by x group (`notch`, `varwidth`) | `x`, `y` |
 | `geom_violin` | Kernel-density violin by x group | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
+| `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
+| `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
 | `geom_summary` | Point plus error bar per x group (`fun`, `error`) | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
@@ -421,6 +423,10 @@ neighbourhood, and loess curves follow transformed (log/date) axes.
 `geom_abline(slope = ..., intercept = ...)` draws a straight reference line
 (for example `slope = 1, intercept = 0` for y = x); it follows log axes by
 sampling across the x range.
+
+`geom_linerange` and `geom_pointrange` draw `ymin`–`ymax` spans; the latter
+adds a point at `y` (size, color, linewidth and linetype follow the usual
+parameters) and both honour `coord_flip()`.
 
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
@@ -768,6 +774,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_abline` reference lines with a slope and intercept;
 - point shapes (circle, square, triangle, diamond, plus, cross, star);
 - loess smoothers with `span` and an approximate confidence band;
+- `geom_linerange` and `geom_pointrange` for precomputed intervals;
 - automatic text labels for bar values, counts and percentages.
 
 It supports character x and y columns as ordered categories, categorical
