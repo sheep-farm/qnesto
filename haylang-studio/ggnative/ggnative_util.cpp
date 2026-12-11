@@ -1,0 +1,500 @@
+// Copyright (C) 2026 Flavio de Vasconcellos Correa
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+#include "ggnative_util.h"
+
+#include <QDate>
+#include <QJsonArray>
+#include <QStringList>
+
+#include <algorithm>
+#include <cmath>
+
+namespace ggnative {
+
+const int kLegendShapes[7] = {16, 17, 15, 18, 8, 3, 4};
+
+QVector<QColor> defaultPalette() {
+    return {QColor("#4e79a7"), QColor("#f28e2b"), QColor("#e15759"),
+            QColor("#76b7b2"), QColor("#59a14f"), QColor("#edc948"),
+            QColor("#b07aa1"), QColor("#ff9da7")};
+}
+
+QVector<QColor> namedPalette(const QString& name) {
+    if (name == QLatin1String("Dark2")) {
+        return {QColor("#1b9e77"), QColor("#d95f02"), QColor("#7570b3"),
+                QColor("#e7298a"), QColor("#66a61e"), QColor("#e6ab02"),
+                QColor("#a6761d"), QColor("#666666")};
+    }
+    if (name == QLatin1String("Set1")) {
+        return {QColor("#e41a1c"), QColor("#377eb8"), QColor("#4daf4a"),
+                QColor("#984ea3"), QColor("#ff7f00"), QColor("#ffff33"),
+                QColor("#a65628"), QColor("#f781bf"), QColor("#999999")};
+    }
+    if (name == QLatin1String("Set2")) {
+        return {QColor("#66c2a5"), QColor("#fc8d62"), QColor("#8da0cb"),
+                QColor("#e78ac3"), QColor("#a6d854"), QColor("#ffd92f"),
+                QColor("#e5c494"), QColor("#b3b3b3")};
+    }
+    if (name == QLatin1String("Paired")) {
+        return {QColor("#a6cee3"), QColor("#1f78b4"), QColor("#b2df8a"),
+                QColor("#33a02c"), QColor("#fb9a99"), QColor("#e31a1c"),
+                QColor("#fdbf6f"), QColor("#ff7f00"), QColor("#cab2d6"),
+                QColor("#6a3d9a"), QColor("#ffff99"), QColor("#b15928")};
+    }
+    return defaultPalette();
+}
+
+bool number(const QJsonValue& value, double* out) {
+    if (!value.isDouble()) return false;
+    *out = value.toDouble();
+    return std::isfinite(*out);
+}
+
+QString columnName(const QJsonObject& aes, const char* key) {
+    return aes.value(QString::fromLatin1(key)).toString();
+}
+
+QColor gradientColor(double value, double minimum, double maximum,
+                     const QJsonObject& scale) {
+    const QJsonArray stops = scale.value(QStringLiteral("colors")).toArray();
+    if (stops.size() >= 2) {
+        QVector<QPair<double, QColor>> colors;
+        const QJsonArray positions =
+            scale.value(QStringLiteral("values")).toArray();
+        for (int i = 0; i < stops.size(); ++i) {
+            const QColor color(stops.at(i).toString());
+            if (!color.isValid()) continue;
+            const double position = positions.size() == stops.size()
+                ? positions.at(i).toDouble()
+                : double(i) / (stops.size() - 1);
+            colors << qMakePair(std::clamp(position, 0.0, 1.0), color);
+        }
+        if (colors.size() >= 2) {
+            std::sort(colors.begin(), colors.end(),
+                      [](const QPair<double, QColor>& a,
+                         const QPair<double, QColor>& b) {
+                          return a.first < b.first;
+                      });
+            double t = maximum > minimum
+                ? std::clamp((value - minimum) / (maximum - minimum), 0.0, 1.0)
+                : 0.0;
+            if (t <= colors.first().first) return colors.first().second;
+            for (int i = 1; i < colors.size(); ++i) {
+                if (t > colors[i].first) continue;
+                const double span = colors[i].first - colors[i - 1].first;
+                const double u = span > 0.0
+                    ? (t - colors[i - 1].first) / span : 0.0;
+                const QColor& a = colors[i - 1].second;
+                const QColor& b = colors[i].second;
+                return QColor::fromRgbF(a.redF() * (1 - u) + b.redF() * u,
+                                        a.greenF() * (1 - u) + b.greenF() * u,
+                                        a.blueF() * (1 - u) + b.blueF() * u);
+            }
+            return colors.last().second;
+        }
+    }
+    const QColor low(scale.value(QStringLiteral("low")).toString());
+    const QColor high(scale.value(QStringLiteral("high")).toString());
+    const QColor mid(scale.value(QStringLiteral("mid")).toString());
+    const QColor lowColor = low.isValid() ? low : QColor("#132b43");
+    const QColor highColor = high.isValid() ? high : QColor("#56b1f7");
+    if (maximum <= minimum) return lowColor;
+    double t = std::clamp((value - minimum) / (maximum - minimum), 0.0, 1.0);
+    if (mid.isValid() && scale.contains(QStringLiteral("midpoint"))) {
+        const double midpoint =
+            scale.value(QStringLiteral("midpoint")).toDouble();
+        if (midpoint > minimum && midpoint < maximum) {
+            t = value <= midpoint
+                ? 0.5 * (value - minimum) / (midpoint - minimum)
+                : 0.5 + 0.5 * (value - midpoint) / (maximum - midpoint);
+            t = std::clamp(t, 0.0, 1.0);
+        }
+    }
+    if (scale.contains(QStringLiteral("bins"))) {
+        const int bins = std::clamp(
+            scale.value(QStringLiteral("bins")).toInt(5), 1, 20);
+        t = bins <= 1 ? 0.0
+                      : std::floor(t * bins) / double(bins - 1);
+        t = std::clamp(t, 0.0, 1.0);
+    }
+    if (mid.isValid()) {
+        if (t <= 0.5) {
+            const double u = t * 2.0;
+            return QColor::fromRgbF(lowColor.redF() * (1 - u) + mid.redF() * u,
+                                    lowColor.greenF() * (1 - u) + mid.greenF() * u,
+                                    lowColor.blueF() * (1 - u) + mid.blueF() * u);
+        }
+        const double u = (t - 0.5) * 2.0;
+        return QColor::fromRgbF(mid.redF() * (1 - u) + highColor.redF() * u,
+                                mid.greenF() * (1 - u) + highColor.greenF() * u,
+                                mid.blueF() * (1 - u) + highColor.blueF() * u);
+    }
+    return QColor::fromRgbF(lowColor.redF() * (1 - t) + highColor.redF() * t,
+                            lowColor.greenF() * (1 - t) + highColor.greenF() * t,
+                            lowColor.blueF() * (1 - t) + highColor.blueF() * t);
+}
+
+QString format(double value, double span) {
+    if (std::abs(value) < 1e-10) return QStringLiteral("0");
+    const int digits = span < 1.0 ? 3 : span < 10.0 ? 2 : span < 100.0 ? 1 : 0;
+    return QString::number(value, 'f', digits);
+}
+
+int transKind(const QJsonObject& scale) {
+    const QString trans = scale.value(QStringLiteral("trans")).toString().toLower();
+    return (trans == QLatin1String("log") || trans == QLatin1String("log10")) ? 1 : 0;
+}
+
+double transform(double value, int kind) {
+    return kind == 1 ? std::log10(value) : value;
+}
+
+double untransform(double value, int kind) {
+    return kind == 1 ? std::pow(10.0, value) : value;
+}
+
+bool dateDays(const QJsonValue& value, double* days) {
+    if (value.isDouble()) {
+        const double numberValue = value.toDouble();
+        if (numberValue > 1000.0 && numberValue < 3000.0) {
+            const int year = int(std::floor(numberValue));
+            const double fraction = numberValue - year;
+            const QDate start(year, 1, 1);
+            const QDate next(year + 1, 1, 1);
+            if (start.isValid() && next.isValid()) {
+                *days = start.toJulianDay() +
+                        fraction * (next.toJulianDay() - start.toJulianDay());
+                return std::isfinite(*days);
+            }
+        }
+        *days = numberValue;
+        return std::isfinite(*days);
+    }
+    const QString text = value.toString().trimmed();
+    if (text.isEmpty()) return false;
+    QDate date = QDate::fromString(text, Qt::ISODate);
+    if (!date.isValid()) date = QDate::fromString(text.left(10), Qt::ISODate);
+    if (!date.isValid()) {
+        for (const char* pattern : {"yyyy/MM/dd", "MM/dd/yyyy", "dd/MM/yyyy",
+                                    "yyyy-MM", "yyyy"}) {
+            date = QDate::fromString(text, QString::fromLatin1(pattern));
+            if (date.isValid()) break;
+        }
+    }
+    if (!date.isValid()) return false;
+    *days = double(date.toJulianDay());
+    return true;
+}
+
+QString dateLabel(double days, double span) {
+    const QDate date = QDate::fromJulianDay(qRound64(days));
+    if (!date.isValid()) return QString::number(days, 'f', 0);
+    if (span > 365.0 * 3.0) return date.toString(QStringLiteral("yyyy"));
+    if (span > 120.0) return date.toString(QStringLiteral("yyyy-MM"));
+    return date.toString(QStringLiteral("yyyy-MM-dd"));
+}
+
+QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
+    QVector<double> ticks;
+    const QJsonArray breaks = scale.value(QStringLiteral("breaks")).toArray();
+    if (breaks.size() >= 2) {
+        for (const QJsonValue& entry : breaks) {
+            double day = 0.0;
+            if (!dateDays(entry, &day)) continue;
+            if (day >= lo && day <= hi) ticks << day;
+        }
+        if (ticks.size() >= 2) return ticks;
+        ticks.clear();
+    }
+    const QDate start = QDate::fromJulianDay(qRound64(lo));
+    const QDate end = QDate::fromJulianDay(qRound64(hi));
+    if (!start.isValid() || !end.isValid() || start > end) return ticks;
+    const int span = start.daysTo(end);
+    if (span > 365 * 3) {
+        for (int year = start.year(); year <= end.year(); ++year) {
+            const double day = QDate(year, 1, 1).toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+        }
+    } else if (span > 120) {
+        QDate date(start.year(), start.month(), 1);
+        while (date <= end) {
+            const double day = date.toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+            date = date.addMonths(1);
+        }
+    } else {
+        const int stepDays = qMax(1, span / 6);
+        for (QDate date = start; date <= end; date = date.addDays(stepDays)) {
+            const double day = date.toJulianDay();
+            if (day >= lo && day <= hi) ticks << day;
+        }
+    }
+    if (ticks.size() < 2) ticks = {lo, hi};
+    return ticks;
+}
+
+QString axisText(double value, int kind, double span) {
+    if (kind == 1) return QString::number(untransform(value, kind), 'g', 4);
+    return format(value, span);
+}
+
+QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo, double hi) {
+    QVector<double> ticks;
+    const QJsonArray breaks = scale.value(QStringLiteral("breaks")).toArray();
+    if (breaks.size() >= 2) {
+        for (const QJsonValue& entry : breaks) {
+            double value = entry.toDouble();
+            if (kind == 1 && value <= 0.0) continue;
+            value = transform(value, kind);
+            if (value >= lo && value <= hi) ticks << value;
+        }
+        if (ticks.size() >= 2) return ticks;
+    }
+    if (kind == 1) {
+        const int first = int(std::ceil(lo));
+        const int last = int(std::floor(hi));
+        for (int i = first; i <= last; ++i) ticks << i;
+        if (ticks.size() >= 2) return ticks;
+    }
+    ticks.clear();
+    for (int i = 0; i <= 5; ++i)
+        ticks << lo + (hi - lo) * i / 5;
+    return ticks;
+}
+
+bool dateLimitsFor(const QJsonObject& scale, double* lo, double* hi) {
+    const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+    if (limits.size() < 2) return false;
+    double low = 0.0, high = 0.0;
+    if (!dateDays(limits.at(0), &low) || !dateDays(limits.at(1), &high))
+        return false;
+    if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;
+    *lo = std::min(low, high);
+    *hi = std::max(low, high);
+    return true;
+}
+
+bool limitsFor(const QJsonObject& scale, int kind, double* lo, double* hi) {
+    const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+    if (limits.size() < 2) return false;
+    double low = limits.at(0).toDouble();
+    double high = limits.at(1).toDouble();
+    if (kind == 1 && (low <= 0.0 || high <= 0.0)) return false;
+    low = transform(low, kind);
+    high = transform(high, kind);
+    if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;
+    *lo = std::min(low, high);
+    *hi = std::max(low, high);
+    return true;
+}
+
+
+
+Fit fit(const QVector<Point>& points) {
+    Fit result;
+    if (points.size() < 2) return result;
+    double sumX = 0.0, sumY = 0.0;
+    for (const Point& point : points) { sumX += point.x; sumY += point.y; }
+    const double mx = sumX / points.size();
+    const double my = sumY / points.size();
+    double sxx = 0.0, sxy = 0.0;
+    for (const Point& point : points) {
+        sxx += (point.x - mx) * (point.x - mx);
+        sxy += (point.x - mx) * (point.y - my);
+    }
+    if (sxx <= 0.0) return result;
+    result.valid = true;
+    result.meanX = mx;
+    result.sxx = sxx;
+    result.slope = sxy / sxx;
+    result.intercept = my - result.slope * mx;
+    result.n = points.size();
+    double sse = 0.0;
+    for (const Point& point : points) {
+        const double residual = point.y - result.at(point.x);
+        sse += residual * residual;
+    }
+    result.sigma = result.n > 2 ? std::sqrt(sse / (result.n - 2)) : 0.0;
+    return result;
+}
+
+int parsePointShape(const QJsonObject& params) {
+    const QString shapeName =
+        params.value(QStringLiteral("shape")).toString().toLower();
+    bool numericShape = false;
+    int shape = shapeName.toInt(&numericShape);
+    if (numericShape) return shape;
+    if (shapeName == QLatin1String("square")) return 15;
+    if (shapeName == QLatin1String("triangle")) return 17;
+    if (shapeName == QLatin1String("diamond")) return 18;
+    if (shapeName == QLatin1String("plus")) return 3;
+    if (shapeName == QLatin1String("cross")) return 4;
+    if (shapeName == QLatin1String("star")) return 8;
+    if (shapeName == QLatin1String("open_circle") ||
+        shapeName == QLatin1String("circle_open"))
+        return 1;
+    if (shapeName == QLatin1String("open_square") ||
+        shapeName == QLatin1String("square_open"))
+        return 0;
+    if (shapeName == QLatin1String("open_triangle") ||
+        shapeName == QLatin1String("triangle_open"))
+        return 2;
+    if (shapeName == QLatin1String("open_diamond") ||
+        shapeName == QLatin1String("diamond_open"))
+        return 5;
+    return 16;
+}
+
+void drawPointMarker(QPainter& painter, const QPointF& center, int shape,
+                     const QColor& color, double radius) {
+    const bool filled = shape >= 15 && shape <= 20;
+    const bool stroke = shape == 3 || shape == 4 || shape == 8;
+    const double r = stroke ? radius * 1.6 : radius;
+    painter.setPen(QPen(color.darker(125),
+                        stroke ? std::max(1.2, radius * 0.45) : 0.8));
+    painter.setBrush(filled ? color : Qt::NoBrush);
+    switch (shape) {
+    case 0:
+    case 15:
+        painter.drawRect(QRectF(center.x() - r, center.y() - r, 2 * r,
+                                2 * r));
+        break;
+    case 1:
+    case 16:
+        painter.drawEllipse(center, r, r);
+        break;
+    case 2:
+    case 17: {
+        QPolygonF triangle;
+        triangle << QPointF(center.x(), center.y() - r * 1.15)
+                 << QPointF(center.x() - r, center.y() + r * 0.85)
+                 << QPointF(center.x() + r, center.y() + r * 0.85);
+        painter.drawPolygon(triangle);
+        break;
+    }
+    case 5:
+    case 18: {
+        QPolygonF diamond;
+        diamond << QPointF(center.x(), center.y() - r * 1.2)
+                << QPointF(center.x() + r * 1.2, center.y())
+                << QPointF(center.x(), center.y() + r * 1.2)
+                << QPointF(center.x() - r * 1.2, center.y());
+        painter.drawPolygon(diamond);
+        break;
+    }
+    case 3:
+        painter.drawLine(QPointF(center.x() - r, center.y()),
+                         QPointF(center.x() + r, center.y()));
+        painter.drawLine(QPointF(center.x(), center.y() - r),
+                         QPointF(center.x(), center.y() + r));
+        break;
+    case 4:
+        painter.drawLine(QPointF(center.x() - r, center.y() - r),
+                         QPointF(center.x() + r, center.y() + r));
+        painter.drawLine(QPointF(center.x() - r, center.y() + r),
+                         QPointF(center.x() + r, center.y() - r));
+        break;
+    case 8:
+        painter.drawLine(QPointF(center.x() - r, center.y()),
+                         QPointF(center.x() + r, center.y()));
+        painter.drawLine(QPointF(center.x(), center.y() - r),
+                         QPointF(center.x(), center.y() + r));
+        painter.drawLine(QPointF(center.x() - r * 0.7, center.y() - r * 0.7),
+                         QPointF(center.x() + r * 0.7, center.y() + r * 0.7));
+        painter.drawLine(QPointF(center.x() - r * 0.7, center.y() + r * 0.7),
+                         QPointF(center.x() + r * 0.7, center.y() - r * 0.7));
+        break;
+    default:
+        painter.drawEllipse(center, r, r);
+        break;
+    }
+}
+
+void drawArrowHead(QPainter& painter, const QPointF& tip,
+                   const QPointF& from, double size, const QColor& color) {
+    const double dx = tip.x() - from.x();
+    const double dy = tip.y() - from.y();
+    const double length = std::hypot(dx, dy);
+    if (length <= 0.0 || size <= 0.0) return;
+    const double ux = dx / length;
+    const double uy = dy / length;
+    const double nx = -uy;
+    const double ny = ux;
+    const double half = size * 0.45;
+    QPolygonF head;
+    head << tip
+         << QPointF(tip.x() - ux * size + nx * half,
+                    tip.y() - uy * size + ny * half)
+         << QPointF(tip.x() - ux * size - nx * half,
+                    tip.y() - uy * size - ny * half);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawPolygon(head);
+}
+
+double jitterUnit(int index, double salt) {
+    const double value =
+        std::sin(double(index) * 12.9898 + salt) * 43758.5453;
+    return (value - std::floor(value)) * 2.0 - 1.0;
+}
+
+
+// Local linear regression with tricube weights, evaluated on a grid. The
+// standard errors use the global residual variance from the OLS fit.
+LoessCurve loessFit(const QVector<Point>& points, double span, double xMin,
+                    double xMax) {
+    LoessCurve result;
+    const int n = points.size();
+    if (n < 3 || !(xMax > xMin)) return result;
+    span = std::clamp(span, 0.05, 1.0);
+    int neighbors = std::max(3, int(std::ceil(span * n)));
+    neighbors = std::min(neighbors, n);
+    const Fit global = fit(points);
+    const double sigma2 = global.sigma * global.sigma;
+    const int steps = 80;
+    result.x.resize(steps + 1);
+    result.y.resize(steps + 1);
+    result.se.resize(steps + 1);
+    std::vector<std::pair<double, int>> distances(n);
+    for (int step = 0; step <= steps; ++step) {
+        const double target = xMin + (xMax - xMin) * step / steps;
+        for (int i = 0; i < n; ++i)
+            distances[i] = {std::abs(points[i].x - target), i};
+        std::partial_sort(distances.begin(), distances.begin() + neighbors,
+                          distances.end());
+        const double maxDistance = std::max(1e-12, distances[neighbors - 1].first);
+        double s00 = 0.0, s01 = 0.0, s11 = 0.0;
+        double sy = 0.0, sxy = 0.0;
+        for (int i = 0; i < neighbors; ++i) {
+            const int index = distances[i].second;
+            const double u = distances[i].first / maxDistance;
+            double weight = std::pow(1.0 - u * u * u, 3.0);
+            if (!(weight > 0.0)) weight = 1e-9;
+            const double x = points[index].x;
+            const double y = points[index].y;
+            s00 += weight;
+            s01 += weight * x;
+            s11 += weight * x * x;
+            sy += weight * y;
+            sxy += weight * x * y;
+        }
+        double a = 0.0, b = 0.0, variance = 0.0;
+        const double det = s00 * s11 - s01 * s01;
+        if (std::abs(det) > 1e-12) {
+            a = (s11 * sy - s01 * sxy) / det;
+            b = (s00 * sxy - s01 * sy) / det;
+            variance = sigma2 * (s11 - 2.0 * target * s01 +
+                                 target * target * s00) / det;
+        } else {
+            a = s00 > 0.0 ? sy / s00 : 0.0;
+            variance = s00 > 0.0 ? sigma2 / s00 : 0.0;
+        }
+        result.x[step] = target;
+        result.y[step] = a + b * target;
+        result.se[step] = std::sqrt(std::max(0.0, variance));
+    }
+    result.valid = true;
+    return result;
+}
+} // namespace ggnative

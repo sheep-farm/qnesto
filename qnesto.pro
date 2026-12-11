@@ -77,8 +77,13 @@ wasm {
         haylang-studio/econograph/econograph_runtime.cpp \
         haylang-studio/econograph/econograph_liveview.cpp \
         haylang-studio/econograph/econograph_graphview.cpp \
+        haylang-studio/econograph/econograph_daemon.cpp \
         haylang-studio/econograph/econograph_haywasm.cpp \
-        haylang-studio/ggnative/ggnative.cpp
+        haylang-studio/ggnative/ggnative.cpp \
+        haylang-studio/ggnative/ggnative_util.cpp \
+        haylang-studio/ggnative/ggnative_facets.cpp \
+        haylang-studio/ggnative/ggnative_stats.cpp \
+        haylang-studio/ggnative/ggnative_layers.cpp
     HEADERS += \
         src/host/static_plugins.h \
         haylang-studio/editor/editor_controller.h \
@@ -93,6 +98,12 @@ wasm {
         haylang-studio/econograph/econograph_runtime.h \
         haylang-studio/econograph/econograph_liveview.h \
         haylang-studio/econograph/econograph_graphview.h \
+        haylang-studio/econograph/econograph_daemon.h \
+        haylang-studio/ggnative/ggnative_types.h \
+        haylang-studio/ggnative/ggnative_util.h \
+        haylang-studio/ggnative/ggnative_facets.h \
+        haylang-studio/ggnative/ggnative_stats.h \
+        haylang-studio/ggnative/ggnative_layers.h \
         haylang-studio/econograph/econograph_haywasm.h \
         haylang-studio/econograph/econograph_hayclient.h
 }
