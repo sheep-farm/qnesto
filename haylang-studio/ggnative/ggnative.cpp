@@ -2424,13 +2424,23 @@ public:
                     painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap));
                     QPainterPath path;
                     path.moveTo(at(line[0].x, line[0].y));
+                    const QString direction =
+                        params.value(QStringLiteral("direction"))
+                            .toString().toLower();
                     for (int i = 1; i < line.size(); ++i) {
                         if (geom == QLatin1String("step")) {
-                            path.lineTo(at(line[i].x, line[i - 1].y));
-                            path.lineTo(at(line[i].x, line[i].y));
-                        } else {
-                            path.lineTo(at(line[i].x, line[i].y));
+                            if (direction == QLatin1String("vh")) {
+                                path.lineTo(at(line[i - 1].x, line[i].y));
+                            } else if (direction == QLatin1String("mid")) {
+                                const double middle =
+                                    (line[i - 1].x + line[i].x) / 2.0;
+                                path.lineTo(at(middle, line[i - 1].y));
+                                path.lineTo(at(middle, line[i].y));
+                            } else {
+                                path.lineTo(at(line[i].x, line[i - 1].y));
+                            }
                         }
+                        path.lineTo(at(line[i].x, line[i].y));
                     }
                     painter.drawPath(path);
                 }
@@ -3178,8 +3188,11 @@ public:
                         const double median = quantile(values, 0.5);
                         const double q3 = quantile(values, 0.75);
                         const double iqr = q3 - q1;
-                        const double lowFence = q1 - 1.5 * iqr;
-                        const double highFence = q3 + 1.5 * iqr;
+                        const double coef = std::max(
+                            0.0,
+                            params.value(QStringLiteral("coef")).toDouble(1.5));
+                        const double lowFence = q1 - coef * iqr;
+                        const double highFence = q3 + coef * iqr;
                         double whiskerLow = values.first();
                         double whiskerHigh = values.last();
                         for (double value : values)
@@ -3282,11 +3295,21 @@ public:
                                              QPointF(middle + cap, my(whiskerHigh)));
                             painter.drawLine(QPointF(middle - cap, my(whiskerLow)),
                                              QPointF(middle + cap, my(whiskerLow)));
-                            painter.setBrush(outline);
-                            painter.setPen(QPen(outline, 0.8));
+                            const double outlierSize = std::clamp(
+                                params.value(QStringLiteral("outlier.size"))
+                                    .toDouble(2.2),
+                                1.0, 6.0);
+                            const QColor outlierColor(
+                                params.value(QStringLiteral("outlier.color"))
+                                    .toString());
+                            const QColor dot = outlierColor.isValid()
+                                ? outlierColor : outline;
+                            painter.setBrush(dot);
+                            painter.setPen(QPen(dot.darker(120), 0.8));
                             for (double value : values) {
                                 if (value >= lowFence && value <= highFence) continue;
-                                painter.drawEllipse(QPointF(middle, my(value)), 2.2, 2.2);
+                                painter.drawEllipse(QPointF(middle, my(value)),
+                                                    outlierSize, outlierSize);
                             }
                         }
                     } else {
@@ -3302,6 +3325,10 @@ public:
                         if (!(bandwidth > 0.0))
                             bandwidth = std::max(
                                 1e-9, (values.last() - values.first()) / 5.0);
+                        bandwidth *= std::clamp(
+                            params.value(QStringLiteral("adjust"))
+                                .toDouble(1.0),
+                            0.05, 10.0);
                         double low = values.first() - 2.0 * bandwidth;
                         double high = values.last() + 2.0 * bandwidth;
                         if (low == high) { low -= 1.0; high += 1.0; }

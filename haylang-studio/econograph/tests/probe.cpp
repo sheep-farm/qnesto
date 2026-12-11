@@ -2165,6 +2165,33 @@ void runGraphSpecTest() {
                                 "}\n";
     graph.setupHayScriptNode(filledDensityGraph);
 
+    Node boxCoefGraph;
+    boxCoefGraph.type = NodeType::Script;
+    boxCoefGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = group, y = value)\n"
+                          "  geom_boxplot(coef = 0.5, outlier.color = \"#e15759\")\n"
+                          "}\n";
+    graph.setupHayScriptNode(boxCoefGraph);
+
+    Node stepVhGraph;
+    stepVhGraph.type = NodeType::Script;
+    stepVhGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_step(direction = \"vh\")\n"
+                         "}\n";
+    graph.setupHayScriptNode(stepVhGraph);
+
+    Node violinAdjustGraph;
+    violinAdjustGraph.type = NodeType::Script;
+    violinAdjustGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = group, y = value)\n"
+                               "  geom_violin(adjust = 2)\n"
+                               "}\n";
+    graph.setupHayScriptNode(violinAdjustGraph);
+
     Node labelGraph;
     labelGraph.type = NodeType::Script;
     labelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2533,9 +2560,37 @@ void runGraphSpecTest() {
     boxPlot.resize(420, 320);
     boxPlot.setSpec(boxGraph.outGraphs[0]);
     boxPlot.setFrame(boxFrame);
-    boxPlot.grab();
+    const QImage boxImage = boxPlot.grab().toImage();
     check(boxPlot.error().isEmpty(),
           "ggnative renders categorical boxplots");
+
+    GrammarPlot boxCoefPlot;
+    boxCoefPlot.setBackend(plotBackend);
+    boxCoefPlot.resize(420, 320);
+    boxCoefPlot.setSpec(boxCoefGraph.outGraphs[0]);
+    boxCoefPlot.setFrame(boxFrame);
+    const QImage boxCoefImage = boxCoefPlot.grab().toImage();
+    check(!boxCoefImage.isNull() && !boxImage.isNull() &&
+              boxCoefPlot.error().isEmpty() && boxCoefImage != boxImage,
+          "ggnative applies the boxplot whisker coefficient");
+
+    GrammarPlot stepVhPlot;
+    stepVhPlot.setBackend(plotBackend);
+    stepVhPlot.resize(420, 320);
+    stepVhPlot.setSpec(stepVhGraph.outGraphs[0]);
+    stepVhPlot.setFrame(gradientFacetFrame);
+    stepVhPlot.grab();
+    check(stepVhPlot.error().isEmpty(),
+          "ggnative draws vertical-then-horizontal steps");
+
+    GrammarPlot violinAdjustPlot;
+    violinAdjustPlot.setBackend(plotBackend);
+    violinAdjustPlot.resize(420, 320);
+    violinAdjustPlot.setSpec(violinAdjustGraph.outGraphs[0]);
+    violinAdjustPlot.setFrame(boxFrame);
+    violinAdjustPlot.grab();
+    check(violinAdjustPlot.error().isEmpty(),
+          "ggnative adjusts violin bandwidth");
 
     GrammarPlot autoLabelPlot;
     autoLabelPlot.setBackend(plotBackend);

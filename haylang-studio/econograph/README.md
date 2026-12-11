@@ -389,12 +389,12 @@ layer shares the same scales.
 | `geom_jitter` | Jittered points (`width`, `height`, `shape`) | `x`, `y` |
 | `geom_line` | Polyline sorted by x | `x`, `y` |
 | `geom_path` | Polyline in data order | `x`, `y` |
-| `geom_step` | Step polyline | `x`, `y` |
+| `geom_step` | Step polyline (`direction = hv/vh/mid`) | `x`, `y` |
 | `geom_bar` / `geom_col` | Bars from zero/baseline; `stat = "count"` counts rows | `x`, optional `y` |
 | `geom_area` | Filled area to zero/baseline; stack/fill by group | `x`, `y` |
 | `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
-| `geom_boxplot` | Box/whiskers/outliers by x group (`notch`, `varwidth`) | `x`, `y` |
-| `geom_violin` | Kernel-density violin by x group | `x`, `y` |
+| `geom_boxplot` | Box/whiskers/outliers by x group (`notch`, `varwidth`, `coef`) | `x`, `y` |
+| `geom_violin` | Kernel-density violin by x group (`adjust`) | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
 | `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
@@ -414,8 +414,8 @@ layer shares the same scales.
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
-`error`, `position`, `stat`, `shape`, `span`, `bins`, `binwidth`,
-`boundary`, `center`.
+`error`, `position`, `stat`, `shape`, `span`, `coef`, `adjust`,
+`direction`, `bins`, `binwidth`, `boundary`, `center`.
 
 `geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
 `"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
@@ -424,6 +424,11 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `geom_jitter` offsets each point deterministically by up to `width`/`height`
 (default 40% of the axis resolution) and accepts the same `shape`, `size`,
 `color` and `alpha` parameters as `geom_point`.
+
+`geom_boxplot` uses `coef` (default 1.5) for the whisker fence
+(`Q1 − coef·IQR` to `Q3 + coef·IQR`) and also accepts `outlier.size` /
+`outlier.color`. `geom_violin` accepts `adjust` to scale its bandwidth.
+`geom_step` accepts `direction = "hv"` (default), `"vh"` or `"mid"`.
 
 `geom_smooth` supports `method = "ols"` (the default) and `"loess"`. `se = true`
 draws the confidence band; `span` (default 0.75) controls the loess
