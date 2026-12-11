@@ -2080,6 +2080,72 @@ public:
         applyCoordLimit(spec.value(QStringLiteral("xlim")).toArray(), true);
         applyCoordLimit(spec.value(QStringLiteral("ylim")).toArray(), false);
 
+        struct BinGrid {
+            int nx = 0;
+            int ny = 0;
+            double wx = 1.0;
+            double wy = 1.0;
+            QHash<qint64, double> counts;
+        };
+        QVector<BinGrid> binGrids(layerSpecs.size());
+        double binCountMinimum = 0.0;
+        double binCountMaximum = 0.0;
+        bool haveBinCount = false;
+        bool hasBin2d = false;
+        for (int layerIndex = 0; layerIndex < layerSpecs.size(); ++layerIndex) {
+            const QJsonObject layer = layerSpecs.at(layerIndex).toObject();
+            if (layer.value(QStringLiteral("geom")).toString() !=
+                QLatin1String("bin2d"))
+                continue;
+            hasBin2d = true;
+            if (categoricalX || categoricalY)
+                return fail(QStringLiteral(
+                    "ggnative: geom_bin2d needs continuous x and y axes"));
+            const QJsonObject params =
+                layer.value(QStringLiteral("params")).toObject();
+            int nx = params.value(QStringLiteral("bins")).toInt(30);
+            int ny = nx;
+            const QJsonArray widths =
+                params.value(QStringLiteral("binwidth")).toArray();
+            BinGrid grid;
+            if (widths.size() >= 2) {
+                grid.wx = std::max(1e-12, widths.at(0).toDouble());
+                grid.wy = std::max(1e-12, widths.at(1).toDouble());
+                nx = int(std::ceil((xMax - xMin) / grid.wx));
+                ny = int(std::ceil((yMax - yMin) / grid.wy));
+            } else {
+                nx = std::clamp(nx, 1, 500);
+                ny = std::clamp(ny, 1, 500);
+                grid.wx = (xMax - xMin) / nx;
+                grid.wy = (yMax - yMin) / ny;
+            }
+            nx = std::clamp(nx, 1, 500);
+            ny = std::clamp(ny, 1, 500);
+            if (!(grid.wx > 0.0)) grid.wx = (xMax - xMin) / nx;
+            if (!(grid.wy > 0.0)) grid.wy = (yMax - yMin) / ny;
+            grid.nx = nx;
+            grid.ny = ny;
+            for (const Point& point : points) {
+                const int ix = std::clamp(
+                    int((point.x - xMin) / grid.wx), 0, nx - 1);
+                const int iy = std::clamp(
+                    int((point.y - yMin) / grid.wy), 0, ny - 1);
+                grid.counts[qint64(iy) * 100000 + ix] += point.weight;
+            }
+            for (auto it = grid.counts.constBegin();
+                 it != grid.counts.constEnd(); ++it) {
+                if (!(it.value() > 0.0)) continue;
+                if (!haveBinCount) {
+                    binCountMinimum = binCountMaximum = it.value();
+                    haveBinCount = true;
+                } else {
+                    binCountMinimum = std::min(binCountMinimum, it.value());
+                    binCountMaximum = std::max(binCountMaximum, it.value());
+                }
+            }
+            binGrids[layerIndex] = grid;
+        }
+
         const QString themeName =
             spec.value(QStringLiteral("theme")).toString().toLower();
         const bool grayTheme =
@@ -2161,9 +2227,11 @@ public:
             showLegend && hasAlphaScale && !alphaName.isEmpty();
         const bool hasShapeLegend =
             showLegend && hasShapeScale && !shapeName.isEmpty();
+        const bool hasCountLegend =
+            showLegend && hasBin2d && haveBinCount;
         const bool hasLegendContent =
             showLegend && (hasColorLegend || hasSizeLegend ||
-                           hasAlphaLegend || hasShapeLegend);
+                           hasAlphaLegend || hasShapeLegend || hasCountLegend);
         const bool legendBottom =
             hasLegendContent && legendPosition == QLatin1String("bottom");
         const bool legendTop =
@@ -2217,6 +2285,10 @@ public:
         QString shapeLegendTitle =
             labs.value(QStringLiteral("shape")).toString();
         if (shapeLegendTitle.isEmpty()) shapeLegendTitle = shapeName;
+        QString countLegendTitle =
+            labs.value(QStringLiteral("count")).toString();
+        if (countLegendTitle.isEmpty())
+            countLegendTitle = QStringLiteral("Count");
         int shapeColumns = 1;
         int shapeRows = 0;
         int shapeEntryWidth = 0;
@@ -2277,11 +2349,21 @@ public:
             hasShapeLegend ? shapeTitleHeight + shapeContentHeight : 0;
         const bool hasPriorLegend =
             hasColorLegend || hasSizeLegend || hasAlphaLegend;
+        const bool hasPriorForCount = hasPriorLegend || hasShapeLegend;
+        const int countTitleHeight =
+            (hasCountLegend && !countLegendTitle.isEmpty())
+                ? metrics.height() + 3 : 0;
+        const int countContentHeight = !hasCountLegend
+            ? 0
+            : (horizontalLegend ? 10 + metrics.height() + 8 : 78);
+        const int countBlockHeight =
+            hasCountLegend ? countTitleHeight + countContentHeight : 0;
         const int legendHeight = colorBlockHeight +
             ((hasColorLegend && hasSizeLegend) ? 8 : 0) + sizeBlockHeight +
             (((hasColorLegend || hasSizeLegend) && hasAlphaLegend) ? 8 : 0) +
             alphaBlockHeight +
-            ((hasPriorLegend && hasShapeLegend) ? 8 : 0) + shapeBlockHeight;
+            ((hasPriorLegend && hasShapeLegend) ? 8 : 0) + shapeBlockHeight +
+            ((hasPriorForCount && hasCountLegend) ? 8 : 0) + countBlockHeight;
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
         if (categoricalX && !flip && !xCategories.isEmpty()) {
@@ -3193,6 +3275,41 @@ public:
                     painter.setPen(QPen(color, width, lineStyle(), Qt::RoundCap));
                     painter.drawLine(at(point.x, point.y),
                                      at(point.xend, point.yend));
+                }
+            } else if (geom == QLatin1String("bin2d")) {
+                if (layerIndex >= binGrids.size() || !haveBinCount) continue;
+                const BinGrid& grid = binGrids[layerIndex];
+                if (grid.nx <= 0 || grid.ny <= 0) continue;
+                const QJsonObject binScale{
+                    {QStringLiteral("low"), QStringLiteral("#440154")},
+                    {QStringLiteral("mid"), QStringLiteral("#21918c")},
+                    {QStringLiteral("high"), QStringLiteral("#fde725")}};
+                const double countLow = binCountMaximum > binCountMinimum
+                    ? binCountMinimum : 0.0;
+                for (auto it = grid.counts.constBegin();
+                     it != grid.counts.constEnd(); ++it) {
+                    const double count = it.value();
+                    if (!(count > 0.0)) continue;
+                    const int ix = int(it.key() % 100000);
+                    const int iy = int(it.key() / 100000);
+                    const double x0 = xMin + ix * grid.wx;
+                    const double x1 = x0 + grid.wx;
+                    const double y0 = yMin + iy * grid.wy;
+                    const double y1 = y0 + grid.wy;
+                    QColor color = gradientColor(
+                        count, countLow, binCountMaximum, binScale);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    painter.setPen(QPen(color.darker(115), 0.5));
+                    painter.setBrush(color);
+                    const double sx0 = mx(x0);
+                    const double sx1 = mx(x1);
+                    const double sy0 = my(y0);
+                    const double sy1 = my(y1);
+                    painter.drawRect(
+                        QRectF(QPointF(std::min(sx0, sx1),
+                                       std::min(sy0, sy1)),
+                               QPointF(std::max(sx0, sx1),
+                                       std::max(sy0, sy1))));
                 }
             } else if (geom == QLatin1String("tile")) {
                 double tileW = params.value(QStringLiteral("width")).toDouble(0.0);
@@ -4233,6 +4350,7 @@ public:
                                       : 3 * (metrics.height() + 3));
                 painter.setFont(font);
             }
+            int shapeEndY = alphaEndY;
             if (hasShapeLegend) {
                 int shapeY = hasPriorLegend ? alphaEndY + 8 : legendStartY;
                 if (!shapeLegendTitle.isEmpty()) {
@@ -4272,6 +4390,91 @@ public:
                         Qt::AlignLeft | Qt::AlignVCenter,
                         metrics.elidedText(shapeLabels[i], Qt::ElideRight,
                                            qMax(8, labelWidth - 2)));
+                }
+                shapeEndY = shapeY +
+                    (horizontalLegend
+                         ? std::max(1, shapeRows) * (metrics.height() + 3)
+                         : std::min(8, int(shapeLabels.size())) *
+                               (metrics.height() + 3));
+                painter.setFont(font);
+            }
+            if (hasCountLegend) {
+                int countY = hasPriorForCount ? shapeEndY + 8
+                                              : legendStartY;
+                if (!countLegendTitle.isEmpty()) {
+                    QFont titleFont = font;
+                    titleFont.setBold(true);
+                    if (legendTitleSize > 0)
+                        titleFont.setPointSize(legendTitleSize);
+                    painter.setFont(titleFont);
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(legendX, countY, titleWidth,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(countLegendTitle, Qt::ElideRight,
+                                           qMax(10, titleWidth - 4)));
+                    painter.setFont(font);
+                    countY += metrics.height() + 3;
+                }
+                const QJsonObject binScale{
+                    {QStringLiteral("low"), QStringLiteral("#440154")},
+                    {QStringLiteral("mid"), QStringLiteral("#21918c")},
+                    {QStringLiteral("high"), QStringLiteral("#fde725")}};
+                const double countLow = binCountMaximum > binCountMinimum
+                    ? binCountMinimum : 0.0;
+                if (horizontalLegend) {
+                    const int barWidth = std::min(int(plot.width()), 240);
+                    const int barHeight = 10;
+                    for (int i = 0; i < barWidth; ++i) {
+                        const double t = double(i) / qMax(1, barWidth - 1);
+                        painter.setPen(gradientColor(
+                            countLow +
+                                (binCountMaximum - countLow) * t,
+                            countLow, binCountMaximum, binScale));
+                        painter.drawLine(QPointF(legendX + i, countY),
+                                         QPointF(legendX + i,
+                                                 countY + barHeight));
+                    }
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(legendX, countY + barHeight + 2, 80,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignTop,
+                        format(countLow, binCountMaximum - countLow));
+                    painter.drawText(
+                        QRectF(legendX + barWidth - 80,
+                               countY + barHeight + 2, 80,
+                               metrics.height()),
+                        Qt::AlignRight | Qt::AlignTop,
+                        format(binCountMaximum,
+                               binCountMaximum - countLow));
+                } else {
+                    const int barHeight = 70;
+                    for (int i = 0; i < barHeight; ++i) {
+                        const double t =
+                            1.0 - double(i) / qMax(1, barHeight - 1);
+                        painter.setPen(gradientColor(
+                            countLow +
+                                (binCountMaximum - countLow) * t,
+                            countLow, binCountMaximum, binScale));
+                        painter.drawLine(QPointF(legendX, countY + i),
+                                         QPointF(legendX + 12, countY + i));
+                    }
+                    painter.setPen(ink);
+                    const int labelWidth = titleWidth - 16;
+                    for (int i = 0; i < 3; ++i) {
+                        const double t = i / 2.0;
+                        const double value =
+                            countLow + (binCountMaximum - countLow) * t;
+                        painter.drawText(
+                            QRectF(legendX + 16,
+                                   countY + (barHeight - metrics.height()) *
+                                                (1.0 - t),
+                                   labelWidth, metrics.height()),
+                            Qt::AlignLeft | Qt::AlignVCenter,
+                            format(value, binCountMaximum - countLow));
+                    }
                 }
                 painter.setFont(font);
             }

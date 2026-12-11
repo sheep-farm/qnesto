@@ -2357,6 +2357,31 @@ void runGraphSpecTest() {
                       .value("range").toArray().size() == 2,
           "@GRAPH parses size scale ranges");
 
+    Node bin2dGraph;
+    bin2dGraph.type = NodeType::Script;
+    bin2dGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y)\n"
+                        "  geom_bin2d(bins = 10)\n"
+                        "}\n";
+    graph.setupHayScriptNode(bin2dGraph);
+    check(bin2dGraph.outGraphs.size() == 1 &&
+              bin2dGraph.outGraphs[0].error.isEmpty() &&
+              bin2dGraph.outGraphs[0].layers[0].geom == "bin2d" &&
+              bin2dGraph.outGraphs[0].layers[0].params
+                      .value("bins").toInt() == 10,
+          "@GRAPH parses bin2d layers");
+
+    Node bin2dBottomGraph;
+    bin2dBottomGraph.type = NodeType::Script;
+    bin2dBottomGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_bin2d(bins = 10)\n"
+                              "  theme_minimal(legend.position = \"bottom\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(bin2dBottomGraph);
+
     Node cappedPointsGraph;
     cappedPointsGraph.type = NodeType::Script;
     cappedPointsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2740,6 +2765,25 @@ void runGraphSpecTest() {
     fullPointsPlot.setSpec(fullPointsGraph.outGraphs[0]);
     fullPointsPlot.setFrame(bigFrame);
     const QImage fullPointsImage = fullPointsPlot.grab().toImage();
+    GrammarPlot bin2dPlot;
+    bin2dPlot.setBackend(plotBackend);
+    bin2dPlot.resize(420, 320);
+    bin2dPlot.setSpec(bin2dGraph.outGraphs[0]);
+    bin2dPlot.setFrame(bigFrame);
+    const QImage bin2dImage = bin2dPlot.grab().toImage();
+    check(!bin2dImage.isNull() && bin2dPlot.error().isEmpty() &&
+              bin2dImage != fullPointsImage,
+          "ggnative bins dense points in two dimensions");
+
+    GrammarPlot bin2dBottomPlot;
+    bin2dBottomPlot.setBackend(plotBackend);
+    bin2dBottomPlot.resize(420, 320);
+    bin2dBottomPlot.setSpec(bin2dBottomGraph.outGraphs[0]);
+    bin2dBottomPlot.setFrame(bigFrame);
+    bin2dBottomPlot.grab();
+    check(bin2dBottomPlot.error().isEmpty(),
+          "ggnative places a count legend below the plot");
+
     check(!cappedPointsImage.isNull() && !fullPointsImage.isNull() &&
               cappedPointsPlot.error().isEmpty() &&
               fullPointsPlot.error().isEmpty() &&
