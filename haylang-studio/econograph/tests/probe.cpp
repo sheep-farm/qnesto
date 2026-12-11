@@ -1825,6 +1825,22 @@ void runGraphSpecTest() {
                       .value("fixedRatio").toDouble() == 2.0,
           "@GRAPH parses coord_fixed ratios");
 
+    Node customLabelsGraph;
+    customLabelsGraph.type = NodeType::Script;
+    customLabelsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x, y = y)\n"
+                               "  geom_point(size = 6)\n"
+                               "  scale_y_continuous(breaks = [1, 3, 5],\n"
+                               "                     labels = [\"low\", \"mid\", \"high\"])\n"
+                               "}\n";
+    graph.setupHayScriptNode(customLabelsGraph);
+    check(customLabelsGraph.outGraphs.size() == 1 &&
+              customLabelsGraph.outGraphs[0].error.isEmpty() &&
+              customLabelsGraph.outGraphs[0].yScale
+                      .value("labels").toArray().size() == 3,
+          "@GRAPH parses continuous tick labels");
+
     Node panelOptionsGraph;
     panelOptionsGraph.type = NodeType::Script;
     panelOptionsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3534,6 +3550,17 @@ void runGraphSpecTest() {
     check(!rugImage.isNull() && !circleImage.isNull() &&
               rugPlot.error().isEmpty() && rugImage != circleImage,
           "ggnative draws marginal rugs");
+
+    GrammarPlot customLabelsPlot;
+    customLabelsPlot.setBackend(plotBackend);
+    customLabelsPlot.resize(420, 320);
+    customLabelsPlot.setSpec(customLabelsGraph.outGraphs[0]);
+    customLabelsPlot.setFrame(gradientFacetFrame);
+    const QImage customLabelsImage = customLabelsPlot.grab().toImage();
+    check(!customLabelsImage.isNull() && !circleImage.isNull() &&
+              customLabelsPlot.error().isEmpty() &&
+              customLabelsImage != circleImage,
+          "ggnative applies continuous tick labels");
 
     GrammarPlot panelOptionsPlot;
     panelOptionsPlot.setBackend(plotBackend);

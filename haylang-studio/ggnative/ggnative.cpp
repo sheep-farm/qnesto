@@ -2604,14 +2604,24 @@ public:
                            : ticksFor(yScaleSpec, yTransKind, yMin, yMax);
         }
         auto xTickText = [&](double tick) {
+            const QJsonArray configured =
+                xScaleSpec.value(QStringLiteral("labels")).toArray();
+            const int index = xTicks.indexOf(tick);
+            if (index >= 0 && index < configured.size())
+                return configured.at(index).toString();
             return categoricalX
-                ? xTickLabels.value(xTicks.indexOf(tick))
+                ? xTickLabels.value(index)
                 : (xDate ? dateLabel(tick, xMax - xMin)
                          : axisText(tick, xTransKind, xMax - xMin));
         };
         auto yTickText = [&](double tick) {
+            const QJsonArray configured =
+                yScaleSpec.value(QStringLiteral("labels")).toArray();
+            const int index = yTicks.indexOf(tick);
+            if (index >= 0 && index < configured.size())
+                return configured.at(index).toString();
             return categoricalY
-                ? yTickLabels.value(yTicks.indexOf(tick))
+                ? yTickLabels.value(index)
                 : (yDate ? dateLabel(tick, yMax - yMin)
                          : axisText(tick, yTransKind, yMax - yMin));
         };

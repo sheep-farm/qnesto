@@ -626,7 +626,10 @@ around `midpoint` (default 0), useful for residuals and signed effects.
 colour stops; `values` sets their normalised positions (default evenly
 spaced).
 
-`scale_x_reverse()` / `scale_y_reverse()` flip an axis visually without
+On continuous and date scales, `breaks = [...]` chooses the tick positions and
+`labels = [...]` overrides their text in order; the same arrays work on
+discrete scales for categories. `scale_x_reverse()` / `scale_y_reverse()` flip
+an axis visually without
 reordering the data; they accept the usual `limits`, `breaks` and `labels`.
 
 Legend entries can be reordered, renamed or extended with
@@ -874,6 +877,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `max_points` caps for very large point clouds;
 - `geom_bin2d` and `geom_hex` density grids with a count legend;
 - left/right closed histogram bins;
+- custom tick labels on continuous and date scales;
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
