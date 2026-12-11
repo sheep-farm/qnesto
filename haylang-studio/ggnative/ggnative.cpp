@@ -2771,18 +2771,29 @@ public:
             const QJsonArray configured =
                 scaleSpec.value(QStringLiteral("labels")).toArray();
             const int edgeBins = std::max(1, int(edges.size()) - 1);
+            auto dateBinLabel = [](double low, double high) {
+                const double width = high - low;
+                const QDate middle =
+                    QDate::fromJulianDay(qRound64((low + high) / 2.0));
+                if (!middle.isValid())
+                    return QString::number((low + high) / 2.0, 'f', 0);
+                if (width >= 300.0)
+                    return middle.toString(QStringLiteral("yyyy"));
+                if (width >= 25.0)
+                    return middle.toString(QStringLiteral("yyyy-MM"));
+                return middle.toString(QStringLiteral("yyyy-MM-dd"));
+            };
             for (int i = 0; i < edgeBins; ++i) {
                 ticks->append((edges[i] + edges[i + 1]) / 2.0);
                 if (configured.size() == edgeBins) {
                     labels->append(configured.at(i).toString());
+                } else if (date) {
+                    labels->append(dateBinLabel(edges[i], edges[i + 1]));
                 } else {
-                    const QString lowLabel = date
-                        ? dateLabel(edges[i], hi - lo)
-                        : axisText(edges[i], kind, hi - lo);
-                    const QString highLabel = date
-                        ? dateLabel(edges[i + 1], hi - lo)
-                        : axisText(edges[i + 1], kind, hi - lo);
-                    labels->append(lowLabel + QStringLiteral("–") + highLabel);
+                    labels->append(
+                        axisText(edges[i], kind, hi - lo) +
+                        QStringLiteral("–") +
+                        axisText(edges[i + 1], kind, hi - lo));
                 }
             }
         };
