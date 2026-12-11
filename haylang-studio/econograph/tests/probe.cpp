@@ -1659,6 +1659,36 @@ void runGraphSpecTest() {
                              "}\n";
     graph.setupHayScriptNode(filledAreaGraph);
 
+    Node legendBottomGraph;
+    legendBottomGraph.type = NodeType::Script;
+    legendBottomGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = value, y = score, color = group)\n"
+                               "  geom_point()\n"
+                               "  labs(color = \"Group\")\n"
+                               "  theme_minimal(legend.position = \"bottom\")\n"
+                               "}\n";
+    graph.setupHayScriptNode(legendBottomGraph);
+    check(legendBottomGraph.outGraphs.size() == 1 &&
+              legendBottomGraph.outGraphs[0].error.isEmpty() &&
+              legendBottomGraph.outGraphs[0].labs
+                      .value("legendPosition").toString() == "bottom",
+          "@GRAPH parses a bottom legend position");
+
+    Node coordCategoricalGraph;
+    coordCategoricalGraph.type = NodeType::Script;
+    coordCategoricalGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                   "@GRAPH(fit) {\n"
+                                   "  aes(x = group, y = value)\n"
+                                   "  geom_col()\n"
+                                   "  coord_cartesian(xlim = [\"B\", \"A\"])\n"
+                                   "}\n";
+    graph.setupHayScriptNode(coordCategoricalGraph);
+    check(coordCategoricalGraph.outGraphs.size() == 1 &&
+              coordCategoricalGraph.outGraphs[0].error.isEmpty() &&
+              coordCategoricalGraph.outGraphs[0].xlim.size() == 2,
+          "@GRAPH parses categorical coord_cartesian limits");
+
     Node weightedHistogramGraph;
     weightedHistogramGraph.type = NodeType::Script;
     weightedHistogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2201,6 +2231,24 @@ void runGraphSpecTest() {
     filledAreaPlot.grab();
     check(filledAreaPlot.error().isEmpty(),
           "ggnative fills grouped areas");
+
+    GrammarPlot legendBottomPlot;
+    legendBottomPlot.setBackend(plotBackend);
+    legendBottomPlot.resize(420, 320);
+    legendBottomPlot.setSpec(legendBottomGraph.outGraphs[0]);
+    legendBottomPlot.setFrame(layerAesFrame);
+    legendBottomPlot.grab();
+    check(legendBottomPlot.error().isEmpty(),
+          "ggnative renders a bottom legend");
+
+    GrammarPlot coordCategoricalPlot;
+    coordCategoricalPlot.setBackend(plotBackend);
+    coordCategoricalPlot.resize(420, 320);
+    coordCategoricalPlot.setSpec(coordCategoricalGraph.outGraphs[0]);
+    coordCategoricalPlot.setFrame(boxFrame);
+    coordCategoricalPlot.grab();
+    check(coordCategoricalPlot.error().isEmpty(),
+          "ggnative zooms categorical axes with coord_cartesian");
 
     GrammarPlot weightedPlot;
     weightedPlot.setBackend(plotBackend);

@@ -1518,7 +1518,20 @@ public:
         if (!categoricalY) pad(&yMin, &yMax, yLimited);
         auto applyCoordLimit = [&](const QJsonArray& limits, bool horizontal) {
             if (limits.size() < 2) return;
-            if (horizontal ? categoricalX : categoricalY) return;
+            if (horizontal ? categoricalX : categoricalY) {
+                const QStringList& categories =
+                    horizontal ? xCategories : yCategories;
+                const int lowIndex = categories.indexOf(
+                    limits.at(0).toVariant().toString());
+                const int highIndex = categories.indexOf(
+                    limits.at(1).toVariant().toString());
+                if (lowIndex < 0 || highIndex < 0) return;
+                const int low = std::min(lowIndex, highIndex);
+                const int high = std::max(lowIndex, highIndex);
+                if (horizontal) { xMin = low - 0.5; xMax = high + 0.5; }
+                else { yMin = low - 0.5; yMax = high + 0.5; }
+                return;
+            }
             const bool date = horizontal ? xDate : yDate;
             const int kind = horizontal ? xTransKind : yTransKind;
             double low = 0.0;
@@ -1563,6 +1576,13 @@ public:
             ? yName : labs.value(QStringLiteral("y")).toString();
         const bool flip = spec.value(QStringLiteral("coord")).toString() ==
                           QLatin1String("flip");
+        QString legendTitle = labs.value(QStringLiteral("color")).toString();
+        if (legendTitle.isEmpty())
+            legendTitle = labs.value(QStringLiteral("fill")).toString();
+        if (legendTitle.isEmpty()) legendTitle = columnName(aes, "color");
+        if (legendTitle.isEmpty()) legendTitle = columnName(aes, "fill");
+        if (legendTitle.isEmpty()) legendTitle = columnName(aes, "group");
+        if (legendTitle.isEmpty()) legendTitle = firstLayerLegend;
         const int top = 10 + (title.isEmpty() ? 0 : metrics.height() + 7) +
                         (subtitle.isEmpty() ? 0 : metrics.height() + 2);
         int left = 58 + metrics.height();
@@ -1583,8 +1603,25 @@ public:
         const QString legendPosition =
             labs.value(QStringLiteral("legendPosition")).toString();
         const bool showLegend = legendPosition != QLatin1String("none");
-        const int right = (showLegend && (continuousColor || legendGroups.size() > 1))
+        const bool hasLegendContent =
+            showLegend && (continuousColor || legendGroups.size() > 1);
+        const bool legendBottom =
+            hasLegendContent && legendPosition == QLatin1String("bottom");
+        const int right = (hasLegendContent && !legendBottom)
             ? qMin(140, size.width() / 3) : 12;
+        int legendColumns = 1;
+        int legendRows = 0;
+        int legendEntryWidth = 0;
+        if (hasLegendContent && !continuousColor) {
+            const int count = std::min(8, int(legendGroups.size()));
+            for (int i = 0; i < count; ++i)
+                legendEntryWidth = std::max(
+                    legendEntryWidth,
+                    metrics.horizontalAdvance(legendGroups[i]) + 18);
+            const int available = size.width() - left - right;
+            legendColumns = std::max(1, available / std::max(1, legendEntryWidth));
+            legendRows = (count + legendColumns - 1) / legendColumns;
+        }
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
         if (categoricalX && !flip && !xCategories.isEmpty()) {
@@ -1598,6 +1635,15 @@ public:
         int bottom = 16 + 2 * metrics.height();
         if (rotateXLabels)
             bottom += std::min(70, categoryLabelWidth / 2 + 10);
+        if (legendBottom) {
+            if (continuousColor) {
+                bottom += (legendTitle.isEmpty() ? 0 : metrics.height() + 3) +
+                          10 + metrics.height() + 8;
+            } else if (legendRows > 0) {
+                bottom += (legendTitle.isEmpty() ? 0 : metrics.height() + 3) +
+                          legendRows * (metrics.height() + 3) + 6;
+            }
+        }
         const QRectF plot(left, top, size.width() - left - right,
                           size.height() - top - bottom);
         if (plot.width() < 30 || plot.height() < 30)
@@ -1668,6 +1714,7 @@ public:
         };
         if (!flip) {
             for (double tick : yTicks) {
+                if (tick < yMin || tick > yMax) continue;
                 const double y = ay(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
@@ -1678,6 +1725,7 @@ public:
                                  yTickText(tick));
             }
             for (double tick : xTicks) {
+                if (tick < xMin || tick > xMax) continue;
                 const double x = ax(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
@@ -1699,6 +1747,7 @@ public:
             }
         } else {
             for (double tick : xTicks) {
+                if (tick < xMin || tick > xMax) continue;
                 const double y = fx(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
@@ -1709,6 +1758,7 @@ public:
                                  xTickText(tick));
             }
             for (double tick : yTicks) {
+                if (tick < yMin || tick > yMax) continue;
                 const double x = fy(tick);
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
@@ -2601,48 +2651,88 @@ public:
             painter.restore();
         }
 
-        if (showLegend && (continuousColor || legendGroups.size() > 1)) {
-            QString legendTitle = labs.value(QStringLiteral("color")).toString();
-            if (legendTitle.isEmpty())
-                legendTitle = labs.value(QStringLiteral("fill")).toString();
-            if (legendTitle.isEmpty())
-                legendTitle = columnName(aes, "color");
-            if (legendTitle.isEmpty())
-                legendTitle = columnName(aes, "fill");
-            if (legendTitle.isEmpty())
-                legendTitle = columnName(aes, "group");
-            if (legendTitle.isEmpty()) legendTitle = firstLayerLegend;
-            int x = int(plot.right() + 12);
-            int y = int(plot.top());
+        if (hasLegendContent) {
+            int legendX = legendBottom ? int(plot.left())
+                                       : int(plot.right() + 12);
+            int legendY = legendBottom
+                ? int(plot.bottom()) + 4 + 2 * metrics.height()
+                : int(plot.top());
+            const int titleWidth = legendBottom ? int(plot.width()) : right - 12;
             if (!legendTitle.isEmpty()) {
                 QFont titleFont = font;
                 titleFont.setBold(true);
                 painter.setFont(titleFont);
                 painter.setPen(ink);
                 painter.drawText(
-                    QRectF(x, y, right - 12, metrics.height()),
+                    QRectF(legendX, legendY, titleWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
-                    metrics.elidedText(legendTitle, Qt::ElideRight, right - 16));
+                    metrics.elidedText(legendTitle, Qt::ElideRight,
+                                       qMax(10, titleWidth - 4)));
                 painter.setFont(font);
-                y += metrics.height() + 3;
+                legendY += metrics.height() + 3;
             }
-            if (continuousColor) {
+            if (legendBottom) {
+                if (continuousColor) {
+                    const int barWidth = qMax(1, int(plot.width()));
+                    const int barHeight = 10;
+                    for (int i = 0; i < barWidth; ++i) {
+                        const double t = double(i) / qMax(1, barWidth - 1);
+                        painter.setPen(gradientColor(
+                            colorMinimum + (colorMaximum - colorMinimum) * t,
+                            colorMinimum, colorMaximum, scale));
+                        painter.drawLine(QPointF(legendX + i, legendY),
+                                         QPointF(legendX + i,
+                                                 legendY + barHeight));
+                    }
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(legendX, legendY + barHeight + 2, 80,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignTop,
+                        format(colorMinimum, colorMaximum - colorMinimum));
+                    painter.drawText(
+                        QRectF(legendX + barWidth - 80,
+                               legendY + barHeight + 2, 80, metrics.height()),
+                        Qt::AlignRight | Qt::AlignTop,
+                        format(colorMaximum, colorMaximum - colorMinimum));
+                } else {
+                    const int count = std::min(8, int(legendGroups.size()));
+                    for (int i = 0; i < count; ++i) {
+                        const int col = i % legendColumns;
+                        const int row = i / legendColumns;
+                        const int ex = int(plot.left()) + col * legendEntryWidth;
+                        const int ey = legendY + row * (metrics.height() + 3);
+                        painter.setBrush(palette[i % palette.size()]);
+                        painter.setPen(Qt::NoPen);
+                        painter.drawEllipse(
+                            QPointF(ex + 5, ey + metrics.height() / 2.0), 4, 4);
+                        painter.setPen(ink);
+                        painter.drawText(
+                            QRectF(ex + 14, ey, legendEntryWidth - 16,
+                                   metrics.height()),
+                            Qt::AlignLeft | Qt::AlignVCenter,
+                            metrics.elidedText(legendGroups[i], Qt::ElideRight,
+                                               qMax(8, legendEntryWidth - 18)));
+                    }
+                }
+            } else if (continuousColor) {
                 const int barHeight = qMax(30, qMin(120,
-                    int((plot.height() - (y - int(plot.top()))) / 2)));
+                    int((plot.height() - (legendY - int(plot.top()))) / 2)));
                 for (int i = 0; i < barHeight; ++i) {
                     const double t = 1.0 - double(i) / qMax(1, barHeight - 1);
                     painter.setPen(gradientColor(
                         colorMinimum + (colorMaximum - colorMinimum) * t,
                         colorMinimum, colorMaximum, scale));
-                    painter.drawLine(QPointF(x, y + i), QPointF(x + 10, y + i));
+                    painter.drawLine(QPointF(legendX, legendY + i),
+                                     QPointF(legendX + 10, legendY + i));
                 }
                 painter.setPen(ink);
-                painter.drawText(QRectF(x + 16, y, right - 20, metrics.height()),
-                                 Qt::AlignLeft | Qt::AlignVCenter,
-                                 format(colorMaximum,
-                                        colorMaximum - colorMinimum));
                 painter.drawText(
-                    QRectF(x + 16, y + barHeight - metrics.height(),
+                    QRectF(legendX + 16, legendY, right - 20, metrics.height()),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    format(colorMaximum, colorMaximum - colorMinimum));
+                painter.drawText(
+                    QRectF(legendX + 16, legendY + barHeight - metrics.height(),
                            right - 20, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
                     format(colorMinimum, colorMaximum - colorMinimum));
@@ -2651,13 +2741,16 @@ public:
                     painter.setBrush(palette[i % palette.size()]);
                     painter.setPen(Qt::NoPen);
                     painter.drawEllipse(
-                        QPointF(x + 5, y + metrics.height() / 2.0), 4, 4);
+                        QPointF(legendX + 5, legendY + metrics.height() / 2.0),
+                        4, 4);
                     painter.setPen(ink);
-                    painter.drawText(QRectF(x + 14, y, right - 18,
-                                            metrics.height()),
-                                     Qt::AlignLeft | Qt::AlignVCenter,
-                                     legendGroups[i]);
-                    y += metrics.height() + 3;
+                    painter.drawText(
+                        QRectF(legendX + 14, legendY, right - 18,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(legendGroups[i], Qt::ElideRight,
+                                           qMax(8, right - 20)));
+                    legendY += metrics.height() + 3;
                 }
             }
         }

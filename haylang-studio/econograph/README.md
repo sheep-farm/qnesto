@@ -494,8 +494,9 @@ labs(color = "Region")                 // legend title
 theme_minimal(legend.position = "none") // hide the legend
 ```
 
-The legend sits on the right. `labs(color=...)` / `labs(fill=...)` set its
-title; `legend.position = "none"` hides it.
+The legend sits on the right by default; `legend.position = "bottom"` moves it
+below the plot (with wrapping) and `"none"` hides it. `labs(color=...)` /
+`labs(fill=...)` set its title.
 
 `theme_minimal` uses grid lines; `theme_classic` removes the grid;
 `theme_dark` uses a dark surface. `base_size` controls the base font.
@@ -504,7 +505,8 @@ Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
 color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
 ylim = [...])` zooms without dropping rows, so geoms outside the window are
-clipped rather than removed. Per-layer `x`/`y` mappings are still rejected.
+clipped rather than removed. On categorical axes, pass category names (for
+example `xlim = ["Low", "High"]`). Per-layer `x`/`y` mappings are still rejected.
 
 ### Unsupported input
 
