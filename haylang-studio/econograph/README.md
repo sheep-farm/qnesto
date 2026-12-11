@@ -393,6 +393,7 @@ layer shares the same scales.
 | `geom_violin` | Kernel-density violin by x group | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
+| `geom_summary` | Point plus error bar per x group (`fun`, `error`) | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
 | `geom_vline` | Vertical reference line | `xintercept` |
 | `geom_text` | Text labels | `x`, `y`, `label` |
@@ -403,10 +404,23 @@ layer shares the same scales.
 | `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
-`linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`.
+`linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
+`error`, `position`.
 
 `geom_smooth` currently supports `method = ols` (the default). `se = true`
 draws the confidence band.
+
+`geom_summary` aggregates the y values of each x group and draws a point with
+an error bar:
+
+```hay
+geom_summary(fun = mean, error = se)
+```
+
+- `fun` (or `method`): `mean` (default), `median`, `sum`, `min`, `max`;
+- `error`: `se` (default), `sd`, `range` (min–max) or `none`;
+- `size` / `linewidth` control the point and bar; `width` the cap width;
+- `position = "dodge"` separates color groups side by side.
 
 ### Scales
 
@@ -712,7 +726,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - continuous color gradients, including across facets with a shared range;
 - dark/light surfaces;
 - cached images in the panel;
-- true vector PDF/SVG export through `VectorPlotBackendInterface`.
+- true vector PDF/SVG export through `VectorPlotBackendInterface`;
+- `geom_summary` points with standard-error, SD or range bars.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
@@ -733,6 +748,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_log.json` | Log–log axes, gradient color and the dark theme |
 | `ggnative_distributions.json` | Categorical violin + boxplot and dodged bars |
 | `ggnative_flip.json` | Horizontal notched boxplot with variable width |
+| `ggnative_summary.json` | Mean fare by year with standard-error bars |
 | `ggnative_stacked.json` | Default stacked bars with rotated categories |
 | `ggnative_histogram.json` | Binned wage distribution without a y aesthetic |
 | `ggnative_density.json` | Kernel density without a y aesthetic |
@@ -1000,6 +1016,7 @@ Examples:
 | `ggnative_log.json` | Log axes and dark theme in `ggnative` |
 | `ggnative_distributions.json` | Categorical violin/boxplot and dodged bars |
 | `ggnative_flip.json` | `coord_flip()` with a notched boxplot |
+| `ggnative_summary.json` | `geom_summary` mean and standard error |
 | `ggnative_stacked.json` | Stacked categorical bars and rotated labels |
 | `ggnative_histogram.json` | Histogram with `aes(x=wage)` only |
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |

@@ -1537,6 +1537,35 @@ void runGraphSpecTest() {
                       .value(QStringLiteral("varwidth")).toBool(),
           "@GRAPH parses notched boxplots");
 
+    Node summaryGraph;
+    summaryGraph.type = NodeType::Script;
+    summaryGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = group, y = value)\n"
+                          "  geom_summary(fun = \"median\", error = \"range\", size = 3)\n"
+                          "}\n";
+    graph.setupHayScriptNode(summaryGraph);
+    check(summaryGraph.outGraphs.size() == 1 &&
+              summaryGraph.outGraphs[0].error.isEmpty() &&
+              summaryGraph.outGraphs[0].layers[0].params
+                      .value(QStringLiteral("fun")).toString() == "median" &&
+              summaryGraph.outGraphs[0].layers[0].params
+                      .value(QStringLiteral("error")).toString() == "range",
+          "@GRAPH parses geom_summary");
+
+    Node badSummaryGraph;
+    badSummaryGraph.type = NodeType::Script;
+    badSummaryGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = group, y = value)\n"
+                             "  geom_summary(error = \"bogus\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(badSummaryGraph);
+    check(badSummaryGraph.outGraphs.size() == 1 &&
+              badSummaryGraph.outGraphs[0].error.contains(
+                  QStringLiteral("error = se")),
+          "@GRAPH rejects unknown summary errors");
+
     Node violinGraph;
     violinGraph.type = NodeType::Script;
     violinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2032,6 +2061,15 @@ void runGraphSpecTest() {
     boxPlot.grab();
     check(boxPlot.error().isEmpty(),
           "ggnative renders categorical boxplots");
+
+    GrammarPlot summaryPlot;
+    summaryPlot.setBackend(plotBackend);
+    summaryPlot.resize(420, 320);
+    summaryPlot.setSpec(summaryGraph.outGraphs[0]);
+    summaryPlot.setFrame(boxFrame);
+    summaryPlot.grab();
+    check(summaryPlot.error().isEmpty(),
+          "ggnative renders summary points with error bars");
 
     GrammarPlot notchPlot;
     notchPlot.setBackend(plotBackend);

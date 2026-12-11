@@ -1254,7 +1254,92 @@ public:
                 yMax = std::max(yMax, point.yend);
             }
         }
+        auto summaryStats = [](QVector<double> values, const QString& method,
+                               const QString& error, double* center, double* low,
+                               double* high) {
+            if (values.isEmpty()) return false;
+            std::sort(values.begin(), values.end());
+            const QString stat =
+                method.isEmpty() ? QStringLiteral("mean") : method.toLower();
+            double value = 0.0;
+            if (stat == QLatin1String("median")) {
+                const double position = (values.size() - 1) * 0.5;
+                const int lower = int(std::floor(position));
+                const int upper = int(std::ceil(position));
+                value = values[lower] +
+                        (values[upper] - values[lower]) * (position - lower);
+            } else if (stat == QLatin1String("sum")) {
+                for (double v : values) value += v;
+            } else if (stat == QLatin1String("min")) {
+                value = values.first();
+            } else if (stat == QLatin1String("max")) {
+                value = values.last();
+            } else {
+                for (double v : values) value += v;
+                value /= values.size();
+            }
+            const QString kind =
+                error.isEmpty() ? QStringLiteral("se") : error.toLower();
+            if (kind == QLatin1String("none")) {
+                *center = *low = *high = value;
+                return true;
+            }
+            if (kind == QLatin1String("range")) {
+                *center = value;
+                *low = values.first();
+                *high = values.last();
+                return true;
+            }
+            double spread = 0.0;
+            if (kind == QLatin1String("sd") && values.size() > 1) {
+                double mean = 0.0;
+                for (double v : values) mean += v;
+                mean /= values.size();
+                for (double v : values) spread += (v - mean) * (v - mean);
+                spread = std::sqrt(spread / (values.size() - 1));
+            } else if (kind == QLatin1String("se") && values.size() > 1) {
+                double mean = 0.0;
+                for (double v : values) mean += v;
+                mean /= values.size();
+                for (double v : values) spread += (v - mean) * (v - mean);
+                spread = std::sqrt(spread / (values.size() - 1)) /
+                         std::sqrt(double(values.size()));
+            }
+            *center = value;
+            *low = value - spread;
+            *high = value + spread;
+            return true;
+        };
         const QJsonArray layerArray = spec.value(QStringLiteral("layers")).toArray();
+        for (int layerIndex = 0; layerIndex < layerArray.size(); ++layerIndex) {
+            const QJsonObject layer = layerArray.at(layerIndex).toObject();
+            if (layer.value(QStringLiteral("geom")).toString() !=
+                QLatin1String("summary"))
+                continue;
+            const QJsonObject params =
+                layer.value(QStringLiteral("params")).toObject();
+            const QString method = params.contains(QStringLiteral("fun"))
+                ? params.value(QStringLiteral("fun")).toString()
+                : params.value(QStringLiteral("method")).toString();
+            const QString error = params.value(QStringLiteral("error")).toString();
+            const LayerAes& la = layerAes.value(layerIndex);
+            std::map<std::pair<double, int>, QVector<double>> samples;
+            for (int pointIndex = 0; pointIndex < points.size(); ++pointIndex) {
+                const int group = la.hasOverride && !la.groupOf.isEmpty()
+                    ? la.groupOf.value(pointIndex, 0)
+                    : (points[pointIndex].group < 0 ? 0
+                                                    : points[pointIndex].group);
+                samples[{points[pointIndex].x, group}] << points[pointIndex].y;
+            }
+            for (const auto& entry : samples) {
+                double center = 0.0, low = 0.0, high = 0.0;
+                if (!summaryStats(entry.second, method, error, &center, &low,
+                                  &high))
+                    continue;
+                yMin = std::min(yMin, low);
+                yMax = std::max(yMax, high);
+            }
+        }
         QString barPosition;
         bool hasHistogram = false;
         bool hasDensity = false;
@@ -2276,6 +2361,79 @@ public:
                             QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
                                    QPointF(std::max(x0, x1), std::max(y0, y1))));
                     }
+                }
+            } else if (geom == QLatin1String("summary")) {
+                const QString method = params.contains(QStringLiteral("fun"))
+                    ? params.value(QStringLiteral("fun")).toString()
+                    : params.value(QStringLiteral("method")).toString();
+                const QString error =
+                    params.value(QStringLiteral("error")).toString();
+                const double configured =
+                    params.value(QStringLiteral("width")).toDouble(0.0);
+                double baseWidth = configured;
+                if (!(baseWidth > 0.0)) {
+                    if (categoricalX) {
+                        baseWidth = 0.8;
+                    } else {
+                        const double step = axisStepFor(false);
+                        baseWidth = step > 0.0 ? step * 0.6
+                                               : (xMax - xMin) / 20.0;
+                    }
+                }
+                baseWidth = std::clamp(baseWidth, (xMax - xMin) / 200.0,
+                                       (xMax - xMin) / 3.0);
+                std::map<std::pair<double, int>, QVector<double>> samples;
+                for (const Point& point : points)
+                    samples[{point.x, groupOf(point.index)}] << point.y;
+                std::map<double, std::set<int>> xGroups;
+                for (const Point& point : points)
+                    xGroups[point.x].insert(groupOf(point.index));
+                const bool dodge = layerGroupCount > 1 &&
+                    params.value(QStringLiteral("position")).toString() !=
+                        QLatin1String("identity");
+                const double size = std::clamp(
+                    params.value(QStringLiteral("size")).toDouble(4.0), 1.0,
+                    12.0);
+                const double lineWidth = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.4),
+                    0.5, 4.0);
+                for (const auto& entry : samples) {
+                    double center = 0.0, low = 0.0, high = 0.0;
+                    if (!summaryStats(entry.second, method, error, &center, &low,
+                                      &high))
+                        continue;
+                    const double x = entry.first.first;
+                    const int group = entry.first.second;
+                    double slot = baseWidth;
+                    double centerX = x;
+                    if (dodge) {
+                        const std::set<int>& set = xGroups[x];
+                        const int count = int(set.size());
+                        const int position = int(std::distance(
+                            set.begin(), set.find(group)));
+                        slot = baseWidth / std::max(1, count);
+                        centerX = x + (position - (count - 1) / 2.0) * slot;
+                    }
+                    QColor color = fixed.isValid() ? fixed
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    const double cap =
+                        std::max((xMax - xMin) / 200.0, slot * 0.35);
+                    painter.setPen(QPen(color, lineWidth, lineStyle(),
+                                        Qt::RoundCap));
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawLine(at(centerX, low), at(centerX, high));
+                    painter.drawLine(at(centerX - cap, low),
+                                     at(centerX + cap, low));
+                    painter.drawLine(at(centerX - cap, high),
+                                     at(centerX + cap, high));
+                    painter.setPen(QPen(color.darker(125), 0.8));
+                    painter.setBrush(color);
+                    painter.drawEllipse(at(centerX, center), size / 2.0,
+                                        size / 2.0);
                 }
             } else if (geom == QLatin1String("boxplot") ||
                        geom == QLatin1String("violin")) {

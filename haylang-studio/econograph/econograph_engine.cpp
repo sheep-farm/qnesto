@@ -701,7 +701,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_bar", "geom_col", "geom_errorbar", "geom_hline", "geom_vline",
         "geom_text", "geom_label", "geom_area", "geom_ribbon",
         "geom_boxplot", "geom_violin", "geom_histogram", "geom_density",
-        "geom_tile", "geom_segment"};
+        "geom_tile", "geom_segment", "geom_summary"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
@@ -735,6 +735,33 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (!method.isEmpty() && method != QLatin1String("ols") &&
                 method != QLatin1String("lm")) {
                 *error = QStringLiteral("line %1: geom_smooth only supports method = ols")
+                             .arg(lineNumber);
+                return;
+            }
+        }
+        if (layer.geom == "summary") {
+            const QString fun = layer.params.contains(QStringLiteral("fun"))
+                ? layer.params.value(QStringLiteral("fun")).toString()
+                : layer.params.value(QStringLiteral("method")).toString();
+            static const std::set<QString> functions = {
+                QStringLiteral("mean"), QStringLiteral("median"),
+                QStringLiteral("sum"), QStringLiteral("min"),
+                QStringLiteral("max")};
+            if (!fun.isEmpty() && !functions.count(fun.toLower())) {
+                *error = QStringLiteral(
+                             "line %1: geom_summary supports fun = mean, median, sum, min or max")
+                             .arg(lineNumber);
+                return;
+            }
+            const QString summaryError =
+                layer.params.value(QStringLiteral("error")).toString();
+            static const std::set<QString> errors = {
+                QStringLiteral("se"), QStringLiteral("sd"),
+                QStringLiteral("range"), QStringLiteral("none")};
+            if (!summaryError.isEmpty() &&
+                !errors.count(summaryError.toLower())) {
+                *error = QStringLiteral(
+                             "line %1: geom_summary supports error = se, sd, range or none")
                              .arg(lineNumber);
                 return;
             }
