@@ -671,7 +671,8 @@ spaced).
 
 `scale_x_binned` / `scale_y_binned` replace continuous ticks with interval
 labels for `bins` (default 10) equal-width bins; `breaks` and `labels` override
-the edges and interval text. Data positions are unchanged.
+the edges and interval text. Data positions are unchanged, and date columns
+keep date formatting (with or without `scale_x_date`).
 
 On continuous and date scales, `breaks = [...]` chooses the tick positions and
 `labels = [...]` overrides their text in order; the same arrays work on

@@ -1012,10 +1012,6 @@ public:
         const QJsonArray labelValues = values.value(columnName(aes, "label"));
         const QJsonObject xScaleSpec = spec.value(QStringLiteral("xScale")).toObject();
         const QJsonObject yScaleSpec = spec.value(QStringLiteral("yScale")).toObject();
-        const bool xDate = xScaleSpec.value(QStringLiteral("type")).toString() ==
-                           QLatin1String("date");
-        const bool yDate = yScaleSpec.value(QStringLiteral("type")).toString() ==
-                           QLatin1String("date");
         QString xType;
         QString yType;
         for (const QJsonValue& entry : columns) {
@@ -1026,6 +1022,16 @@ public:
             if (name == yName)
                 yType = column.value(QStringLiteral("type")).toString().toLower();
         }
+        const bool xDate =
+            xScaleSpec.value(QStringLiteral("type")).toString() ==
+                QLatin1String("date") ||
+            xScaleSpec.value(QStringLiteral("date")).toBool(false) ||
+            xType == QLatin1String("date");
+        const bool yDate =
+            yScaleSpec.value(QStringLiteral("type")).toString() ==
+                QLatin1String("date") ||
+            yScaleSpec.value(QStringLiteral("date")).toBool(false) ||
+            yType == QLatin1String("date");
         bool categoricalX = false;
         if (!xDate) {
             int total = 0, numeric = 0;

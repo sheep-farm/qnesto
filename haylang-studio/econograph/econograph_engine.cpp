@@ -587,7 +587,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
     }
     if (name == "scale_x_date" || name == "scale_y_date") {
         QJsonObject& scale = name == "scale_x_date" ? spec.xScale : spec.yScale;
-        scale[QStringLiteral("type")] = QStringLiteral("date");
+        scale[QStringLiteral("date")] = true;
+        if (scale.value(QStringLiteral("type")).toString() !=
+            QLatin1String("binned"))
+            scale[QStringLiteral("type")] = QStringLiteral("date");
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
@@ -671,6 +674,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
     if (name == "scale_x_binned" || name == "scale_y_binned") {
         QJsonObject& scale =
             name == "scale_x_binned" ? spec.xScale : spec.yScale;
+        if (scale.value(QStringLiteral("type")).toString() ==
+                QLatin1String("date") ||
+            scale.value(QStringLiteral("date")).toBool(false))
+            scale[QStringLiteral("date")] = true;
         scale[QStringLiteral("type")] = QStringLiteral("binned");
         for (const std::string& arg : args) {
             std::string key, raw;

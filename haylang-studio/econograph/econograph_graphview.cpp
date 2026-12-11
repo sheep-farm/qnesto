@@ -642,11 +642,14 @@ void LiveGraphView::exportAllPanelsViaDaemon() {
                 : QString::number(port + 1);
             for (QChar& c : label)
                 if (!c.isLetterOrNumber()) c = QLatin1Char('_');
-            panels << Panel{node.id, port + 1,
-                            QStringLiteral("%1_%2_%3.%4")
-                                .arg(node.id)
-                                .arg(port + 1)
-                                .arg(title, label, suffix)};
+            panels << Panel{
+                node.id, port + 1,
+                QStringLiteral("%1_%2_%3_%4.%5")
+                    .arg(node.id)
+                    .arg(port + 1)
+                    .arg(title)
+                    .arg(label)
+                    .arg(suffix)};
         }
     }
     if (panels.isEmpty()) {

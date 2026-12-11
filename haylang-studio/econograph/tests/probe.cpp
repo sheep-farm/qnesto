@@ -2361,6 +2361,16 @@ void runGraphSpecTest() {
               curveGraph.outGraphs[0].layers[0].geom == "curve",
           "@GRAPH parses curved arrows");
 
+    Node binnedDateGraph;
+    binnedDateGraph.type = NodeType::Script;
+    binnedDateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = date, y = value)\n"
+                             "  geom_point(size = 6)\n"
+                             "  scale_x_binned(bins = 3)\n"
+                             "}\n";
+    graph.setupHayScriptNode(binnedDateGraph);
+
     Node binnedGraph;
     binnedGraph.type = NodeType::Script;
     binnedGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4366,6 +4376,17 @@ void runGraphSpecTest() {
     datePlot.setSpec(dateGraph.outGraphs[0]);
     datePlot.setFrame(dateFrame);
     const QImage dateImage = datePlot.grab().toImage();
+    GrammarPlot binnedDatePlot;
+    binnedDatePlot.setBackend(plotBackend);
+    binnedDatePlot.resize(420, 320);
+    binnedDatePlot.setSpec(binnedDateGraph.outGraphs[0]);
+    binnedDatePlot.setFrame(dateFrame);
+    const QImage binnedDateImage = binnedDatePlot.grab().toImage();
+    check(!binnedDateImage.isNull() && datePlot.error().isEmpty() &&
+              binnedDatePlot.error().isEmpty() &&
+              binnedDateImage != dateImage,
+          "ggnative formats date columns when axes are binned");
+
     check(!dateImage.isNull() && datePlot.error().isEmpty(),
           "date axes render with date tick labels");
 
