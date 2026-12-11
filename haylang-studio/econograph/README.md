@@ -434,6 +434,16 @@ scale_color_manual(values = ["#1f78b4", "#e31a1c"])
 scale_fill_manual(values = ["#4e79a7", "#f28e2b"])
 ```
 
+Discrete x:
+
+```hay
+scale_x_discrete(limits = ["Low", "Medium", "High"],
+                 labels = ["Low", "Middle", "High"])
+```
+
+`limits` orders and filters categories (and turns numeric x into categories);
+`labels` renames the ticks.
+
 ### Facets
 
 ```hay
@@ -594,6 +604,9 @@ Histogram and density need only `x`:
 }
 ```
 
+Grouped histograms stack by default; `position = "dodge"` or `"fill"` also
+work. Densities stay overlaid (`identity`), as in ggplot2.
+
 Stacked bars are the default when a color is mapped; `position = "fill"`
 normalizes each x to a unit total:
 
@@ -660,7 +673,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 
 - points, lines/path/step, OLS smooths with confidence bands;
 - bars/cols with identity, stack (default with color), fill and dodge;
-- histograms with `bins`/`binwidth` and kernel densities with `adjust`;
+- histograms with `bins`/`binwidth` and identity/stack/fill/dodge positions;
+- kernel densities with `adjust`;
 - areas, ribbons, error bars, reference lines, text and boxed labels;
 - `facet_wrap` and `facet_grid`, with shared ranges;
 - base-10 log axes, date axes and custom limits/breaks/labels;

@@ -1574,6 +1574,51 @@ void runGraphSpecTest() {
               histogramGraph.outGraphs[0].layers[0].geom == "histogram",
           "@GRAPH parses y-less histograms");
 
+    Node discreteScaleGraph;
+    discreteScaleGraph.type = NodeType::Script;
+    discreteScaleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = group, y = value)\n"
+                                "  geom_col()\n"
+                                "  scale_x_discrete(limits = [\"B\", \"A\"],\n"
+                                "                     labels = [\"Bee\", \"Ay\"])\n"
+                                "}\n";
+    graph.setupHayScriptNode(discreteScaleGraph);
+    check(discreteScaleGraph.outGraphs.size() == 1 &&
+              discreteScaleGraph.outGraphs[0].error.isEmpty() &&
+              discreteScaleGraph.outGraphs[0].xScale
+                      .value(QStringLiteral("type")).toString() == "discrete" &&
+              discreteScaleGraph.outGraphs[0].xScale
+                      .value(QStringLiteral("limits")).toArray().size() == 2,
+          "@GRAPH parses discrete x scales");
+
+    Node stackHistogramGraph;
+    stackHistogramGraph.type = NodeType::Script;
+    stackHistogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = value, color = series)\n"
+                                 "  geom_histogram(bins = 2)\n"
+                                 "}\n";
+    graph.setupHayScriptNode(stackHistogramGraph);
+
+    Node fillHistogramGraph;
+    fillHistogramGraph.type = NodeType::Script;
+    fillHistogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = value, color = series)\n"
+                                "  geom_histogram(bins = 2, position = \"fill\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(fillHistogramGraph);
+
+    Node dodgeHistogramGraph;
+    dodgeHistogramGraph.type = NodeType::Script;
+    dodgeHistogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = value, color = series)\n"
+                                 "  geom_histogram(bins = 2, position = \"dodge\")\n"
+                                 "}\n";
+    graph.setupHayScriptNode(dodgeHistogramGraph);
+
     Node densityGraph;
     densityGraph.type = NodeType::Script;
     densityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1896,6 +1941,42 @@ void runGraphSpecTest() {
     histogramPlot.grab();
     check(histogramPlot.error().isEmpty(),
           "ggnative renders histograms without y");
+
+    GrammarPlot discreteScalePlot;
+    discreteScalePlot.setBackend(plotBackend);
+    discreteScalePlot.resize(420, 320);
+    discreteScalePlot.setSpec(discreteScaleGraph.outGraphs[0]);
+    discreteScalePlot.setFrame(dodgeFrame);
+    discreteScalePlot.grab();
+    check(discreteScalePlot.error().isEmpty(),
+          "ggnative applies discrete x limits and labels");
+
+    GrammarPlot stackHistogramPlot;
+    stackHistogramPlot.setBackend(plotBackend);
+    stackHistogramPlot.resize(420, 320);
+    stackHistogramPlot.setSpec(stackHistogramGraph.outGraphs[0]);
+    stackHistogramPlot.setFrame(dodgeFrame);
+    stackHistogramPlot.grab();
+    check(stackHistogramPlot.error().isEmpty(),
+          "ggnative stacks grouped histograms");
+
+    GrammarPlot fillHistogramPlot;
+    fillHistogramPlot.setBackend(plotBackend);
+    fillHistogramPlot.resize(420, 320);
+    fillHistogramPlot.setSpec(fillHistogramGraph.outGraphs[0]);
+    fillHistogramPlot.setFrame(dodgeFrame);
+    fillHistogramPlot.grab();
+    check(fillHistogramPlot.error().isEmpty(),
+          "ggnative fills grouped histograms");
+
+    GrammarPlot dodgeHistogramPlot;
+    dodgeHistogramPlot.setBackend(plotBackend);
+    dodgeHistogramPlot.resize(420, 320);
+    dodgeHistogramPlot.setSpec(dodgeHistogramGraph.outGraphs[0]);
+    dodgeHistogramPlot.setFrame(dodgeFrame);
+    dodgeHistogramPlot.grab();
+    check(dodgeHistogramPlot.error().isEmpty(),
+          "ggnative dodges grouped histograms");
 
     GrammarPlot densityPlot;
     densityPlot.setBackend(plotBackend);
