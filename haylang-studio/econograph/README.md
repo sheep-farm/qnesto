@@ -547,6 +547,10 @@ labs(title = "Wage equation",
 theme_minimal(base_size = 11)
 theme_classic()
 theme_dark()
+theme_minimal(axis.text.size = 10,
+              axis.text.angle = -45,
+              plot.title.size = 18,
+              legend.title.size = 12)
 
 labs(color = "Region")                 // legend title
 theme_minimal(legend.position = "none") // hide the legend
@@ -565,6 +569,10 @@ to per-layer `aes(color/group)` legends.
 
 `theme_minimal` uses grid lines; `theme_classic` removes the grid;
 `theme_dark` uses a dark surface. `base_size` controls the base font.
+`axis.text.size`, `axis.text.angle`, `plot.title.size` and
+`legend.title.size` tune the tick labels, their x rotation, the title and the
+legend title (the angle is applied to x tick labels; negative values lean
+right).
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
@@ -787,7 +795,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
 - `geom_rug` marginal ticks;
-- automatic text labels for bar values, counts and percentages.
+- automatic text labels for bar values, counts and percentages;
+- theme control for tick size/angle, plot title and legend title sizes.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
@@ -822,6 +831,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_shapes.json` | Diamond markers and a connecting line |
 | `ggnative_rug.json` | Marginal rugs on a wage scatter |
 | `ggnative_jitter.json` | Jittered log wages by sex |
+| `ggnative_theme.json` | Rotated year labels and a larger title |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1098,6 +1108,7 @@ Examples:
 | `ggnative_shapes.json` | `geom_point(shape = "diamond")` |
 | `ggnative_rug.json` | `geom_rug(sides = "bl")` |
 | `ggnative_jitter.json` | `geom_jitter` with a discrete x axis |
+| `ggnative_theme.json` | Theme text sizes and x label angle |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 

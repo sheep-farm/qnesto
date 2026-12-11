@@ -520,6 +520,18 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             else if (key == "legend.position" || key == "legend_position")
                 spec.labs[QStringLiteral("legendPosition")] =
                     parseGraphValue(raw, error);
+            else if (key == "axis.text.size" || key == "axis_text_size")
+                spec.labs[QStringLiteral("axisTextSize")] =
+                    parseGraphValue(raw, error);
+            else if (key == "axis.text.angle" || key == "axis_text_angle")
+                spec.labs[QStringLiteral("axisTextAngle")] =
+                    parseGraphValue(raw, error);
+            else if (key == "legend.title.size" || key == "legend_title_size")
+                spec.labs[QStringLiteral("legendTitleSize")] =
+                    parseGraphValue(raw, error);
+            else if (key == "plot.title.size" || key == "plot_title_size")
+                spec.labs[QStringLiteral("titleSize")] =
+                    parseGraphValue(raw, error);
         }
         return;
     }

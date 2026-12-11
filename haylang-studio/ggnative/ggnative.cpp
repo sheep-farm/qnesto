@@ -1913,6 +1913,14 @@ public:
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "fill");
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "group");
         if (legendTitle.isEmpty()) legendTitle = firstLayerLegend;
+        const int axisTextSize =
+            labs.value(QStringLiteral("axisTextSize")).toInt(0);
+        const int axisTextAngle =
+            labs.value(QStringLiteral("axisTextAngle")).toInt(0);
+        const int legendTitleSize =
+            labs.value(QStringLiteral("legendTitleSize")).toInt(0);
+        const int plotTitleSize =
+            labs.value(QStringLiteral("titleSize")).toInt(0);
         const int topBase = 10 + (title.isEmpty() ? 0 : metrics.height() + 7) +
                             (subtitle.isEmpty() ? 0 : metrics.height() + 2);
         int left = 58 + metrics.height();
@@ -1988,6 +1996,12 @@ public:
         int bottom = 16 + 2 * metrics.height();
         if (rotateXLabels)
             bottom += std::min(70, categoryLabelWidth / 2 + 10);
+        if (axisTextAngle != 0 && !flip) {
+            const double radians = std::abs(axisTextAngle) * 3.14159265358979 / 180.0;
+            const int labelWidth = categoryLabelWidth > 0
+                ? categoryLabelWidth : 50;
+            bottom += std::min(80, int(std::sin(radians) * labelWidth) + 14);
+        }
         if (legendBottom) bottom += legendHeight + 4;
         int top = topBase;
         if (legendTop) top += legendHeight + 4;
@@ -2060,6 +2074,9 @@ public:
                 : (yDate ? dateLabel(tick, yMax - yMin)
                          : axisText(tick, yTransKind, yMax - yMin));
         };
+        QFont tickFont = font;
+        if (axisTextSize > 0) tickFont.setPointSize(axisTextSize);
+        painter.setFont(tickFont);
         if (!flip) {
             for (double tick : yTicks) {
                 if (tick < yMin || tick > yMax) continue;
@@ -2080,12 +2097,16 @@ public:
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
                 painter.setPen(ink);
-                if (rotateXLabels) {
+                const int xAngle = axisTextAngle != 0
+                    ? axisTextAngle : (rotateXLabels ? -45 : 0);
+                if (xAngle != 0) {
                     painter.save();
                     painter.translate(x, plot.bottom() + 4);
-                    painter.rotate(-45);
-                    painter.drawText(QRectF(-110, 0, 110, metrics.height()),
-                                     Qt::AlignRight | Qt::AlignTop,
+                    painter.rotate(xAngle);
+                    painter.drawText(QRectF(-160, 0, 160, metrics.height()),
+                                     (xAngle < 0 ? Qt::AlignRight
+                                                 : Qt::AlignLeft) |
+                                         Qt::AlignTop,
                                      xTickText(tick));
                     painter.restore();
                 } else {
@@ -3414,7 +3435,8 @@ public:
         if (!title.isEmpty()) {
             QFont titleFont = font;
             titleFont.setBold(true);
-            titleFont.setPointSize(font.pointSize() + 2);
+            titleFont.setPointSize(plotTitleSize > 0 ? plotTitleSize
+                                                     : font.pointSize() + 2);
             painter.setFont(titleFont);
             painter.drawText(QRectF(10, 4, size.width() - 20, metrics.height() + 6),
                              Qt::AlignLeft | Qt::AlignVCenter, title);
@@ -3426,6 +3448,7 @@ public:
                                     size.width() - 20, metrics.height()),
                              Qt::AlignLeft | Qt::AlignVCenter, subtitle);
         }
+        painter.setFont(font);
         painter.setPen(ink);
         const QString bottomLabel = flip ? yLabel : xLabel;
         const QString leftLabel = flip ? xLabel : yLabel;
@@ -3455,6 +3478,8 @@ public:
             if (!legendTitle.isEmpty()) {
                 QFont titleFont = font;
                 titleFont.setBold(true);
+                if (legendTitleSize > 0)
+                    titleFont.setPointSize(legendTitleSize);
                 painter.setFont(titleFont);
                 painter.setPen(ink);
                 painter.drawText(

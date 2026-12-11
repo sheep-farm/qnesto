@@ -1794,6 +1794,42 @@ void runGraphSpecTest() {
                       .value("legendPosition").toString() == "left",
           "@GRAPH parses a left legend position");
 
+    Node themeTuningGraph;
+    themeTuningGraph.type = NodeType::Script;
+    themeTuningGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = value, y = score, color = group)\n"
+                              "  geom_point()\n"
+                              "  labs(title = \"Tuned theme\", color = \"Group\")\n"
+                              "  theme_minimal(axis.text.size = 13,\n"
+                              "                axis.text.angle = -30,\n"
+                              "                legend.title.size = 12,\n"
+                              "                plot.title.size = 18)\n"
+                              "}\n";
+    graph.setupHayScriptNode(themeTuningGraph);
+    check(themeTuningGraph.outGraphs.size() == 1 &&
+              themeTuningGraph.outGraphs[0].error.isEmpty() &&
+              themeTuningGraph.outGraphs[0].labs
+                      .value("axisTextSize").toInt() == 13 &&
+              themeTuningGraph.outGraphs[0].labs
+                      .value("axisTextAngle").toInt() == -30 &&
+              themeTuningGraph.outGraphs[0].labs
+                      .value("legendTitleSize").toInt() == 12 &&
+              themeTuningGraph.outGraphs[0].labs
+                      .value("titleSize").toInt() == 18,
+          "@GRAPH parses theme text sizes and angles");
+
+    Node themeBaseGraph;
+    themeBaseGraph.type = NodeType::Script;
+    themeBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = value, y = score, color = group)\n"
+                            "  geom_point()\n"
+                            "  labs(title = \"Tuned theme\", color = \"Group\")\n"
+                            "  theme_minimal()\n"
+                            "}\n";
+    graph.setupHayScriptNode(themeBaseGraph);
+
     Node coordCategoricalGraph;
     coordCategoricalGraph.type = NodeType::Script;
     coordCategoricalGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2590,6 +2626,23 @@ void runGraphSpecTest() {
     legendLeftPlot.grab();
     check(legendLeftPlot.error().isEmpty(),
           "ggnative renders a left legend");
+
+    GrammarPlot themeTuningPlot;
+    themeTuningPlot.setBackend(plotBackend);
+    themeTuningPlot.resize(420, 320);
+    themeTuningPlot.setSpec(themeTuningGraph.outGraphs[0]);
+    themeTuningPlot.setFrame(layerAesFrame);
+    const QImage themeTuningImage = themeTuningPlot.grab().toImage();
+    GrammarPlot themeBasePlot;
+    themeBasePlot.setBackend(plotBackend);
+    themeBasePlot.resize(420, 320);
+    themeBasePlot.setSpec(themeBaseGraph.outGraphs[0]);
+    themeBasePlot.setFrame(layerAesFrame);
+    const QImage themeBaseImage = themeBasePlot.grab().toImage();
+    check(!themeTuningImage.isNull() && !themeBaseImage.isNull() &&
+              themeTuningPlot.error().isEmpty() && themeBasePlot.error().isEmpty() &&
+              themeTuningImage != themeBaseImage,
+          "ggnative applies theme text sizes and angles");
 
     GrammarPlot coordCategoricalPlot;
     coordCategoricalPlot.setBackend(plotBackend);
