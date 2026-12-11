@@ -1764,6 +1764,36 @@ void runGraphSpecTest() {
                       .value("legendPosition").toString() == "bottom",
           "@GRAPH parses a bottom legend position");
 
+    Node legendTopGraph;
+    legendTopGraph.type = NodeType::Script;
+    legendTopGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = value, y = score, color = group)\n"
+                            "  geom_point()\n"
+                            "  theme_classic(legend.position = \"top\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(legendTopGraph);
+    check(legendTopGraph.outGraphs.size() == 1 &&
+              legendTopGraph.outGraphs[0].error.isEmpty() &&
+              legendTopGraph.outGraphs[0].labs
+                      .value("legendPosition").toString() == "top",
+          "@GRAPH parses a top legend position");
+
+    Node legendLeftGraph;
+    legendLeftGraph.type = NodeType::Script;
+    legendLeftGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = value, y = score, color = group)\n"
+                             "  geom_point()\n"
+                             "  theme_minimal(legend.position = \"left\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(legendLeftGraph);
+    check(legendLeftGraph.outGraphs.size() == 1 &&
+              legendLeftGraph.outGraphs[0].error.isEmpty() &&
+              legendLeftGraph.outGraphs[0].labs
+                      .value("legendPosition").toString() == "left",
+          "@GRAPH parses a left legend position");
+
     Node coordCategoricalGraph;
     coordCategoricalGraph.type = NodeType::Script;
     coordCategoricalGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2366,6 +2396,24 @@ void runGraphSpecTest() {
     legendBottomPlot.grab();
     check(legendBottomPlot.error().isEmpty(),
           "ggnative renders a bottom legend");
+
+    GrammarPlot legendTopPlot;
+    legendTopPlot.setBackend(plotBackend);
+    legendTopPlot.resize(420, 320);
+    legendTopPlot.setSpec(legendTopGraph.outGraphs[0]);
+    legendTopPlot.setFrame(layerAesFrame);
+    legendTopPlot.grab();
+    check(legendTopPlot.error().isEmpty(),
+          "ggnative renders a top legend");
+
+    GrammarPlot legendLeftPlot;
+    legendLeftPlot.setBackend(plotBackend);
+    legendLeftPlot.resize(420, 320);
+    legendLeftPlot.setSpec(legendLeftGraph.outGraphs[0]);
+    legendLeftPlot.setFrame(layerAesFrame);
+    legendLeftPlot.grab();
+    check(legendLeftPlot.error().isEmpty(),
+          "ggnative renders a left legend");
 
     GrammarPlot coordCategoricalPlot;
     coordCategoricalPlot.setBackend(plotBackend);

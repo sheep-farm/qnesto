@@ -1701,8 +1701,8 @@ public:
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "fill");
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "group");
         if (legendTitle.isEmpty()) legendTitle = firstLayerLegend;
-        const int top = 10 + (title.isEmpty() ? 0 : metrics.height() + 7) +
-                        (subtitle.isEmpty() ? 0 : metrics.height() + 2);
+        const int topBase = 10 + (title.isEmpty() ? 0 : metrics.height() + 7) +
+                            (subtitle.isEmpty() ? 0 : metrics.height() + 2);
         int left = 58 + metrics.height();
         if (flip && categoricalX) {
             int labelWidth = 0;
@@ -1725,8 +1725,13 @@ public:
             showLegend && (continuousColor || legendGroups.size() > 1);
         const bool legendBottom =
             hasLegendContent && legendPosition == QLatin1String("bottom");
-        const int right = (hasLegendContent && !legendBottom)
-            ? qMin(140, size.width() / 3) : 12;
+        const bool legendTop =
+            hasLegendContent && legendPosition == QLatin1String("top");
+        const bool legendLeft =
+            hasLegendContent && legendPosition == QLatin1String("left");
+        const bool horizontalLegend = legendBottom || legendTop;
+        const int legendPanel = qMin(140, size.width() / 3);
+        int right = 12;
         int legendColumns = 1;
         int legendRows = 0;
         int legendEntryWidth = 0;
@@ -1736,10 +1741,28 @@ public:
                 legendEntryWidth = std::max(
                     legendEntryWidth,
                     metrics.horizontalAdvance(legendGroups[i]) + 18);
-            const int available = size.width() - left - right;
-            legendColumns = std::max(1, available / std::max(1, legendEntryWidth));
-            legendRows = (count + legendColumns - 1) / legendColumns;
+            if (horizontalLegend) {
+                const int available = size.width() - left - right;
+                legendColumns =
+                    std::max(1, available / std::max(1, legendEntryWidth));
+                legendRows = (count + legendColumns - 1) / legendColumns;
+            }
         }
+        if (hasLegendContent) {
+            if (!horizontalLegend && !legendLeft) right = legendPanel;
+            if (legendLeft) left += legendPanel;
+        }
+        const int legendTitleHeight =
+            legendTitle.isEmpty() ? 0 : metrics.height() + 3;
+        const int legendContentHeight = !hasLegendContent
+            ? 0
+            : (continuousColor
+                   ? 10 + metrics.height() + 8
+                   : (horizontalLegend
+                          ? legendRows * (metrics.height() + 3) + 6
+                          : std::min(8, int(legendGroups.size())) *
+                                    (metrics.height() + 3) + 6));
+        const int legendHeight = legendTitleHeight + legendContentHeight;
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
         if (categoricalX && !flip && !xCategories.isEmpty()) {
@@ -1753,19 +1776,14 @@ public:
         int bottom = 16 + 2 * metrics.height();
         if (rotateXLabels)
             bottom += std::min(70, categoryLabelWidth / 2 + 10);
-        if (legendBottom) {
-            if (continuousColor) {
-                bottom += (legendTitle.isEmpty() ? 0 : metrics.height() + 3) +
-                          10 + metrics.height() + 8;
-            } else if (legendRows > 0) {
-                bottom += (legendTitle.isEmpty() ? 0 : metrics.height() + 3) +
-                          legendRows * (metrics.height() + 3) + 6;
-            }
-        }
+        if (legendBottom) bottom += legendHeight + 4;
+        int top = topBase;
+        if (legendTop) top += legendHeight + 4;
         const QRectF plot(left, top, size.width() - left - right,
                           size.height() - top - bottom);
         if (plot.width() < 30 || plot.height() < 30)
             return fail(QStringLiteral("ggnative: panel too small"));
+        const int axisInkX = legendLeft ? legendPanel : 0;
         auto ax = [&](double x) {
             return plot.left() + (x - xMin) / (xMax - xMin) * plot.width();
         };
@@ -1837,8 +1855,10 @@ public:
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
                 painter.setPen(ink);
-                painter.drawText(QRectF(4, y - metrics.height() / 2.0,
-                                        left - 12, metrics.height()),
+                painter.drawText(QRectF(4 + axisInkX,
+                                        y - metrics.height() / 2.0,
+                                        left - 12 - axisInkX,
+                                        metrics.height()),
                                  Qt::AlignRight | Qt::AlignVCenter,
                                  yTickText(tick));
             }
@@ -1870,8 +1890,10 @@ public:
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
                 painter.setPen(ink);
-                painter.drawText(QRectF(4, y - metrics.height() / 2.0,
-                                        left - 12, metrics.height()),
+                painter.drawText(QRectF(4 + axisInkX,
+                                        y - metrics.height() / 2.0,
+                                        left - 12 - axisInkX,
+                                        metrics.height()),
                                  Qt::AlignRight | Qt::AlignVCenter,
                                  xTickText(tick));
             }
@@ -2979,7 +3001,7 @@ public:
                          Qt::AlignHCenter | Qt::AlignTop, bottomLabel);
         if (!leftLabel.isEmpty()) {
             painter.save();
-            painter.translate(4, plot.center().y());
+            painter.translate(4 + axisInkX, plot.center().y());
             painter.rotate(-90);
             painter.drawText(QRectF(-plot.height() / 2.0, 0,
                                     plot.height(), metrics.height() + 2),
@@ -2988,12 +3010,15 @@ public:
         }
 
         if (hasLegendContent) {
-            int legendX = legendBottom ? int(plot.left())
-                                       : int(plot.right() + 12);
+            const int legendX = legendLeft ? 10
+                : (horizontalLegend ? int(plot.left())
+                                    : int(plot.right() + 12));
             int legendY = legendBottom
                 ? int(plot.bottom()) + 4 + 2 * metrics.height()
-                : int(plot.top());
-            const int titleWidth = legendBottom ? int(plot.width()) : right - 12;
+                : (legendTop ? int(plot.top()) - legendHeight - 4
+                             : int(plot.top()));
+            const int titleWidth = horizontalLegend ? int(plot.width())
+                : (legendLeft ? legendPanel - 20 : right - 12);
             if (!legendTitle.isEmpty()) {
                 QFont titleFont = font;
                 titleFont.setBold(true);
@@ -3007,7 +3032,7 @@ public:
                 painter.setFont(font);
                 legendY += metrics.height() + 3;
             }
-            if (legendBottom) {
+            if (horizontalLegend) {
                 if (continuousColor) {
                     const int barWidth = qMax(1, int(plot.width()));
                     const int barHeight = 10;
@@ -3062,17 +3087,21 @@ public:
                     painter.drawLine(QPointF(legendX, legendY + i),
                                      QPointF(legendX + 10, legendY + i));
                 }
+                const int labelWidth =
+                    legendLeft ? legendPanel - 20 : right - 20;
                 painter.setPen(ink);
                 painter.drawText(
-                    QRectF(legendX + 16, legendY, right - 20, metrics.height()),
+                    QRectF(legendX + 16, legendY, labelWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
                     format(colorMaximum, colorMaximum - colorMinimum));
                 painter.drawText(
                     QRectF(legendX + 16, legendY + barHeight - metrics.height(),
-                           right - 20, metrics.height()),
+                           labelWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
                     format(colorMinimum, colorMaximum - colorMinimum));
             } else {
+                const int entryWidth =
+                    legendLeft ? legendPanel - 20 : right - 18;
                 for (int i = 0; i < qMin(8, int(legendGroups.size())); ++i) {
                     painter.setBrush(palette[i % palette.size()]);
                     painter.setPen(Qt::NoPen);
@@ -3081,11 +3110,11 @@ public:
                         4, 4);
                     painter.setPen(ink);
                     painter.drawText(
-                        QRectF(legendX + 14, legendY, right - 18,
+                        QRectF(legendX + 14, legendY, entryWidth,
                                metrics.height()),
                         Qt::AlignLeft | Qt::AlignVCenter,
                         metrics.elidedText(legendGroups[i], Qt::ElideRight,
-                                           qMax(8, right - 20)));
+                                           qMax(8, entryWidth - 2)));
                     legendY += metrics.height() + 3;
                 }
             }

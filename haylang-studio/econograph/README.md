@@ -520,8 +520,9 @@ labs(color = "Region")                 // legend title
 theme_minimal(legend.position = "none") // hide the legend
 ```
 
-The legend sits on the right by default; `legend.position = "bottom"` moves it
-below the plot (with wrapping) and `"none"` hides it. `labs(color=...)` /
+The legend sits on the right by default; `legend.position = "top"`,
+`"bottom"` and `"left"` move it around the plot (top/bottom wrap entries,
+left/right stack them) and `"none"` hides it. `labs(color=...)` /
 `labs(fill=...)` set its title.
 
 Legend entries can be reordered, renamed or extended with
