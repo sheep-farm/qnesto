@@ -357,8 +357,8 @@ Per-layer fixed aesthetics override the global mapping:
 geom_point(alpha = 0.4, size = 2, color = "#4e79a7")
 ```
 
-The parser accepts per-layer `color`, `fill`, `group` and `label` on top of
-the global `x`/`y`:
+A layer can map its own `color`, `fill`, `group` and `label` on top of the
+global `x`/`y`:
 
 ```hay
 @GRAPH(fit) {
@@ -368,10 +368,10 @@ the global `x`/`y`:
 }
 ```
 
-`ggnative` does not render per-layer mappings yet and reports the spec as
-unsupported. Per-layer `x`, `y`, `ymin`, `ymax`, `xmin` and `xmax` are
-rejected; put those in the global `aes(...)` so every layer shares the same
-scales.
+Each layer gets its own grouping and legend labels; the panel legend follows
+the first layer with a per-layer mapping. Per-layer `x`, `y`, `ymin`, `ymax`,
+`xmin` and `xmax` are rejected; put those in the global `aes(...)` so every
+layer shares the same scales.
 
 ### Layers
 
@@ -497,7 +497,7 @@ Errors are explicit rather than silent:
 - missing `ymin`/`ymax` for `errorbar`/`ribbon`;
 - per-layer `x`/`y`/range mappings;
 - `facet_grid` without rows/cols;
-- renderer limits: per-layer color/fill/group/label.
+- renderer limits: per-layer `x`/`y`/range mappings (use the global `aes`).
 
 If a graph panel is open when the spec is wrong, it shows the error text.
 
@@ -682,6 +682,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - kernel densities with `adjust`;
 - heatmaps (`geom_tile`) with categorical x/y or numeric grids;
 - segments from `xend`/`yend`;
+- per-layer `color`/`fill`/`group`/`label` mappings;
 - areas, ribbons, error bars, reference lines, text and boxed labels;
 - `facet_wrap` and `facet_grid`, with shared ranges;
 - base-10 log axes, date axes and custom limits/breaks/labels;
@@ -690,10 +691,9 @@ The backend panel status shows `ggnative` or `backend missing`.
 - cached images in the panel.
 
 It supports character x and y columns as ordered categories, categorical
-boxplots and violins, dodged bars/boxes/violins and `coord_flip()` for every
-geometry.
-It does **not** yet support per-layer `aes()`; that spec is parsed, but the
-panel reports the unsupported feature instead of drawing something else.
+boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
+geometry, and per-layer `color`/`fill`/`group`/`label` mappings. It does not
+support per-layer `x`/`y`/range mappings or an explicit discrete y scale yet.
 
 ### `ggnative` gallery
 
@@ -714,6 +714,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_density.json` | Kernel density without a y aesthetic |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
+| `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
 `ggnative`. The same specs render from the CLI:
@@ -900,8 +901,8 @@ work.
   projects, files without a path and wasm run in-process.
 - One `hay-server` per project; projects do not share sessions.
 - `@GRAPH` does not support: per-layer `x`/`y`/range mappings.
-- `ggnative` does not render per-layer `aes()` yet; the panel reports the
-  unsupported feature.
+- `ggnative` does not support per-layer `x`/`y`/range mappings or a discrete
+  y scale yet.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
@@ -952,6 +953,7 @@ Examples:
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
+| `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
 The wasm build lives in the root `wasm/` directory:
@@ -975,7 +977,7 @@ the panel shows the error.
 `ggnative` is the only renderer. Check that `libggnative.so` is installed next
 to the studio (or set `ECONOGRAPH_GGNATIVE`). If the status shows `ggnative`
 and the panel still reports an error, the spec uses a feature the backend does
-not implement yet (for example per-layer `aes()`).
+not implement yet (for example a discrete y scale).
 
 **Nothing updates in a live panel.**
 The policy is `Off` by default. Choose an interval or press **Refresh**. If the

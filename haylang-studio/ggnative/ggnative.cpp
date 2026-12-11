@@ -259,6 +259,8 @@ struct Point {
     double colorValue = 0.0;
     bool hasColor = false;
     int group = -1;
+    int sourceRow = -1;
+    int index = -1;
     QString label;
 };
 
@@ -333,11 +335,6 @@ public:
         };
         if (size.width() < 80 || size.height() < 60)
             return fail(QStringLiteral("ggnative: panel too small"));
-        for (const QJsonValue& entry : spec.value(QStringLiteral("layers")).toArray()) {
-            const QJsonObject layer = entry.toObject();
-            if (!layer.value(QStringLiteral("aes")).toObject().isEmpty())
-                return fail(QStringLiteral("ggnative: per-layer aes() is not supported"));
-        }
         if (!spec.value(QStringLiteral("present")).toBool())
             return fail(QStringLiteral("ggnative: no graph spec"));
         if (data.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe"))
@@ -711,6 +708,7 @@ public:
                                                    : values.value(yName);
         const QJsonArray colorValues = values.value(colorName);
         const QJsonArray groupValues = values.value(groupName);
+        const QString labelName = columnName(aes, "label");
         const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
         const QJsonArray ymaxValues = values.value(columnName(aes, "ymax"));
         const QJsonArray xendValues = values.value(columnName(aes, "xend"));
@@ -892,6 +890,8 @@ public:
             if ((xTransKind == 1 && x <= 0.0) || (yTransKind == 1 && y <= 0.0))
                 continue;
             Point point;
+            point.sourceRow = i;
+            point.index = points.size();
             point.x = transform(x, xTransKind);
             point.y = transform(y, yTransKind);
             if (continuousColor) {
@@ -1022,6 +1022,95 @@ public:
         QVector<QVector<Point>> groupedPoints(qMax(1, groups.size()));
         for (const Point& point : points)
             groupedPoints[point.group < 0 ? 0 : point.group].append(point);
+        struct LayerAes {
+            bool hasOverride = false;
+            QVector<int> groupOf;
+            QStringList names;
+            QVector<double> colorValues;
+            QVector<char> hasColor;
+            QVector<QString> labels;
+        };
+        QVector<LayerAes> layerAes;
+        const QJsonArray layerSpecs = spec.value(QStringLiteral("layers")).toArray();
+        for (const QJsonValue& entry : layerSpecs) {
+            const QJsonObject layer = entry.toObject();
+            const QJsonObject local = layer.value(QStringLiteral("aes")).toObject();
+            LayerAes la;
+            la.hasOverride = !local.isEmpty();
+            if (!la.hasOverride) {
+                layerAes << la;
+                continue;
+            }
+            QString layerColor = local.value(QStringLiteral("color")).toString();
+            if (layerColor.isEmpty())
+                layerColor = local.value(QStringLiteral("fill")).toString();
+            if (layerColor.isEmpty()) layerColor = colorName;
+            QString layerGroup = local.value(QStringLiteral("group")).toString();
+            if (layerGroup.isEmpty()) layerGroup = groupName;
+            QString layerLabel = local.value(QStringLiteral("label")).toString();
+            if (layerLabel.isEmpty()) layerLabel = labelName;
+            const QJsonArray layerColorValues = values.value(layerColor);
+            const QJsonArray layerGroupValues = values.value(layerGroup);
+            const QJsonArray layerLabelValues = values.value(layerLabel);
+            la.groupOf.resize(points.size());
+            la.colorValues.resize(points.size());
+            la.hasColor.resize(points.size());
+            la.labels.resize(points.size());
+            bool numericColor = continuousColor && !layerColorValues.isEmpty();
+            if (numericColor) {
+                for (const QJsonValue& value : layerColorValues) {
+                    double parsed = 0.0;
+                    if (value.isNull() || value.isUndefined()) continue;
+                    if (!number(value, &parsed)) { numericColor = false; break; }
+                }
+            }
+            auto valueAt = [](const QJsonArray& array, int index) {
+                return index >= 0 && index < array.size() ? array.at(index)
+                                                          : QJsonValue();
+            };
+            QHash<QString, int> index;
+            for (int pointIndex = 0; pointIndex < points.size(); ++pointIndex) {
+                const int source = points[pointIndex].sourceRow;
+                const QJsonValue colorValue = valueAt(layerColorValues, source);
+                if (numericColor && number(colorValue, &la.colorValues[pointIndex]))
+                    la.hasColor[pointIndex] = 1;
+                QString key;
+                if (!la.hasColor[pointIndex]) {
+                    if (!layerColorValues.isEmpty())
+                        key = colorValue.toVariant().toString();
+                    else if (!layerGroupValues.isEmpty())
+                        key = valueAt(layerGroupValues, source).toVariant().toString();
+                }
+                if (!index.contains(key)) {
+                    index[key] = la.names.size();
+                    la.names << key;
+                }
+                la.groupOf[pointIndex] = index.value(key);
+                if (!layerLabelValues.isEmpty())
+                    la.labels[pointIndex] =
+                        valueAt(layerLabelValues, source).toVariant().toString();
+            }
+            if (la.names.size() > 1) {
+                QStringList sorted = la.names;
+                std::sort(sorted.begin(), sorted.end());
+                QHash<QString, int> order;
+                for (int i = 0; i < sorted.size(); ++i) order[sorted[i]] = i;
+                QVector<int> remap(la.names.size());
+                for (int i = 0; i < la.names.size(); ++i)
+                    remap[i] = order.value(la.names[i], i);
+                for (int& group : la.groupOf)
+                    group = remap.value(group, group);
+                la.names = sorted;
+            }
+            layerAes << la;
+        }
+        QStringList legendGroups = groups;
+        for (const LayerAes& la : layerAes) {
+            if (la.hasOverride && la.names.size() > 1) {
+                legendGroups = la.names;
+                break;
+            }
+        }
         auto axisStepFor = [&](bool vertical) {
             QVector<double> values;
             for (const Point& point : points)
@@ -1324,7 +1413,7 @@ public:
                                       metrics.horizontalAdvance(category));
             left = std::max(left, labelWidth + 16);
         }
-        const int right = (continuousColor || groups.size() > 1)
+        const int right = (continuousColor || legendGroups.size() > 1)
             ? qMin(140, size.width() / 3) : 12;
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
@@ -1463,8 +1552,38 @@ public:
         painter.save();
         painter.setClipRect(plot);
         const QJsonArray layers = spec.value(QStringLiteral("layers")).toArray();
-        for (const QJsonValue& entry : layers) {
-            const QJsonObject layer = entry.toObject();
+        for (int layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
+            const QJsonObject layer = layers.at(layerIndex).toObject();
+            const LayerAes& la = layerAes[layerIndex];
+            auto groupOf = [&](int pointIndex) {
+                if (la.hasOverride && !la.groupOf.isEmpty())
+                    return la.groupOf.value(pointIndex, 0);
+                return points[pointIndex].group < 0 ? 0 : points[pointIndex].group;
+            };
+            auto colorOf = [&](int pointIndex) {
+                if (la.hasOverride && continuousColor && !la.hasColor.isEmpty() &&
+                    la.hasColor[pointIndex])
+                    return gradientColor(la.colorValues[pointIndex],
+                                         colorMinimum, colorMaximum, scale);
+                if (la.hasOverride && !la.groupOf.isEmpty())
+                    return palette[groupOf(pointIndex) % palette.size()];
+                return pointColor(points[pointIndex]);
+            };
+            auto labelOf = [&](int pointIndex) {
+                if (la.hasOverride && !la.labels.isEmpty() &&
+                    !la.labels[pointIndex].isEmpty())
+                    return la.labels[pointIndex];
+                return points[pointIndex].label;
+            };
+            const int layerGroupCount =
+                la.hasOverride && la.names.size() > 1
+                    ? int(la.names.size()) : int(groups.size());
+            QVector<QVector<Point>> groupedLayer(qMax(1, layerGroupCount));
+            for (int pointIndex = 0; pointIndex < points.size(); ++pointIndex) {
+                const int group = groupOf(pointIndex);
+                if (group >= 0 && group < groupedLayer.size())
+                    groupedLayer[group] << points[pointIndex];
+            }
             const QString geom = layer.value(QStringLiteral("geom")).toString();
             const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
             const QColor fixedColor(params.value(QStringLiteral("color")).toString());
@@ -1480,7 +1599,7 @@ public:
             if (geom == QLatin1String("point")) {
                 const double radius = params.value(QStringLiteral("size")).toDouble(4.0) / 2.0;
                 for (const Point& point : points) {
-                    QColor color = fixed.isValid() ? fixed : pointColor(point);
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color.darker(125), 0.8));
                     painter.setBrush(color);
@@ -1488,11 +1607,9 @@ public:
                 }
             } else if (geom == QLatin1String("line") || geom == QLatin1String("path") ||
                        geom == QLatin1String("step")) {
-                QVector<QVector<Point>> grouped(groups.size());
-                for (const Point& point : points) grouped[point.group] << point;
                 const double width = params.value(QStringLiteral("linewidth")).toDouble(1.6);
-                for (int group = 0; group < grouped.size(); ++group) {
-                    QVector<Point> line = grouped[group];
+                for (int group = 0; group < groupedLayer.size(); ++group) {
+                    QVector<Point> line = groupedLayer[group];
                     if (line.size() < 2) continue;
                     if (geom != QLatin1String("path"))
                         std::sort(line.begin(), line.end(),
@@ -1521,10 +1638,15 @@ public:
                     ? 0.0 : yMin;
                 const double alpha = std::clamp(
                     params.value(QStringLiteral("alpha")).toDouble(0.35), 0.05, 1.0);
-                QVector<QVector<Point>> grouped(groups.size());
-                for (const Point& point : points) {
-                    if (ribbon && (!point.hasLo || !point.hasHi)) continue;
-                    grouped[point.group] << point;
+                QVector<QVector<Point>> grouped;
+                grouped.reserve(groupedLayer.size());
+                for (const QVector<Point>& source : groupedLayer) {
+                    QVector<Point> filtered;
+                    for (const Point& point : source) {
+                        if (ribbon && (!point.hasLo || !point.hasHi)) continue;
+                        filtered << point;
+                    }
+                    grouped << filtered;
                 }
                 for (int group = 0; group < grouped.size(); ++group) {
                     QVector<Point> line = grouped[group];
@@ -1547,12 +1669,10 @@ public:
                     painter.drawPolygon(polygon);
                 }
             } else if (geom == QLatin1String("smooth")) {
-                QVector<QVector<Point>> grouped(groups.size());
-                for (const Point& point : points) grouped[point.group] << point;
-                const bool byGroup = groups.size() > 1;
-                const int count = byGroup ? grouped.size() : 1;
+                const bool byGroup = groupedLayer.size() > 1;
+                const int count = byGroup ? groupedLayer.size() : 1;
                 for (int group = 0; group < count; ++group) {
-                    const QVector<Point> set = byGroup ? grouped[group] : points;
+                    const QVector<Point> set = byGroup ? groupedLayer[group] : points;
                     const Fit result = fit(set);
                     if (!result.valid) continue;
                     QColor color = fixed.isValid() ? fixed
@@ -1606,11 +1726,11 @@ public:
                 }
                 QString position = params.value(QStringLiteral("position")).toString();
                 if (position.isEmpty())
-                    position = groups.size() > 1 ? QStringLiteral("stack")
-                                                 : QStringLiteral("identity");
+                    position = layerGroupCount > 1 ? QStringLiteral("stack")
+                                                   : QStringLiteral("identity");
                 const bool dodge = position == QLatin1String("dodge") &&
-                                   groups.size() > 1;
-                const bool stack = yTransKind == 0 && groups.size() > 1 &&
+                                   layerGroupCount > 1;
+                const bool stack = yTransKind == 0 && layerGroupCount > 1 &&
                                    (position == QLatin1String("stack") ||
                                     position == QLatin1String("fill"));
                 const bool fill = stack && position == QLatin1String("fill");
@@ -1625,12 +1745,12 @@ public:
                 std::map<double, std::set<int>> xGroups;
                 if (dodge)
                     for (const Point& point : points)
-                        xGroups[point.x].insert(point.group < 0 ? 0 : point.group);
+                        xGroups[point.x].insert(groupOf(point.index));
                 const double baseline = (yTransKind == 0 && yMin <= 0.0 && yMax >= 0.0)
                     ? 0.0 : yMin;
-                auto drawBar = [&](const Point& point, double bottom, double top,
+                auto drawBar = [&](int pointIndex, double bottom, double top,
                                    double center, double slot) {
-                    QColor color = fixed.isValid() ? fixed : pointColor(point);
+                    QColor color = fixed.isValid() ? fixed : colorOf(pointIndex);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color.darker(120), 0.8));
                     painter.setBrush(color);
@@ -1655,9 +1775,9 @@ public:
                 if (stack) {
                     QHash<double, double> positiveBase;
                     QHash<double, double> negativeBase;
-                    for (int group = 0; group < groups.size(); ++group) {
+                    for (int group = 0; group < layerGroupCount; ++group) {
                         for (const Point& point : points) {
-                            if ((point.group < 0 ? 0 : point.group) != group)
+                            if (groupOf(point.index) != group)
                                 continue;
                             double value = point.y;
                             if (fill) {
@@ -1677,7 +1797,7 @@ public:
                                 bottom = top + value;
                                 negativeBase[point.x] = bottom;
                             }
-                            drawBar(point, bottom, top, point.x, width);
+                            drawBar(point.index, bottom, top, point.x, width);
                         }
                     }
                 } else {
@@ -1688,31 +1808,30 @@ public:
                             const std::set<int>& set = xGroups[point.x];
                             const int count = int(set.size());
                             const int positionIndex = int(std::distance(
-                                set.begin(),
-                                set.find(point.group < 0 ? 0 : point.group)));
+                                set.begin(), set.find(groupOf(point.index))));
                             slot = width / std::max(1, count);
                             center = point.x +
                                      (positionIndex - (count - 1) / 2.0) * slot;
                         }
-                        drawBar(point, baseline, point.y, center, slot);
+                        drawBar(point.index, baseline, point.y, center, slot);
                     }
                 }
             } else if (geom == QLatin1String("histogram")) {
                 QString position = params.value(QStringLiteral("position")).toString();
                 if (position.isEmpty())
-                    position = groups.size() > 1 ? QStringLiteral("stack")
-                                                 : QStringLiteral("identity");
+                    position = layerGroupCount > 1 ? QStringLiteral("stack")
+                                                   : QStringLiteral("identity");
                 const bool stack = position == QLatin1String("stack") &&
-                                   groups.size() > 1;
+                                   layerGroupCount > 1;
                 const bool fill = position == QLatin1String("fill");
                 const bool dodge = position == QLatin1String("dodge") &&
-                                   groups.size() > 1;
+                                   layerGroupCount > 1;
                 const double fillAlpha = params.contains(QStringLiteral("alpha"))
                     ? std::clamp(alpha, 0.05, 1.0) : 0.75;
                 QVector<double> edges;
-                QVector<QVector<int>> countsByGroup(groupedPoints.size());
-                for (int group = 0; group < groupedPoints.size(); ++group)
-                    histogramFor(groupedPoints[group], params, &edges,
+                QVector<QVector<int>> countsByGroup(groupedLayer.size());
+                for (int group = 0; group < groupedLayer.size(); ++group)
+                    histogramFor(groupedLayer[group], params, &edges,
                                   &countsByGroup[group]);
                 auto baseColor = [&](int group) {
                     return fixedFill.isValid()
@@ -1808,10 +1927,10 @@ public:
                 const double lineWidth = std::clamp(
                     params.value(QStringLiteral("linewidth")).toDouble(1.4),
                     0.5, 4.0);
-                for (int group = 0; group < groupedPoints.size(); ++group) {
+                for (int group = 0; group < groupedLayer.size(); ++group) {
                     QVector<double> curveX;
                     QVector<double> curveY;
-                    densityFor(groupedPoints[group], params, &curveX, &curveY);
+                    densityFor(groupedLayer[group], params, &curveX, &curveY);
                     if (curveX.isEmpty()) continue;
                     QColor color = fixedColor.isValid()
                         ? fixedColor
@@ -1843,7 +1962,7 @@ public:
                     0.5, 6.0);
                 for (const Point& point : points) {
                     if (!point.hasEnd) continue;
-                    QColor color = fixed.isValid() ? fixed : pointColor(point);
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color, width, lineStyle(), Qt::RoundCap));
                     painter.drawLine(at(point.x, point.y),
@@ -1860,7 +1979,7 @@ public:
                     ? std::clamp(alpha, 0.05, 1.0) : 1.0;
                 for (const Point& point : points) {
                     QColor color = fixedFill.isValid() ? fixedFill
-                                                       : pointColor(point);
+                                                       : colorOf(point.index);
                     color.setAlphaF(tileAlpha);
                     const QColor outline = fixedColor.isValid()
                         ? fixedColor : color.darker(115);
@@ -1911,12 +2030,11 @@ public:
 
                 std::map<std::pair<double, int>, QVector<double>> samples;
                 for (const Point& point : points)
-                    samples[{point.x, point.group < 0 ? 0 : point.group}]
-                        << point.y;
+                    samples[{point.x, groupOf(point.index)}] << point.y;
                 std::map<double, std::set<int>> xGroups;
                 for (const Point& point : points)
-                    xGroups[point.x].insert(point.group < 0 ? 0 : point.group);
-                const bool dodge = groups.size() > 1 &&
+                    xGroups[point.x].insert(groupOf(point.index));
+                const bool dodge = layerGroupCount > 1 &&
                     params.value(QStringLiteral("position")).toString() !=
                         QLatin1String("identity");
 
@@ -2090,7 +2208,7 @@ public:
                     params.value(QStringLiteral("width")).toDouble(5.0), 1.0, 16.0);
                 for (const Point& point : points) {
                     if (!point.hasLo || !point.hasHi) continue;
-                    QColor color = fixed.isValid() ? fixed : pointColor(point);
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     painter.setPen(QPen(color, std::clamp(
                         params.value(QStringLiteral("linewidth")).toDouble(1.2), 0.5, 4.0),
                         lineStyle()));
@@ -2145,10 +2263,10 @@ public:
                 const QColor background = dark ? QColor("#1e1e1e")
                                                : QColor("#ffffff");
                 for (const Point& point : points) {
-                    QString label = point.label;
+                    QString label = labelOf(point.index);
                     if (label.isEmpty()) label = params.value(QStringLiteral("label")).toString();
                     if (label.isEmpty()) continue;
-                    QColor color = fixed.isValid() ? fixed : pointColor(point);
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     const QPointF position = at(point.x, point.y) + QPointF(4, -4);
                     if (boxed) {
                         QRectF box = textMetrics.boundingRect(label);
@@ -2221,17 +2339,17 @@ public:
                                     right - 20, metrics.height()),
                              Qt::AlignLeft | Qt::AlignVCenter,
                              format(colorMinimum, colorMaximum - colorMinimum));
-        } else if (groups.size() > 1) {
+        } else if (legendGroups.size() > 1) {
             int x = int(plot.right() + 12);
             int y = int(plot.top());
             painter.setPen(ink);
-            for (int i = 0; i < qMin(8, int(groups.size())); ++i) {
+            for (int i = 0; i < qMin(8, int(legendGroups.size())); ++i) {
                 painter.setBrush(palette[i % palette.size()]);
                 painter.setPen(Qt::NoPen);
                 painter.drawEllipse(QPointF(x + 5, y + metrics.height() / 2.0), 4, 4);
                 painter.setPen(ink);
                 painter.drawText(QRectF(x + 14, y, right - 18, metrics.height()),
-                                 Qt::AlignLeft | Qt::AlignVCenter, groups[i]);
+                                 Qt::AlignLeft | Qt::AlignVCenter, legendGroups[i]);
                 y += metrics.height() + 3;
             }
         }

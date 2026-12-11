@@ -1675,6 +1675,21 @@ void runGraphSpecTest() {
               labelGraph.outGraphs[0].layers[0].geom == "label",
           "@GRAPH parses geom_label");
 
+    Node layerMixGraph;
+    layerMixGraph.type = NodeType::Script;
+    layerMixGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y)\n"
+                           "  geom_point(aes(color = a))\n"
+                           "  geom_line(aes(color = b))\n"
+                           "  geom_text(aes(label = a))\n"
+                           "}\n";
+    graph.setupHayScriptNode(layerMixGraph);
+    check(layerMixGraph.outGraphs.size() == 1 &&
+              layerMixGraph.outGraphs[0].error.isEmpty() &&
+              layerMixGraph.outGraphs[0].layers.size() == 3,
+          "@GRAPH parses per-layer color and label overrides");
+
     Node dateGraph;
     dateGraph.type = NodeType::Script;
     dateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1949,8 +1964,8 @@ void runGraphSpecTest() {
     layerAesPlot.setSpec(layerAesGraph.outGraphs[0]);
     layerAesPlot.setFrame(layerAesFrame);
     layerAesPlot.grab();
-    check(!layerAesPlot.error().isEmpty(),
-          "ggnative reports that per-layer aes() is not supported");
+    check(layerAesPlot.error().isEmpty(),
+          "ggnative renders per-layer color mappings");
 
     QJsonArray segmentColumns;
     segmentColumns.append(QJsonObject{{"name", "x0"}, {"type", "float"},
@@ -2081,6 +2096,29 @@ void runGraphSpecTest() {
     labelRender.grab();
     check(labelRender.error().isEmpty(),
           "ggnative renders boxed labels");
+
+    QJsonArray layerMixColumns;
+    layerMixColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 3, 4}}});
+    layerMixColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                       {"values", QJsonArray{2, 4, 3, 5}}});
+    layerMixColumns.append(QJsonObject{{"name", "a"}, {"type", "string"},
+                                       {"values", QJsonArray{"A", "A", "B", "B"}}});
+    layerMixColumns.append(QJsonObject{{"name", "b"}, {"type", "string"},
+                                       {"values", QJsonArray{"X", "Y", "X", "Y"}}});
+    PortValue layerMixFrame;
+    layerMixFrame.kind = PortKind::DataFrame;
+    layerMixFrame.hasValue = true;
+    layerMixFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                     {"columns", layerMixColumns}};
+    GrammarPlot layerMixPlot;
+    layerMixPlot.setBackend(plotBackend);
+    layerMixPlot.resize(420, 320);
+    layerMixPlot.setSpec(layerMixGraph.outGraphs[0]);
+    layerMixPlot.setFrame(layerMixFrame);
+    layerMixPlot.grab();
+    check(layerMixPlot.error().isEmpty(),
+          "ggnative uses different mappings per layer");
 
     QJsonArray dateColumns;
     dateColumns.append(QJsonObject{{"name", "date"}, {"type", "date"},
