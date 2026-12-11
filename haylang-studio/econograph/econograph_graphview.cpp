@@ -2,6 +2,7 @@
 #include "econograph_graphview.h"
 
 #include "econograph_canvas.h"
+#include "econograph_daemon.h"
 #include "econograph_inspector.h"
 #include "econograph_runtime.h"
 #include "sdk/qnesto_plot.h"
@@ -35,66 +36,7 @@
 
 namespace econograph {
 
-#if !defined(Q_OS_WASM)
-QString findDaemonExecutable(const QString& hint = QString()) {
-    const QString env = qEnvironmentVariable("QNESTO_DAEMON");
-    if (!env.isEmpty()) return env;
-    auto executableAt = [](const QString& path) {
-        const QFileInfo info(path);
-        return info.isFile() && info.isExecutable()
-            ? info.absoluteFilePath() : QString();
-    };
-    QStringList roots;
-    auto collectRoots = [&](const QString& start) {
-        if (start.isEmpty()) return;
-        QDir dir(start);
-        for (int depth = 0; depth < 8; ++depth) {
-            const QString root = dir.absolutePath();
-            if (!roots.contains(root)) roots << root;
-            if (!dir.cdUp()) break;
-        }
-    };
-    collectRoots(QCoreApplication::applicationDirPath());
-    if (!hint.isEmpty()) collectRoots(QFileInfo(hint).absolutePath());
-    for (const QString& root : roots) {
-        for (const QString& candidate :
-             {root + QStringLiteral("/qnesto-daemon"),
-              root + QStringLiteral("/haylang-studio/qnesto-daemon"),
-              root + QStringLiteral("/build/qnesto-daemon"),
-              root + QStringLiteral("/build/haylang-studio/qnesto-daemon")}) {
-            const QString path = executableAt(candidate);
-            if (!path.isEmpty()) return path;
-        }
-    }
-    return QStandardPaths::findExecutable(QStringLiteral("qnesto-daemon"));
-}
 
-QString findBackendPlugin(const QString& daemon, const QString& hint) {
-    QStringList roots;
-    auto collectRoots = [&](const QString& start) {
-        if (start.isEmpty()) return;
-        QDir dir(start);
-        for (int depth = 0; depth < 8; ++depth) {
-            const QString root = dir.absolutePath();
-            if (!roots.contains(root)) roots << root;
-            if (!dir.cdUp()) break;
-        }
-    };
-    collectRoots(QCoreApplication::applicationDirPath());
-    collectRoots(QFileInfo(daemon).absolutePath());
-    if (!hint.isEmpty()) collectRoots(QFileInfo(hint).absolutePath());
-    for (const QString& root : roots) {
-        for (const QString& candidate :
-             {root + QStringLiteral("/libggnative.so"),
-              root + QStringLiteral("/haylang-studio/libggnative.so"),
-              root + QStringLiteral("/build/libggnative.so"),
-              root + QStringLiteral("/build/haylang-studio/libggnative.so")}) {
-            if (QFileInfo(candidate).isFile()) return candidate;
-        }
-    }
-    return {};
-}
-#endif
 
 
 GrammarPlot::GrammarPlot(QWidget* parent) : QWidget(parent) {
@@ -489,8 +431,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             QStringLiteral("Export saved project via daemon..."));
         QAction* allPanels = menu.addAction(
             QStringLiteral("Export all panels via daemon..."));
-        QAction* allData = menu.addAction(
-            QStringLiteral("Export all data via daemon..."));
         QAction* chosen = menu.exec(exportButton->mapToGlobal(
             QPoint(0, exportButton->height())));
         if (chosen == direct)
@@ -499,8 +439,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             exportViaDaemon();
         else if (chosen == allPanels)
             exportAllPanelsViaDaemon();
-        else if (chosen == allData)
-            exportAllDataViaDaemon();
 #endif
     });
 
@@ -693,78 +631,6 @@ void LiveGraphView::exportAllPanelsViaDaemon() {
         QMessageBox::warning(this, QStringLiteral("Export all panels"), summary);
     } else {
         QMessageBox::information(this, QStringLiteral("Export all panels"),
-                                 summary);
-    }
-#endif
-}
-
-void LiveGraphView::exportAllDataViaDaemon() {
-#if !defined(Q_OS_WASM)
-    if (!source_) return;
-    const QString project = source_->projectPath();
-    if (project.isEmpty()) {
-        QMessageBox::warning(
-            this, QStringLiteral("Export failed"),
-            QStringLiteral("Save the project before exporting through the daemon."));
-        return;
-    }
-    const QString daemon = findDaemonExecutable(project);
-    if (daemon.isEmpty()) {
-        QMessageBox::warning(
-            this, QStringLiteral("Export failed"),
-            QStringLiteral("qnesto-daemon was not found. Set QNESTO_DAEMON."));
-        return;
-    }
-    const QString directory = QFileDialog::getExistingDirectory(
-        this, QStringLiteral("Export all data"), QDir::homePath());
-    if (directory.isEmpty()) return;
-    QProcess process;
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("QT_QPA_PLATFORM"),
-                       QStringLiteral("offscreen"));
-    process.setProcessEnvironment(environment);
-    process.start(daemon, {QStringLiteral("run"), project,
-                           QStringLiteral("--out"), directory,
-                           QStringLiteral("--quiet")});
-    if (!process.waitForStarted(10000)) {
-        QMessageBox::warning(this, QStringLiteral("Export failed"),
-                             process.errorString());
-        return;
-    }
-    if (!process.waitForFinished(180000)) {
-        process.kill();
-        process.waitForFinished(2000);
-        QMessageBox::warning(this, QStringLiteral("Export failed"),
-                             QStringLiteral("The daemon timed out."));
-        return;
-    }
-    const QString stdoutText =
-        QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed();
-    const QString stderrText =
-        QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
-    const QString results =
-        QDir(directory).filePath(QStringLiteral("results.json"));
-    const bool wroteResults =
-        QFileInfo(results).isFile() && QFileInfo(results).size() > 0;
-    if (!wroteResults) {
-        QString error = stderrText;
-        if (error.isEmpty()) error = stdoutText;
-        if (error.isEmpty())
-            error = QStringLiteral("The daemon could not export the data.");
-        QMessageBox::warning(this, QStringLiteral("Export failed"), error);
-        return;
-    }
-    const int csvCount =
-        QDir(directory).entryList({QStringLiteral("*.csv")}, QDir::Files).size();
-    QString summary = QStringLiteral("Exported %1 DataFrame files and results.json to %2.")
-                          .arg(csvCount)
-                          .arg(directory);
-    if (process.exitStatus() != QProcess::NormalExit ||
-        process.exitCode() != 0) {
-        summary += QStringLiteral("\n\nSome nodes reported errors; see results.json.");
-        QMessageBox::warning(this, QStringLiteral("Export all data"), summary);
-    } else {
-        QMessageBox::information(this, QStringLiteral("Export all data"),
                                  summary);
     }
 #endif

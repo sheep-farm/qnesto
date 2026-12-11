@@ -289,11 +289,13 @@ from the loaded backend; on desktop, a second action exports the **saved
 project** through `qnesto-daemon run ... --render`, using exactly the headless
 vector path (a saved project and `qnesto-daemon` are required). A third action
 exports **all panels** to a directory as PDF, SVG or PNG, with a progress
-dialog and a summary of failures. A fourth action exports **all DataFrames**
-through `qnesto-daemon run --out DIR`, writing the CSV files and
-`results.json`.
+dialog and a summary of failures.
 
-The direct export saves the visible panel as PDF, SVG or PNG. PDF and SVG are truly
+The direct export saves the visible panel as PDF, SVG or PNG.
+
+The **View DataFrame** window has its own **Export data** button. It runs
+`qnesto-daemon run <project> --out DIR` and writes every DataFrame as CSV plus
+`results.json` in the chosen directory. PDF and SVG are truly
 vector when the active backend implements `VectorPlotBackendInterface`
 (`ggnative` does): the backend paints directly into the PDF/SVG painter.
 Other backends fall back to the widget raster image embedded in the PDF. SVG

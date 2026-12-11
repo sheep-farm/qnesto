@@ -2,12 +2,20 @@
 #include "econograph_liveview.h"
 
 #include "econograph_canvas.h"
+#include "econograph_daemon.h"
 #include "econograph_inspector.h"
 #include "econograph_runtime.h"
 #include "../common/data_chart.h"
 
 #include <QComboBox>
 #include <QDateTime>
+#if !defined(Q_OS_WASM)
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QProcess>
+#endif
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -169,6 +177,15 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     refreshButton_ = new QPushButton(QStringLiteral("Refresh"), this);
     refreshButton_->setObjectName(QStringLiteral("econographLiveRefresh"));
     header->addWidget(refreshButton_);
+#if !defined(Q_OS_WASM)
+    auto* exportButton = new QPushButton(QStringLiteral("Export data"), this);
+    exportButton->setObjectName(QStringLiteral("econographDataFrameExport"));
+    exportButton->setToolTip(
+        QStringLiteral("Export all DataFrames through qnesto-daemon"));
+    header->addWidget(exportButton);
+    connect(exportButton, &QPushButton::clicked, this,
+            [this]() { exportAllDataViaDaemon(); });
+#endif
     layout->addLayout(header);
 
     if (chartMode_) {
@@ -255,6 +272,79 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
     updateStatus();
+}
+
+void LiveDataFrameView::exportAllDataViaDaemon() {
+#if !defined(Q_OS_WASM)
+    if (!source_) return;
+    const QString project = source_->projectPath();
+    if (project.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("Save the project before exporting through the daemon."));
+        return;
+    }
+    const QString daemon = findDaemonExecutable(project);
+    if (daemon.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("qnesto-daemon was not found. Set QNESTO_DAEMON."));
+        return;
+    }
+    const QString directory = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("Export all data"), QDir::homePath());
+    if (directory.isEmpty()) return;
+    QProcess process;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"),
+                       QStringLiteral("offscreen"));
+    process.setProcessEnvironment(environment);
+    process.start(daemon, {QStringLiteral("run"), project,
+                           QStringLiteral("--out"), directory,
+                           QStringLiteral("--quiet")});
+    if (!process.waitForStarted(10000)) {
+        QMessageBox::warning(this, QStringLiteral("Export failed"),
+                             process.errorString());
+        return;
+    }
+    if (!process.waitForFinished(180000)) {
+        process.kill();
+        process.waitForFinished(2000);
+        QMessageBox::warning(this, QStringLiteral("Export failed"),
+                             QStringLiteral("The daemon timed out."));
+        return;
+    }
+    const QString stdoutText =
+        QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed();
+    const QString stderrText =
+        QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+    const QString results =
+        QDir(directory).filePath(QStringLiteral("results.json"));
+    const bool wroteResults =
+        QFileInfo(results).isFile() && QFileInfo(results).size() > 0;
+    if (!wroteResults) {
+        QString error = stderrText;
+        if (error.isEmpty()) error = stdoutText;
+        if (error.isEmpty())
+            error = QStringLiteral("The daemon could not export the data.");
+        QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+        return;
+    }
+    const int csvCount =
+        QDir(directory).entryList({QStringLiteral("*.csv")}, QDir::Files).size();
+    QString summary =
+        QStringLiteral("Exported %1 DataFrame files and results.json to %2.")
+            .arg(csvCount)
+            .arg(directory);
+    if (process.exitStatus() != QProcess::NormalExit ||
+        process.exitCode() != 0) {
+        summary += QStringLiteral("\n\nSome nodes reported errors; see results.json.");
+        QMessageBox::warning(this, QStringLiteral("Export all data"), summary);
+    } else {
+        QMessageBox::information(this, QStringLiteral("Export all data"),
+                                 summary);
+    }
+#endif
 }
 
 void LiveDataFrameView::applyFrame() {

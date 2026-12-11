@@ -56,6 +56,7 @@ public:
 private:
     void applyFrame();
     void updateStatus();
+    void exportAllDataViaDaemon();
     void setInterval(int milliseconds);
     void loadInterval();
     void saveInterval(int milliseconds) const;
