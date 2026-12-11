@@ -1,27 +1,32 @@
 {
-  "edges": [],
-  "maxIterations": 64,
-  "nextId": 2,
-  "nodes": [
-    {
-      "id": 1,
-      "x": 120.0,
-      "y": 120.0,
-      "type": 1,
-      "title": "ggnative backend",
-      "pluginType": "",
-      "nIn": 0,
-      "nOut": 1,
-      "inDefaults": [],
-      "inLabels": [],
-      "outLabels": [
-        "fit"
-      ],
-      "outTypes": [
-        "DataFrame"
-      ],
-      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, female)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit, backend = \"ggnative\") {\n  aes(x = educ, y = lwage, color = factor(female))\n  geom_point(alpha = 0.3, size = 2)\n  geom_smooth(method = ols, se = false)\n  labs(title = \"ggnative backend\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal()\n}\n"
-    }
-  ],
-  "tolerance": 1e-06
+    "edges": [
+    ],
+    "maxIterations": 64,
+    "nextId": 2,
+    "nodes": [
+        {
+            "id": 1,
+            "inDefaults": [
+            ],
+            "inLabels": [
+            ],
+            "inTypes": [
+            ],
+            "nIn": 0,
+            "nOut": 1,
+            "outLabels": [
+                "fit"
+            ],
+            "outTypes": [
+                "DataFrame"
+            ],
+            "pluginType": "",
+            "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, female)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit, backend = \"ggnative\") {\n  aes(x = educ, y = lwage, color = factor(female))\n  geom_point(alpha = 0.3, size = 8)\n  geom_smooth(method = ols, se = true)\n  labs(title = \"ggnative backend\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal()\n}\n",
+            "title": "ggnative backend",
+            "type": 1,
+            "x": 120,
+            "y": 120
+        }
+    ],
+    "tolerance": 1e-06
 }

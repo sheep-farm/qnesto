@@ -1,27 +1,32 @@
 {
-  "edges": [],
-  "maxIterations": 64,
-  "nextId": 2,
-  "nodes": [
-    {
-      "id": 1,
-      "x": 120,
-      "y": 120,
-      "type": 1,
-      "title": "Returns to experience",
-      "pluginType": "",
-      "nIn": 0,
-      "nOut": 1,
-      "inDefaults": [],
-      "inLabels": [],
-      "outLabels": [
-        "fit"
-      ],
-      "outTypes": [
-        "DataFrame"
-      ],
-      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage, color = exper)\n  geom_point(alpha = 0.5, size = 1.8)\n  geom_smooth(method = ols, se = true, linewidth = 2)\n  scale_color_viridis()\n  labs(title = \"Wage and education\",\n       subtitle = \"Color: years of experience\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal(base_size = 11)\n}\n"
-    }
-  ],
-  "tolerance": 1e-06
+    "edges": [
+    ],
+    "maxIterations": 64,
+    "nextId": 2,
+    "nodes": [
+        {
+            "id": 1,
+            "inDefaults": [
+            ],
+            "inLabels": [
+            ],
+            "inTypes": [
+            ],
+            "nIn": 0,
+            "nOut": 1,
+            "outLabels": [
+                "fit"
+            ],
+            "outTypes": [
+                "DataFrame"
+            ],
+            "pluginType": "",
+            "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage, color = exper)\n  geom_point(alpha = 0.5, size = 1.8)\n  geom_smooth(method = ols, se = true, linewidth = 2)\n  scale_color_viridis()\n  labs(title = \"Wage and education\",\n       subtitle = \"Color: years of experience\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal(base_size = 11,legend.position = \"top\")\n}\n",
+            "title": "Returns to experience",
+            "type": 1,
+            "x": 120,
+            "y": 120
+        }
+    ],
+    "tolerance": 1e-06
 }
