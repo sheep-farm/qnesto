@@ -321,7 +321,8 @@ let fit = keep(df, educ, lwage, yhat)
 
 The argument points at the output label (`fit`) or its one-based index
 (`@GRAPH(1)`). The output must be a `DataFrame`. `aes(x)` alone is enough for
-`geom_histogram` and `geom_density`; every other layer needs both `x` and `y`.
+`geom_histogram`, `geom_density` and `geom_ecdf`; every other layer needs both
+`x` and `y`.
 Multiple outputs can have their own graphs:
 
 ```hay
@@ -425,6 +426,7 @@ layer shares the same scales.
 | `geom_histogram` | Binned or weighted counts (`bins`, `binwidth`, `boundary`, `center`) | `x`, optional `weight` |
 | `geom_freqpoly` | Frequency polygon of the same bins | `x`, optional `weight` |
 | `geom_density` | Kernel density estimate (`adjust`, stack/fill) | `x` (y optional) |
+| `geom_ecdf` | Empirical cumulative distribution | `x` (y optional) |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_bin2d` | 2D bin counts with a count legend (`bins`, `binwidth`) | `x`, `y` |
 | `geom_hex` | Hexagonal bin counts with a count legend (`bins`) | `x`, `y` |
@@ -472,6 +474,9 @@ the panel occupied by each tick.
 
 `geom_area` and `geom_ribbon` fill their polygon with `fill`/`alpha`; setting
 `color` also draws the outline with `linewidth` and `linetype`.
+
+`geom_ecdf` sorts x per colour/group and draws the cumulative share as a step
+function from 0 to 1; `linewidth`, `linetype`, `color` and grouping apply.
 
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
@@ -910,6 +915,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_bin2d` and `geom_hex` density grids with a count legend;
 - left/right closed histogram bins;
 - summary layers with independent center/lower/upper functions;
+- empirical CDFs through `geom_ecdf`;
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
@@ -960,6 +966,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_histogram.json` | Binned wage distribution without a y aesthetic |
 | `ggnative_density.json` | Kernel density without a y aesthetic |
 | `ggnative_density_groups.json` | Stacked wage densities by sex |
+| `ggnative_ecdf.json` | Cumulative wage distributions by sex |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
 | `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
@@ -1252,6 +1259,7 @@ Examples:
 | `ggnative_histogram.json` | Histogram with `aes(x=wage)` only |
 | `ggnative_density.json` | Density curve with `aes(x=wage)` only |
 | `ggnative_density_groups.json` | Stacked densities with a relabeled legend |
+| `ggnative_ecdf.json` | Grouped ECDF without a y aesthetic |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
 | `ggnative_abline.json` | `geom_abline` on a calibration plot |

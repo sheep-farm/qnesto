@@ -2300,6 +2300,28 @@ void runGraphSpecTest() {
                   QStringLiteral("closed must be left or right")),
           "@GRAPH rejects unknown histogram closure");
 
+    Node ecdfGraph;
+    ecdfGraph.type = NodeType::Script;
+    ecdfGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = value, color = group)\n"
+                       "  geom_ecdf(linewidth = 2)\n"
+                       "}\n";
+    graph.setupHayScriptNode(ecdfGraph);
+    check(ecdfGraph.outGraphs.size() == 1 &&
+              ecdfGraph.outGraphs[0].error.isEmpty() &&
+              ecdfGraph.outGraphs[0].layers[0].geom == "ecdf",
+          "@GRAPH parses y-less ECDFs");
+
+    Node ecdfMonoGraph;
+    ecdfMonoGraph.type = NodeType::Script;
+    ecdfMonoGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = value)\n"
+                           "  geom_ecdf(linewidth = 2)\n"
+                           "}\n";
+    graph.setupHayScriptNode(ecdfMonoGraph);
+
     Node densityGraph;
     densityGraph.type = NodeType::Script;
     densityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3708,6 +3730,23 @@ void runGraphSpecTest() {
     dodgeHistogramPlot.grab();
     check(dodgeHistogramPlot.error().isEmpty(),
           "ggnative dodges grouped histograms");
+
+    GrammarPlot ecdfPlot;
+    ecdfPlot.setBackend(plotBackend);
+    ecdfPlot.resize(420, 320);
+    ecdfPlot.setSpec(ecdfGraph.outGraphs[0]);
+    ecdfPlot.setFrame(layerAesFrame);
+    const QImage ecdfImage = ecdfPlot.grab().toImage();
+    GrammarPlot ecdfMonoPlot;
+    ecdfMonoPlot.setBackend(plotBackend);
+    ecdfMonoPlot.resize(420, 320);
+    ecdfMonoPlot.setSpec(ecdfMonoGraph.outGraphs[0]);
+    ecdfMonoPlot.setFrame(layerAesFrame);
+    const QImage ecdfMonoImage = ecdfMonoPlot.grab().toImage();
+    check(!ecdfImage.isNull() && !ecdfMonoImage.isNull() &&
+              ecdfPlot.error().isEmpty() && ecdfMonoPlot.error().isEmpty() &&
+              ecdfImage != ecdfMonoImage,
+          "ggnative renders grouped ECDFs without y");
 
     GrammarPlot densityPlot;
     densityPlot.setBackend(plotBackend);

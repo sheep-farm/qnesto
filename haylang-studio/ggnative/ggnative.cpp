@@ -1768,6 +1768,10 @@ public:
                 geom == QLatin1String("freqpoly"))
                 hasHistogram = true;
             if (geom == QLatin1String("density")) hasDensity = true;
+            if (geom == QLatin1String("ecdf")) {
+                yMin = std::min(yMin, 0.0);
+                yMax = std::max(yMax, 1.0);
+            }
             if (geom == QLatin1String("tile")) hasTile = true;
             if (geom == QLatin1String("area")) {
                 const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
@@ -3347,6 +3351,36 @@ public:
                                              outlineColor(group));
                         }
                     }
+                }
+            } else if (geom == QLatin1String("ecdf")) {
+                const double width = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.6),
+                    0.5, 6.0);
+                for (int group = 0; group < groupedLayer.size(); ++group) {
+                    QVector<double> values;
+                    for (const Point& point : groupedLayer[group])
+                        values << point.x;
+                    if (values.isEmpty()) continue;
+                    std::sort(values.begin(), values.end());
+                    QColor color = fixed.isValid() ? fixed
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    painter.setPen(QPen(color, width, lineStyle(),
+                                        Qt::RoundCap));
+                    painter.setBrush(Qt::NoBrush);
+                    QPainterPath path;
+                    path.moveTo(at(values.first(), 0.0));
+                    for (int i = 0; i < values.size(); ++i) {
+                        const double fraction =
+                            double(i + 1) / double(values.size());
+                        path.lineTo(at(values[i], fraction));
+                        if (i + 1 < values.size())
+                            path.lineTo(at(values[i + 1], fraction));
+                    }
+                    painter.drawPath(path);
                 }
             } else if (geom == QLatin1String("density")) {
                 const QString position =
