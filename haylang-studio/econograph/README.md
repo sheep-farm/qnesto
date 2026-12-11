@@ -394,6 +394,7 @@ layer shares the same scales.
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
 | `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
+| `geom_rug` | Marginal ticks for x/y (`sides`, `length`) | `x`, `y` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
 | `geom_summary` | Point plus error bar per x group (`fun`, `error`) | `x`, `y` |
 | `geom_hline` | Horizontal reference line | `yintercept` |
@@ -427,6 +428,10 @@ sampling across the x range.
 `geom_linerange` and `geom_pointrange` draw `ymin`–`ymax` spans; the latter
 adds a point at `y` (size, color, linewidth and linetype follow the usual
 parameters) and both honour `coord_flip()`.
+
+`geom_rug` draws small ticks along the panel edges (`sides = "bl"` by default;
+use `"tr"` for the top/right, or any combination). `length` is the fraction of
+the panel occupied by each tick.
 
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
@@ -775,6 +780,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - point shapes (circle, square, triangle, diamond, plus, cross, star);
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
+- `geom_rug` marginal ticks;
 - automatic text labels for bar values, counts and percentages.
 
 It supports character x and y columns as ordered categories, categorical
@@ -808,6 +814,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
 | `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
 | `ggnative_shapes.json` | Diamond markers and a connecting line |
+| `ggnative_rug.json` | Marginal rugs on a wage scatter |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1082,6 +1089,7 @@ Examples:
 | `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
 | `ggnative_abline.json` | `geom_abline` on a calibration plot |
 | `ggnative_shapes.json` | `geom_point(shape = "diamond")` |
+| `ggnative_rug.json` | `geom_rug(sides = "bl")` |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 

@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Returns to education",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage)\n  geom_point(alpha = 0.25, size = 1.5)\n  geom_rug(sides = \"bl\", alpha = 0.18)\n  geom_smooth(method = \"ols\", se = false,\n              color = \"#e15759\", linewidth = 2)\n  labs(title = \"Wage and education\",\n       subtitle = \"Marginal rugs show the data density\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

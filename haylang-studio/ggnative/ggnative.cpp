@@ -3113,6 +3113,61 @@ public:
                                          QPointF(bottom.x() + width, bottom.y()));
                     }
                 }
+            } else if (geom == QLatin1String("rug")) {
+                const QString sides =
+                    params.value(QStringLiteral("sides")).toString().isEmpty()
+                        ? QStringLiteral("bl")
+                        : params.value(QStringLiteral("sides")).toString();
+                const double length = std::clamp(
+                    params.value(QStringLiteral("length")).toDouble(0.03),
+                    0.005, 0.2);
+                const double width = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.0),
+                    0.5, 3.0);
+                const bool bottom = sides.contains(QLatin1Char('b'));
+                const bool left = sides.contains(QLatin1Char('l'));
+                const bool top = sides.contains(QLatin1Char('t'));
+                const bool rightSide = sides.contains(QLatin1Char('r'));
+                for (const Point& point : points) {
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+                    color.setAlphaF(std::clamp(alpha, 0.02, 1.0));
+                    painter.setPen(QPen(color, width));
+                    const double alongX = mx(point.x);
+                    const double alongY = my(point.y);
+                    auto horizontalTick = [&](double position, bool fromLeft,
+                                              bool fromRight) {
+                        if (fromLeft)
+                            painter.drawLine(
+                                QPointF(plot.left(), position),
+                                QPointF(plot.left() + length * plot.width(),
+                                        position));
+                        if (fromRight)
+                            painter.drawLine(
+                                QPointF(plot.right(), position),
+                                QPointF(plot.right() - length * plot.width(),
+                                        position));
+                    };
+                    auto verticalTick = [&](double position, bool fromBottom,
+                                            bool fromTop) {
+                        if (fromBottom)
+                            painter.drawLine(
+                                QPointF(position, plot.bottom()),
+                                QPointF(position,
+                                        plot.bottom() - length * plot.height()));
+                        if (fromTop)
+                            painter.drawLine(
+                                QPointF(position, plot.top()),
+                                QPointF(position,
+                                        plot.top() + length * plot.height()));
+                    };
+                    if (flip) {
+                        horizontalTick(alongX, left, rightSide);
+                        verticalTick(alongY, bottom, top);
+                    } else {
+                        verticalTick(alongX, bottom, top);
+                        horizontalTick(alongY, left, rightSide);
+                    }
+                }
             } else if (geom == QLatin1String("linerange") ||
                        geom == QLatin1String("pointrange")) {
                 const bool drawPoint =

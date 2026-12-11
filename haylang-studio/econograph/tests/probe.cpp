@@ -1944,6 +1944,20 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node rugGraph;
+    rugGraph.type = NodeType::Script;
+    rugGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                      "@GRAPH(fit) {\n"
+                      "  aes(x = x, y = y)\n"
+                      "  geom_point(size = 6)\n"
+                      "  geom_rug(sides = \"bl\", alpha = 0.4)\n"
+                      "}\n";
+    graph.setupHayScriptNode(rugGraph);
+    check(rugGraph.outGraphs.size() == 1 &&
+              rugGraph.outGraphs[0].error.isEmpty() &&
+              rugGraph.outGraphs[0].layers[1].geom == "rug",
+          "@GRAPH parses marginal rugs");
+
     Node pointrangeGraph;
     pointrangeGraph.type = NodeType::Script;
     pointrangeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2722,6 +2736,16 @@ void runGraphSpecTest() {
               linerangePlot.error().isEmpty() &&
               pointrangeImage != linerangeImage,
           "ggnative draws point ranges and line ranges");
+
+    GrammarPlot rugPlot;
+    rugPlot.setBackend(plotBackend);
+    rugPlot.resize(420, 320);
+    rugPlot.setSpec(rugGraph.outGraphs[0]);
+    rugPlot.setFrame(gradientFacetFrame);
+    const QImage rugImage = rugPlot.grab().toImage();
+    check(!rugImage.isNull() && !circleImage.isNull() &&
+              rugPlot.error().isEmpty() && rugImage != circleImage,
+          "ggnative draws marginal rugs");
 
     check(!shapeImage.isNull() && !circleImage.isNull() &&
               shapePlot.error().isEmpty() && circlePlot.error().isEmpty() &&

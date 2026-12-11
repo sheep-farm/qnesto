@@ -715,7 +715,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_text", "geom_label", "geom_area", "geom_ribbon",
         "geom_boxplot", "geom_violin", "geom_histogram", "geom_density",
         "geom_tile", "geom_segment", "geom_summary", "geom_freqpoly",
-        "geom_abline", "geom_pointrange", "geom_linerange"};
+        "geom_abline", "geom_pointrange", "geom_linerange", "geom_rug"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);
