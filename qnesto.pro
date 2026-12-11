@@ -83,7 +83,8 @@ wasm {
         haylang-studio/ggnative/ggnative_util.cpp \
         haylang-studio/ggnative/ggnative_facets.cpp \
         haylang-studio/ggnative/ggnative_stats.cpp \
-        haylang-studio/ggnative/ggnative_layers.cpp
+        haylang-studio/ggnative/ggnative_layers.cpp \
+        haylang-studio/ggnative/ggnative_legend.cpp
     HEADERS += \
         src/host/static_plugins.h \
         haylang-studio/editor/editor_controller.h \
@@ -104,6 +105,7 @@ wasm {
         haylang-studio/ggnative/ggnative_facets.h \
         haylang-studio/ggnative/ggnative_stats.h \
         haylang-studio/ggnative/ggnative_layers.h \
+        haylang-studio/ggnative/ggnative_legend.h \
         haylang-studio/econograph/econograph_haywasm.h \
         haylang-studio/econograph/econograph_hayclient.h
 }

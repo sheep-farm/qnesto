@@ -1,0 +1,83 @@
+// Copyright (C) 2026 Flavio de Vasconcellos Correa
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+#pragma once
+
+#include <QColor>
+#include <QFont>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QPainter>
+#include <QRectF>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <functional>
+
+namespace ggnative {
+
+struct LegendState {
+    QPainter* painter = nullptr;
+    QRectF plot;
+    QFont font;
+    QColor ink;
+    bool horizontalLegend = false;
+    bool legendLeft = false;
+    bool legendBottom = false;
+    bool legendTop = false;
+    bool hasColorLegend = false;
+    bool hasSizeLegend = false;
+    bool hasAlphaLegend = false;
+    bool hasShapeLegend = false;
+    bool hasCountLegend = false;
+    bool continuousColor = false;
+    int right = 12;
+    int secondarySpace = 0;
+    int legendPanel = 140;
+    int legendGap = 8;
+    int legendColumns = 1;
+    int legendRows = 0;
+    int legendEntryWidth = 0;
+    int legendTitleSize = 0;
+    int legendHeight = 0;
+    int legendTitleHeight = 0;
+    int colorBlockHeight = 0;
+    int sizeTitleHeight = 0;
+    int sizeBlockHeight = 0;
+    int alphaTitleHeight = 0;
+    int alphaBlockHeight = 0;
+    int shapeTitleHeight = 0;
+    int shapeBlockHeight = 0;
+    int shapeColumns = 1;
+    int shapeRows = 0;
+    int shapeEntryWidth = 0;
+    int countTitleHeight = 0;
+    int countBlockHeight = 0;
+    double colorMinimum = 0.0;
+    double colorMaximum = 1.0;
+    double binCountMinimum = 0.0;
+    double binCountMaximum = 0.0;
+    double sizeMinimum = 0.0;
+    double sizeMaximum = 1.0;
+    double sizeLegendMax = 8.0;
+    double alphaMinimum = 0.0;
+    double alphaMaximum = 1.0;
+    QJsonObject scale;
+    QJsonObject binColorScale;
+    QJsonValue legendOrder;
+    QString legendTitle;
+    QString sizeLegendTitle;
+    QString alphaLegendTitle;
+    QString shapeLegendTitle;
+    QString countLegendTitle;
+    QStringList legendGroups;
+    QStringList shapeLabels;
+    QVector<QColor> palette;
+    std::function<double(double, double)> sizeRadius;
+    std::function<double(double)> alphaLevel;
+};
+
+void paintLegend(LegendState& state);
+
+} // namespace ggnative
