@@ -2010,13 +2010,110 @@ public:
                 return Qt::SolidLine;
             };
             if (geom == QLatin1String("point")) {
-                const double radius = params.value(QStringLiteral("size")).toDouble(4.0) / 2.0;
+                const double radius =
+                    params.value(QStringLiteral("size")).toDouble(4.0) / 2.0;
+                const QString shapeName =
+                    params.value(QStringLiteral("shape")).toString().toLower();
+                bool numericShape = false;
+                int shape = shapeName.toInt(&numericShape);
+                if (!numericShape) {
+                    if (shapeName == QLatin1String("square")) shape = 15;
+                    else if (shapeName == QLatin1String("triangle"))
+                        shape = 17;
+                    else if (shapeName == QLatin1String("diamond"))
+                        shape = 18;
+                    else if (shapeName == QLatin1String("plus"))
+                        shape = 3;
+                    else if (shapeName == QLatin1String("cross"))
+                        shape = 4;
+                    else if (shapeName == QLatin1String("star"))
+                        shape = 8;
+                    else if (shapeName == QLatin1String("open_circle") ||
+                             shapeName == QLatin1String("circle_open"))
+                        shape = 1;
+                    else if (shapeName == QLatin1String("open_square") ||
+                             shapeName == QLatin1String("square_open"))
+                        shape = 0;
+                    else if (shapeName == QLatin1String("open_triangle") ||
+                             shapeName == QLatin1String("triangle_open"))
+                        shape = 2;
+                    else if (shapeName == QLatin1String("open_diamond") ||
+                             shapeName == QLatin1String("diamond_open"))
+                        shape = 5;
+                    else shape = 16;
+                }
+                const bool filled = shape >= 15 && shape <= 20;
+                const bool stroke = shape == 3 || shape == 4 || shape == 8;
+                const double r = stroke ? radius * 1.6 : radius;
                 for (const Point& point : points) {
                     QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-                    painter.setPen(QPen(color.darker(125), 0.8));
-                    painter.setBrush(color);
-                    painter.drawEllipse(at(point.x, point.y), radius, radius);
+                    painter.setPen(QPen(color.darker(125),
+                                        stroke ? std::max(1.2, radius * 0.45)
+                                               : 0.8));
+                    painter.setBrush(filled ? color : Qt::NoBrush);
+                    const QPointF center = at(point.x, point.y);
+                    switch (shape) {
+                    case 0:
+                    case 15: {
+                        const QRectF box(center.x() - r, center.y() - r,
+                                         2 * r, 2 * r);
+                        painter.drawRect(box);
+                        break;
+                    }
+                    case 1:
+                    case 16:
+                        painter.drawEllipse(center, r, r);
+                        break;
+                    case 2:
+                    case 17: {
+                        QPolygonF triangle;
+                        triangle << QPointF(center.x(), center.y() - r * 1.15)
+                                 << QPointF(center.x() - r,
+                                            center.y() + r * 0.85)
+                                 << QPointF(center.x() + r,
+                                            center.y() + r * 0.85);
+                        painter.drawPolygon(triangle);
+                        break;
+                    }
+                    case 5:
+                    case 18: {
+                        QPolygonF diamond;
+                        diamond << QPointF(center.x(), center.y() - r * 1.2)
+                                << QPointF(center.x() + r * 1.2, center.y())
+                                << QPointF(center.x(), center.y() + r * 1.2)
+                                << QPointF(center.x() - r * 1.2, center.y());
+                        painter.drawPolygon(diamond);
+                        break;
+                    }
+                    case 3:
+                        painter.drawLine(QPointF(center.x() - r, center.y()),
+                                         QPointF(center.x() + r, center.y()));
+                        painter.drawLine(QPointF(center.x(), center.y() - r),
+                                         QPointF(center.x(), center.y() + r));
+                        break;
+                    case 4:
+                        painter.drawLine(QPointF(center.x() - r, center.y() - r),
+                                         QPointF(center.x() + r, center.y() + r));
+                        painter.drawLine(QPointF(center.x() - r, center.y() + r),
+                                         QPointF(center.x() + r, center.y() - r));
+                        break;
+                    case 8:
+                        painter.drawLine(QPointF(center.x() - r, center.y()),
+                                         QPointF(center.x() + r, center.y()));
+                        painter.drawLine(QPointF(center.x(), center.y() - r),
+                                         QPointF(center.x(), center.y() + r));
+                        painter.drawLine(
+                            QPointF(center.x() - r * 0.7, center.y() - r * 0.7),
+                            QPointF(center.x() + r * 0.7, center.y() + r * 0.7));
+                        painter.drawLine(
+                            QPointF(center.x() - r * 0.7, center.y() + r * 0.7),
+                            QPointF(center.x() + r * 0.7, center.y() - r * 0.7));
+                        break;
+                    default:
+                        painter.drawEllipse(center, r, r);
+                        break;
+                    }
                 }
             } else if (geom == QLatin1String("line") || geom == QLatin1String("path") ||
                        geom == QLatin1String("step")) {

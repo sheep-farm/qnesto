@@ -1944,6 +1944,29 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node shapeGraph;
+    shapeGraph.type = NodeType::Script;
+    shapeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y)\n"
+                        "  geom_point(size = 6, shape = \"diamond\")\n"
+                        "}\n";
+    graph.setupHayScriptNode(shapeGraph);
+    check(shapeGraph.outGraphs.size() == 1 &&
+              shapeGraph.outGraphs[0].error.isEmpty() &&
+              shapeGraph.outGraphs[0].layers[0].params
+                      .value("shape").toString() == "diamond",
+          "@GRAPH parses point shapes");
+
+    Node circleGraph;
+    circleGraph.type = NodeType::Script;
+    circleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point(size = 6)\n"
+                         "}\n";
+    graph.setupHayScriptNode(circleGraph);
+
     Node ablineGraph;
     ablineGraph.type = NodeType::Script;
     ablineGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2591,6 +2614,23 @@ void runGraphSpecTest() {
     densityPlot.grab();
     check(densityPlot.error().isEmpty(),
           "ggnative renders densities without y");
+
+    GrammarPlot shapePlot;
+    shapePlot.setBackend(plotBackend);
+    shapePlot.resize(420, 320);
+    shapePlot.setSpec(shapeGraph.outGraphs[0]);
+    shapePlot.setFrame(gradientFacetFrame);
+    const QImage shapeImage = shapePlot.grab().toImage();
+    GrammarPlot circlePlot;
+    circlePlot.setBackend(plotBackend);
+    circlePlot.resize(420, 320);
+    circlePlot.setSpec(circleGraph.outGraphs[0]);
+    circlePlot.setFrame(gradientFacetFrame);
+    const QImage circleImage = circlePlot.grab().toImage();
+    check(!shapeImage.isNull() && !circleImage.isNull() &&
+              shapePlot.error().isEmpty() && circlePlot.error().isEmpty() &&
+              shapeImage != circleImage,
+          "ggnative draws diamond points differently from circles");
 
     GrammarPlot ablinePlot;
     ablinePlot.setBackend(plotBackend);

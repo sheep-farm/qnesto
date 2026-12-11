@@ -382,7 +382,7 @@ layer shares the same scales.
 
 | Function | What it draws | Required data |
 | --- | --- | --- |
-| `geom_point` | Points | `x`, `y` |
+| `geom_point` | Points (`shape`) | `x`, `y` |
 | `geom_line` | Polyline sorted by x | `x`, `y` |
 | `geom_path` | Polyline in data order | `x`, `y` |
 | `geom_step` | Step polyline | `x`, `y` |
@@ -407,7 +407,12 @@ layer shares the same scales.
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
-`error`, `position`, `stat`, `bins`, `binwidth`, `boundary`, `center`.
+`error`, `position`, `stat`, `shape`, `bins`, `binwidth`, `boundary`,
+`center`.
+
+`geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
+`"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
+(also R `pch` codes 0–5, 15–18 and 3/4/8). The default is a filled circle.
 
 `geom_smooth` currently supports `method = ols` (the default). `se = true`
 draws the confidence band. `geom_abline(slope = ..., intercept = ...)` draws a
@@ -758,6 +763,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_summary` points with standard-error, SD or range bars;
 - `geom_freqpoly` and `boundary`/`center` anchoring for histogram bins;
 - `geom_abline` reference lines with a slope and intercept;
+- point shapes (circle, square, triangle, diamond, plus, cross, star);
 - automatic text labels for bar values, counts and percentages.
 
 It supports character x and y columns as ordered categories, categorical
@@ -789,6 +795,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
 | `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
+| `ggnative_shapes.json` | Diamond markers and a connecting line |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1061,6 +1068,7 @@ Examples:
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
 | `ggnative_abline.json` | `geom_abline` on a calibration plot |
+| `ggnative_shapes.json` | `geom_point(shape = "diamond")` |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
