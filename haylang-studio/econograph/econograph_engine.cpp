@@ -942,10 +942,18 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
         return;
     }
     bool needsY = false;
-    for (const GraphLayer& layer : spec.layers)
-        if (layer.geom != "histogram" && layer.geom != "density" &&
-            layer.geom != "freqpoly")
-            needsY = true;
+    for (const GraphLayer& layer : spec.layers) {
+        if (layer.geom == "histogram" || layer.geom == "density" ||
+            layer.geom == "freqpoly")
+            continue;
+        const QString stat =
+            layer.params.value(QStringLiteral("stat")).toString();
+        const bool countBar =
+            (layer.geom == "bar" || layer.geom == "col" ||
+             layer.geom == "text" || layer.geom == "label") &&
+            (stat == QLatin1String("count") || spec.aes.y.empty());
+        if (!countBar) needsY = true;
+    }
     if (spec.aes.x.empty() || (needsY && spec.aes.y.empty())) {
         spec.error = needsY
             ? QStringLiteral("@GRAPH needs aes(x = ..., y = ...)")

@@ -387,7 +387,7 @@ layer shares the same scales.
 | `geom_line` | Polyline sorted by x | `x`, `y` |
 | `geom_path` | Polyline in data order | `x`, `y` |
 | `geom_step` | Step polyline | `x`, `y` |
-| `geom_bar` / `geom_col` | Bars from zero/baseline | `x` numeric, `y` |
+| `geom_bar` / `geom_col` | Bars from zero/baseline; `stat = "count"` counts rows | `x`, optional `y` |
 | `geom_area` | Filled area to zero/baseline; stack/fill by group | `x`, `y` |
 | `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
 | `geom_boxplot` | Box/whiskers/outliers by x group (`notch`, `varwidth`) | `x`, `y` |
@@ -445,6 +445,10 @@ the panel occupied by each tick.
 target number of bins, `binwidth` the width, and `boundary` / `center` anchor
 the edges or the centers at an exact x value. `geom_freqpoly` draws the counts
 as a line through the bin centers and supports `position = "stack"`.
+
+`geom_bar(stat = "count")` (or a bar with no `y`) counts the rows per x group,
+so `aes(x = sex) + geom_bar()` works on raw data. Stack/fill/dodge apply to the
+counts, and `geom_text(stat = "count")` labels them at the bar tops.
 
 `geom_text` / `geom_label` label the `y` value when no `label` is mapped.
 `stat = "percent"` labels each y as a share of its x total (with `%`), and
@@ -817,6 +821,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - diverging color gradients with a configurable midpoint;
 - multi-stop gradient ramps through `scale_color_gradientn`;
 - automatic text labels for bar values, counts and percentages;
+- `geom_bar(stat = "count")` directly from raw categorical data;
 - theme control for tick size/angle, plot title and legend title sizes.
 
 It supports character x and y columns as ordered categories, categorical
@@ -856,6 +861,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
+| `ggnative_count_bars.json` | Row counts by sex without a y column |
 | `ggnative_gradientn.json` | Four-stop color ramp for education |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
@@ -1137,6 +1143,7 @@ Examples:
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |
+| `ggnative_count_bars.json` | `geom_bar(stat = "count")` on raw data |
 | `ggnative_gradientn.json` | `scale_color_gradientn` with four stops |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |

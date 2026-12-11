@@ -1588,9 +1588,45 @@ public:
         bool hasTile = false;
         bool hasAreaStack = false;
         bool areaFill = false;
-        for (const QJsonValue& entry : layerArray) {
-            const QJsonObject layer = entry.toObject();
+        for (int layerScan = 0; layerScan < layerArray.size(); ++layerScan) {
+            const QJsonObject layer = layerArray.at(layerScan).toObject();
             const QString geom = layer.value(QStringLiteral("geom")).toString();
+            const QJsonObject scanParams =
+                layer.value(QStringLiteral("params")).toObject();
+            if ((geom == QLatin1String("bar") || geom == QLatin1String("col")) &&
+                (scanParams.value(QStringLiteral("stat")).toString() ==
+                     QLatin1String("count") ||
+                 yName.isEmpty())) {
+                const LayerAes& la = layerAes.value(layerScan);
+                std::map<std::pair<double, int>, double> counts;
+                for (int pointIndex = 0; pointIndex < points.size();
+                     ++pointIndex) {
+                    const int group = la.hasOverride && !la.groupOf.isEmpty()
+                        ? la.groupOf.value(pointIndex, 0)
+                        : (points[pointIndex].group < 0
+                               ? 0 : points[pointIndex].group);
+                    counts[{points[pointIndex].x, group}] +=
+                        points[pointIndex].weight;
+                }
+                QString position =
+                    scanParams.value(QStringLiteral("position")).toString();
+                if (position.isEmpty())
+                    position = groups.size() > 1 ? QStringLiteral("stack")
+                                                 : QStringLiteral("identity");
+                yMin = std::min(yMin, 0.0);
+                if (position == QLatin1String("fill")) {
+                    yMax = std::max(yMax, 1.0);
+                } else {
+                    QHash<double, double> totals;
+                    for (const auto& count : counts) {
+                        yMax = std::max(yMax, count.second);
+                        totals[count.first.first] += count.second;
+                    }
+                    if (position == QLatin1String("stack"))
+                        for (double total : totals)
+                            yMax = std::max(yMax, total);
+                }
+            }
             if (geom == QLatin1String("histogram") ||
                 geom == QLatin1String("freqpoly"))
                 hasHistogram = true;
@@ -2483,21 +2519,48 @@ public:
                     }
                 }
             } else if (geom == QLatin1String("bar") || geom == QLatin1String("col")) {
-                double width = params.value(QStringLiteral("width")).toDouble(0.0);
+                const QString barStat =
+                    params.value(QStringLiteral("stat")).toString().toLower();
+                const bool countBars =
+                    barStat == QLatin1String("count") || yName.isEmpty();
+                QVector<Point> countedPoints;
+                if (countBars) {
+                    std::map<std::pair<double, int>, Point> aggregate;
+                    for (const Point& point : points) {
+                        const auto key =
+                            std::make_pair(point.x, groupOf(point.index));
+                        auto it = aggregate.find(key);
+                        if (it == aggregate.end()) {
+                            Point counted = point;
+                            counted.y = 0.0;
+                            counted.weight = 0.0;
+                            it = aggregate.insert({key, counted}).first;
+                        }
+                        it->second.y += point.weight;
+                    }
+                    for (const auto& entry : aggregate)
+                        countedPoints << entry.second;
+                }
+                const QVector<Point>& barPoints =
+                    countBars ? countedPoints : points;
+                double width =
+                    params.value(QStringLiteral("width")).toDouble(0.0);
                 if (categoricalX) {
                     if (!(width > 0.0)) width = 0.8;
                     width = std::clamp(width, 0.05, 0.95);
                 } else {
                     QVector<double> xs;
-                    for (const Point& point : points) xs << point.x;
+                    for (const Point& point : barPoints) xs << point.x;
                     std::sort(xs.begin(), xs.end());
                     double step = 0.0;
                     for (int i = 1; i < xs.size(); ++i) {
                         const double delta = xs[i] - xs[i - 1];
-                        if (delta > 0.0 && (step == 0.0 || delta < step)) step = delta;
+                        if (delta > 0.0 && (step == 0.0 || delta < step))
+                            step = delta;
                     }
                     if (!(width > 0.0))
-                        width = step > 0.0 ? step * 0.8 : (xMax - xMin) / 20.0;
+                        width = step > 0.0 ? step * 0.8
+                                           : (xMax - xMin) / 20.0;
                     width = std::clamp(width, (xMax - xMin) / 200.0,
                                        (xMax - xMin) / 3.0);
                 }
@@ -2514,14 +2577,14 @@ public:
                 QHash<double, double> positiveTotal;
                 QHash<double, double> negativeTotal;
                 if (fill) {
-                    for (const Point& point : points) {
+                    for (const Point& point : barPoints) {
                         if (point.y >= 0.0) positiveTotal[point.x] += point.y;
                         else negativeTotal[point.x] += -point.y;
                     }
                 }
                 std::map<double, std::set<int>> xGroups;
                 if (dodge)
-                    for (const Point& point : points)
+                    for (const Point& point : barPoints)
                         xGroups[point.x].insert(groupOf(point.index));
                 const double baseline = (yTransKind == 0 && yMin <= 0.0 && yMax >= 0.0)
                     ? 0.0 : yMin;
@@ -2553,7 +2616,7 @@ public:
                     QHash<double, double> positiveBase;
                     QHash<double, double> negativeBase;
                     for (int group = 0; group < layerGroupCount; ++group) {
-                        for (const Point& point : points) {
+                        for (const Point& point : barPoints) {
                             if (groupOf(point.index) != group)
                                 continue;
                             double value = point.y;
@@ -2578,7 +2641,7 @@ public:
                         }
                     }
                 } else {
-                    for (const Point& point : points) {
+                    for (const Point& point : barPoints) {
                         double center = point.x;
                         double slot = width;
                         if (dodge) {
@@ -3399,6 +3462,16 @@ public:
                     for (const Point& point : points)
                         counts[{point.x, groupOf(point.index)}] += 1;
                 }
+                auto valueOf = [&](const Point& point) {
+                    if (count && yName.isEmpty())
+                        return double(counts[{point.x, groupOf(point.index)}]);
+                    return point.y;
+                };
+                QHash<double, double> countTotals;
+                if (count && yName.isEmpty()) {
+                    for (const Point& point : points)
+                        countTotals[point.x] += valueOf(point);
+                }
                 std::map<double, std::set<int>> xGroups;
                 if (dodgePosition)
                     for (const Point& point : points)
@@ -3458,13 +3531,15 @@ public:
                     for (int group = 0; group < layerGroupCount; ++group) {
                         for (const Point& point : points) {
                             if (groupOf(point.index) != group) continue;
-                            double value = point.y;
+                            double value = valueOf(point);
                             double total = 1.0;
                             if (percent) {
-                                total = point.y >= 0.0
-                                    ? positiveTotal.value(point.x)
-                                    : negativeTotal.value(point.x);
-                                value = total > 0.0 ? point.y / total : 0.0;
+                                total = countTotals.contains(point.x)
+                                    ? countTotals.value(point.x)
+                                    : (value >= 0.0
+                                           ? positiveTotal.value(point.x)
+                                           : negativeTotal.value(point.x));
+                                value = total > 0.0 ? value / total : 0.0;
                             }
                             double low = 0.0;
                             double high = 0.0;
@@ -3493,12 +3568,15 @@ public:
                                 labelWidth / std::max(1, count);
                             x += (index - (count - 1) / 2.0) * slot;
                         }
+                        const double pointValue = valueOf(point);
                         double total = 1.0;
                         if (percent)
-                            total = point.y >= 0.0
-                                ? positiveTotal.value(point.x)
-                                : negativeTotal.value(point.x);
-                        drawLabel(point, x, point.y, point.y, total);
+                            total = countTotals.contains(point.x)
+                                ? countTotals.value(point.x)
+                                : (pointValue >= 0.0
+                                       ? positiveTotal.value(point.x)
+                                       : negativeTotal.value(point.x));
+                        drawLabel(point, x, pointValue, pointValue, total);
                     }
                 }
                 painter.setFont(font);

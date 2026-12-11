@@ -2011,6 +2011,23 @@ void runGraphSpecTest() {
               densityGraph.outGraphs[0].layers[0].geom == "density",
           "@GRAPH parses y-less densities");
 
+    Node countBarGraph;
+    countBarGraph.type = NodeType::Script;
+    countBarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = group)\n"
+                           "  geom_bar(stat = \"count\", fill = \"#4e79a7\")\n"
+                           "  geom_text(stat = \"count\", size = 9)\n"
+                           "}\n";
+    graph.setupHayScriptNode(countBarGraph);
+    check(countBarGraph.outGraphs.size() == 1 &&
+              countBarGraph.outGraphs[0].error.isEmpty() &&
+              countBarGraph.outGraphs[0].layers[0].geom == "bar" &&
+              countBarGraph.outGraphs[0].layers[0].params
+                      .value("stat").toString() == "count" &&
+              countBarGraph.outGraphs[0].layers.size() == 2,
+          "@GRAPH parses count bars and labels without y");
+
     Node jitterGraph;
     jitterGraph.type = NodeType::Script;
     jitterGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2901,6 +2918,15 @@ void runGraphSpecTest() {
               linerangePlot.error().isEmpty() &&
               pointrangeImage != linerangeImage,
           "ggnative draws point ranges and line ranges");
+
+    GrammarPlot countBarPlot;
+    countBarPlot.setBackend(plotBackend);
+    countBarPlot.resize(420, 320);
+    countBarPlot.setSpec(countBarGraph.outGraphs[0]);
+    countBarPlot.setFrame(boxFrame);
+    const QImage countBarImage = countBarPlot.grab().toImage();
+    check(!countBarImage.isNull() && countBarPlot.error().isEmpty(),
+          "ggnative counts bars without y");
 
     GrammarPlot jitterPlot;
     jitterPlot.setBackend(plotBackend);
