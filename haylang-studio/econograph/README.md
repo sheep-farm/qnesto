@@ -835,6 +835,7 @@ the GUI:
 ```bash
 qnesto-daemon run project.json
 qnesto-daemon run project.json --out results --json
+qnesto-daemon run project.json --render graph.pdf --backend libggnative.so
 ```
 
 - loads the same project JSON, strips `@GRAPH` and executes every node;
@@ -845,6 +846,11 @@ qnesto-daemon run project.json --out results --json
   with the envelopes;
 - `--json` prints the envelopes instead of the text summary;
 - `--quiet` hides execution logs;
+- `--render PATH` saves a `@GRAPH` panel as `.pdf`, `.svg` or `.png` after the
+  run (`--node`, `--port`, `--width`, `--height`, `--dark`); PDF and SVG are
+  truly vector through a backend that implements `VectorPlotBackendInterface`;
+- `--backend PATH` selects the plot backend for `--render` (defaults to
+  `QNESTO_GGNATIVE`, then `libggnative.so` next to the daemon);
 - `--timeout SECONDS` aborts a stalled run (`0` disables it);
 - exit code `0` on success, `1` when a node failed or timed out, `2` for usage
   or project-load errors.
@@ -966,7 +972,8 @@ The probe builds a plugin that exercises the engine, data plane, typing,
 canvas, runtime, live table, grammar parser and renderer. It loads
 `libggnative.so` (or `ECONOGRAPH_GGNATIVE`) and renders every spec through the
 backend. It also smoke-tests `qnesto-daemon` against `ols_demo.json`, including
-`--out` CSV/JSON files, and runs the `ggnative_*.json` examples headless.
+`--out` CSV/JSON files, runs the `ggnative_*.json` examples headless, and checks
+that `--render` writes vector PDF/SVG without embedded images plus a PNG.
 
 Examples:
 

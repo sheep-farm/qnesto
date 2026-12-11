@@ -77,6 +77,39 @@ if [ -x "$daemon" ]; then
         fi
     done
     echo "[PASS] all ggnative examples run headless"
+    if [ -f "$ggnative" ]; then
+        rt=$(mktemp -d)
+        render_project="$here/../examples/ggnative_gradient.json"
+        for ext in pdf svg png; do
+            if ! "$daemon" run "$render_project" --quiet \
+                    --render "$rt/graph.$ext" --backend "$ggnative" >/dev/null; then
+                rm -rf "$rt"
+                echo "[FAIL] qnesto-daemon renders $ext" >&2
+                exit 1
+            fi
+            if [ ! -s "$rt/graph.$ext" ]; then
+                rm -rf "$rt"
+                echo "[FAIL] qnesto-daemon wrote an empty $ext" >&2
+                exit 1
+            fi
+            case "$ext" in
+                pdf)
+                    if grep -q "/Subtype /Image" "$rt/graph.pdf"; then
+                        rm -rf "$rt"
+                        echo "[FAIL] daemon PDF embeds a raster image" >&2
+                        exit 1
+                    fi ;;
+                svg)
+                    if grep -q "<image" "$rt/graph.svg"; then
+                        rm -rf "$rt"
+                        echo "[FAIL] daemon SVG embeds a raster image" >&2
+                        exit 1
+                    fi ;;
+            esac
+        done
+        rm -rf "$rt"
+        echo "[PASS] qnesto-daemon renders vector PDF/SVG and PNG"
+    fi
     if command -v python3 >/dev/null 2>&1; then
         python3 "$here/../../daemon/tests/serve.py" "$daemon" "$project" || exit 1
     fi

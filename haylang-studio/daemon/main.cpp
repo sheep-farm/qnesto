@@ -5,19 +5,26 @@
 //
 // Usage:
 //   qnesto-daemon run project.json [--out DIR] [--json] [--quiet]
+//   qnesto-daemon run project.json --render graph.pdf|svg|png [--backend PATH]
 //
 // The GUI-to-daemon socket protocol is the next layer; this entry point
 // already exercises the same GraphRunner used by the canvas, so headless and
 // interactive runs share ordering, feedback convergence and the Hay session.
 
 #include <QCommandLineParser>
-#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QPluginLoader>
+#include <QSvgGenerator>
 #include <QTextStream>
 #include <QTimer>
 
@@ -26,8 +33,11 @@
 
 #include "daemon_project.h"
 #include "daemon_server.h"
+#include "sdk/qnesto_plot.h"
 
 using namespace econograph;
+using qnesto::sdk::PlotBackendInterface;
+using qnesto::sdk::VectorPlotBackendInterface;
 
 namespace {
 
@@ -91,10 +101,174 @@ QString safeName(const QString& text) {
     return name.isEmpty() ? QStringLiteral("output") : name;
 }
 
+QString findBackendPlugin(const QString& requested) {
+    if (!requested.isEmpty()) return requested;
+    const QString env = qEnvironmentVariable("QNESTO_GGNATIVE");
+    if (!env.isEmpty()) return env;
+    const QString dir = QCoreApplication::applicationDirPath();
+    for (const QString& candidate :
+         {dir + QStringLiteral("/libggnative.so"),
+          dir + QStringLiteral("/../haylang-studio/libggnative.so"),
+          dir + QStringLiteral("/../libggnative.so")}) {
+        if (QFileInfo::exists(candidate)) return candidate;
+    }
+    return {};
+}
+
+bool renderGraph(DaemonProject& project, const QString& nodeArg,
+                 int portNumber, const QString& outputPath,
+                 const QString& backendArg, int width, int height, bool dark,
+                 QString* error) {
+    if (outputPath.isEmpty()) {
+        if (error) *error = QStringLiteral("empty output path");
+        return false;
+    }
+    Graph* graph = project.graph();
+    if (!graph) {
+        if (error) *error = QStringLiteral("no project graph");
+        return false;
+    }
+    const int portIndex = std::max(0, portNumber - 1);
+    Node* node = nullptr;
+    if (!nodeArg.isEmpty()) {
+        bool numeric = false;
+        const int id = nodeArg.toInt(&numeric);
+        if (numeric) node = graph->find(id);
+        if (!node) {
+            if (error) *error = QStringLiteral("node '%1' not found").arg(nodeArg);
+            return false;
+        }
+    } else {
+        for (Node& candidate : graph->nodes) {
+            if (portIndex < int(candidate.outGraphs.size()) &&
+                candidate.outGraphs[portIndex].present) {
+                node = &candidate;
+                break;
+            }
+        }
+        if (!node) {
+            for (Node& candidate : graph->nodes) {
+                if (!candidate.outGraphs.empty()) {
+                    node = &candidate;
+                    break;
+                }
+            }
+        }
+    }
+    if (!node) {
+        if (error) *error = QStringLiteral("no @GRAPH output found");
+        return false;
+    }
+    if (portIndex >= int(node->outGraphs.size()) ||
+        !node->outGraphs[portIndex].present) {
+        if (error)
+            *error = QStringLiteral("node %1 has no @GRAPH on output %2")
+                         .arg(node->id).arg(portNumber);
+        return false;
+    }
+    if (portIndex >= int(node->outputs.size()) ||
+        !node->outputs[portIndex].hasValue) {
+        if (error)
+            *error = QStringLiteral("node %1 output %2 has no value")
+                         .arg(node->id).arg(portNumber);
+        return false;
+    }
+    const GraphSpec& spec = node->outGraphs[portIndex];
+    const QJsonObject data = portValueEnvelope(node->outputs[portIndex]);
+    const QString suffix = QFileInfo(outputPath).suffix().toLower();
+    if (suffix != QLatin1String("pdf") && suffix != QLatin1String("svg") &&
+        suffix != QLatin1String("png")) {
+        if (error)
+            *error = QStringLiteral("use a .pdf, .svg or .png output");
+        return false;
+    }
+    QDir().mkpath(QFileInfo(outputPath).absolutePath());
+    const QString backendPath = findBackendPlugin(backendArg);
+    if (backendPath.isEmpty()) {
+        if (error) *error = QStringLiteral("ggnative backend not found");
+        return false;
+    }
+    QPluginLoader loader(backendPath);
+    QObject* instance = loader.instance();
+    auto* backend = qobject_cast<PlotBackendInterface*>(instance);
+    if (!backend) {
+        if (error)
+            *error = QStringLiteral("cannot load backend '%1': %2")
+                         .arg(backendPath, loader.errorString());
+        return false;
+    }
+    const QSize size(std::max(80, width), std::max(60, height));
+    const bool darkSurface = dark || spec.theme == QLatin1String("dark");
+    QString renderError;
+    if (suffix == QLatin1String("png")) {
+        const QImage image =
+            backend->render(spec.toJson(), data, size, darkSurface, &renderError);
+        if (image.isNull() || !image.save(outputPath)) {
+            if (error)
+                *error = renderError.isEmpty()
+                    ? QStringLiteral("could not write the PNG")
+                    : renderError;
+            return false;
+        }
+        return true;
+    }
+    auto* vector = dynamic_cast<VectorPlotBackendInterface*>(backend);
+    if (!vector) {
+        if (error)
+            *error = QStringLiteral("backend does not support vector export");
+        return false;
+    }
+    if (suffix == QLatin1String("pdf")) {
+        QPdfWriter writer(outputPath);
+        writer.setResolution(96);
+        writer.setPageSize(QPageSize(QSizeF(size) * 0.75,
+                                     QPageSize::Point, QString()));
+        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
+        writer.setTitle(spec.labs.value(QStringLiteral("title")).toString());
+        writer.setCreator(QStringLiteral("QNesto Econograph"));
+        QPainter painter;
+        if (!painter.begin(&writer)) {
+            if (error) *error = QStringLiteral("could not open the PDF");
+            return false;
+        }
+        const bool ok = vector->renderTo(&painter, spec.toJson(), data, size,
+                                         darkSurface, &renderError);
+        painter.end();
+        if (!ok) {
+            QFile::remove(outputPath);
+            if (error) *error = renderError;
+            return false;
+        }
+        return true;
+    }
+    QSvgGenerator generator;
+    generator.setFileName(outputPath);
+    generator.setSize(size);
+    generator.setViewBox(QRect(0, 0, size.width(), size.height()));
+    generator.setTitle(spec.labs.value(QStringLiteral("title")).toString());
+    generator.setDescription(QStringLiteral("QNesto Econograph export"));
+    QPainter painter;
+    if (!painter.begin(&generator)) {
+        if (error) *error = QStringLiteral("could not open the SVG");
+        return false;
+    }
+    const bool ok = vector->renderTo(&painter, spec.toJson(), data, size,
+                                     darkSurface, &renderError);
+    painter.end();
+    if (!ok) {
+        QFile::remove(outputPath);
+        if (error) *error = renderError;
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
-    QCoreApplication app(argc, argv);
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("qnesto-daemon"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
 
@@ -120,6 +294,31 @@ int main(int argc, char* argv[]) {
     QCommandLineOption socketOption(
         QStringLiteral("socket"),
         QStringLiteral("Local socket name used by serve."), QStringLiteral("name"));
+    QCommandLineOption renderOption(
+        QStringLiteral("render"),
+        QStringLiteral("Render a @GRAPH to PDF, SVG or PNG."), QStringLiteral("path"));
+    QCommandLineOption nodeOption(
+        QStringLiteral("node"),
+        QStringLiteral("Node id for --render."), QStringLiteral("id"));
+    QCommandLineOption portOption(
+        QStringLiteral("port"),
+        QStringLiteral("One-based output port for --render."),
+        QStringLiteral("port"), QStringLiteral("1"));
+    QCommandLineOption backendOption(
+        QStringLiteral("backend"),
+        QStringLiteral("Plot backend plugin path for --render."),
+        QStringLiteral("path"));
+    QCommandLineOption widthOption(
+        QStringLiteral("width"),
+        QStringLiteral("Render width in pixels."), QStringLiteral("px"),
+        QStringLiteral("960"));
+    QCommandLineOption heightOption(
+        QStringLiteral("height"),
+        QStringLiteral("Render height in pixels."), QStringLiteral("px"),
+        QStringLiteral("640"));
+    QCommandLineOption darkOption(
+        QStringLiteral("dark"),
+        QStringLiteral("Render the dark surface."));
     QCommandLineOption timeoutOption(
         QStringLiteral("timeout"),
         QStringLiteral("Timeout in seconds (0 disables)."),
@@ -129,6 +328,13 @@ int main(int argc, char* argv[]) {
     parser.addOption(quietOption);
     parser.addOption(projectOption);
     parser.addOption(socketOption);
+    parser.addOption(renderOption);
+    parser.addOption(nodeOption);
+    parser.addOption(portOption);
+    parser.addOption(backendOption);
+    parser.addOption(widthOption);
+    parser.addOption(heightOption);
+    parser.addOption(darkOption);
     parser.addOption(timeoutOption);
     parser.process(app);
 
@@ -276,6 +482,22 @@ int main(int argc, char* argv[]) {
     if (!anyExecuted) {
         failed = true;
         std::fprintf(stderr, "qnesto-daemon: no node executed\n");
+    }
+    if (parser.isSet(renderOption)) {
+        QString renderError;
+        const QString outputPath = parser.value(renderOption);
+        if (!renderGraph(project, parser.value(nodeOption),
+                         parser.value(portOption).toInt(), outputPath,
+                         parser.value(backendOption),
+                         parser.value(widthOption).toInt(),
+                         parser.value(heightOption).toInt(),
+                         parser.isSet(darkOption), &renderError)) {
+            failed = true;
+            std::fprintf(stderr, "qnesto-daemon: render: %s\n",
+                         renderError.toUtf8().constData());
+        } else {
+            std::printf("Rendered %s\n", outputPath.toUtf8().constData());
+        }
     }
     if (asJson && !results.isEmpty())
         std::printf("%s\n",

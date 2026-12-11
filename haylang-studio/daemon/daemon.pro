@@ -2,7 +2,7 @@
 TEMPLATE = app
 TARGET = qnesto-daemon
 DESTDIR = $$PWD/..
-QT = core network
+QT = core gui network svg
 CONFIG += console c++20
 CONFIG -= app_bundle
 
