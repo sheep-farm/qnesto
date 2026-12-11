@@ -34,31 +34,61 @@
 namespace econograph {
 
 #if !defined(Q_OS_WASM)
-QString findDaemonExecutable() {
+QString findDaemonExecutable(const QString& hint = QString()) {
     const QString env = qEnvironmentVariable("QNESTO_DAEMON");
     if (!env.isEmpty()) return env;
-    const QString dir = QCoreApplication::applicationDirPath();
-    for (const QString& candidate :
-         {dir + QStringLiteral("/qnesto-daemon"),
-          dir + QStringLiteral("/../haylang-studio/qnesto-daemon"),
-          dir + QStringLiteral("/haylang-studio/qnesto-daemon")}) {
-        const QFileInfo info(candidate);
-        if (info.isFile() && info.isExecutable()) return info.absoluteFilePath();
+    auto executableAt = [](const QString& path) {
+        const QFileInfo info(path);
+        return info.isFile() && info.isExecutable()
+            ? info.absoluteFilePath() : QString();
+    };
+    QStringList roots;
+    auto collectRoots = [&](const QString& start) {
+        if (start.isEmpty()) return;
+        QDir dir(start);
+        for (int depth = 0; depth < 8; ++depth) {
+            const QString root = dir.absolutePath();
+            if (!roots.contains(root)) roots << root;
+            if (!dir.cdUp()) break;
+        }
+    };
+    collectRoots(QCoreApplication::applicationDirPath());
+    if (!hint.isEmpty()) collectRoots(QFileInfo(hint).absolutePath());
+    for (const QString& root : roots) {
+        for (const QString& candidate :
+             {root + QStringLiteral("/qnesto-daemon"),
+              root + QStringLiteral("/haylang-studio/qnesto-daemon"),
+              root + QStringLiteral("/build/qnesto-daemon"),
+              root + QStringLiteral("/build/haylang-studio/qnesto-daemon")}) {
+            const QString path = executableAt(candidate);
+            if (!path.isEmpty()) return path;
+        }
     }
     return QStandardPaths::findExecutable(QStringLiteral("qnesto-daemon"));
 }
 
-QString findBackendPlugin(const QString& daemon) {
-    const QString appDir = QCoreApplication::applicationDirPath();
-    const QString daemonDir = QFileInfo(daemon).absolutePath();
-    for (const QString& dir :
-         {daemonDir, appDir,
-          daemonDir + QStringLiteral("/../haylang-studio"),
-          appDir + QStringLiteral("/../haylang-studio"),
-          daemonDir + QStringLiteral("/.."),
-          appDir + QStringLiteral("/..")}) {
-        const QString candidate = dir + QStringLiteral("/libggnative.so");
-        if (QFileInfo(candidate).isFile()) return candidate;
+QString findBackendPlugin(const QString& daemon, const QString& hint) {
+    QStringList roots;
+    auto collectRoots = [&](const QString& start) {
+        if (start.isEmpty()) return;
+        QDir dir(start);
+        for (int depth = 0; depth < 8; ++depth) {
+            const QString root = dir.absolutePath();
+            if (!roots.contains(root)) roots << root;
+            if (!dir.cdUp()) break;
+        }
+    };
+    collectRoots(QCoreApplication::applicationDirPath());
+    collectRoots(QFileInfo(daemon).absolutePath());
+    if (!hint.isEmpty()) collectRoots(QFileInfo(hint).absolutePath());
+    for (const QString& root : roots) {
+        for (const QString& candidate :
+             {root + QStringLiteral("/libggnative.so"),
+              root + QStringLiteral("/haylang-studio/libggnative.so"),
+              root + QStringLiteral("/build/libggnative.so"),
+              root + QStringLiteral("/build/haylang-studio/libggnative.so")}) {
+            if (QFileInfo(candidate).isFile()) return candidate;
+        }
     }
     return {};
 }
@@ -453,13 +483,8 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         QMenu menu(this);
         QAction* direct = menu.addAction(
             QStringLiteral("Export PDF, SVG or PNG..."));
-        const QString project =
-            source_ ? source_->projectPath() : QString();
-        const QString daemon = findDaemonExecutable();
         QAction* viaDaemon = menu.addAction(
             QStringLiteral("Export saved project via daemon..."));
-        Q_UNUSED(project);
-        Q_UNUSED(daemon);
         QAction* chosen = menu.exec(exportButton->mapToGlobal(
             QPoint(0, exportButton->height())));
         if (chosen == direct)
@@ -508,7 +533,7 @@ void LiveGraphView::exportViaDaemon() {
             QStringLiteral("Save the project before exporting through the daemon."));
         return;
     }
-    const QString daemon = findDaemonExecutable();
+    const QString daemon = findDaemonExecutable(project);
     if (daemon.isEmpty()) {
         QMessageBox::warning(
             this, QStringLiteral("Export failed"),
@@ -531,7 +556,7 @@ void LiveGraphView::exportViaDaemon() {
                           QStringLiteral("--port"),
                           QString::number(port_ + 1),
                           QStringLiteral("--quiet")};
-    const QString backend = findBackendPlugin(daemon);
+    const QString backend = findBackendPlugin(daemon, project);
     if (!backend.isEmpty())
         arguments << QStringLiteral("--backend") << backend;
     QProcess process;
