@@ -1111,6 +1111,33 @@ public:
                 break;
             }
         }
+        if (continuousColor) {
+            bool first = true;
+            double low = 0.0;
+            double high = 0.0;
+            auto include = [&](double value) {
+                if (first) { low = high = value; first = false; }
+                else { low = std::min(low, value); high = std::max(high, value); }
+            };
+            for (const Point& point : points)
+                if (point.hasColor) include(point.colorValue);
+            for (const LayerAes& la : layerAes)
+                for (int i = 0; i < la.hasColor.size(); ++i)
+                    if (la.hasColor[i]) include(la.colorValues[i]);
+            if (!first) {
+                colorMinimum = low;
+                colorMaximum = high;
+            }
+            const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+            if (limits.size() >= 2) {
+                const double l = limits.at(0).toDouble();
+                const double h = limits.at(1).toDouble();
+                if (l != h) {
+                    colorMinimum = std::min(l, h);
+                    colorMaximum = std::max(l, h);
+                }
+            }
+        }
         auto axisStepFor = [&](bool vertical) {
             QVector<double> values;
             for (const Point& point : points)
