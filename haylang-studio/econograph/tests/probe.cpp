@@ -2205,6 +2205,22 @@ void runGraphSpecTest() {
                       .value("type").toString() == "gradient",
           "@GRAPH parses continuous color scales");
 
+    Node gradientn;
+    gradientn.type = NodeType::Script;
+    gradientn.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y, color = z)\n"
+                       "  geom_point()\n"
+                       "  scale_color_gradientn(colors = [\"#2166ac\", \"#f7f7f7\", \"#b2182b\"],\n"
+                       "                        values = [0, 0.4, 1])\n"
+                       "}\n";
+    graph.setupHayScriptNode(gradientn);
+    check(gradientn.outGraphs.size() == 1 &&
+              gradientn.outGraphs[0].error.isEmpty() &&
+              gradientn.outGraphs[0].scales.value("color").toObject()
+                      .value("colors").toArray().size() == 3,
+          "@GRAPH parses multi-stop gradients");
+
     Node diverging;
     diverging.type = NodeType::Script;
     diverging.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2376,6 +2392,17 @@ void runGraphSpecTest() {
     divergingPlot.setSpec(diverging.outGraphs[0]);
     divergingPlot.setFrame(divergingFrame);
     const QImage divergingImage = divergingPlot.grab().toImage();
+    GrammarPlot gradientnPlot;
+    gradientnPlot.setBackend(plotBackend);
+    gradientnPlot.resize(420, 320);
+    gradientnPlot.setSpec(gradientn.outGraphs[0]);
+    gradientnPlot.setFrame(divergingFrame);
+    const QImage gradientnImage = gradientnPlot.grab().toImage();
+    check(!gradientnImage.isNull() && !divergingImage.isNull() &&
+              gradientnPlot.error().isEmpty() &&
+              gradientnImage != divergingImage,
+          "ggnative renders multi-stop gradients");
+
     check(!divergingImage.isNull() && divergingPlot.error().isEmpty(),
           "ggnative renders diverging gradients");
 

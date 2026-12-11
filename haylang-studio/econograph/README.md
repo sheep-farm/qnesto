@@ -521,6 +521,8 @@ scale_x_reverse()
 scale_y_reverse()
 scale_color_gradient2(low = "#2166ac", mid = "#f7f7f7",
                       high = "#b2182b", midpoint = 0)
+scale_color_gradientn(colors = ["#1b1f6b", "#2a9d8f", "#e9c46a"],
+                      values = [0, 0.5, 1])
 ```
 
 ### Facets
@@ -567,6 +569,9 @@ left/right stack them) and `"none"` hides it. `labs(color=...)` /
 
 `scale_color_gradient2` / `scale_fill_gradient2` build diverging gradients
 around `midpoint` (default 0), useful for residuals and signed effects.
+`scale_color_gradientn` / `scale_fill_gradientn` interpolate any number of
+colour stops; `values` sets their normalised positions (default evenly
+spaced).
 
 `scale_x_reverse()` / `scale_y_reverse()` flip an axis visually without
 reordering the data; they accept the usual `limits`, `breaks` and `labels`.
@@ -810,6 +815,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - fixed data aspect ratios with `coord_fixed()`;
 - reversed axes through `scale_x_reverse()` / `scale_y_reverse()`;
 - diverging color gradients with a configurable midpoint;
+- multi-stop gradient ramps through `scale_color_gradientn`;
 - automatic text labels for bar values, counts and percentages;
 - theme control for tick size/angle, plot title and legend title sizes.
 
@@ -850,6 +856,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
+| `ggnative_gradientn.json` | Four-stop color ramp for education |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1130,6 +1137,7 @@ Examples:
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |
+| `ggnative_gradientn.json` | `scale_color_gradientn` with four stops |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 

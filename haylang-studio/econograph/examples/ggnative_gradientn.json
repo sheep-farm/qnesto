@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Returns to experience",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, exper, lwage, educ)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = exper, y = lwage, color = educ)\n  geom_point(alpha = 0.6, size = 2)\n  geom_smooth(method = \"ols\", se = false, color = \"#333333\")\n  scale_color_gradientn(colors = [\"#1b1f6b\", \"#2a9d8f\", \"#e9c46a\", \"#e76f51\"],\n                        values = [0, 0.45, 0.8, 1])\n  labs(title = \"Wage, experience and education\",\n       subtitle = \"Four-stop color ramp\",\n       x = \"Years of experience\",\n       y = \"Log wage\",\n       color = \"Years of education\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

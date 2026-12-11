@@ -81,6 +81,43 @@ QString columnName(const QJsonObject& aes, const char* key) {
 
 QColor gradientColor(double value, double minimum, double maximum,
                      const QJsonObject& scale) {
+    const QJsonArray stops = scale.value(QStringLiteral("colors")).toArray();
+    if (stops.size() >= 2) {
+        QVector<QPair<double, QColor>> colors;
+        const QJsonArray positions =
+            scale.value(QStringLiteral("values")).toArray();
+        for (int i = 0; i < stops.size(); ++i) {
+            const QColor color(stops.at(i).toString());
+            if (!color.isValid()) continue;
+            const double position = positions.size() == stops.size()
+                ? positions.at(i).toDouble()
+                : double(i) / (stops.size() - 1);
+            colors << qMakePair(std::clamp(position, 0.0, 1.0), color);
+        }
+        if (colors.size() >= 2) {
+            std::sort(colors.begin(), colors.end(),
+                      [](const QPair<double, QColor>& a,
+                         const QPair<double, QColor>& b) {
+                          return a.first < b.first;
+                      });
+            double t = maximum > minimum
+                ? std::clamp((value - minimum) / (maximum - minimum), 0.0, 1.0)
+                : 0.0;
+            if (t <= colors.first().first) return colors.first().second;
+            for (int i = 1; i < colors.size(); ++i) {
+                if (t > colors[i].first) continue;
+                const double span = colors[i].first - colors[i - 1].first;
+                const double u = span > 0.0
+                    ? (t - colors[i - 1].first) / span : 0.0;
+                const QColor& a = colors[i - 1].second;
+                const QColor& b = colors[i].second;
+                return QColor::fromRgbF(a.redF() * (1 - u) + b.redF() * u,
+                                        a.greenF() * (1 - u) + b.greenF() * u,
+                                        a.blueF() * (1 - u) + b.blueF() * u);
+            }
+            return colors.last().second;
+        }
+    }
     const QColor low(scale.value(QStringLiteral("low")).toString());
     const QColor high(scale.value(QStringLiteral("high")).toString());
     const QColor mid(scale.value(QStringLiteral("mid")).toString());
