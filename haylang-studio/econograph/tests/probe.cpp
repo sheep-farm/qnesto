@@ -2300,6 +2300,30 @@ void runGraphSpecTest() {
                   QStringLiteral("closed must be left or right")),
           "@GRAPH rejects unknown histogram closure");
 
+    Node segmentArrowGraph;
+    segmentArrowGraph.type = NodeType::Script;
+    segmentArrowGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x0, y = y0, xend = x1, yend = y1)\n"
+                               "  geom_segment(linewidth = 2, arrow = true,\n"
+                               "               arrow.size = 12)\n"
+                               "}\n";
+    graph.setupHayScriptNode(segmentArrowGraph);
+
+    Node curveGraph;
+    curveGraph.type = NodeType::Script;
+    curveGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x0, y = y0, xend = x1, yend = y1)\n"
+                        "  geom_curve(curvature = 0.6, arrow = true,\n"
+                        "             linewidth = 2)\n"
+                        "}\n";
+    graph.setupHayScriptNode(curveGraph);
+    check(curveGraph.outGraphs.size() == 1 &&
+              curveGraph.outGraphs[0].error.isEmpty() &&
+              curveGraph.outGraphs[0].layers[0].geom == "curve",
+          "@GRAPH parses curved arrows");
+
     Node ecdfGraph;
     ecdfGraph.type = NodeType::Script;
     ecdfGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3530,9 +3554,30 @@ void runGraphSpecTest() {
     segmentPlot.resize(420, 320);
     segmentPlot.setSpec(segmentGraph.outGraphs[0]);
     segmentPlot.setFrame(segmentFrame);
-    segmentPlot.grab();
+    const QImage segmentImage = segmentPlot.grab().toImage();
     check(segmentPlot.error().isEmpty(),
           "ggnative renders segments");
+
+    GrammarPlot segmentArrowPlot;
+    segmentArrowPlot.setBackend(plotBackend);
+    segmentArrowPlot.resize(420, 320);
+    segmentArrowPlot.setSpec(segmentArrowGraph.outGraphs[0]);
+    segmentArrowPlot.setFrame(segmentFrame);
+    const QImage segmentArrowImage = segmentArrowPlot.grab().toImage();
+    check(!segmentArrowImage.isNull() && !segmentImage.isNull() &&
+              segmentArrowPlot.error().isEmpty() &&
+              segmentArrowImage != segmentImage,
+          "ggnative draws segment arrowheads");
+
+    GrammarPlot curvePlot;
+    curvePlot.setBackend(plotBackend);
+    curvePlot.resize(420, 320);
+    curvePlot.setSpec(curveGraph.outGraphs[0]);
+    curvePlot.setFrame(segmentFrame);
+    const QImage curveImage = curvePlot.grab().toImage();
+    check(!curveImage.isNull() && !segmentImage.isNull() &&
+              curvePlot.error().isEmpty() && curveImage != segmentImage,
+          "ggnative renders curved connectors");
 
     QJsonArray tileColumns;
     tileColumns.append(QJsonObject{{"name", "region"}, {"type", "string"},

@@ -430,7 +430,8 @@ layer shares the same scales.
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_bin2d` | 2D bin counts with a count legend (`bins`, `binwidth`) | `x`, `y` |
 | `geom_hex` | Hexagonal bin counts with a count legend (`bins`) | `x`, `y` |
-| `geom_segment` | Line from (x,y) to (xend,yend) | `x`, `y`, `xend`, `yend` |
+| `geom_segment` | Line from (x,y) to (xend,yend), optional arrowhead | `x`, `y`, `xend`, `yend` |
+| `geom_curve` | Curved connector with `curvature`, optional arrowhead | `x`, `y`, `xend`, `yend` |
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
@@ -459,6 +460,10 @@ changing the underlying result.
 `geom_smooth` supports `method = "ols"` (the default) and `"loess"`. `se = true`
 draws the confidence band; `span` (default 0.75) controls the loess
 neighbourhood, and loess curves follow transformed (log/date) axes.
+
+`geom_segment` and `geom_curve` connect `(x, y)` to `(xend, yend)`;
+`arrow = true` adds a filled arrowhead (`arrow.size`), and `curvature` bends the
+curve between −1 and 1.
 
 `geom_abline(slope = ..., intercept = ...)` draws a straight reference line
 (for example `slope = 1, intercept = 0` for y = x); it follows log axes by
@@ -919,6 +924,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - summary layers with independent center/lower/upper functions;
 - empirical CDFs through `geom_ecdf`;
 - styled label boxes and panel tags;
+- arrowheads and curved connectors;
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
@@ -972,7 +978,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_ecdf.json` | Cumulative wage distributions by sex |
 | `ggnative_annotations.json` | Boxed airfare labels and a panel tag |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
-| `ggnative_segments.json` | Crossing segments through `xend`/`yend` |
+| `ggnative_segments.json` | Crossing segments with arrowheads |
 | `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
 | `ggnative_shapes.json` | Diamond markers and a connecting line |
 | `ggnative_rug.json` | Marginal rugs on a wage scatter |
@@ -1266,7 +1272,7 @@ Examples:
 | `ggnative_ecdf.json` | Grouped ECDF without a y aesthetic |
 | `ggnative_annotations.json` | `geom_label` fill and `labs(tag)` |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
-| `ggnative_segments.json` | `geom_segment` with four positional aesthetics |
+| `ggnative_segments.json` | `geom_segment` with `arrow = true` |
 | `ggnative_abline.json` | `geom_abline` on a calibration plot |
 | `ggnative_shapes.json` | `geom_point(shape = "diamond")` |
 | `ggnative_rug.json` | `geom_rug(sides = "bl")` |

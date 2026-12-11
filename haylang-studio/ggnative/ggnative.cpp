@@ -460,6 +460,28 @@ void drawPointMarker(QPainter& painter, const QPointF& center, int shape,
     }
 }
 
+void drawArrowHead(QPainter& painter, const QPointF& tip,
+                   const QPointF& from, double size, const QColor& color) {
+    const double dx = tip.x() - from.x();
+    const double dy = tip.y() - from.y();
+    const double length = std::hypot(dx, dy);
+    if (length <= 0.0 || size <= 0.0) return;
+    const double ux = dx / length;
+    const double uy = dy / length;
+    const double nx = -uy;
+    const double ny = ux;
+    const double half = size * 0.45;
+    QPolygonF head;
+    head << tip
+         << QPointF(tip.x() - ux * size + nx * half,
+                    tip.y() - uy * size + ny * half)
+         << QPointF(tip.x() - ux * size - nx * half,
+                    tip.y() - uy * size - ny * half);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawPolygon(head);
+}
+
 double jitterUnit(int index, double salt) {
     const double value =
         std::sin(double(index) * 12.9898 + salt) * 43758.5453;
@@ -3484,13 +3506,59 @@ public:
                 const double width = std::clamp(
                     params.value(QStringLiteral("linewidth")).toDouble(1.4),
                     0.5, 6.0);
+                const bool arrow =
+                    params.value(QStringLiteral("arrow")).toBool(false);
+                const double arrowSize = std::clamp(
+                    params.value(QStringLiteral("arrow.size")).toDouble(9.0),
+                    2.0, 30.0);
                 for (const Point& point : points) {
                     if (!point.hasEnd) continue;
                     QColor color = fixed.isValid() ? fixed : colorOf(point.index);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color, width, lineStyle(), Qt::RoundCap));
-                    painter.drawLine(at(point.x, point.y),
-                                     at(point.xend, point.yend));
+                    const QPointF start = at(point.x, point.y);
+                    const QPointF end = at(point.xend, point.yend);
+                    painter.drawLine(start, end);
+                    if (arrow)
+                        drawArrowHead(painter, end, start, arrowSize, color);
+                }
+            } else if (geom == QLatin1String("curve")) {
+                const double width = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.4),
+                    0.5, 6.0);
+                const double curvature = std::clamp(
+                    params.value(QStringLiteral("curvature")).toDouble(0.5),
+                    -1.0, 1.0);
+                const bool arrow =
+                    params.value(QStringLiteral("arrow")).toBool(false);
+                const double arrowSize = std::clamp(
+                    params.value(QStringLiteral("arrow.size")).toDouble(9.0),
+                    2.0, 30.0);
+                for (const Point& point : points) {
+                    if (!point.hasEnd) continue;
+                    QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    painter.setPen(QPen(color, width, lineStyle(),
+                                        Qt::RoundCap));
+                    painter.setBrush(Qt::NoBrush);
+                    const QPointF start = at(point.x, point.y);
+                    const QPointF end = at(point.xend, point.yend);
+                    const double dx = end.x() - start.x();
+                    const double dy = end.y() - start.y();
+                    const double length = std::hypot(dx, dy);
+                    QPointF control = (start + end) / 2.0;
+                    if (length > 0.0) {
+                        const double nx = -dy / length;
+                        const double ny = dx / length;
+                        control += QPointF(nx, ny) *
+                                   (curvature * length * 0.5);
+                    }
+                    QPainterPath path;
+                    path.moveTo(start);
+                    path.quadTo(control, end);
+                    painter.drawPath(path);
+                    if (arrow)
+                        drawArrowHead(painter, end, control, arrowSize, color);
                 }
             } else if (geom == QLatin1String("bin2d")) {
                 if (layerIndex >= binGrids.size() || !haveBinCount) continue;
