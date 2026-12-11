@@ -524,6 +524,12 @@ The legend sits on the right by default; `legend.position = "bottom"` moves it
 below the plot (with wrapping) and `"none"` hides it. `labs(color=...)` /
 `labs(fill=...)` set its title.
 
+Legend entries can be reordered, renamed or extended with
+`scale_color_discrete(limits = [...], labels = [...])` (or `scale_fill_...`).
+`limits` sets the order and any category missing from the data still appears
+as an entry; `labels` overrides the displayed text. The same ordering applies
+to per-layer `aes(color/group)` legends.
+
 `theme_minimal` uses grid lines; `theme_classic` removes the grid;
 `theme_dark` uses a dark surface. `base_size` controls the base font.
 

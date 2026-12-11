@@ -1171,6 +1171,21 @@ public:
             if (la.names.size() > 1) {
                 QStringList sorted = la.names;
                 std::sort(sorted.begin(), sorted.end());
+                const QJsonArray limits =
+                    scale.value(QStringLiteral("limits")).toArray();
+                if (!limits.isEmpty()) {
+                    QStringList ordered;
+                    auto addUnique = [&](const QString& key) {
+                        if (!key.isEmpty() && !ordered.contains(key))
+                            ordered << key;
+                    };
+                    for (const QJsonValue& value : limits)
+                        addUnique(value.isString()
+                                      ? value.toString()
+                                      : value.toVariant().toString());
+                    for (const QString& group : sorted) addUnique(group);
+                    sorted = ordered;
+                }
                 QHash<QString, int> order;
                 for (int i = 0; i < sorted.size(); ++i) order[sorted[i]] = i;
                 QVector<int> remap(la.names.size());

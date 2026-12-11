@@ -1609,6 +1609,23 @@ void runGraphSpecTest() {
                   QStringLiteral("stat = count")),
           "@GRAPH rejects unknown text stats");
 
+    Node legendOrderGraph;
+    legendOrderGraph.type = NodeType::Script;
+    legendOrderGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = value, y = score)\n"
+                              "  geom_point(aes(color = group))\n"
+                              "  scale_color_discrete(limits = [\"C\", \"A\", \"B\"],\n"
+                              "                       labels = [\"Third\", \"First\", \"Second\"])\n"
+                              "  labs(color = \"Group\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(legendOrderGraph);
+    check(legendOrderGraph.outGraphs.size() == 1 &&
+              legendOrderGraph.outGraphs[0].error.isEmpty() &&
+              legendOrderGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("limits").toArray().size() == 3,
+          "@GRAPH parses ordered legend limits and labels");
+
     Node violinGraph;
     violinGraph.type = NodeType::Script;
     violinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2237,6 +2254,16 @@ void runGraphSpecTest() {
     layerAesPlot.grab();
     check(layerAesPlot.error().isEmpty(),
           "ggnative renders per-layer color mappings");
+
+    GrammarPlot legendOrderPlot;
+    legendOrderPlot.setBackend(plotBackend);
+    legendOrderPlot.resize(420, 320);
+    legendOrderPlot.setSpec(legendOrderGraph.outGraphs[0]);
+    legendOrderPlot.setFrame(layerAesFrame);
+    legendOrderPlot.grab();
+    check(legendOrderPlot.error().isEmpty(),
+          "ggnative orders and relabels legend entries");
+
 
     QJsonArray segmentColumns;
     segmentColumns.append(QJsonObject{{"name", "x0"}, {"type", "float"},
