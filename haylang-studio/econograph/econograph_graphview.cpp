@@ -37,9 +37,6 @@ namespace econograph {
 QString findDaemonExecutable() {
     const QString env = qEnvironmentVariable("QNESTO_DAEMON");
     if (!env.isEmpty()) return env;
-    const QString path =
-        QStandardPaths::findExecutable(QStringLiteral("qnesto-daemon"));
-    if (!path.isEmpty()) return path;
     const QString dir = QCoreApplication::applicationDirPath();
     for (const QString& candidate :
          {dir + QStringLiteral("/qnesto-daemon"),
@@ -47,6 +44,21 @@ QString findDaemonExecutable() {
           dir + QStringLiteral("/haylang-studio/qnesto-daemon")}) {
         const QFileInfo info(candidate);
         if (info.isFile() && info.isExecutable()) return info.absoluteFilePath();
+    }
+    return QStandardPaths::findExecutable(QStringLiteral("qnesto-daemon"));
+}
+
+QString findBackendPlugin(const QString& daemon) {
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString daemonDir = QFileInfo(daemon).absolutePath();
+    for (const QString& dir :
+         {daemonDir, appDir,
+          daemonDir + QStringLiteral("/../haylang-studio"),
+          appDir + QStringLiteral("/../haylang-studio"),
+          daemonDir + QStringLiteral("/.."),
+          appDir + QStringLiteral("/..")}) {
+        const QString candidate = dir + QStringLiteral("/libggnative.so");
+        if (QFileInfo(candidate).isFile()) return candidate;
     }
     return {};
 }
@@ -512,13 +524,21 @@ void LiveGraphView::exportViaDaemon() {
         QStringLiteral("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png)"));
     if (path.isEmpty()) return;
     if (!path.contains(QLatin1Char('.'))) path += QStringLiteral(".pdf");
+    QStringList arguments{QStringLiteral("run"), project,
+                          QStringLiteral("--render"), path,
+                          QStringLiteral("--node"), QString::number(nodeId_),
+                          QStringLiteral("--port"),
+                          QString::number(port_ + 1),
+                          QStringLiteral("--quiet")};
+    const QString backend = findBackendPlugin(daemon);
+    if (!backend.isEmpty())
+        arguments << QStringLiteral("--backend") << backend;
     QProcess process;
-    process.start(daemon, {QStringLiteral("run"), project,
-                           QStringLiteral("--render"), path,
-                           QStringLiteral("--node"), QString::number(nodeId_),
-                           QStringLiteral("--port"),
-                           QString::number(port_ + 1),
-                           QStringLiteral("--quiet")});
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"),
+                       QStringLiteral("offscreen"));
+    process.setProcessEnvironment(environment);
+    process.start(daemon, arguments);
     if (!process.waitForStarted(10000)) {
         QMessageBox::warning(this, QStringLiteral("Export failed"),
                              process.errorString());
@@ -531,13 +551,29 @@ void LiveGraphView::exportViaDaemon() {
                              QStringLiteral("The daemon timed out."));
         return;
     }
-    if (process.exitStatus() != QProcess::NormalExit ||
-        process.exitCode() != 0) {
-        QString error =
-            QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+    const QString stdoutText =
+        QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed();
+    const QString stderrText =
+        QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+    const bool wroteFile =
+        QFileInfo(path).isFile() && QFileInfo(path).size() > 0;
+    if (!wroteFile) {
+        QString error = stderrText;
+        if (error.isEmpty()) error = stdoutText;
         if (error.isEmpty())
             error = QStringLiteral("The daemon could not export the graph.");
+        qWarning().noquote()
+            << "qnesto-daemon export failed:" << daemon << arguments.join(' ')
+            << "\nstdout:" << stdoutText << "\nstderr:" << stderrText;
         QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+        return;
+    }
+    if (process.exitStatus() != QProcess::NormalExit ||
+        process.exitCode() != 0) {
+        qWarning().noquote()
+            << "qnesto-daemon export wrote" << path
+            << "but exited with" << process.exitCode()
+            << "\nstdout:" << stdoutText << "\nstderr:" << stderrText;
     }
 #endif
 }
