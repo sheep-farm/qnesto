@@ -2083,6 +2083,44 @@ void runGraphSpecTest() {
                                  "}\n";
     graph.setupHayScriptNode(dodgeHistogramGraph);
 
+    Node closedLeftGraph;
+    closedLeftGraph.type = NodeType::Script;
+    closedLeftGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x)\n"
+                             "  geom_histogram(binwidth = 1, boundary = 0,\n"
+                             "                 closed = \"left\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(closedLeftGraph);
+
+    Node closedRightGraph;
+    closedRightGraph.type = NodeType::Script;
+    closedRightGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x)\n"
+                              "  geom_histogram(binwidth = 1, boundary = 0,\n"
+                              "                 closed = \"right\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(closedRightGraph);
+    check(closedRightGraph.outGraphs.size() == 1 &&
+              closedRightGraph.outGraphs[0].error.isEmpty() &&
+              closedRightGraph.outGraphs[0].layers[0].params
+                      .value("closed").toString() == "right",
+          "@GRAPH parses closed histogram bins");
+
+    Node badClosedGraph;
+    badClosedGraph.type = NodeType::Script;
+    badClosedGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x)\n"
+                            "  geom_histogram(closed = \"bogus\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(badClosedGraph);
+    check(badClosedGraph.outGraphs.size() == 1 &&
+              badClosedGraph.outGraphs[0].error.contains(
+                  QStringLiteral("closed must be left or right")),
+          "@GRAPH rejects unknown histogram closure");
+
     Node densityGraph;
     densityGraph.type = NodeType::Script;
     densityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3273,6 +3311,32 @@ void runGraphSpecTest() {
     histogramPlot.grab();
     check(histogramPlot.error().isEmpty(),
           "ggnative renders histograms without y");
+
+    QJsonArray edgeColumns;
+    edgeColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                   {"values", QJsonArray{0, 1, 2, 3}}});
+    PortValue edgeFrame;
+    edgeFrame.kind = PortKind::DataFrame;
+    edgeFrame.hasValue = true;
+    edgeFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                 {"columns", edgeColumns}};
+    GrammarPlot closedLeftPlot;
+    closedLeftPlot.setBackend(plotBackend);
+    closedLeftPlot.resize(420, 320);
+    closedLeftPlot.setSpec(closedLeftGraph.outGraphs[0]);
+    closedLeftPlot.setFrame(edgeFrame);
+    const QImage closedLeftImage = closedLeftPlot.grab().toImage();
+    GrammarPlot closedRightPlot;
+    closedRightPlot.setBackend(plotBackend);
+    closedRightPlot.resize(420, 320);
+    closedRightPlot.setSpec(closedRightGraph.outGraphs[0]);
+    closedRightPlot.setFrame(edgeFrame);
+    const QImage closedRightImage = closedRightPlot.grab().toImage();
+    check(!closedLeftImage.isNull() && !closedRightImage.isNull() &&
+              closedLeftPlot.error().isEmpty() &&
+              closedRightPlot.error().isEmpty() &&
+              closedLeftImage != closedRightImage,
+          "ggnative shifts counts for right-closed bins");
 
     GrammarPlot discreteScalePlot;
     discreteScalePlot.setBackend(plotBackend);

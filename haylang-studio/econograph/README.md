@@ -428,7 +428,7 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
 `error`, `position`, `stat`, `shape`, `span`, `coef`, `adjust`,
 `direction`, `nudge_x`, `nudge_y`, `angle`, `hjust`, `vjust`, `max_points`,
-`bins`, `binwidth`, `boundary`, `center`.
+`bins`, `binwidth`, `boundary`, `center`, `closed`.
 
 `geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
 `"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
@@ -473,8 +473,10 @@ axis (default 30) and `binwidth = [x, y]` sets explicit cell sizes.
 
 `geom_histogram` and `geom_freqpoly` share the same binning. `bins` sets the
 target number of bins, `binwidth` the width, and `boundary` / `center` anchor
-the edges or the centers at an exact x value. `geom_freqpoly` draws the counts
-as a line through the bin centers and supports `position = "stack"`.
+the edges or the centers at an exact x value. `closed = "left"` (default) or
+`"right"` selects which edge owns values that fall exactly on a boundary.
+`geom_freqpoly` draws the counts as a line through the bin centers and supports
+`position = "stack"`.
 
 `geom_bar(stat = "count")` (or a bar with no `y`) counts the rows per x group,
 so `aes(x = sex) + geom_bar()` works on raw data. Stack/fill/dodge apply to the
@@ -868,6 +870,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `aes(shape)` mappings with a shape legend and relabeling;
 - `max_points` caps for very large point clouds;
 - `geom_bin2d` density grids with a count legend;
+- left/right closed histogram bins;
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;

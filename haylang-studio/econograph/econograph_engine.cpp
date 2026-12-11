@@ -902,6 +902,17 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 return;
             }
         }
+        if (layer.geom == "histogram" || layer.geom == "freqpoly") {
+            const QString closed =
+                layer.params.value(QStringLiteral("closed")).toString().toLower();
+            if (!closed.isEmpty() && closed != QLatin1String("left") &&
+                closed != QLatin1String("right")) {
+                *error = QStringLiteral(
+                             "line %1: closed must be left or right")
+                             .arg(lineNumber);
+                return;
+            }
+        }
         if (layer.geom == "summary") {
             const QString fun = layer.params.contains(QStringLiteral("fun"))
                 ? layer.params.value(QStringLiteral("fun")).toString()

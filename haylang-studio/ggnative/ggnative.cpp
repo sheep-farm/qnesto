@@ -1894,9 +1894,15 @@ public:
             counts->fill(0.0, count);
             for (int i = 0; i <= count; ++i)
                 (*edges)[i] = start + i * binwidth;
+            const bool rightClosed =
+                params.value(QStringLiteral("closed")).toString().toLower() ==
+                QLatin1String("right");
             for (const Point& point : source) {
-                const int index = std::clamp(
-                    int((point.x - start) / binwidth), 0, count - 1);
+                const double position = (point.x - start) / binwidth;
+                int index = rightClosed
+                    ? int(std::ceil(position)) - 1
+                    : int(std::floor(position));
+                index = std::clamp(index, 0, count - 1);
                 (*counts)[index] += point.weight;
             }
         };
