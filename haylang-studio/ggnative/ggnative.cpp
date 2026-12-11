@@ -1064,6 +1064,10 @@ public:
         };
         const int xTransKind = transKind(xScaleSpec);
         const int yTransKind = transKind(yScaleSpec);
+        const bool xReverse =
+            xScaleSpec.value(QStringLiteral("reverse")).toBool(false);
+        const bool yReverse =
+            yScaleSpec.value(QStringLiteral("reverse")).toBool(false);
         if ((xDate && xTransKind == 1) || (yDate && yTransKind == 1))
             return fail(QStringLiteral("ggnative: date axes cannot be logarithmic"));
         if (categoricalX && xTransKind == 1)
@@ -2027,16 +2031,24 @@ public:
             return fail(QStringLiteral("ggnative: panel too small"));
         const int axisInkX = legendLeft ? legendPanel : 0;
         auto ax = [&](double x) {
-            return plot.left() + (x - xMin) / (xMax - xMin) * plot.width();
+            const double t = (x - xMin) / (xMax - xMin);
+            return xReverse ? plot.right() - t * plot.width()
+                            : plot.left() + t * plot.width();
         };
         auto ay = [&](double y) {
-            return plot.bottom() - (y - yMin) / (yMax - yMin) * plot.height();
+            const double t = (y - yMin) / (yMax - yMin);
+            return yReverse ? plot.top() + t * plot.height()
+                            : plot.bottom() - t * plot.height();
         };
         auto fx = [&](double x) {
-            return plot.bottom() - (x - xMin) / (xMax - xMin) * plot.height();
+            const double t = (x - xMin) / (xMax - xMin);
+            return xReverse ? plot.top() + t * plot.height()
+                            : plot.bottom() - t * plot.height();
         };
         auto fy = [&](double y) {
-            return plot.left() + (y - yMin) / (yMax - yMin) * plot.width();
+            const double t = (y - yMin) / (yMax - yMin);
+            return yReverse ? plot.right() - t * plot.width()
+                            : plot.left() + t * plot.width();
         };
         auto mx = [&](double x) { return flip ? fx(x) : ax(x); };
         auto my = [&](double y) { return flip ? fy(y) : ay(y); };

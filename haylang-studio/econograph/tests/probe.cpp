@@ -1794,6 +1794,21 @@ void runGraphSpecTest() {
                       .value("legendPosition").toString() == "left",
           "@GRAPH parses a left legend position");
 
+    Node reverseGraph;
+    reverseGraph.type = NodeType::Script;
+    reverseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x, y = y)\n"
+                          "  geom_point(size = 6)\n"
+                          "  scale_y_reverse()\n"
+                          "}\n";
+    graph.setupHayScriptNode(reverseGraph);
+    check(reverseGraph.outGraphs.size() == 1 &&
+              reverseGraph.outGraphs[0].error.isEmpty() &&
+              reverseGraph.outGraphs[0].yScale
+                      .value("reverse").toBool(),
+          "@GRAPH parses reversed scales");
+
     Node fixedCoordGraph;
     fixedCoordGraph.type = NodeType::Script;
     fixedCoordGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2845,6 +2860,16 @@ void runGraphSpecTest() {
               shapePlot.error().isEmpty() && circlePlot.error().isEmpty() &&
               shapeImage != circleImage,
           "ggnative draws diamond points differently from circles");
+
+    GrammarPlot reversePlot;
+    reversePlot.setBackend(plotBackend);
+    reversePlot.resize(420, 320);
+    reversePlot.setSpec(reverseGraph.outGraphs[0]);
+    reversePlot.setFrame(gradientFacetFrame);
+    const QImage reverseImage = reversePlot.grab().toImage();
+    check(!reverseImage.isNull() && !circleImage.isNull() &&
+              reversePlot.error().isEmpty() && reverseImage != circleImage,
+          "ggnative reverses the requested axis");
 
     GrammarPlot fixedCoordPlot;
     fixedCoordPlot.setBackend(plotBackend);

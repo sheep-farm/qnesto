@@ -612,6 +612,24 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                                                   : QStringLiteral("color")] = value;
         return;
     }
+    if (name == "scale_x_reverse" || name == "scale_y_reverse") {
+        QJsonObject& scale =
+            name == "scale_x_reverse" ? spec.xScale : spec.yScale;
+        scale[QStringLiteral("reverse")] = true;
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "title" || key == "name")
+                scale[QStringLiteral("title")] = parseGraphValue(raw, error);
+            else if (key == "limits")
+                scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
+            else if (key == "breaks")
+                scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
+            else if (key == "labels")
+                scale[QStringLiteral("labels")] = parseGraphValue(raw, error);
+        }
+        return;
+    }
     if (name == "scale_x_continuous" || name == "scale_y_continuous") {
         QJsonObject& scale = name == "scale_x_continuous" ? spec.xScale : spec.yScale;
         for (const std::string& arg : args) {

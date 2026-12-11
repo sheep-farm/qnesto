@@ -517,6 +517,8 @@ Discrete color/fill:
 scale_color_discrete(limits = ["Control", "Treated"],
                      labels = ["Control", "Treatment"])
 scale_fill_discrete(labels = ["Low", "High"])
+scale_x_reverse()
+scale_y_reverse()
 ```
 
 ### Facets
@@ -560,6 +562,9 @@ The legend sits on the right by default; `legend.position = "top"`,
 `"bottom"` and `"left"` move it around the plot (top/bottom wrap entries,
 left/right stack them) and `"none"` hides it. `labs(color=...)` /
 `labs(fill=...)` set its title.
+
+`scale_x_reverse()` / `scale_y_reverse()` flip an axis visually without
+reordering the data; they accept the usual `limits`, `breaks` and `labels`.
 
 Legend entries can be reordered, renamed or extended with
 `scale_color_discrete(limits = [...], labels = [...])` (or `scale_fill_...`).
@@ -798,6 +803,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
 - `geom_rug` marginal ticks;
 - fixed data aspect ratios with `coord_fixed()`;
+- reversed axes through `scale_x_reverse()` / `scale_y_reverse()`;
 - automatic text labels for bar values, counts and percentages;
 - theme control for tick size/angle, plot title and legend title sizes.
 
@@ -836,6 +842,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_jitter.json` | Jittered log wages by sex |
 | `ggnative_theme.json` | Rotated year labels and a larger title |
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
+| `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
 Open one with **File → Open Project**; the panel header already shows
@@ -1114,6 +1121,7 @@ Examples:
 | `ggnative_jitter.json` | `geom_jitter` with a discrete x axis |
 | `ggnative_theme.json` | Theme text sizes and x label angle |
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
+| `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
