@@ -87,7 +87,17 @@ QColor gradientColor(double value, double minimum, double maximum,
     const QColor lowColor = low.isValid() ? low : QColor("#132b43");
     const QColor highColor = high.isValid() ? high : QColor("#56b1f7");
     if (maximum <= minimum) return lowColor;
-    const double t = std::clamp((value - minimum) / (maximum - minimum), 0.0, 1.0);
+    double t = std::clamp((value - minimum) / (maximum - minimum), 0.0, 1.0);
+    if (mid.isValid() && scale.contains(QStringLiteral("midpoint"))) {
+        const double midpoint =
+            scale.value(QStringLiteral("midpoint")).toDouble();
+        if (midpoint > minimum && midpoint < maximum) {
+            t = value <= midpoint
+                ? 0.5 * (value - minimum) / (midpoint - minimum)
+                : 0.5 + 0.5 * (value - midpoint) / (maximum - midpoint);
+            t = std::clamp(t, 0.0, 1.0);
+        }
+    }
     if (mid.isValid()) {
         if (t <= 0.5) {
             const double u = t * 2.0;

@@ -2205,6 +2205,24 @@ void runGraphSpecTest() {
                       .value("type").toString() == "gradient",
           "@GRAPH parses continuous color scales");
 
+    Node diverging;
+    diverging.type = NodeType::Script;
+    diverging.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y, color = z)\n"
+                       "  geom_point()\n"
+                       "  scale_color_gradient2(low = \"#2166ac\", mid = \"#f7f7f7\",\n"
+                       "                        high = \"#b2182b\", midpoint = 0)\n"
+                       "}\n";
+    graph.setupHayScriptNode(diverging);
+    check(diverging.outGraphs.size() == 1 &&
+              diverging.outGraphs[0].error.isEmpty() &&
+              diverging.outGraphs[0].scales.value("color").toObject()
+                      .value("type").toString() == "gradient" &&
+              diverging.outGraphs[0].scales.value("color").toObject()
+                      .value("midpoint").toDouble() == 0.0,
+          "@GRAPH parses diverging gradients");
+
     Node gradientFacet;
     gradientFacet.type = NodeType::Script;
     gradientFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2339,6 +2357,27 @@ void runGraphSpecTest() {
     const QImage gradientImage = gradientPlot.grab().toImage();
     check(!gradientImage.isNull() && gradientPlot.error().isEmpty(),
           "continuous color renders with a gradient legend");
+
+    QJsonArray divergingColumns;
+    divergingColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                        {"values", QJsonArray{1, 2, 3, 4, 5}}});
+    divergingColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                        {"values", QJsonArray{1, 2, 1, 2, 1}}});
+    divergingColumns.append(QJsonObject{{"name", "z"}, {"type", "float"},
+                                        {"values", QJsonArray{-2, -1, 0, 1, 2}}});
+    PortValue divergingFrame;
+    divergingFrame.kind = PortKind::DataFrame;
+    divergingFrame.hasValue = true;
+    divergingFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 5},
+                                      {"columns", divergingColumns}};
+    GrammarPlot divergingPlot;
+    divergingPlot.setBackend(plotBackend);
+    divergingPlot.resize(420, 320);
+    divergingPlot.setSpec(diverging.outGraphs[0]);
+    divergingPlot.setFrame(divergingFrame);
+    const QImage divergingImage = divergingPlot.grab().toImage();
+    check(!divergingImage.isNull() && divergingPlot.error().isEmpty(),
+          "ggnative renders diverging gradients");
 
     QJsonArray gradientFacetColumns;
     gradientFacetColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},

@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Wage residuals",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet m = ols(lwage ~ educ, df)\npredict df resid = m, \"residuals\"\nlet fit = keep(df, educ, resid)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = resid, color = resid)\n  geom_point(alpha = 0.6, size = 2)\n  geom_hline(yintercept = 0, color = \"#555555\", linetype = \"dashed\")\n  scale_color_gradient2(low = \"#2166ac\", mid = \"#f7f7f7\",\n                        high = \"#b2182b\", midpoint = 0)\n  labs(title = \"Residuals from the wage equation\",\n       subtitle = \"Diverging color centred on zero\",\n       x = \"Years of education\",\n       y = \"Residual\",\n       color = \"Residual\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

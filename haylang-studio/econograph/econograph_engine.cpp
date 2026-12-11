@@ -691,6 +691,26 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                                                            : QStringLiteral("color")] = value;
         return;
     }
+    if (name == "scale_color_gradient2" || name == "scale_fill_gradient2" ||
+        name == "scale_colour_gradient2") {
+        QJsonObject value{
+            {QStringLiteral("type"), QStringLiteral("gradient")},
+            {QStringLiteral("low"), QStringLiteral("#2166ac")},
+            {QStringLiteral("mid"), QStringLiteral("#f7f7f7")},
+            {QStringLiteral("high"), QStringLiteral("#b2182b")},
+            {QStringLiteral("midpoint"), 0.0}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "low" || key == "mid" || key == "high" ||
+                key == "midpoint")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        spec.scales[name.find("fill") != std::string::npos
+                        ? QStringLiteral("fill") : QStringLiteral("color")] =
+            value;
+        return;
+    }
     if (name == "scale_color_manual" || name == "scale_fill_manual" ||
         name == "scale_colour_manual") {
         QJsonObject value{{QStringLiteral("type"), QStringLiteral("manual")}};
