@@ -427,9 +427,9 @@ layer shares the same scales.
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
-`error`, `position`, `stat`, `shape`, `span`, `coef`, `adjust`,
-`direction`, `nudge_x`, `nudge_y`, `angle`, `hjust`, `vjust`, `max_points`,
-`bins`, `binwidth`, `boundary`, `center`, `closed`.
+`error`, `fun.min`, `fun.max`, `position`, `stat`, `shape`, `span`, `coef`,
+`adjust`, `direction`, `nudge_x`, `nudge_y`, `angle`, `hjust`, `vjust`,
+`max_points`, `bins`, `binwidth`, `boundary`, `center`, `closed`.
 
 `geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
 `"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
@@ -500,10 +500,14 @@ an error bar:
 
 ```hay
 geom_summary(fun = mean, error = se)
+geom_summary(fun = mean, fun.min = q1, fun.max = q3)
 ```
 
-- `fun` (or `method`): `mean` (default), `median`, `sum`, `min`, `max`;
+- `fun` (or `method`): `mean` (default), `median`, `q1`, `q3`, `sum`, `min`,
+  `max`, `sd`, `se`;
 - `error`: `se` (default), `sd`, `range` (min–max) or `none`;
+- `fun.min` / `fun.max` override `error` with explicit bounds, which can be
+  any of the functions above (for example mean with the interquartile range);
 - `size` / `linewidth` control the point and bar; `width` the cap width;
 - `position = "dodge"` separates color groups side by side.
 
@@ -887,6 +891,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `max_points` caps for very large point clouds;
 - `geom_bin2d` and `geom_hex` density grids with a count legend;
 - left/right closed histogram bins;
+- summary layers with independent center/lower/upper functions;
 - custom tick labels on continuous and date scales;
 - manual/brewer scales with limits, labels and titles;
 - linear secondary y axes through `sec_axis`.
@@ -944,6 +949,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_bin2d.json` | 2D wage density with count colors |
 | `ggnative_hex.json` | Hexagonal wage density with a count legend |
 | `ggnative_sec_axis.json` | Hourly wage with an annual secondary axis |
+| `ggnative_summary_bounds.json` | Mean airfare with Q1–Q3 bars |
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
@@ -1234,6 +1240,7 @@ Examples:
 | `ggnative_bin2d.json` | `geom_bin2d(bins = 20)` with a count legend |
 | `ggnative_hex.json` | `geom_hex(bins = 16)` with a count legend |
 | `ggnative_sec_axis.json` | `scale_y_continuous(sec_axis = 2080)` |
+| `ggnative_summary_bounds.json` | `fun.min = q1, fun.max = q3` |
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |

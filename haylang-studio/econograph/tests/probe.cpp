@@ -1553,6 +1553,46 @@ void runGraphSpecTest() {
                       .value(QStringLiteral("error")).toString() == "range",
           "@GRAPH parses geom_summary");
 
+    Node summaryBoundsGraph;
+    summaryBoundsGraph.type = NodeType::Script;
+    summaryBoundsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = group, y = value)\n"
+                                "  geom_summary(fun = \"mean\",\n"
+                                "               fun.min = \"q1\",\n"
+                                "               fun.max = \"q3\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(summaryBoundsGraph);
+    check(summaryBoundsGraph.outGraphs.size() == 1 &&
+              summaryBoundsGraph.outGraphs[0].error.isEmpty() &&
+              summaryBoundsGraph.outGraphs[0].layers[0].params
+                      .value("fun.min").toString() == "q1" &&
+              summaryBoundsGraph.outGraphs[0].layers[0].params
+                      .value("fun.max").toString() == "q3",
+          "@GRAPH parses summary bounds");
+
+    Node summaryMeanGraph;
+    summaryMeanGraph.type = NodeType::Script;
+    summaryMeanGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = group, y = value)\n"
+                              "  geom_summary(fun = \"mean\", error = \"se\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(summaryMeanGraph);
+
+    Node summaryBadBoundsGraph;
+    summaryBadBoundsGraph.type = NodeType::Script;
+    summaryBadBoundsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                   "@GRAPH(fit) {\n"
+                                   "  aes(x = group, y = value)\n"
+                                   "  geom_summary(fun.min = \"bogus\")\n"
+                                   "}\n";
+    graph.setupHayScriptNode(summaryBadBoundsGraph);
+    check(summaryBadBoundsGraph.outGraphs.size() == 1 &&
+              summaryBadBoundsGraph.outGraphs[0].error.contains(
+                  QStringLiteral("fun.min must be")),
+          "@GRAPH rejects unknown summary bounds");
+
     Node badSummaryGraph;
     badSummaryGraph.type = NodeType::Script;
     badSummaryGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3135,6 +3175,24 @@ void runGraphSpecTest() {
     freqpolyPlot.grab();
     check(freqpolyPlot.error().isEmpty(),
           "ggnative renders frequency polygons");
+
+    GrammarPlot summaryBoundsPlot;
+    summaryBoundsPlot.setBackend(plotBackend);
+    summaryBoundsPlot.resize(420, 320);
+    summaryBoundsPlot.setSpec(summaryBoundsGraph.outGraphs[0]);
+    summaryBoundsPlot.setFrame(boxFrame);
+    const QImage summaryBoundsImage = summaryBoundsPlot.grab().toImage();
+    GrammarPlot summaryMeanPlot;
+    summaryMeanPlot.setBackend(plotBackend);
+    summaryMeanPlot.resize(420, 320);
+    summaryMeanPlot.setSpec(summaryMeanGraph.outGraphs[0]);
+    summaryMeanPlot.setFrame(boxFrame);
+    const QImage summaryMeanImage = summaryMeanPlot.grab().toImage();
+    check(!summaryBoundsImage.isNull() && !summaryMeanImage.isNull() &&
+              summaryBoundsPlot.error().isEmpty() &&
+              summaryMeanPlot.error().isEmpty() &&
+              summaryBoundsImage != summaryMeanImage,
+          "ggnative uses explicit summary bounds");
 
     GrammarPlot summaryPlot;
     summaryPlot.setBackend(plotBackend);

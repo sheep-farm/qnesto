@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Airfare data",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "fit"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"airfare\")\nlet fit = keep(df, year, fare)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = year, y = fare)\n  geom_summary(fun = mean, fun.min = q1, fun.max = q3,\n               color = \"#4e79a7\", size = 5, linewidth = 1.6)\n  labs(title = \"Mean airfare with interquartile range\",\n       subtitle = \"Point: mean; bar: Q1 to Q3\",\n       x = \"Year\",\n       y = \"Fare (USD)\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

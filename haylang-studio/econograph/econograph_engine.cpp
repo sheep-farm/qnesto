@@ -928,13 +928,26 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 : layer.params.value(QStringLiteral("method")).toString();
             static const std::set<QString> functions = {
                 QStringLiteral("mean"), QStringLiteral("median"),
+                QStringLiteral("q1"), QStringLiteral("q3"),
                 QStringLiteral("sum"), QStringLiteral("min"),
-                QStringLiteral("max")};
+                QStringLiteral("max"), QStringLiteral("sd"),
+                QStringLiteral("se")};
             if (!fun.isEmpty() && !functions.count(fun.toLower())) {
                 *error = QStringLiteral(
-                             "line %1: geom_summary supports fun = mean, median, sum, min or max")
+                             "line %1: geom_summary supports mean, median, q1, q3, sum, min, max, sd or se")
                              .arg(lineNumber);
                 return;
+            }
+            for (const char* key : {"fun.min", "fun.max"}) {
+                const QString bound = layer.params
+                    .value(QString::fromLatin1(key)).toString();
+                if (!bound.isEmpty() && !functions.count(bound.toLower())) {
+                    *error = QStringLiteral(
+                                 "line %1: %2 must be mean, median, q1, q3, sum, min, max, sd or se")
+                                 .arg(lineNumber)
+                                 .arg(QString::fromLatin1(key));
+                    return;
+                }
             }
             const QString summaryError =
                 layer.params.value(QStringLiteral("error")).toString();

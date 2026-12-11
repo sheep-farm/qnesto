@@ -1602,60 +1602,87 @@ public:
                 yMax = std::max(yMax, point.yend);
             }
         }
-        auto summaryStats = [](QVector<double> values, const QString& method,
-                               const QString& error, double* center, double* low,
-                               double* high) {
+        auto summaryValue = [](const QVector<double>& values,
+                               const QString& method, double* value) {
             if (values.isEmpty()) return false;
-            std::sort(values.begin(), values.end());
             const QString stat =
                 method.isEmpty() ? QStringLiteral("mean") : method.toLower();
-            double value = 0.0;
-            if (stat == QLatin1String("median")) {
-                const double position = (values.size() - 1) * 0.5;
+            auto quantile = [&](double p) {
+                if (values.isEmpty()) return 0.0;
+                const double position = (values.size() - 1) * p;
                 const int lower = int(std::floor(position));
                 const int upper = int(std::ceil(position));
-                value = values[lower] +
-                        (values[upper] - values[lower]) * (position - lower);
+                return values[lower] +
+                       (values[upper] - values[lower]) * (position - lower);
+            };
+            if (stat == QLatin1String("median") ||
+                stat == QLatin1String("q2")) {
+                *value = quantile(0.5);
+            } else if (stat == QLatin1String("q1")) {
+                *value = quantile(0.25);
+            } else if (stat == QLatin1String("q3")) {
+                *value = quantile(0.75);
             } else if (stat == QLatin1String("sum")) {
-                for (double v : values) value += v;
+                *value = 0.0;
+                for (double v : values) *value += v;
             } else if (stat == QLatin1String("min")) {
-                value = values.first();
+                *value = values.first();
             } else if (stat == QLatin1String("max")) {
-                value = values.last();
+                *value = values.last();
+            } else if (stat == QLatin1String("sd") ||
+                       stat == QLatin1String("se")) {
+                double mean = 0.0;
+                for (double v : values) mean += v;
+                mean /= values.size();
+                double variance = 0.0;
+                for (double v : values)
+                    variance += (v - mean) * (v - mean);
+                variance /= std::max(1, int(values.size()) - 1);
+                *value = std::sqrt(variance);
+                if (stat == QLatin1String("se"))
+                    *value /= std::sqrt(double(values.size()));
             } else {
-                for (double v : values) value += v;
-                value /= values.size();
+                *value = 0.0;
+                for (double v : values) *value += v;
+                *value /= values.size();
+            }
+            return true;
+        };
+        auto summaryStats = [&](QVector<double> values, const QString& method,
+                                const QString& error,
+                                const QString& minMethod,
+                                const QString& maxMethod, double* center,
+                                double* low, double* high) {
+            if (values.isEmpty()) return false;
+            std::sort(values.begin(), values.end());
+            if (!summaryValue(values, method, center)) return false;
+            if (!minMethod.isEmpty() || !maxMethod.isEmpty()) {
+                double lo = *center;
+                double hi = *center;
+                if (!minMethod.isEmpty())
+                    summaryValue(values, minMethod, &lo);
+                if (!maxMethod.isEmpty())
+                    summaryValue(values, maxMethod, &hi);
+                *low = std::min(lo, hi);
+                *high = std::max(lo, hi);
+                return true;
             }
             const QString kind =
                 error.isEmpty() ? QStringLiteral("se") : error.toLower();
             if (kind == QLatin1String("none")) {
-                *center = *low = *high = value;
+                *low = *high = *center;
                 return true;
             }
             if (kind == QLatin1String("range")) {
-                *center = value;
                 *low = values.first();
                 *high = values.last();
                 return true;
             }
             double spread = 0.0;
-            if (kind == QLatin1String("sd") && values.size() > 1) {
-                double mean = 0.0;
-                for (double v : values) mean += v;
-                mean /= values.size();
-                for (double v : values) spread += (v - mean) * (v - mean);
-                spread = std::sqrt(spread / (values.size() - 1));
-            } else if (kind == QLatin1String("se") && values.size() > 1) {
-                double mean = 0.0;
-                for (double v : values) mean += v;
-                mean /= values.size();
-                for (double v : values) spread += (v - mean) * (v - mean);
-                spread = std::sqrt(spread / (values.size() - 1)) /
-                         std::sqrt(double(values.size()));
-            }
-            *center = value;
-            *low = value - spread;
-            *high = value + spread;
+            if (kind == QLatin1String("sd") || kind == QLatin1String("se"))
+                summaryValue(values, kind, &spread);
+            *low = *center - spread;
+            *high = *center + spread;
             return true;
         };
         const QJsonArray layerArray = spec.value(QStringLiteral("layers")).toArray();
@@ -1670,6 +1697,10 @@ public:
                 ? params.value(QStringLiteral("fun")).toString()
                 : params.value(QStringLiteral("method")).toString();
             const QString error = params.value(QStringLiteral("error")).toString();
+            const QString minMethod =
+                params.value(QStringLiteral("fun.min")).toString();
+            const QString maxMethod =
+                params.value(QStringLiteral("fun.max")).toString();
             const LayerAes& la = layerAes.value(layerIndex);
             std::map<std::pair<double, int>, QVector<double>> samples;
             for (int pointIndex = 0; pointIndex < points.size(); ++pointIndex) {
@@ -1681,8 +1712,8 @@ public:
             }
             for (const auto& entry : samples) {
                 double center = 0.0, low = 0.0, high = 0.0;
-                if (!summaryStats(entry.second, method, error, &center, &low,
-                                  &high))
+                if (!summaryStats(entry.second, method, error, minMethod,
+                                  maxMethod, &center, &low, &high))
                     continue;
                 yMin = std::min(yMin, low);
                 yMax = std::max(yMax, high);
@@ -3506,6 +3537,10 @@ public:
                     : params.value(QStringLiteral("method")).toString();
                 const QString error =
                     params.value(QStringLiteral("error")).toString();
+                const QString minMethod =
+                    params.value(QStringLiteral("fun.min")).toString();
+                const QString maxMethod =
+                    params.value(QStringLiteral("fun.max")).toString();
                 const double configured =
                     params.value(QStringLiteral("width")).toDouble(0.0);
                 double baseWidth = configured;
@@ -3537,8 +3572,8 @@ public:
                     0.5, 4.0);
                 for (const auto& entry : samples) {
                     double center = 0.0, low = 0.0, high = 0.0;
-                    if (!summaryStats(entry.second, method, error, &center, &low,
-                                      &high))
+                    if (!summaryStats(entry.second, method, error, minMethod,
+                                      maxMethod, &center, &low, &high))
                         continue;
                     const double x = entry.first.first;
                     const int group = entry.first.second;
