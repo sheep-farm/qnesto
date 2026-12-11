@@ -23,6 +23,7 @@ struct DataPrep {
     QString sizeName;
     QString alphaName;
     QString shapeName;
+    QString linetypeName;
     QString angleName;
     QString radiusName;
     QJsonObject xScaleSpec;
@@ -42,6 +43,8 @@ struct DataPrep {
     QStringList groups;
     QStringList legendGroups;
     QStringList shapeLabels;
+    QStringList lineTypeLabels;
+    QVector<int> lineTypeStyles;
     QString firstLayerLegend;
     QVector<Point> points;
     QVector<LayerAes> layerAes;
@@ -53,6 +56,7 @@ struct DataPrep {
     bool hasSizeScale = false;
     bool hasAlphaScale = false;
     bool hasShapeScale = false;
+    bool hasLineTypeScale = false;
     bool hasBin2d = false;
     bool haveBinCount = false;
     double colorMinimum = 0.0;

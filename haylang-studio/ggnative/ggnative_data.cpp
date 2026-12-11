@@ -34,6 +34,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QString sizeName = columnName(aes, "size");
     const QString alphaName = columnName(aes, "alpha");
     const QString shapeName = columnName(aes, "shape");
+    const QString linetypeName = columnName(aes, "linetype");
     const QString angleName = columnName(aes, "angle");
     const QString radiusName = columnName(aes, "radius");
     const QJsonArray columns = data.value(QStringLiteral("columns")).toArray();
@@ -62,6 +63,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QJsonArray sizeValues = values.value(sizeName);
     const QJsonArray alphaValues = values.value(alphaName);
     const QJsonArray shapeValues = values.value(shapeName);
+    const QJsonArray lineTypeValues = values.value(linetypeName);
     const QJsonArray angleValues = values.value(angleName);
     const QJsonArray radiusValues = values.value(radiusName);
     const QJsonArray groupValues = values.value(groupName);
@@ -341,6 +343,11 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 point.hasShape = true;
             }
         }
+        if (!linetypeName.isEmpty() && i < lineTypeValues.size()) {
+            const QString key =
+                lineTypeValues.at(i).toVariant().toString();
+            if (!key.isEmpty()) point.lineTypeValue = key;
+        }
         point.sourceRow = i;
         point.index = points.size();
         point.x = transform(x, xTransKind);
@@ -528,6 +535,53 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 shapeLabels[i] = labels.at(i).toString();
     }
     const bool hasShapeScale = !shapeKeys.isEmpty();
+
+    QStringList lineTypeKeys;
+    QStringList lineTypeLabels;
+    QVector<int> lineTypeStyles;
+    if (!linetypeName.isEmpty()) {
+        for (const Point& point : points) {
+            if (!point.lineTypeValue.isEmpty() &&
+                !lineTypeKeys.contains(point.lineTypeValue))
+                lineTypeKeys << point.lineTypeValue;
+        }
+        std::sort(lineTypeKeys.begin(), lineTypeKeys.end());
+        const QJsonObject lineTypeScale =
+            spec.value(QStringLiteral("scales")).toObject()
+                .value(QStringLiteral("linetype")).toObject();
+        const QJsonArray limits =
+            lineTypeScale.value(QStringLiteral("limits")).toArray();
+        if (!limits.isEmpty()) {
+            QStringList ordered;
+            for (const QJsonValue& value : limits) {
+                const QString key = value.toVariant().toString();
+                if (!key.isEmpty() && !ordered.contains(key)) ordered << key;
+            }
+            for (const QString& key : lineTypeKeys)
+                if (!ordered.contains(key)) ordered << key;
+            lineTypeKeys = ordered;
+        }
+        static const int styles[] = {
+            int(Qt::SolidLine), int(Qt::DashLine), int(Qt::DotLine),
+            int(Qt::DashDotLine), int(Qt::DashDotDotLine)};
+        QHash<QString, int> index;
+        for (int i = 0; i < lineTypeKeys.size(); ++i)
+            index[lineTypeKeys[i]] = i;
+        for (Point& point : points) {
+            if (point.lineTypeValue.isEmpty()) continue;
+            const int i = index.value(point.lineTypeValue, 0);
+            point.lineType = styles[i % 5];
+        }
+        lineTypeLabels = lineTypeKeys;
+        const QJsonArray labels =
+            lineTypeScale.value(QStringLiteral("labels")).toArray();
+        if (labels.size() == lineTypeKeys.size())
+            for (int i = 0; i < lineTypeKeys.size(); ++i)
+                lineTypeLabels[i] = labels.at(i).toString();
+        for (int i = 0; i < lineTypeKeys.size(); ++i)
+            lineTypeStyles << styles[i % 5];
+    }
+    const bool hasLineTypeScale = !lineTypeKeys.isEmpty();
     double colorMinimum = 0.0, colorMaximum = 1.0;
     if (continuousColor) {
         bool first = true;
@@ -1129,6 +1183,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     result.sizeName = sizeName;
     result.alphaName = alphaName;
     result.shapeName = shapeName;
+    result.linetypeName = linetypeName;
     result.angleName = angleName;
     result.radiusName = radiusName;
     result.xScaleSpec = xScaleSpec;
@@ -1148,6 +1203,8 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     result.groups = groups;
     result.legendGroups = legendGroups;
     result.shapeLabels = shapeLabels;
+    result.lineTypeLabels = lineTypeLabels;
+    result.lineTypeStyles = lineTypeStyles;
     result.firstLayerLegend = firstLayerLegend;
     result.points = points;
     result.layerAes = layerAes;
@@ -1159,6 +1216,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     result.hasSizeScale = hasSizeScale;
     result.hasAlphaScale = hasAlphaScale;
     result.hasShapeScale = hasShapeScale;
+    result.hasLineTypeScale = hasLineTypeScale;
     result.hasBin2d = hasBin2d;
     result.haveBinCount = haveBinCount;
     result.colorMinimum = colorMinimum;

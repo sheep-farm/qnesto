@@ -354,6 +354,7 @@ aes(x = educ,
     size = experience,
     alpha = experience,
     shape = region,
+    linetype = region,
     angle = theta,
     radius = length,
     ymin = lower,
@@ -380,6 +381,9 @@ aes(x = educ,
 - `shape` maps a discrete column to marker shapes for point/jitter layers and
   draws a shape legend; `scale_shape_discrete(labels = [...])` renames the
   entries.
+- `linetype` maps a discrete column to pen styles for line-like layers
+  (lines, ECDF, density, smooth, segments, curves, error bars) and draws a line
+  legend; `scale_linetype_discrete(limits, labels)` orders and renames it.
 - `angle` / `radius` feed `geom_spoke` (radians and data units).
 - `ymin` / `ymax` feed `geom_errorbar` and `geom_ribbon`.
 - `xend` / `yend` feed `geom_segment`.
@@ -625,6 +629,7 @@ scale_color_gradientn(colors = ["#1b1f6b", "#2a9d8f", "#e9c46a"],
                       values = [0, 0.5, 1])
 scale_size_continuous(range = [2, 12])
 scale_shape_discrete(labels = ["Control", "Treated"])
+scale_linetype_discrete(labels = ["Control", "Treated"])
 scale_alpha_continuous(range = [0.15, 0.9])
 ```
 
@@ -969,7 +974,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - arrowheads and curved connectors;
 - annotated rectangles through `geom_rect` without x/y;
 - 2D density contours (lines and filled bands), binned axes/colors, spokes,
-  connector labels and batch panel/data export.
+  connector labels, linetype mappings/legends and batch panel/data export.
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
@@ -1025,6 +1030,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_density2d.json` | Wage density contours |
 | `ggnative_density2d_filled.json` | Filled wage density bands |
 | `ggnative_spoke.json` | Angle/radius spokes with arrows |
+| `ggnative_linetype.json` | Colour + line type wage ECDFs |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |
@@ -1328,6 +1334,7 @@ Examples:
 | `ggnative_density2d.json` | `geom_density_2d` contours |
 | `ggnative_density2d_filled.json` | `geom_density_2d_filled` bands |
 | `ggnative_spoke.json` | `geom_spoke` with angle/radius |
+| `ggnative_linetype.json` | `aes(linetype = female)` with a line legend |
 | `ggnative_binned_counts.json` | `scale_*_binned` axes and colors |
 | `ggnative_binned.json` | `scale_x_binned(bins = 6)` |
 | `ggnative_binned_dates.json` | Automatic date strings with a binned axis |

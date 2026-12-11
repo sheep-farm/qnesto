@@ -64,6 +64,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
     auto colorOf = [&](int pointIndex) { return c.colorOf(pointIndex); };
     auto labelOf = [&](int pointIndex) { return c.labelOf(pointIndex); };
     auto lineStyle = [&]() { return c.lineStyle(); };
+    auto penStyle = [&](int pointIndex) { return c.penStyleFor(pointIndex); };
     auto ax = [&](double x) { return c.ax(x); };
     auto ay = [&](double y) { return c.ay(y); };
     auto fx = [&](double x) { return c.fx(x); };
@@ -132,7 +133,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, lineStyle(),
+            painter.setPen(QPen(color, width, penStyle(point.index),
                                 Qt::RoundCap));
             const QPointF start = at(point.x, point.y);
             const QPointF end = at(point.xend, point.yend);
@@ -156,7 +157,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, lineStyle(), Qt::RoundCap));
+            painter.setPen(QPen(color, width, penStyle(point.index),
+                                Qt::RoundCap));
             const QPointF start = at(point.x, point.y);
             const QPointF end = at(point.xend, point.yend);
             painter.drawLine(start, end);
@@ -199,7 +201,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, lineStyle(),
+            painter.setPen(QPen(color, width, penStyle(point.index),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
             const QPointF start = at(point.x, point.y);

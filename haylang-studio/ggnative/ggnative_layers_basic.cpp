@@ -64,6 +64,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
     auto colorOf = [&](int pointIndex) { return c.colorOf(pointIndex); };
     auto labelOf = [&](int pointIndex) { return c.labelOf(pointIndex); };
     auto lineStyle = [&]() { return c.lineStyle(); };
+    auto penStyle = [&](int pointIndex) { return c.penStyleFor(pointIndex); };
     auto ax = [&](double x) { return c.ax(x); };
     auto ay = [&](double y) { return c.ay(y); };
     auto fx = [&](double x) { return c.fx(x); };
@@ -138,7 +139,8 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                        ? gradientColor((colorMinimum + colorMaximum) / 2.0,
                                        colorMinimum, colorMaximum, scale)
                        : palette[group % palette.size()]);
-            painter.setPen(QPen(color, width, Qt::SolidLine, Qt::RoundCap));
+            painter.setPen(QPen(color, width, penStyle(line[0].index),
+                                Qt::RoundCap));
             QPainterPath path;
             path.moveTo(at(line[0].x, line[0].y));
             const QString direction =
@@ -257,7 +259,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                     std::clamp(params.value(QStringLiteral("linewidth"))
                                    .toDouble(1.0),
                                0.5, 4.0),
-                    lineStyle()));
+                    penStyle(line.first().index)));
                 painter.setBrush(Qt::NoBrush);
                 painter.drawPolygon(polygon);
             }
@@ -324,7 +326,8 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             painter.setPen(QPen(color,
                                 params.value(QStringLiteral("linewidth"))
                                     .toDouble(2.0),
-                                Qt::SolidLine, Qt::RoundCap));
+                                penStyle(set.isEmpty() ? 0 : set.first().index),
+                                Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
             if (loess) {
                 QPainterPath path;
@@ -489,7 +492,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             painter.setPen(QPen(color, std::clamp(
                 params.value(QStringLiteral("linewidth")).toDouble(1.2), 0.5, 4.0),
-                lineStyle()));
+                penStyle(point.index)));
             const QPointF top = at(point.x, point.hi);
             const QPointF bottom = at(point.x, point.lo);
             painter.drawLine(top, bottom);
@@ -520,7 +523,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
         for (const Point& point : points) {
             if (!point.hasLo || !point.hasHi) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
-            painter.setPen(QPen(color, width, lineStyle(),
+            painter.setPen(QPen(color, width, penStyle(point.index),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
             painter.drawLine(at(point.x, point.lo),

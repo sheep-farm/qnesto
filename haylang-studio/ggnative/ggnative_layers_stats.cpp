@@ -65,6 +65,11 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
     auto colorOf = [&](int pointIndex) { return c.colorOf(pointIndex); };
     auto labelOf = [&](int pointIndex) { return c.labelOf(pointIndex); };
     auto lineStyle = [&]() { return c.lineStyle(); };
+    auto penStyle = [&](int pointIndex) { return c.penStyleFor(pointIndex); };
+    auto groupStyle = [&](int group) {
+        return penStyle(groupedLayer[group].isEmpty()
+                            ? 0 : groupedLayer[group].first().index);
+    };
     auto ax = [&](double x) { return c.ax(x); };
     auto ay = [&](double y) { return c.ay(y); };
     auto fx = [&](double x) { return c.fx(x); };
@@ -104,7 +109,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                        colorMinimum, colorMaximum, scale)
                        : palette[group % palette.size()]);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, lineWidth, lineStyle(),
+            painter.setPen(QPen(color, lineWidth, groupStyle(group),
                                 Qt::RoundCap));
             QPainterPath path;
             for (int bin = 0; bin < counts.size(); ++bin) {
@@ -386,7 +391,8 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                        colorMinimum, colorMaximum, scale)
                        : palette[group % palette.size()]);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, lineStyle(),
+            painter.setPen(QPen(color, width,
+                                penStyle(groupedLayer[group].first().index),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
             for (int levelIndex = 1; levelIndex <= levelCount;
@@ -457,7 +463,8 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                        colorMinimum, colorMaximum, scale)
                        : palette[group % palette.size()]);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, lineStyle(),
+            painter.setPen(QPen(color, width,
+                                penStyle(groupedLayer[group].first().index),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
             QPainterPath path;
@@ -708,7 +715,7 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
             const double cap =
                 std::max((xMax - xMin) / 200.0, slot * 0.35);
-            painter.setPen(QPen(color, lineWidth, lineStyle(),
+            painter.setPen(QPen(color, lineWidth, groupStyle(group),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
             painter.drawLine(at(centerX, low), at(centerX, high));

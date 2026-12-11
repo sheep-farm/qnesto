@@ -35,6 +35,8 @@ struct Point {
     int shapeCode = 16;
     bool hasShapeCode = false;
     bool hasShape = false;
+    int lineType = -1;
+    QString lineTypeValue;
     QString label;
 };
 

@@ -451,6 +451,8 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
         else if (name == "size") aes.size = text.toStdString();
         else if (name == "alpha") aes.alpha = text.toStdString();
         else if (name == "shape") aes.shape = text.toStdString();
+        else if (name == "linetype" || name == "line_type")
+            aes.linetype = text.toStdString();
         else if (name == "angle") aes.angle = text.toStdString();
         else if (name == "radius") aes.radius = text.toStdString();
         else if (name == "ymin") aes.ymin = text.toStdString();
@@ -647,6 +649,18 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("alpha")] = value;
+        return;
+    }
+    if (name == "scale_linetype_discrete" || name == "scale_linetype") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("discrete")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "limits" || key == "labels" || key == "title" ||
+                key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        spec.scales[QStringLiteral("linetype")] = value;
         return;
     }
     if (name == "scale_shape_discrete" || name == "scale_shape") {
@@ -941,8 +955,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     !layerAes.ymin.empty() || !layerAes.ymax.empty() ||
                     !layerAes.xmin.empty() || !layerAes.xmax.empty() ||
                     !layerAes.size.empty() || !layerAes.alpha.empty() ||
-                    !layerAes.shape.empty() || !layerAes.angle.empty() ||
-                    !layerAes.radius.empty()) {
+                    !layerAes.shape.empty() || !layerAes.linetype.empty() ||
+                    !layerAes.angle.empty() || !layerAes.radius.empty()) {
                     *error = QStringLiteral(
                                  "line %1: per-layer aes() supports color, fill, group and label")
                                  .arg(lineNumber);
@@ -1206,6 +1220,7 @@ QJsonObject graphAesJson(const GraphAes& aes) {
     if (!aes.size.empty()) out[QStringLiteral("size")] = QString::fromStdString(aes.size);
     if (!aes.alpha.empty()) out[QStringLiteral("alpha")] = QString::fromStdString(aes.alpha);
     if (!aes.shape.empty()) out[QStringLiteral("shape")] = QString::fromStdString(aes.shape);
+    if (!aes.linetype.empty()) out[QStringLiteral("linetype")] = QString::fromStdString(aes.linetype);
     if (!aes.angle.empty()) out[QStringLiteral("angle")] = QString::fromStdString(aes.angle);
     if (!aes.radius.empty()) out[QStringLiteral("radius")] = QString::fromStdString(aes.radius);
     if (!aes.ymin.empty()) out[QStringLiteral("ymin")] = QString::fromStdString(aes.ymin);

@@ -112,6 +112,11 @@ Qt::PenStyle LayerPaintContext::lineStyle() const {
     return Qt::SolidLine;
 }
 
+Qt::PenStyle LayerPaintContext::penStyleFor(int pointIndex) const {
+    const int code = points.value(pointIndex).lineType;
+    return code >= 0 ? Qt::PenStyle(code) : lineStyle();
+}
+
 double LayerPaintContext::ax(double x) const {
     const double t = (x - xMin) / (xMax - xMin);
     return xReverse ? plot.right() - t * plot.width()

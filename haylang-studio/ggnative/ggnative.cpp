@@ -134,6 +134,7 @@ public:
         const QString& sizeName = prepared.sizeName;
         const QString& alphaName = prepared.alphaName;
         const QString& shapeName = prepared.shapeName;
+        const QString& linetypeName = prepared.linetypeName;
         const QString& angleName = prepared.angleName;
         const QString& radiusName = prepared.radiusName;
         const QJsonObject& xScaleSpec = prepared.xScaleSpec;
@@ -153,6 +154,8 @@ public:
         const QStringList& groups = prepared.groups;
         const QStringList& legendGroups = prepared.legendGroups;
         const QStringList& shapeLabels = prepared.shapeLabels;
+        const QStringList& lineTypeLabels = prepared.lineTypeLabels;
+        const QVector<int>& lineTypeStyles = prepared.lineTypeStyles;
         const QString& firstLayerLegend = prepared.firstLayerLegend;
         const QVector<Point>& points = prepared.points;
         const QVector<LayerAes>& layerAes = prepared.layerAes;
@@ -164,6 +167,7 @@ public:
         const bool hasSizeScale = prepared.hasSizeScale;
         const bool hasAlphaScale = prepared.hasAlphaScale;
         const bool hasShapeScale = prepared.hasShapeScale;
+        const bool hasLineTypeScale = prepared.hasLineTypeScale;
         const bool hasBin2d = prepared.hasBin2d;
         const bool haveBinCount = prepared.haveBinCount;
         const double colorMinimum = prepared.colorMinimum;
@@ -307,11 +311,14 @@ public:
             showLegend && hasAlphaScale && !alphaName.isEmpty();
         const bool hasShapeLegend =
             showLegend && hasShapeScale && !shapeName.isEmpty();
+        const bool hasLineTypeLegend =
+            showLegend && hasLineTypeScale && !linetypeName.isEmpty();
         const bool hasCountLegend =
             showLegend && hasBin2d && haveBinCount;
         const bool hasLegendContent =
             showLegend && (hasColorLegend || hasSizeLegend ||
-                           hasAlphaLegend || hasShapeLegend || hasCountLegend);
+                           hasAlphaLegend || hasShapeLegend ||
+                           hasLineTypeLegend || hasCountLegend);
         const bool legendBottom =
             hasLegendContent && legendPosition == QLatin1String("bottom");
         const bool legendTop =
@@ -388,6 +395,9 @@ public:
         QString shapeLegendTitle =
             labs.value(QStringLiteral("shape")).toString();
         if (shapeLegendTitle.isEmpty()) shapeLegendTitle = shapeName;
+        QString lineTypeLegendTitle =
+            labs.value(QStringLiteral("linetype")).toString();
+        if (lineTypeLegendTitle.isEmpty()) lineTypeLegendTitle = linetypeName;
         QString countLegendTitle =
             labs.value(QStringLiteral("count")).toString();
         if (countLegendTitle.isEmpty())
@@ -406,6 +416,23 @@ public:
                 shapeColumns =
                     std::max(1, available / std::max(1, shapeEntryWidth));
                 shapeRows = (count + shapeColumns - 1) / shapeColumns;
+            }
+        }
+        int lineTypeColumns = 1;
+        int lineTypeRows = 0;
+        int lineTypeEntryWidth = 0;
+        if (hasLineTypeLegend) {
+            const int count = std::min(8, int(lineTypeLabels.size()));
+            for (int i = 0; i < count; ++i)
+                lineTypeEntryWidth = std::max(
+                    lineTypeEntryWidth,
+                    metrics.horizontalAdvance(lineTypeLabels[i]) + 34);
+            if (horizontalLegend) {
+                const int available = size.width() - left - right;
+                lineTypeColumns = std::max(
+                    1, available / std::max(1, lineTypeEntryWidth));
+                lineTypeRows =
+                    (count + lineTypeColumns - 1) / lineTypeColumns;
             }
         }
         const int legendTitleHeight =
@@ -450,9 +477,22 @@ public:
                              (metrics.height() + 3) + 6);
         const int shapeBlockHeight =
             hasShapeLegend ? shapeTitleHeight + shapeContentHeight : 0;
+        const int lineTypeTitleHeight =
+            (hasLineTypeLegend && !lineTypeLegendTitle.isEmpty())
+                ? metrics.height() + 3 : 0;
+        const int lineTypeContentHeight = !hasLineTypeLegend
+            ? 0
+            : (horizontalLegend
+                   ? lineTypeRows * (metrics.height() + 3) + 6
+                   : std::min(8, int(lineTypeLabels.size())) *
+                             (metrics.height() + 3) + 6);
+        const int lineTypeBlockHeight =
+            hasLineTypeLegend
+                ? lineTypeTitleHeight + lineTypeContentHeight : 0;
         const bool hasPriorLegend =
             hasColorLegend || hasSizeLegend || hasAlphaLegend;
-        const bool hasPriorForCount = hasPriorLegend || hasShapeLegend;
+        const bool hasPriorForCount =
+            hasPriorLegend || hasShapeLegend || hasLineTypeLegend;
         const int countTitleHeight =
             (hasCountLegend && !countLegendTitle.isEmpty())
                 ? metrics.height() + 3 : 0;
@@ -466,6 +506,8 @@ public:
             (((hasColorLegend || hasSizeLegend) && hasAlphaLegend) ? legendGap : 0) +
             alphaBlockHeight +
             ((hasPriorLegend && hasShapeLegend) ? legendGap : 0) + shapeBlockHeight +
+            (((hasPriorLegend || hasShapeLegend) && hasLineTypeLegend)
+                 ? legendGap : 0) + lineTypeBlockHeight +
             ((hasPriorForCount && hasCountLegend) ? legendGap : 0) + countBlockHeight;
         bool rotateXLabels = false;
         int categoryLabelWidth = 0;
@@ -1000,6 +1042,7 @@ public:
             legend.hasSizeLegend = hasSizeLegend;
             legend.hasAlphaLegend = hasAlphaLegend;
             legend.hasShapeLegend = hasShapeLegend;
+            legend.hasLineTypeLegend = hasLineTypeLegend;
             legend.hasCountLegend = hasCountLegend;
             legend.continuousColor = continuousColor;
             legend.right = right;
@@ -1022,6 +1065,11 @@ public:
             legend.shapeColumns = shapeColumns;
             legend.shapeRows = shapeRows;
             legend.shapeEntryWidth = shapeEntryWidth;
+            legend.lineTypeTitleHeight = lineTypeTitleHeight;
+            legend.lineTypeBlockHeight = lineTypeBlockHeight;
+            legend.lineTypeColumns = lineTypeColumns;
+            legend.lineTypeRows = lineTypeRows;
+            legend.lineTypeEntryWidth = lineTypeEntryWidth;
             legend.countTitleHeight = countTitleHeight;
             legend.countBlockHeight = countBlockHeight;
             legend.colorMinimum = colorMinimum;
@@ -1040,9 +1088,12 @@ public:
             legend.sizeLegendTitle = sizeLegendTitle;
             legend.alphaLegendTitle = alphaLegendTitle;
             legend.shapeLegendTitle = shapeLegendTitle;
+            legend.lineTypeLegendTitle = lineTypeLegendTitle;
             legend.countLegendTitle = countLegendTitle;
             legend.legendGroups = legendGroups;
             legend.shapeLabels = shapeLabels;
+            legend.lineTypeLabels = lineTypeLabels;
+            legend.lineTypeStyles = lineTypeStyles;
             legend.palette = palette;
             legend.sizeRadius = [&](double value, double configured) {
                 return sizeRadius(value, configured);

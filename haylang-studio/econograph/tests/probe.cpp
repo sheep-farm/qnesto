@@ -2493,6 +2493,22 @@ void runGraphSpecTest() {
               density2dGraph.outGraphs[0].layers[0].geom == "density_2d",
           "@GRAPH parses 2D density contours");
 
+    Node lineTypeGraph;
+    lineTypeGraph.type = NodeType::Script;
+    lineTypeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = value, color = group, linetype = group)\n"
+                           "  geom_ecdf(linewidth = 2)\n"
+                           "  scale_linetype_discrete(labels = [\"Alpha\", \"Beta\"])\n"
+                           "}\n";
+    graph.setupHayScriptNode(lineTypeGraph);
+    check(lineTypeGraph.outGraphs.size() == 1 &&
+              lineTypeGraph.outGraphs[0].error.isEmpty() &&
+              lineTypeGraph.outGraphs[0].aes.linetype == "group" &&
+              lineTypeGraph.outGraphs[0].scales.value("linetype").toObject()
+                      .value("labels").toArray().size() == 2,
+          "@GRAPH parses linetype mappings");
+
     Node ecdfGraph;
     ecdfGraph.type = NodeType::Script;
     ecdfGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4215,6 +4231,16 @@ void runGraphSpecTest() {
     ecdfPlot.setSpec(ecdfGraph.outGraphs[0]);
     ecdfPlot.setFrame(layerAesFrame);
     const QImage ecdfImage = ecdfPlot.grab().toImage();
+    GrammarPlot lineTypePlot;
+    lineTypePlot.setBackend(plotBackend);
+    lineTypePlot.resize(420, 320);
+    lineTypePlot.setSpec(lineTypeGraph.outGraphs[0]);
+    lineTypePlot.setFrame(layerAesFrame);
+    const QImage lineTypeImage = lineTypePlot.grab().toImage();
+    check(!lineTypeImage.isNull() && !ecdfImage.isNull() &&
+              lineTypePlot.error().isEmpty() && lineTypeImage != ecdfImage,
+          "ggnative maps line types and draws their legend");
+
     GrammarPlot ecdfMonoPlot;
     ecdfMonoPlot.setBackend(plotBackend);
     ecdfMonoPlot.resize(420, 320);
