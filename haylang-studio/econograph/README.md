@@ -561,7 +561,9 @@ scale_y_log10()
 - `log10` is supported for x and/or y; non-positive rows are skipped.
 - Date axes use ISO-like date strings in the DataFrame; `scale_x_date` /
   `scale_y_date` are optional because ISO-looking string columns are detected
-  automatically. Ticks adapt to days, months or years.
+  automatically. Numeric decimal years such as `1996.85` are accepted when a
+  date scale is requested (or with `date = true` on a binned scale). Ticks
+  adapt to days, months or years.
 - `limits` are expressed in the original units, even for log scales.
 - Custom `breaks` and `labels` are supported.
 - Continuous color:
@@ -673,7 +675,8 @@ spaced).
 `scale_x_binned` / `scale_y_binned` replace continuous ticks with interval
 labels for `bins` (default 10) equal-width bins; `breaks` and `labels` override
 the edges and interval text. Data positions are unchanged, and date columns
-keep date formatting (with or without `scale_x_date`).
+keep date formatting (with or without `scale_x_date`); pass `date = true` when
+the x/y values are numeric decimal years.
 
 On continuous and date scales, `breaks = [...]` chooses the tick positions and
 `labels = [...]` overrides their text in order; the same arrays work on

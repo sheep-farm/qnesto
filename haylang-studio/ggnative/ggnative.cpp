@@ -173,7 +173,19 @@ double untransform(double value, int kind) {
 
 bool dateDays(const QJsonValue& value, double* days) {
     if (value.isDouble()) {
-        *days = value.toDouble();
+        const double numberValue = value.toDouble();
+        if (numberValue > 1000.0 && numberValue < 3000.0) {
+            const int year = int(std::floor(numberValue));
+            const double fraction = numberValue - year;
+            const QDate start(year, 1, 1);
+            const QDate next(year + 1, 1, 1);
+            if (start.isValid() && next.isValid()) {
+                *days = start.toJulianDay() +
+                        fraction * (next.toJulianDay() - start.toJulianDay());
+                return std::isfinite(*days);
+            }
+        }
+        *days = numberValue;
         return std::isfinite(*days);
     }
     const QString text = value.toString().trimmed();

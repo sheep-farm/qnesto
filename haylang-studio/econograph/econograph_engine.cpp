@@ -683,7 +683,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "bins" || key == "breaks" || key == "labels" ||
-                key == "limits" || key == "title" || key == "name")
+                key == "limits" || key == "title" || key == "name" ||
+                key == "date")
                 scale[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         return;

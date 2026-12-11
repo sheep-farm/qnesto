@@ -2371,6 +2371,31 @@ void runGraphSpecTest() {
                              "}\n";
     graph.setupHayScriptNode(binnedDateGraph);
 
+    Node binnedDecimalGraph;
+    binnedDecimalGraph.type = NodeType::Script;
+    binnedDecimalGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y)\n"
+                                "  geom_point(size = 6)\n"
+                                "  scale_x_binned(bins = 3, date = true)\n"
+                                "}\n";
+    graph.setupHayScriptNode(binnedDecimalGraph);
+    check(binnedDecimalGraph.outGraphs.size() == 1 &&
+              binnedDecimalGraph.outGraphs[0].error.isEmpty() &&
+              binnedDecimalGraph.outGraphs[0].xScale
+                      .value("date").toBool(),
+          "@GRAPH parses binned date scales");
+
+    Node binnedDecimalBaseGraph;
+    binnedDecimalBaseGraph.type = NodeType::Script;
+    binnedDecimalBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                    "@GRAPH(fit) {\n"
+                                    "  aes(x = x, y = y)\n"
+                                    "  geom_point(size = 6)\n"
+                                    "  scale_x_binned(bins = 3)\n"
+                                    "}\n";
+    graph.setupHayScriptNode(binnedDecimalBaseGraph);
+
     Node binnedGraph;
     binnedGraph.type = NodeType::Script;
     binnedGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3958,6 +3983,35 @@ void runGraphSpecTest() {
     density2dBasePlot.setSpec(density2dBaseGraph.outGraphs[0]);
     density2dBasePlot.setFrame(gradientFacetFrame);
     const QImage density2dBaseImage = density2dBasePlot.grab().toImage();
+    QJsonArray decimalColumns;
+    decimalColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                      {"values", QJsonArray{1996.50, 1997.25,
+                                                            1998.75}}});
+    decimalColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                      {"values", QJsonArray{1, 2, 3}}});
+    PortValue decimalFrame;
+    decimalFrame.kind = PortKind::DataFrame;
+    decimalFrame.hasValue = true;
+    decimalFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                    {"columns", decimalColumns}};
+    GrammarPlot binnedDecimalPlot;
+    binnedDecimalPlot.setBackend(plotBackend);
+    binnedDecimalPlot.resize(420, 320);
+    binnedDecimalPlot.setSpec(binnedDecimalGraph.outGraphs[0]);
+    binnedDecimalPlot.setFrame(decimalFrame);
+    const QImage binnedDecimalImage = binnedDecimalPlot.grab().toImage();
+    GrammarPlot binnedDecimalBasePlot;
+    binnedDecimalBasePlot.setBackend(plotBackend);
+    binnedDecimalBasePlot.resize(420, 320);
+    binnedDecimalBasePlot.setSpec(binnedDecimalBaseGraph.outGraphs[0]);
+    binnedDecimalBasePlot.setFrame(decimalFrame);
+    const QImage binnedDecimalBaseImage = binnedDecimalBasePlot.grab().toImage();
+    check(!binnedDecimalImage.isNull() && !binnedDecimalBaseImage.isNull() &&
+              binnedDecimalPlot.error().isEmpty() &&
+              binnedDecimalBasePlot.error().isEmpty() &&
+              binnedDecimalImage != binnedDecimalBaseImage,
+          "ggnative formats decimal-year axes as dates");
+
     GrammarPlot binnedPlot;
     binnedPlot.setBackend(plotBackend);
     binnedPlot.resize(420, 320);
