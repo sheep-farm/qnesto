@@ -667,7 +667,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (splitNamedGraphArg(arg, &key, &raw)) {
                 QJsonValue value = parseGraphValue(raw, error);
                 if (key == "by" || key == "rows" || key == "cols" ||
-                    key == "ncol" || key == "nrow")
+                    key == "ncol" || key == "nrow" || key == "scales")
                     facet[QString::fromStdString(key)] = value;
             } else if (!arg.empty()) {
                 facet[QStringLiteral("by")] = parseGraphValue(arg, error);
@@ -684,6 +684,19 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 facet[QStringLiteral("by")] = facet.value(QStringLiteral("rows"));
             else if (facet.contains(QStringLiteral("cols")))
                 facet[QStringLiteral("by")] = facet.value(QStringLiteral("cols"));
+        }
+        if (facet.contains(QStringLiteral("scales"))) {
+            const QString scales =
+                facet.value(QStringLiteral("scales")).toString().toLower();
+            if (scales != QLatin1String("fixed") &&
+                scales != QLatin1String("free") &&
+                scales != QLatin1String("free_x") &&
+                scales != QLatin1String("free_y")) {
+                *error = QStringLiteral(
+                             "line %1: facet scales must be fixed, free, free_x or free_y")
+                             .arg(lineNumber);
+                return;
+            }
         }
         if (!facet.contains(QStringLiteral("by")) &&
             !facet.contains(QStringLiteral("rows")) &&

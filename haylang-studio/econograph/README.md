@@ -494,12 +494,14 @@ scale_fill_discrete(labels = ["Low", "High"])
 ```hay
 facet_wrap(by = region, ncol = 3)
 facet_wrap(region)                 // positional form
+facet_wrap(by = region, scales = "free_y")
 facet_grid(rows = region, cols = year)
 ```
 
 - `facet_wrap` lays panels out left-to-right, top-to-bottom.
 - `facet_grid` lays panels in a row/column matrix.
-- Panels share x/y ranges by default.
+- Panels share x/y ranges by default; `scales = "free_x"`, `"free_y"` or
+  `"free"` gives each panel its own range (and its own ticks/labels).
 - Facet strips show the facet column and value.
 - `facet_wrap`/`facet_grid` require the named columns to exist.
 
@@ -740,7 +742,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - segments from `xend`/`yend`;
 - per-layer `color`/`fill`/`group`/`label` mappings;
 - areas, ribbons, error bars, reference lines, text and boxed labels;
-- `facet_wrap` and `facet_grid`, with shared ranges;
+- `facet_wrap` and `facet_grid`, with shared or free panel ranges;
 - base-10 log axes, date axes, discrete x/y scales and custom limits/breaks/labels;
 - continuous color gradients, including across facets with a shared range;
 - dark/light surfaces;
@@ -764,6 +766,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_dates.json` | Date axis, line, dashed rule, caption |
 | `ggnative_gradient.json` | Viridis gradient plus an OLS confidence band |
 | `ggnative_gradient_facets.json` | One shared gradient range across `facet_wrap` panels |
+| `ggnative_free_scales.json` | `facet_wrap(scales = "free_y")` for sex-specific wage ranges |
 | `ggnative_areas.json` | Layered area + line and a vertical rule |
 | `ggnative_bars.json` | Two-node pipeline: collapse, bars, labels and a rule |
 | `ggnative_log.json` | Log–log axes, gradient color and the dark theme |
@@ -1033,6 +1036,7 @@ Examples:
 | `ggnative_dates.json` | Date axis and reference rule in `ggnative` |
 | `ggnative_gradient.json` | Continuous color and OLS band in `ggnative` |
 | `ggnative_gradient_facets.json` | Shared gradient across facets |
+| `ggnative_free_scales.json` | Free y scales per facet |
 | `ggnative_areas.json` | Area and line layers in `ggnative` |
 | `ggnative_bars.json` | Collapse pipeline with bars and labels |
 | `ggnative_log.json` | Log axes and dark theme in `ggnative` |

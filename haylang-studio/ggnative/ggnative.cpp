@@ -385,7 +385,14 @@ public:
                 if (!selections.contains(key)) keys << key;
                 selections[key] << i;
             }
-            // Share ranges across panels unless the spec set explicit limits.
+            // Share ranges across panels unless the spec set explicit limits
+            // or the facet asks for free scales.
+            const QString facetScales =
+                facetSpec.value(QStringLiteral("scales")).toString().toLower();
+            const bool freeX = facetScales == QLatin1String("free") ||
+                               facetScales == QLatin1String("free_x");
+            const bool freeY = facetScales == QLatin1String("free") ||
+                               facetScales == QLatin1String("free_y");
             const QJsonObject sharedAes = spec.value(QStringLiteral("aes")).toObject();
             const QString sharedX = columnName(sharedAes, "x");
             const QString sharedY = columnName(sharedAes, "y");
@@ -560,14 +567,16 @@ public:
                     return QJsonValue(QDate::fromJulianDay(qRound64(value))
                                           .toString(Qt::ISODate));
                 };
-                if (haveSharedX && !xScale.contains(QStringLiteral("limits"))) {
+                if (haveSharedX && !freeX &&
+                    !xScale.contains(QStringLiteral("limits"))) {
                     QJsonObject scale = xScale;
                     scale[QStringLiteral("limits")] = QJsonArray{
                         limitJson(sharedXMin, sharedXDate, sharedXTrans),
                         limitJson(sharedXMax, sharedXDate, sharedXTrans)};
                     subSpec[QStringLiteral("xScale")] = scale;
                 }
-                if (haveSharedY && !yScale.contains(QStringLiteral("limits"))) {
+                if (haveSharedY && !freeY &&
+                    !yScale.contains(QStringLiteral("limits"))) {
                     QJsonObject scale = yScale;
                     scale[QStringLiteral("limits")] = QJsonArray{
                         limitJson(sharedYMin, sharedYDate, sharedYTrans),
@@ -583,7 +592,7 @@ public:
                     scales[colorKey] = scale;
                     subSpec[QStringLiteral("scales")] = scales;
                 }
-                if (sharedXCategorical)
+                if (sharedXCategorical && !freeX)
                     subSpec[QStringLiteral("xCategories")] =
                         QJsonArray::fromStringList(sharedCategories);
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
@@ -699,10 +708,14 @@ public:
             QJsonObject subData{{"kind", "dataframe"}, {"n", order.size()},
                                 {"columns", columns}};
             QJsonObject subSpec = spec;
-            subSpec[QStringLiteral("facet")] = QJsonObject{
+            QJsonObject wrapFacet{
                 {QStringLiteral("type"), QStringLiteral("wrap")},
                 {QStringLiteral("by"), keyColumn},
                 {QStringLiteral("ncol"), colName.isEmpty() ? 1 : colKeys.size()}};
+            if (facetSpec.contains(QStringLiteral("scales")))
+                wrapFacet[QStringLiteral("scales")] =
+                    facetSpec.value(QStringLiteral("scales"));
+            subSpec[QStringLiteral("facet")] = wrapFacet;
             return paintInto(painter, subSpec, subData, size, dark, error);
         }
         if (!facetType.isEmpty())

@@ -2016,6 +2016,35 @@ void runGraphSpecTest() {
               !gradientFacet.outGraphs[0].facet.isEmpty(),
           "@GRAPH parses continuous color with facets");
 
+    Node freeFacet;
+    freeFacet.type = NodeType::Script;
+    freeFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y)\n"
+                       "  geom_point()\n"
+                       "  facet_wrap(by = region, ncol = 2, scales = \"free_y\")\n"
+                       "}\n";
+    graph.setupHayScriptNode(freeFacet);
+    check(freeFacet.outGraphs.size() == 1 &&
+              freeFacet.outGraphs[0].error.isEmpty() &&
+              freeFacet.outGraphs[0].facet.value("scales").toString() ==
+                  "free_y",
+          "@GRAPH parses free facet scales");
+
+    Node badFacetScales;
+    badFacetScales.type = NodeType::Script;
+    badFacetScales.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point()\n"
+                            "  facet_wrap(by = region, scales = \"bogus\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(badFacetScales);
+    check(badFacetScales.outGraphs.size() == 1 &&
+              badFacetScales.outGraphs[0].error.contains(
+                  QStringLiteral("facet scales")),
+          "@GRAPH rejects unknown facet scales");
+
     Node grid;
     grid.type = NodeType::Script;
     grid.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2130,6 +2159,16 @@ void runGraphSpecTest() {
     const QImage gradientFacetImage = gradientFacetPlot.grab().toImage();
     check(!gradientFacetImage.isNull() && gradientFacetPlot.error().isEmpty(),
           "continuous color renders inside facets");
+
+    GrammarPlot freeFacetPlot;
+    freeFacetPlot.setBackend(plotBackend);
+    freeFacetPlot.resize(520, 360);
+    freeFacetPlot.setSpec(freeFacet.outGraphs[0]);
+    freeFacetPlot.setFrame(gradientFacetFrame);
+    const QImage freeFacetImage = freeFacetPlot.grab().toImage();
+    check(!freeFacetImage.isNull() && freeFacetPlot.error().isEmpty() &&
+              freeFacetImage != gradientFacetImage,
+          "ggnative gives free facet scales their own ranges");
 
     QJsonArray boxColumns;
     boxColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
