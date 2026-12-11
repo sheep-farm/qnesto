@@ -4229,24 +4229,52 @@ public:
                     else if (vjust == QLatin1String("bottom"))
                         baselineY = -textMetrics.descent();
                     const QPointF anchor = at(x, y) + QPointF(nudgeX, nudgeY);
-                    painter.save();
-                    painter.translate(anchor);
-                    painter.rotate(angle);
-                    if (boxed) {
+                    if (boxed && angle == 0.0) {
                         QRectF box = bounds;
                         box.adjust(-labelPadding, -labelPadding / 2.0,
                                    labelPadding, labelPadding / 2.0);
-                        box.moveCenter(QPointF(shiftX, baselineY));
+                        box.moveCenter(anchor + QPointF(shiftX, baselineY));
+                        const QRectF limits = plot.adjusted(1, 1, -1, -1);
+                        if (box.width() <= limits.width()) {
+                            if (box.left() < limits.left())
+                                box.translate(limits.left() - box.left(), 0.0);
+                            else if (box.right() > limits.right())
+                                box.translate(
+                                    limits.right() - box.right(), 0.0);
+                        }
+                        if (box.height() <= limits.height()) {
+                            if (box.top() < limits.top())
+                                box.translate(0.0, limits.top() - box.top());
+                            else if (box.bottom() > limits.bottom())
+                                box.translate(
+                                    0.0, limits.bottom() - box.bottom());
+                        }
                         painter.setPen(QPen(color, labelBorder));
                         painter.setBrush(labelFill);
                         painter.drawRoundedRect(box, labelRadius, labelRadius);
                         painter.setPen(color);
                         painter.drawText(box, Qt::AlignCenter, label);
                     } else {
-                        painter.setPen(color);
-                        painter.drawText(QPointF(shiftX, baselineY), label);
+                        painter.save();
+                        painter.translate(anchor);
+                        painter.rotate(angle);
+                        if (boxed) {
+                            QRectF box = bounds;
+                            box.adjust(-labelPadding, -labelPadding / 2.0,
+                                       labelPadding, labelPadding / 2.0);
+                            box.moveCenter(QPointF(shiftX, baselineY));
+                            painter.setPen(QPen(color, labelBorder));
+                            painter.setBrush(labelFill);
+                            painter.drawRoundedRect(box, labelRadius,
+                                                    labelRadius);
+                            painter.setPen(color);
+                            painter.drawText(box, Qt::AlignCenter, label);
+                        } else {
+                            painter.setPen(color);
+                            painter.drawText(QPointF(shiftX, baselineY), label);
+                        }
+                        painter.restore();
                     }
-                    painter.restore();
                 };
                 if (stackPosition) {
                     QHash<double, double> positiveBase;
