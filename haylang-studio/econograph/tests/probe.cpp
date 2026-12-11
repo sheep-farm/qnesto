@@ -2165,6 +2165,31 @@ void runGraphSpecTest() {
                                 "}\n";
     graph.setupHayScriptNode(filledDensityGraph);
 
+    Node labelTextGraph;
+    labelTextGraph.type = NodeType::Script;
+    labelTextGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, label = lab)\n"
+                            "  geom_text(size = 10)\n"
+                            "}\n";
+    graph.setupHayScriptNode(labelTextGraph);
+
+    Node labelPlacementGraph;
+    labelPlacementGraph.type = NodeType::Script;
+    labelPlacementGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y, label = lab)\n"
+                                 "  geom_text(size = 10, nudge_x = 10,\n"
+                                 "            nudge_y = -12, angle = -20,\n"
+                                 "            hjust = \"center\", vjust = \"middle\")\n"
+                                 "}\n";
+    graph.setupHayScriptNode(labelPlacementGraph);
+    check(labelPlacementGraph.outGraphs.size() == 1 &&
+              labelPlacementGraph.outGraphs[0].error.isEmpty() &&
+              labelPlacementGraph.outGraphs[0].layers[0].params
+                      .value("angle").toDouble() == -20.0,
+          "@GRAPH parses label placement options");
+
     Node boxCoefGraph;
     boxCoefGraph.type = NodeType::Script;
     boxCoefGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3139,6 +3164,24 @@ void runGraphSpecTest() {
     labelRender.grab();
     check(labelRender.error().isEmpty(),
           "ggnative renders boxed labels");
+
+    GrammarPlot labelTextPlot;
+    labelTextPlot.setBackend(plotBackend);
+    labelTextPlot.resize(420, 320);
+    labelTextPlot.setSpec(labelTextGraph.outGraphs[0]);
+    labelTextPlot.setFrame(labelFrame);
+    const QImage labelTextImage = labelTextPlot.grab().toImage();
+    GrammarPlot labelPlacementPlot;
+    labelPlacementPlot.setBackend(plotBackend);
+    labelPlacementPlot.resize(420, 320);
+    labelPlacementPlot.setSpec(labelPlacementGraph.outGraphs[0]);
+    labelPlacementPlot.setFrame(labelFrame);
+    const QImage labelPlacementImage = labelPlacementPlot.grab().toImage();
+    check(!labelTextImage.isNull() && !labelPlacementImage.isNull() &&
+              labelTextPlot.error().isEmpty() &&
+              labelPlacementPlot.error().isEmpty() &&
+              labelTextImage != labelPlacementImage,
+          "ggnative nudges and rotates text labels");
 
     QJsonArray layerMixColumns;
     layerMixColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},

@@ -3611,11 +3611,37 @@ public:
                         }
                     }
                     QColor color = fixed.isValid() ? fixed : colorOf(point.index);
-                    const QPointF screen = at(x, y) + QPointF(4, -4);
+                    const double nudgeX =
+                        params.value(QStringLiteral("nudge_x")).toDouble(4.0);
+                    const double nudgeY =
+                        params.value(QStringLiteral("nudge_y")).toDouble(-4.0);
+                    const double angle =
+                        params.value(QStringLiteral("angle")).toDouble(0.0);
+                    const QString hjust =
+                        params.value(QStringLiteral("hjust")).toString().toLower();
+                    const QString vjust =
+                        params.value(QStringLiteral("vjust")).toString().toLower();
+                    const QRectF bounds = textMetrics.boundingRect(label);
+                    double shiftX = 0.0;
+                    if (hjust == QLatin1String("center"))
+                        shiftX = -bounds.width() / 2.0;
+                    else if (hjust == QLatin1String("right"))
+                        shiftX = -bounds.width();
+                    double baselineY = 0.0;
+                    if (vjust == QLatin1String("top"))
+                        baselineY = textMetrics.ascent();
+                    else if (vjust == QLatin1String("middle"))
+                        baselineY = textMetrics.ascent() - bounds.height() / 2.0;
+                    else if (vjust == QLatin1String("bottom"))
+                        baselineY = -textMetrics.descent();
+                    const QPointF anchor = at(x, y) + QPointF(nudgeX, nudgeY);
+                    painter.save();
+                    painter.translate(anchor);
+                    painter.rotate(angle);
                     if (boxed) {
-                        QRectF box = textMetrics.boundingRect(label);
+                        QRectF box = bounds;
                         box.adjust(-4, -2, 4, 2);
-                        box.moveCenter(screen);
+                        box.moveCenter(QPointF(shiftX, baselineY));
                         painter.setPen(QPen(color, 0.8));
                         painter.setBrush(background);
                         painter.drawRoundedRect(box, 3, 3);
@@ -3623,8 +3649,9 @@ public:
                         painter.drawText(box, Qt::AlignCenter, label);
                     } else {
                         painter.setPen(color);
-                        painter.drawText(screen, label);
+                        painter.drawText(QPointF(shiftX, baselineY), label);
                     }
+                    painter.restore();
                 };
                 if (stackPosition) {
                     QHash<double, double> positiveBase;

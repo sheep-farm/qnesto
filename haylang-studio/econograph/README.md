@@ -415,7 +415,8 @@ layer shares the same scales.
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
 `error`, `position`, `stat`, `shape`, `span`, `coef`, `adjust`,
-`direction`, `bins`, `binwidth`, `boundary`, `center`.
+`direction`, `nudge_x`, `nudge_y`, `angle`, `hjust`, `vjust`, `bins`,
+`binwidth`, `boundary`, `center`.
 
 `geom_point` accepts `shape = "circle"`, `"square"`, `"triangle"`,
 `"diamond"`, `"plus"`, `"cross"`, `"star"` or their `open_*` variants
@@ -463,6 +464,10 @@ counts, and `geom_text(stat = "count")` labels them at the bar tops.
 `stat = "count"` labels the number of rows per x/group. Labels follow
 `position = "stack"` / `"fill"` (at each segment's midpoint) and
 `position = "dodge"` (shifted by group).
+
+Label placement accepts `nudge_x` / `nudge_y` (pixel offsets from the anchor),
+`angle` (degrees), and `hjust` / `vjust` (`left|center|right` and
+`top|middle|bottom`).
 
 `geom_summary` aggregates the y values of each x group and draws a point with
 an error bar:
@@ -829,7 +834,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - reversed axes through `scale_x_reverse()` / `scale_y_reverse()`;
 - diverging color gradients with a configurable midpoint;
 - multi-stop gradient ramps through `scale_color_gradientn`;
-- automatic text labels for bar values, counts and percentages;
+- automatic text labels for bar values, counts and percentages, with nudge,
+  rotation and justification controls;
 - `geom_bar(stat = "count")` directly from raw categorical data;
 - theme control for tick size/angle, plot title and legend title sizes.
 
@@ -872,6 +878,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
 | `ggnative_count_bars.json` | Row counts by sex without a y column |
 | `ggnative_size.json` | Point area mapped to years of experience |
+| `ggnative_label_position.json` | Rotated labels inside airfare bars |
 | `ggnative_gradientn.json` | Four-stop color ramp for education |
 | `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
 
@@ -1155,6 +1162,7 @@ Examples:
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |
 | `ggnative_count_bars.json` | `geom_bar(stat = "count")` on raw data |
 | `ggnative_size.json` | `aes(size = exper)` with a size legend |
+| `ggnative_label_position.json` | `geom_text` with nudge/angle/justification |
 | `ggnative_gradientn.json` | `scale_color_gradientn` with four stops |
 | `ggnative_layer_aes.json` | Different mappings per layer |
 | `rich_values.json` | DataFrame, model and downstream consumers |
