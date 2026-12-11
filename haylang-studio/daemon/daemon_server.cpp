@@ -4,6 +4,7 @@
 #include "daemon_server.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSet>
@@ -11,6 +12,7 @@
 #include <QLocalSocket>
 
 #include "daemon_project.h"
+#include "daemon_render.h"
 
 namespace econograph {
 
@@ -366,6 +368,39 @@ void DaemonServer::handle(const QJsonObject& request) {
                 envelope.value(QStringLiteral("kind")).toString();
         }
         reply(request, fields);
+        return;
+    }
+    if (op == QLatin1String("render")) {
+        if (!project_) {
+            fail(request, QStringLiteral("no project loaded"));
+            return;
+        }
+        GraphRenderOptions options;
+        options.node =
+            request.value(QStringLiteral("node")).toVariant().toString();
+        options.port = request.value(QStringLiteral("port")).toInt(1);
+        options.outputPath =
+            request.value(QStringLiteral("path")).toString();
+        options.backend =
+            request.value(QStringLiteral("backend")).toString();
+        options.width = request.value(QStringLiteral("width")).toInt(960);
+        options.height = request.value(QStringLiteral("height")).toInt(640);
+        options.dark = request.value(QStringLiteral("dark")).toBool(false);
+        QString error;
+        if (!renderGraph(*project_, options, &error)) {
+            fail(request, error.isEmpty() ? QStringLiteral("render failed")
+                                          : error);
+            return;
+        }
+        reply(request,
+              QJsonObject{
+                  {QStringLiteral("path"), options.outputPath},
+                  {QStringLiteral("bytes"),
+                   double(QFileInfo(options.outputPath).size())},
+                  {QStringLiteral("format"),
+                   QFileInfo(options.outputPath).suffix().toLower()},
+                  {QStringLiteral("width"), options.width},
+                  {QStringLiteral("height"), options.height}});
         return;
     }
     if (op == QLatin1String("shutdown")) {

@@ -30,7 +30,8 @@ make -j"$(nproc)" >/dev/null
 ggnative=${ECONOGRAPH_GGNATIVE:-$here/../../libggnative.so}
 if [ -f "$ggnative" ]; then
     ECONOGRAPH_GGNATIVE="$ggnative"
-    export ECONOGRAPH_GGNATIVE
+    QNESTO_GGNATIVE="$ggnative"
+    export ECONOGRAPH_GGNATIVE QNESTO_GGNATIVE
 fi
 
 if [ -z "$HAY_SERVER" ] && command -v hay-server >/dev/null 2>&1; then
@@ -111,6 +112,7 @@ if [ -x "$daemon" ]; then
         echo "[PASS] qnesto-daemon renders vector PDF/SVG and PNG"
     fi
     if command -v python3 >/dev/null 2>&1; then
-        python3 "$here/../../daemon/tests/serve.py" "$daemon" "$project" || exit 1
+        python3 "$here/../../daemon/tests/serve.py" "$daemon" "$project" \
+            "$here/../examples/ggnative_gradient.json" || exit 1
     fi
 fi

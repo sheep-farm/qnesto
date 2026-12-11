@@ -3,7 +3,8 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 #
 # End-to-end check for `qnesto-daemon serve`: start the daemon on a temporary
-# local socket, run a project, fetch an output envelope and shut it down.
+# local socket, run a project, fetch an output envelope, render a graph and
+# shut it down.
 import json
 import os
 import socket
@@ -18,8 +19,9 @@ def fail(message):
 
 def main():
     if len(sys.argv) < 3:
-        fail("usage: serve.py /path/to/qnesto-daemon project.json")
+        fail("usage: serve.py /path/to/qnesto-daemon project.json [graph.json]")
     daemon, project = sys.argv[1], sys.argv[2]
+    graph_project = sys.argv[3] if len(sys.argv) > 3 else None
     tmp = tempfile.mkdtemp(prefix="qnesto-serve-")
     socket_path = os.path.join(tmp, "daemon.sock")
     process = subprocess.Popen(
@@ -115,6 +117,43 @@ def main():
         value = output.get("value", {})
         if value.get("kind") != "model":
             fail(f"expected a model envelope, got {value.get('kind')}")
+
+        if graph_project:
+            send({"id": 30, "op": "open", "path": graph_project})
+            while True:
+                message = read()
+                if message.get("id") == 30:
+                    if not message.get("ok"):
+                        fail(f"open failed: {message}")
+                    break
+            send({"id": 31, "op": "run"})
+            rendered_version = None
+            deadline = time.time() + 60
+            while time.time() < deadline:
+                message = read()
+                if message.get("event") == "published":
+                    rendered_version = message.get("version")
+                    break
+            if rendered_version is None:
+                fail("graph project run did not publish")
+
+            target = os.path.join(tmp, "graph.svg")
+            send({"id": 32, "op": "render", "path": target,
+                  "width": 480, "height": 320})
+            while True:
+                message = read()
+                if message.get("id") == 32:
+                    if not message.get("ok"):
+                        fail(f"render failed: {message}")
+                    if message.get("format") != "svg":
+                        fail(f"unexpected render format: {message}")
+                    break
+            if not os.path.getsize(target):
+                fail("render wrote an empty SVG")
+            with open(target, "r", encoding="utf-8") as handle:
+                body = handle.read()
+            if "<image" in body:
+                fail("render embedded a raster image in the SVG")
 
         send({"id": 4, "op": "shutdown"})
         while True:

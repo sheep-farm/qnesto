@@ -875,12 +875,18 @@ Requests:
 | `{"id":6,"op":"stop"}` | stops the current run |
 | `{"id":7,"op":"reset"}` | clears outputs and dirty flags |
 | `{"id":8,"op":"output","node":1,"port":1}` | returns the port envelope |
-| `{"id":9,"op":"shutdown"}` | closes the session and exits |
+| `{"id":9,"op":"render","path":"graph.svg","node":1,"port":1}` | exports a `@GRAPH` panel (PDF/SVG/PNG) and returns its path, byte count and format |
+| `{"id":10,"op":"shutdown"}` | closes the session and exits |
 
 Events are interleaved with replies: `ready`, `log`, `runState`, `stepped`,
 `paused`, `published` (`version` plus per-node `errors`), `reset`, `finished`,
 `stopped` and `macroStop`. Every finished or paused run increments the version,
 so a client can cache outputs per version.
+
+`render` accepts the same optional fields as the CLI (`node`, `port`, `width`,
+`height`, `dark`, `backend`); the backend defaults to `QNESTO_GGNATIVE` or a
+`libggnative.so` next to the daemon. Unlike a run, it only exports the panel
+from the values already published, so call `run` first.
 
 The daemon exits when its client disconnects: closing the project ends the
 session.
@@ -973,7 +979,8 @@ canvas, runtime, live table, grammar parser and renderer. It loads
 `libggnative.so` (or `ECONOGRAPH_GGNATIVE`) and renders every spec through the
 backend. It also smoke-tests `qnesto-daemon` against `ols_demo.json`, including
 `--out` CSV/JSON files, runs the `ggnative_*.json` examples headless, and checks
-that `--render` writes vector PDF/SVG without embedded images plus a PNG.
+that `--render` and the `serve` render op write vector PDF/SVG without embedded
+images plus a PNG.
 
 Examples:
 

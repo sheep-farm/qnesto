@@ -18,8 +18,8 @@ class GraphRunner;
 
 // Serves one GUI client over a local socket using line-delimited JSON.
 //
-// Requests: open, setGraph, run, step, stop, reset, output, state, ping,
-// shutdown. Events: ready, log, runState, stepped, published, reset.
+// Requests: open, setGraph, run, step, stop, reset, output, render, state,
+// ping, shutdown. Events: ready, log, runState, stepped, published, reset.
 class DaemonServer : public QObject {
     Q_OBJECT
 public:

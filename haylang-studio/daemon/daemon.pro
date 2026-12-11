@@ -11,6 +11,7 @@ INCLUDEPATH += ../econograph ../../src
 SOURCES += \
     main.cpp \
     daemon_project.cpp \
+    daemon_render.cpp \
     daemon_server.cpp \
     ../econograph/econograph_engine.cpp \
     ../econograph/econograph_runner.cpp \
@@ -18,6 +19,7 @@ SOURCES += \
 
 HEADERS += \
     daemon_project.h \
+    daemon_render.h \
     daemon_server.h \
     ../econograph/econograph_engine.h \
     ../econograph/econograph_runner.h \

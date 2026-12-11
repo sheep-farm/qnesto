@@ -1,0 +1,192 @@
+// Copyright (C) 2026 Flavio de Vasconcellos Correa
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+#include "daemon_render.h"
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QJsonObject>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QPluginLoader>
+#include <QSvgGenerator>
+
+#include <algorithm>
+
+#include "daemon_project.h"
+#include "sdk/qnesto_plot.h"
+
+using qnesto::sdk::PlotBackendInterface;
+using qnesto::sdk::VectorPlotBackendInterface;
+
+namespace econograph {
+
+QString findBackendPlugin(const QString& requested) {
+    if (!requested.isEmpty()) return requested;
+    const QString env = qEnvironmentVariable("QNESTO_GGNATIVE");
+    if (!env.isEmpty()) return env;
+    const QString dir = QCoreApplication::applicationDirPath();
+    for (const QString& candidate :
+         {dir + QStringLiteral("/libggnative.so"),
+          dir + QStringLiteral("/../haylang-studio/libggnative.so"),
+          dir + QStringLiteral("/../libggnative.so")}) {
+        if (QFileInfo::exists(candidate)) return candidate;
+    }
+    return {};
+}
+
+bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
+                 QString* error) {
+    if (options.outputPath.isEmpty()) {
+        if (error) *error = QStringLiteral("empty output path");
+        return false;
+    }
+    Graph* graph = project.graph();
+    if (!graph) {
+        if (error) *error = QStringLiteral("no project graph");
+        return false;
+    }
+    const int portNumber = options.port;
+    const int portIndex = std::max(0, portNumber - 1);
+    Node* node = nullptr;
+    if (!options.node.isEmpty()) {
+        bool numeric = false;
+        const int id = options.node.toInt(&numeric);
+        if (numeric) node = graph->find(id);
+        if (!node) {
+            if (error)
+                *error = QStringLiteral("node '%1' not found").arg(options.node);
+            return false;
+        }
+    } else {
+        for (Node& candidate : graph->nodes) {
+            if (portIndex < int(candidate.outGraphs.size()) &&
+                candidate.outGraphs[portIndex].present) {
+                node = &candidate;
+                break;
+            }
+        }
+        if (!node) {
+            for (Node& candidate : graph->nodes) {
+                if (!candidate.outGraphs.empty()) {
+                    node = &candidate;
+                    break;
+                }
+            }
+        }
+    }
+    if (!node) {
+        if (error) *error = QStringLiteral("no @GRAPH output found");
+        return false;
+    }
+    if (portIndex >= int(node->outGraphs.size()) ||
+        !node->outGraphs[portIndex].present) {
+        if (error)
+            *error = QStringLiteral("node %1 has no @GRAPH on output %2")
+                         .arg(node->id).arg(portNumber);
+        return false;
+    }
+    if (portIndex >= int(node->outputs.size()) ||
+        !node->outputs[portIndex].hasValue) {
+        if (error)
+            *error = QStringLiteral("node %1 output %2 has no value")
+                         .arg(node->id).arg(portNumber);
+        return false;
+    }
+    const GraphSpec& spec = node->outGraphs[portIndex];
+    const QJsonObject data = portValueEnvelope(node->outputs[portIndex]);
+    const QString outputPath = options.outputPath;
+    const QString suffix = QFileInfo(outputPath).suffix().toLower();
+    if (suffix != QLatin1String("pdf") && suffix != QLatin1String("svg") &&
+        suffix != QLatin1String("png")) {
+        if (error)
+            *error = QStringLiteral("use a .pdf, .svg or .png output");
+        return false;
+    }
+    QDir().mkpath(QFileInfo(outputPath).absolutePath());
+    const QString backendPath = findBackendPlugin(options.backend);
+    if (backendPath.isEmpty()) {
+        if (error) *error = QStringLiteral("ggnative backend not found");
+        return false;
+    }
+    QPluginLoader loader(backendPath);
+    QObject* instance = loader.instance();
+    auto* backend = qobject_cast<PlotBackendInterface*>(instance);
+    if (!backend) {
+        if (error)
+            *error = QStringLiteral("cannot load backend '%1': %2")
+                         .arg(backendPath, loader.errorString());
+        return false;
+    }
+    const QSize size(std::max(80, options.width),
+                     std::max(60, options.height));
+    const bool darkSurface = options.dark || spec.theme == QLatin1String("dark");
+    QString renderError;
+    if (suffix == QLatin1String("png")) {
+        const QImage image =
+            backend->render(spec.toJson(), data, size, darkSurface, &renderError);
+        if (image.isNull() || !image.save(outputPath)) {
+            if (error)
+                *error = renderError.isEmpty()
+                    ? QStringLiteral("could not write the PNG")
+                    : renderError;
+            return false;
+        }
+        return true;
+    }
+    auto* vector = dynamic_cast<VectorPlotBackendInterface*>(backend);
+    if (!vector) {
+        if (error)
+            *error = QStringLiteral("backend does not support vector export");
+        return false;
+    }
+    if (suffix == QLatin1String("pdf")) {
+        QPdfWriter writer(outputPath);
+        writer.setResolution(96);
+        writer.setPageSize(QPageSize(QSizeF(size) * 0.75,
+                                     QPageSize::Point, QString()));
+        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
+        writer.setTitle(spec.labs.value(QStringLiteral("title")).toString());
+        writer.setCreator(QStringLiteral("QNesto Econograph"));
+        QPainter painter;
+        if (!painter.begin(&writer)) {
+            if (error) *error = QStringLiteral("could not open the PDF");
+            return false;
+        }
+        const bool ok = vector->renderTo(&painter, spec.toJson(), data, size,
+                                         darkSurface, &renderError);
+        painter.end();
+        if (!ok) {
+            QFile::remove(outputPath);
+            if (error) *error = renderError;
+            return false;
+        }
+        return true;
+    }
+    QSvgGenerator generator;
+    generator.setFileName(outputPath);
+    generator.setSize(size);
+    generator.setViewBox(QRect(0, 0, size.width(), size.height()));
+    generator.setTitle(spec.labs.value(QStringLiteral("title")).toString());
+    generator.setDescription(QStringLiteral("QNesto Econograph export"));
+    QPainter painter;
+    if (!painter.begin(&generator)) {
+        if (error) *error = QStringLiteral("could not open the SVG");
+        return false;
+    }
+    const bool ok = vector->renderTo(&painter, spec.toJson(), data, size,
+                                     darkSurface, &renderError);
+    painter.end();
+    if (!ok) {
+        QFile::remove(outputPath);
+        if (error) *error = renderError;
+        return false;
+    }
+    return true;
+}
+
+} // namespace econograph
