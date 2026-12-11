@@ -1458,6 +1458,24 @@ void runGraphSpecTest() {
                   "dodge",
           "@GRAPH parses dodged positions");
 
+    Node stackBarGraph;
+    stackBarGraph.type = NodeType::Script;
+    stackBarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = group, y = value, color = series)\n"
+                           "  geom_col()\n"
+                           "}\n";
+    graph.setupHayScriptNode(stackBarGraph);
+
+    Node fillBarGraph;
+    fillBarGraph.type = NodeType::Script;
+    fillBarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = group, y = value, color = series)\n"
+                          "  geom_col(position = \"fill\")\n"
+                          "}\n";
+    graph.setupHayScriptNode(fillBarGraph);
+
     Node flipBarGraph;
     flipBarGraph.type = NodeType::Script;
     flipBarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1751,6 +1769,24 @@ void runGraphSpecTest() {
     dodgePlot.grab();
     check(dodgePlot.error().isEmpty(),
           "ggnative renders dodged bars");
+
+    GrammarPlot stackPlot;
+    stackPlot.setBackend(plotBackend);
+    stackPlot.resize(420, 320);
+    stackPlot.setSpec(stackBarGraph.outGraphs[0]);
+    stackPlot.setFrame(dodgeFrame);
+    stackPlot.grab();
+    check(stackPlot.error().isEmpty(),
+          "ggnative stacks grouped bars by default");
+
+    GrammarPlot fillPlot;
+    fillPlot.setBackend(plotBackend);
+    fillPlot.resize(420, 320);
+    fillPlot.setSpec(fillBarGraph.outGraphs[0]);
+    fillPlot.setFrame(dodgeFrame);
+    fillPlot.grab();
+    check(fillPlot.error().isEmpty(),
+          "ggnative fills grouped bars to a unit scale");
 
     GrammarPlot flipBarPlot;
     flipBarPlot.setBackend(plotBackend);

@@ -835,6 +835,18 @@ public:
         }
         if (points.isEmpty())
             return fail(QStringLiteral("ggnative: no numeric x/y rows"));
+        if (!continuousColor && groups.size() > 1) {
+            QStringList sorted = groups;
+            std::sort(sorted.begin(), sorted.end());
+            QHash<QString, int> order;
+            for (int i = 0; i < sorted.size(); ++i) order[sorted[i]] = i;
+            QVector<int> remap(groups.size());
+            for (int i = 0; i < groups.size(); ++i)
+                remap[i] = order.value(groups[i], i);
+            for (Point& point : points)
+                point.group = remap.value(point.group, point.group);
+            groups = sorted;
+        }
         if (continuousColor)
             groups = QStringList{QString()};
         double colorMinimum = 0.0, colorMaximum = 1.0;
@@ -886,11 +898,15 @@ public:
             if (point.hasHi) yMax = std::max(yMax, point.hi);
         }
         const QJsonArray layerArray = spec.value(QStringLiteral("layers")).toArray();
+        QString barPosition;
         for (const QJsonValue& entry : layerArray) {
             const QJsonObject layer = entry.toObject();
             const QString geom = layer.value(QStringLiteral("geom")).toString();
-            if (geom == QLatin1String("bar") || geom == QLatin1String("col"))
+            if (geom == QLatin1String("bar") || geom == QLatin1String("col")) {
                 hasBar = true;
+                barPosition = layer.value(QStringLiteral("params")).toObject()
+                                  .value(QStringLiteral("position")).toString();
+            }
             if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
                 const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
                 if (geom == QLatin1String("hline")) {
@@ -901,6 +917,48 @@ public:
                     const double value = transform(
                         params.value(QStringLiteral("xintercept")).toDouble(), xTransKind);
                     xMin = std::min(xMin, value); xMax = std::max(xMax, value);
+                }
+            }
+        }
+        if (hasBar) {
+            if (barPosition.isEmpty())
+                barPosition = groups.size() > 1 ? QStringLiteral("stack")
+                                                : QStringLiteral("identity");
+            if (yTransKind == 0 && groups.size() > 1 &&
+                (barPosition == QLatin1String("stack") ||
+                 barPosition == QLatin1String("fill"))) {
+                if (barPosition == QLatin1String("fill")) {
+                    bool negative = false;
+                    bool onlyBars = true;
+                    for (const Point& point : points)
+                        if (point.y < 0.0) negative = true;
+                    for (const QJsonValue& entry : layerArray) {
+                        const QString geom = entry.toObject()
+                                                 .value(QStringLiteral("geom"))
+                                                 .toString();
+                        if (geom != QLatin1String("bar") &&
+                            geom != QLatin1String("col"))
+                            onlyBars = false;
+                    }
+                    if (onlyBars) {
+                        yMin = negative ? -1.0 : 0.0;
+                        yMax = 1.0;
+                    } else {
+                        yMin = std::min(yMin, 0.0);
+                        yMax = std::max(yMax, 1.0);
+                        if (negative) yMin = std::min(yMin, -1.0);
+                    }
+                } else {
+                    QHash<double, double> positive;
+                    QHash<double, double> negative;
+                    for (const Point& point : points) {
+                        if (point.y >= 0.0) positive[point.x] += point.y;
+                        else negative[point.x] += -point.y;
+                    }
+                    for (double value : positive)
+                        yMax = std::max(yMax, value);
+                    for (double value : negative)
+                        yMin = std::min(yMin, -value);
                 }
             }
         }
@@ -959,7 +1017,19 @@ public:
         }
         const int right = (continuousColor || groups.size() > 1)
             ? qMin(140, size.width() / 3) : 12;
-        const int bottom = 16 + 2 * metrics.height();
+        bool rotateXLabels = false;
+        int categoryLabelWidth = 0;
+        if (categoricalX && !flip && !xCategories.isEmpty()) {
+            for (const QString& category : xCategories)
+                categoryLabelWidth = std::max(
+                    categoryLabelWidth, metrics.horizontalAdvance(category));
+            const int available = size.width() - left - right;
+            const int slot = available / int(xCategories.size());
+            rotateXLabels = slot > 0 && categoryLabelWidth > slot * 9 / 10;
+        }
+        int bottom = 16 + 2 * metrics.height();
+        if (rotateXLabels)
+            bottom += std::min(70, categoryLabelWidth / 2 + 10);
         const QRectF plot(left, top, size.width() - left - right,
                           size.height() - top - bottom);
         if (plot.width() < 30 || plot.height() < 30)
@@ -1029,10 +1099,20 @@ public:
                 painter.setPen(QPen(grid, 1, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
                 painter.setPen(ink);
-                painter.drawText(QRectF(x - 50, plot.bottom() + 4,
-                                        100, metrics.height()),
-                                 Qt::AlignHCenter | Qt::AlignTop,
-                                 xTickText(tick));
+                if (rotateXLabels) {
+                    painter.save();
+                    painter.translate(x, plot.bottom() + 4);
+                    painter.rotate(-45);
+                    painter.drawText(QRectF(-110, 0, 110, metrics.height()),
+                                     Qt::AlignRight | Qt::AlignTop,
+                                     xTickText(tick));
+                    painter.restore();
+                } else {
+                    painter.drawText(QRectF(x - 50, plot.bottom() + 4,
+                                            100, metrics.height()),
+                                     Qt::AlignHCenter | Qt::AlignTop,
+                                     xTickText(tick));
+                }
             }
         } else {
             for (double tick : xTicks) {
@@ -1204,26 +1284,32 @@ public:
                     width = std::clamp(width, (xMax - xMin) / 200.0,
                                        (xMax - xMin) / 3.0);
                 }
-                const bool dodge = params.value(QStringLiteral("position")).toString() ==
-                                       QLatin1String("dodge") &&
+                QString position = params.value(QStringLiteral("position")).toString();
+                if (position.isEmpty())
+                    position = groups.size() > 1 ? QStringLiteral("stack")
+                                                 : QStringLiteral("identity");
+                const bool dodge = position == QLatin1String("dodge") &&
                                    groups.size() > 1;
+                const bool stack = yTransKind == 0 && groups.size() > 1 &&
+                                   (position == QLatin1String("stack") ||
+                                    position == QLatin1String("fill"));
+                const bool fill = stack && position == QLatin1String("fill");
+                QHash<double, double> positiveTotal;
+                QHash<double, double> negativeTotal;
+                if (fill) {
+                    for (const Point& point : points) {
+                        if (point.y >= 0.0) positiveTotal[point.x] += point.y;
+                        else negativeTotal[point.x] += -point.y;
+                    }
+                }
                 std::map<double, std::set<int>> xGroups;
                 if (dodge)
                     for (const Point& point : points)
                         xGroups[point.x].insert(point.group < 0 ? 0 : point.group);
                 const double baseline = (yTransKind == 0 && yMin <= 0.0 && yMax >= 0.0)
                     ? 0.0 : yMin;
-                for (const Point& point : points) {
-                    double center = point.x;
-                    double slot = width;
-                    if (dodge) {
-                        const std::set<int>& set = xGroups[point.x];
-                        const int count = int(set.size());
-                        const int position = int(std::distance(
-                            set.begin(), set.find(point.group < 0 ? 0 : point.group)));
-                        slot = width / std::max(1, count);
-                        center = point.x + (position - (count - 1) / 2.0) * slot;
-                    }
+                auto drawBar = [&](const Point& point, double bottom, double top,
+                                   double center, double slot) {
                     QColor color = fixed.isValid() ? fixed : pointColor(point);
                     color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
                     painter.setPen(QPen(color.darker(120), 0.8));
@@ -1231,19 +1317,64 @@ public:
                     if (flip) {
                         const double v0 = mx(center - slot / 2.0);
                         const double v1 = mx(center + slot / 2.0);
-                        const double h0 = my(baseline);
-                        const double h1 = my(point.y);
+                        const double h0 = my(bottom);
+                        const double h1 = my(top);
                         painter.drawRect(
                             QRectF(QPointF(std::min(h0, h1), std::min(v0, v1)),
                                    QPointF(std::max(h0, h1), std::max(v0, v1))));
                     } else {
                         const double x0 = mx(center - slot / 2.0);
                         const double x1 = mx(center + slot / 2.0);
-                        const double y0 = my(baseline);
-                        const double y1 = my(point.y);
+                        const double y0 = my(bottom);
+                        const double y1 = my(top);
                         painter.drawRect(
                             QRectF(QPointF(std::min(x0, x1), std::min(y0, y1)),
                                    QPointF(std::max(x0, x1), std::max(y0, y1))));
+                    }
+                };
+                if (stack) {
+                    QHash<double, double> positiveBase;
+                    QHash<double, double> negativeBase;
+                    for (int group = 0; group < groups.size(); ++group) {
+                        for (const Point& point : points) {
+                            if ((point.group < 0 ? 0 : point.group) != group)
+                                continue;
+                            double value = point.y;
+                            if (fill) {
+                                const double total = point.y >= 0.0
+                                    ? positiveTotal.value(point.x)
+                                    : negativeTotal.value(point.x);
+                                value = total > 0.0 ? point.y / total : 0.0;
+                            }
+                            double bottom = 0.0;
+                            double top = 0.0;
+                            if (value >= 0.0) {
+                                bottom = positiveBase.value(point.x);
+                                top = bottom + value;
+                                positiveBase[point.x] = top;
+                            } else {
+                                top = negativeBase.value(point.x);
+                                bottom = top + value;
+                                negativeBase[point.x] = bottom;
+                            }
+                            drawBar(point, bottom, top, point.x, width);
+                        }
+                    }
+                } else {
+                    for (const Point& point : points) {
+                        double center = point.x;
+                        double slot = width;
+                        if (dodge) {
+                            const std::set<int>& set = xGroups[point.x];
+                            const int count = int(set.size());
+                            const int positionIndex = int(std::distance(
+                                set.begin(),
+                                set.find(point.group < 0 ? 0 : point.group)));
+                            slot = width / std::max(1, count);
+                            center = point.x +
+                                     (positionIndex - (count - 1) / 2.0) * slot;
+                        }
+                        drawBar(point, baseline, point.y, center, slot);
                     }
                 }
             } else if (geom == QLatin1String("boxplot") ||

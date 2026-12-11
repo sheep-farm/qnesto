@@ -579,6 +579,18 @@ Grouped bars:
 }
 ```
 
+Stacked bars are the default when a color is mapped; `position = "fill"`
+normalizes each x to a unit total:
+
+```hay
+@GRAPH(fit) {
+  aes(x = workstat, y = one, color = happy)
+  geom_col()                 // stack
+  # geom_col(position = "fill")
+  theme_minimal()
+}
+```
+
 Horizontal layout:
 
 ```hay
@@ -632,7 +644,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 `haylang-studio/ggnative` is the renderer. It supports:
 
 - points, lines/path/step, OLS smooths with confidence bands;
-- bars/cols, areas, ribbons, error bars, reference lines and text labels;
+- bars/cols with identity, stack (default with color), fill and dodge, plus areas, ribbons, error bars, reference lines and text labels;
 - `facet_wrap` and `facet_grid`, with shared ranges;
 - base-10 log axes, date axes and custom limits/breaks/labels;
 - continuous color gradients, including across facets with a shared range;
@@ -658,6 +670,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_log.json` | Log–log axes, gradient color and the dark theme |
 | `ggnative_distributions.json` | Categorical violin + boxplot and dodged bars |
 | `ggnative_flip.json` | Horizontal boxplot through `coord_flip()` |
+| `ggnative_stacked.json` | Default stacked bars with rotated categories |
 
 Open one with **File → Open Project**; the panel header already shows
 `ggnative`. The same specs render from the CLI:
@@ -891,6 +904,7 @@ Examples:
 | `ggnative_log.json` | Log axes and dark theme in `ggnative` |
 | `ggnative_distributions.json` | Categorical violin/boxplot and dodged bars |
 | `ggnative_flip.json` | `coord_flip()` with a categorical boxplot |
+| `ggnative_stacked.json` | Stacked categorical bars and rotated labels |
 | `rich_values.json` | DataFrame, model and downstream consumers |
 
 The wasm build lives in the root `wasm/` directory:
