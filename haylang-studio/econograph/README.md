@@ -1004,6 +1004,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_density2d.json` | Wage density contours |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |
+| `ggnative_decimal_dates.json` | Numeric decimal years with `date = true` |
 | `ggnative_rects.json` | Annotation-only recession bands |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments with arrowheads |
@@ -1302,6 +1303,7 @@ Examples:
 | `ggnative_density2d.json` | `geom_density_2d` contours |
 | `ggnative_binned.json` | `scale_x_binned(bins = 6)` |
 | `ggnative_binned_dates.json` | Automatic date strings with a binned axis |
+| `ggnative_decimal_dates.json` | `scale_x_binned(date = true)` for decimal years |
 | `ggnative_rects.json` | `geom_rect` without x/y |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with `arrow = true` |
