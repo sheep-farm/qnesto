@@ -1259,12 +1259,27 @@ public:
         bool hasHistogram = false;
         bool hasDensity = false;
         bool hasTile = false;
+        bool hasAreaStack = false;
+        bool areaFill = false;
         for (const QJsonValue& entry : layerArray) {
             const QJsonObject layer = entry.toObject();
             const QString geom = layer.value(QStringLiteral("geom")).toString();
             if (geom == QLatin1String("histogram")) hasHistogram = true;
             if (geom == QLatin1String("density")) hasDensity = true;
             if (geom == QLatin1String("tile")) hasTile = true;
+            if (geom == QLatin1String("area")) {
+                const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
+                QString position = params.value(QStringLiteral("position")).toString();
+                if (position.isEmpty())
+                    position = groups.size() > 1 ? QStringLiteral("stack")
+                                                 : QStringLiteral("identity");
+                if (yTransKind == 0 &&
+                    (position == QLatin1String("stack") ||
+                     position == QLatin1String("fill"))) {
+                    hasAreaStack = true;
+                    areaFill = position == QLatin1String("fill");
+                }
+            }
             if (geom == QLatin1String("bar") || geom == QLatin1String("col")) {
                 hasBar = true;
                 barPosition = layer.value(QStringLiteral("params")).toObject()
@@ -1293,6 +1308,22 @@ public:
                 const double half = axisStepFor(true) * 0.45;
                 yMin -= half;
                 yMax += half;
+            }
+        }
+        if (hasAreaStack) {
+            QHash<double, double> positive;
+            QHash<double, double> negative;
+            for (const Point& point : points) {
+                if (point.y >= 0.0) positive[point.x] += point.y;
+                else negative[point.x] += -point.y;
+            }
+            if (areaFill) {
+                yMin = negative.isEmpty() ? 0.0 : -1.0;
+                yMax = 1.0;
+            } else {
+                yMin = std::min(yMin, 0.0);
+                for (double value : positive) yMax = std::max(yMax, value);
+                for (double value : negative) yMin = std::min(yMin, -value);
             }
         }
         if (hasBar) {
@@ -1781,6 +1812,14 @@ public:
                     ? 0.0 : yMin;
                 const double alpha = std::clamp(
                     params.value(QStringLiteral("alpha")).toDouble(0.35), 0.05, 1.0);
+                QString position = params.value(QStringLiteral("position")).toString();
+                if (position.isEmpty())
+                    position = (!ribbon && groupedLayer.size() > 1)
+                        ? QStringLiteral("stack") : QStringLiteral("identity");
+                const bool stack = !ribbon && yTransKind == 0 &&
+                                   (position == QLatin1String("stack") ||
+                                    position == QLatin1String("fill"));
+                const bool fill = stack && position == QLatin1String("fill");
                 QVector<QVector<Point>> grouped;
                 grouped.reserve(groupedLayer.size());
                 for (const QVector<Point>& source : groupedLayer) {
@@ -1791,16 +1830,58 @@ public:
                     }
                     grouped << filtered;
                 }
+                QHash<double, double> positiveTotal;
+                QHash<double, double> negativeTotal;
+                if (fill) {
+                    for (const QVector<Point>& source : grouped) {
+                        for (const Point& point : source) {
+                            if (point.y >= 0.0) positiveTotal[point.x] += point.y;
+                            else negativeTotal[point.x] += -point.y;
+                        }
+                    }
+                }
+                QHash<double, double> positiveBase;
+                QHash<double, double> negativeBase;
                 for (int group = 0; group < grouped.size(); ++group) {
                     QVector<Point> line = grouped[group];
                     if (line.size() < 2) continue;
                     std::sort(line.begin(), line.end(),
                               [](const Point& a, const Point& b) { return a.x < b.x; });
                     QPolygonF polygon;
-                    for (const Point& point : line)
-                        polygon << at(point.x, ribbon ? point.hi : point.y);
-                    for (int i = line.size() - 1; i >= 0; --i)
-                        polygon << at(line[i].x, ribbon ? line[i].lo : baseline);
+                    if (stack) {
+                        QVector<QPointF> top;
+                        QVector<QPointF> bottom;
+                        for (const Point& point : line) {
+                            double value = point.y;
+                            if (fill) {
+                                const double total = point.y >= 0.0
+                                    ? positiveTotal.value(point.x)
+                                    : negativeTotal.value(point.x);
+                                value = total > 0.0 ? point.y / total : 0.0;
+                            }
+                            double low = 0.0;
+                            double high = 0.0;
+                            if (value >= 0.0) {
+                                low = positiveBase.value(point.x);
+                                high = low + value;
+                                positiveBase[point.x] = high;
+                            } else {
+                                high = negativeBase.value(point.x);
+                                low = high + value;
+                                negativeBase[point.x] = low;
+                            }
+                            top << at(point.x, high);
+                            bottom << at(point.x, low);
+                        }
+                        polygon = QPolygonF(top);
+                        for (int i = bottom.size() - 1; i >= 0; --i)
+                            polygon << bottom[i];
+                    } else {
+                        for (const Point& point : line)
+                            polygon << at(point.x, ribbon ? point.hi : point.y);
+                        for (int i = line.size() - 1; i >= 0; --i)
+                            polygon << at(line[i].x, ribbon ? line[i].lo : baseline);
+                    }
                     QColor color = fixed.isValid() ? fixed
                         : (continuousColor
                                ? gradientColor((colorMinimum + colorMaximum) / 2.0,

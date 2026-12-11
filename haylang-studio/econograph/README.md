@@ -387,7 +387,7 @@ layer shares the same scales.
 | `geom_path` | Polyline in data order | `x`, `y` |
 | `geom_step` | Step polyline | `x`, `y` |
 | `geom_bar` / `geom_col` | Bars from zero/baseline | `x` numeric, `y` |
-| `geom_area` | Filled area to zero/baseline | `x`, `y` |
+| `geom_area` | Filled area to zero/baseline; stack/fill by group | `x`, `y` |
 | `geom_ribbon` | Band between bounds | `x`, `ymin`, `ymax` |
 | `geom_boxplot` | Box/whiskers/outliers by x group (`notch`, `varwidth`) | `x`, `y` |
 | `geom_violin` | Kernel-density violin by x group | `x`, `y` |
@@ -502,7 +502,7 @@ title; `legend.position = "none"` hides it.
 
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
-color/group. `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
+color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
 ylim = [...])` zooms without dropping rows, so geoms outside the window are
 clipped rather than removed. Per-layer `x`/`y` mappings are still rejected.
 
@@ -698,6 +698,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 
 - points, lines/path/step, OLS smooths with confidence bands;
 - bars/cols with identity, stack (default with color), fill and dodge;
+- areas with identity, stack (default with color) and fill;
 - histograms with `bins`/`binwidth`, optional `weight`, and identity/stack/fill/dodge positions;
 - kernel densities with `adjust`;
 - heatmaps (`geom_tile`) with categorical x/y or numeric grids;

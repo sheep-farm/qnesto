@@ -1641,6 +1641,24 @@ void runGraphSpecTest() {
                   "Group",
           "@GRAPH parses legend title and position");
 
+    Node stackedAreaGraph;
+    stackedAreaGraph.type = NodeType::Script;
+    stackedAreaGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = value, y = score, fill = group)\n"
+                              "  geom_area(alpha = 0.5)\n"
+                              "}\n";
+    graph.setupHayScriptNode(stackedAreaGraph);
+
+    Node filledAreaGraph;
+    filledAreaGraph.type = NodeType::Script;
+    filledAreaGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = value, y = score, fill = group)\n"
+                             "  geom_area(position = \"fill\", alpha = 0.6)\n"
+                             "}\n";
+    graph.setupHayScriptNode(filledAreaGraph);
+
     Node weightedHistogramGraph;
     weightedHistogramGraph.type = NodeType::Script;
     weightedHistogramGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2165,6 +2183,24 @@ void runGraphSpecTest() {
     legendPlot.grab();
     check(legendPlot.error().isEmpty(),
           "ggnative renders a titled or hidden legend");
+
+    GrammarPlot stackedAreaPlot;
+    stackedAreaPlot.setBackend(plotBackend);
+    stackedAreaPlot.resize(420, 320);
+    stackedAreaPlot.setSpec(stackedAreaGraph.outGraphs[0]);
+    stackedAreaPlot.setFrame(layerAesFrame);
+    stackedAreaPlot.grab();
+    check(stackedAreaPlot.error().isEmpty(),
+          "ggnative stacks grouped areas");
+
+    GrammarPlot filledAreaPlot;
+    filledAreaPlot.setBackend(plotBackend);
+    filledAreaPlot.resize(420, 320);
+    filledAreaPlot.setSpec(filledAreaGraph.outGraphs[0]);
+    filledAreaPlot.setFrame(layerAesFrame);
+    filledAreaPlot.grab();
+    check(filledAreaPlot.error().isEmpty(),
+          "ggnative fills grouped areas");
 
     GrammarPlot weightedPlot;
     weightedPlot.setBackend(plotBackend);
