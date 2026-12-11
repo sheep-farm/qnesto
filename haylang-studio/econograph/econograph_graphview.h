@@ -70,6 +70,10 @@ private:
     void updateStatus();
     void exportGraph();
     void exportViaDaemon();
+    void exportAllPanelsViaDaemon();
+    bool runDaemonRender(const QString& project, const QString& daemon,
+                         const QString& backend, const QString& path,
+                         int nodeId, int port, QString* error);
     void setInterval(int milliseconds);
     void loadInterval();
     void saveInterval(int milliseconds) const;

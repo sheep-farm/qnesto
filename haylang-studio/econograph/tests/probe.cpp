@@ -2316,6 +2316,27 @@ void runGraphSpecTest() {
               rectGraph.outGraphs[0].aes.y.empty(),
           "@GRAPH parses annotation-only rectangles");
 
+    Node segmentLabelGraph;
+    segmentLabelGraph.type = NodeType::Script;
+    segmentLabelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x0, y = y0, xend = x1, yend = y1)\n"
+                               "  geom_segment(linewidth = 2, label = \"Market\",\n"
+                               "               label_pos = 0.5, label.size = 10)\n"
+                               "}\n";
+    graph.setupHayScriptNode(segmentLabelGraph);
+
+    Node ablineLabelGraph;
+    ablineLabelGraph.type = NodeType::Script;
+    ablineLabelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_point()\n"
+                              "  geom_abline(slope = 1, intercept = 0,\n"
+                              "              label = \"y = x\", label_x = 3)\n"
+                              "}\n";
+    graph.setupHayScriptNode(ablineLabelGraph);
+
     Node segmentArrowGraph;
     segmentArrowGraph.type = NodeType::Script;
     segmentArrowGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2339,6 +2360,43 @@ void runGraphSpecTest() {
               curveGraph.outGraphs[0].error.isEmpty() &&
               curveGraph.outGraphs[0].layers[0].geom == "curve",
           "@GRAPH parses curved arrows");
+
+    Node binnedGraph;
+    binnedGraph.type = NodeType::Script;
+    binnedGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point(size = 6)\n"
+                         "  scale_x_binned(bins = 4)\n"
+                         "}\n";
+    graph.setupHayScriptNode(binnedGraph);
+    check(binnedGraph.outGraphs.size() == 1 &&
+              binnedGraph.outGraphs[0].error.isEmpty() &&
+              binnedGraph.outGraphs[0].xScale
+                      .value("type").toString() == "binned",
+          "@GRAPH parses binned x scales");
+
+    Node density2dBaseGraph;
+    density2dBaseGraph.type = NodeType::Script;
+    density2dBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y)\n"
+                                "  geom_point(size = 6)\n"
+                                "}\n";
+    graph.setupHayScriptNode(density2dBaseGraph);
+
+    Node density2dGraph;
+    density2dGraph.type = NodeType::Script;
+    density2dGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_density_2d(bins = 30, levels = 4)\n"
+                            "}\n";
+    graph.setupHayScriptNode(density2dGraph);
+    check(density2dGraph.outGraphs.size() == 1 &&
+              density2dGraph.outGraphs[0].error.isEmpty() &&
+              density2dGraph.outGraphs[0].layers[0].geom == "density_2d",
+          "@GRAPH parses 2D density contours");
 
     Node ecdfGraph;
     ecdfGraph.type = NodeType::Script;
@@ -3597,6 +3655,35 @@ void runGraphSpecTest() {
     check(rectPlot.error().isEmpty(),
           "ggnative renders rectangles without x/y");
 
+    GrammarPlot segmentLabelPlot;
+    segmentLabelPlot.setBackend(plotBackend);
+    segmentLabelPlot.resize(420, 320);
+    segmentLabelPlot.setSpec(segmentLabelGraph.outGraphs[0]);
+    segmentLabelPlot.setFrame(segmentFrame);
+    const QImage segmentLabelImage = segmentLabelPlot.grab().toImage();
+    check(!segmentLabelImage.isNull() && !segmentImage.isNull() &&
+              segmentLabelPlot.error().isEmpty() &&
+              segmentLabelImage != segmentImage,
+          "ggnative labels connector lines");
+
+    GrammarPlot ablineLabelPlot;
+    ablineLabelPlot.setBackend(plotBackend);
+    ablineLabelPlot.resize(420, 320);
+    ablineLabelPlot.setSpec(ablineLabelGraph.outGraphs[0]);
+    ablineLabelPlot.setFrame(gradientFacetFrame);
+    const QImage ablineLabelImage = ablineLabelPlot.grab().toImage();
+    GrammarPlot ablineBasePlot;
+    ablineBasePlot.setBackend(plotBackend);
+    ablineBasePlot.resize(420, 320);
+    ablineBasePlot.setSpec(ablineGraph.outGraphs[0]);
+    ablineBasePlot.setFrame(gradientFacetFrame);
+    const QImage ablineBaseImage = ablineBasePlot.grab().toImage();
+    check(!ablineLabelImage.isNull() && !ablineBaseImage.isNull() &&
+              ablineLabelPlot.error().isEmpty() &&
+              ablineBasePlot.error().isEmpty() &&
+              ablineLabelImage != ablineBaseImage,
+          "ggnative labels reference lines");
+
     GrammarPlot segmentArrowPlot;
     segmentArrowPlot.setBackend(plotBackend);
     segmentArrowPlot.resize(420, 320);
@@ -3848,6 +3935,35 @@ void runGraphSpecTest() {
     dodgeHistogramPlot.grab();
     check(dodgeHistogramPlot.error().isEmpty(),
           "ggnative dodges grouped histograms");
+
+    GrammarPlot density2dPlot;
+    density2dPlot.setBackend(plotBackend);
+    density2dPlot.resize(420, 320);
+    density2dPlot.setSpec(density2dGraph.outGraphs[0]);
+    density2dPlot.setFrame(gradientFacetFrame);
+    const QImage density2dImage = density2dPlot.grab().toImage();
+    GrammarPlot density2dBasePlot;
+    density2dBasePlot.setBackend(plotBackend);
+    density2dBasePlot.resize(420, 320);
+    density2dBasePlot.setSpec(density2dBaseGraph.outGraphs[0]);
+    density2dBasePlot.setFrame(gradientFacetFrame);
+    const QImage density2dBaseImage = density2dBasePlot.grab().toImage();
+    GrammarPlot binnedPlot;
+    binnedPlot.setBackend(plotBackend);
+    binnedPlot.resize(420, 320);
+    binnedPlot.setSpec(binnedGraph.outGraphs[0]);
+    binnedPlot.setFrame(gradientFacetFrame);
+    const QImage binnedImage = binnedPlot.grab().toImage();
+    check(!binnedImage.isNull() && !density2dBaseImage.isNull() &&
+              binnedPlot.error().isEmpty() &&
+              binnedImage != density2dBaseImage,
+          "ggnative binned axes replace continuous ticks");
+
+    check(!density2dImage.isNull() && !density2dBaseImage.isNull() &&
+              density2dPlot.error().isEmpty() &&
+              density2dBasePlot.error().isEmpty() &&
+              density2dImage != density2dBaseImage,
+          "ggnative renders 2D density contours");
 
     GrammarPlot ecdfPlot;
     ecdfPlot.setBackend(plotBackend);

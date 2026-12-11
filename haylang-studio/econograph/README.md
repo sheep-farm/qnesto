@@ -287,7 +287,9 @@ a new publication or a resize.
 **Export** opens a menu: the first action exports the visible panel directly
 from the loaded backend; on desktop, a second action exports the **saved
 project** through `qnesto-daemon run ... --render`, using exactly the headless
-vector path (a saved project and `qnesto-daemon` are required).
+vector path (a saved project and `qnesto-daemon` are required). A third action
+exports **all panels** to a directory as PDF, SVG or PNG, with a progress
+dialog and a summary of failures.
 
 The direct export saves the visible panel as PDF, SVG or PNG. PDF and SVG are truly
 vector when the active backend implements `VectorPlotBackendInterface`
@@ -427,6 +429,7 @@ layer shares the same scales.
 | `geom_freqpoly` | Frequency polygon of the same bins | `x`, optional `weight` |
 | `geom_density` | Kernel density estimate (`adjust`, stack/fill) | `x` (y optional) |
 | `geom_ecdf` | Empirical cumulative distribution | `x` (y optional) |
+| `geom_density_2d` | 2D kernel-density contours (`bins`, `levels`, `adjust`) | `x`, `y` |
 | `geom_tile` | Heatmap cell | `x`, `y`, `fill` |
 | `geom_rect` | Rectangle from `xmin`/`xmax`/`ymin`/`ymax` | ranges only |
 | `geom_bin2d` | 2D bin counts with a count legend (`bins`, `binwidth`) | `x`, `y` |
@@ -467,7 +470,9 @@ for shaded annotation bands (no `x`/`y` required).
 
 `geom_segment` and `geom_curve` connect `(x, y)` to `(xend, yend)`;
 `arrow = true` adds a filled arrowhead (`arrow.size`), and `curvature` bends the
-curve between −1 and 1.
+curve between −1 and 1. A `label` (mapped or fixed) is placed at `label_pos`
+(0–1, alias `label.pos`) along the connector and rotates with it;
+`label_x` places an `geom_abline` label at a specific x value.
 
 `geom_abline(slope = ..., intercept = ...)` draws a straight reference line
 (for example `slope = 1, intercept = 0` for y = x); it follows log axes by
@@ -486,6 +491,10 @@ the panel occupied by each tick.
 
 `geom_ecdf` sorts x per colour/group and draws the cumulative share as a step
 function from 0 to 1; `linewidth`, `linetype`, `color` and grouping apply.
+
+`geom_density_2d` evaluates a Gaussian kernel density on a rectangular grid
+(`bins`, default 60) and draws marching-squares contours (`levels`, default 5)
+for each colour/group; `adjust` scales the bandwidth.
 
 `geom_density` accepts `adjust` and, when a color/group is mapped,
 `position = "stack"` or `"fill"`; the default overlays the curves.
@@ -659,6 +668,10 @@ around `midpoint` (default 0), useful for residuals and signed effects.
 `scale_color_gradientn` / `scale_fill_gradientn` interpolate any number of
 colour stops; `values` sets their normalised positions (default evenly
 spaced).
+
+`scale_x_binned` / `scale_y_binned` replace continuous ticks with interval
+labels for `bins` (default 10) equal-width bins; `breaks` and `labels` override
+the edges and interval text. Data positions are unchanged.
 
 On continuous and date scales, `breaks = [...]` chooses the tick positions and
 `labels = [...]` overrides their text in order; the same arrays work on
@@ -930,6 +943,7 @@ The backend panel status shows `ggnative` or `backend missing`.
 - styled label boxes and panel tags;
 - arrowheads and curved connectors;
 - annotated rectangles through `geom_rect` without x/y;
+- 2D density contours, binned axes, connector labels and batch daemon export.
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
@@ -982,6 +996,9 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_density_groups.json` | Stacked wage densities by sex |
 | `ggnative_ecdf.json` | Cumulative wage distributions by sex |
 | `ggnative_annotations.json` | Boxed airfare labels and a panel tag |
+| `ggnative_density2d.json` | Wage density contours |
+| `ggnative_binned.json` | Binned education axis |
+| `ggnative_rects.json` | Annotation-only recession bands |
 | `ggnative_heatmap.json` | Route × year heatmap with a continuous fill |
 | `ggnative_segments.json` | Crossing segments with arrowheads |
 | `ggnative_abline.json` | Predicted vs actual wages with a y = x line |
@@ -1276,9 +1293,12 @@ Examples:
 | `ggnative_density_groups.json` | Stacked densities with a relabeled legend |
 | `ggnative_ecdf.json` | Grouped ECDF without a y aesthetic |
 | `ggnative_annotations.json` | `geom_label` fill and `labs(tag)` |
+| `ggnative_density2d.json` | `geom_density_2d` contours |
+| `ggnative_binned.json` | `scale_x_binned(bins = 6)` |
+| `ggnative_rects.json` | `geom_rect` without x/y |
 | `ggnative_heatmap.json` | `geom_tile` with a viridis fill |
 | `ggnative_segments.json` | `geom_segment` with `arrow = true` |
-| `ggnative_abline.json` | `geom_abline` on a calibration plot |
+| `ggnative_abline.json` | Labeled `geom_abline` on a calibration plot |
 | `ggnative_shapes.json` | `geom_point(shape = "diamond")` |
 | `ggnative_rug.json` | `geom_rug(sides = "bl")` |
 | `ggnative_jitter.json` | `geom_jitter` with a discrete x axis |

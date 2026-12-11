@@ -1161,6 +1161,12 @@ public:
         };
         const int xTransKind = transKind(xScaleSpec);
         const int yTransKind = transKind(yScaleSpec);
+        const bool xBinned =
+            xScaleSpec.value(QStringLiteral("type")).toString() ==
+            QLatin1String("binned");
+        const bool yBinned =
+            yScaleSpec.value(QStringLiteral("type")).toString() ==
+            QLatin1String("binned");
         const bool xReverse =
             xScaleSpec.value(QStringLiteral("reverse")).toBool(false);
         const bool yReverse =
@@ -2700,7 +2706,51 @@ public:
 
         QVector<double> xTicks;
         QStringList xTickLabels;
-        if (categoricalX) {
+        auto binnedTicks = [&](const QJsonObject& scaleSpec, bool date,
+                               int kind, double lo, double hi,
+                               QVector<double>* ticks,
+                               QStringList* labels) {
+            const int bins = std::clamp(
+                scaleSpec.value(QStringLiteral("bins")).toInt(10), 1, 50);
+            QVector<double> edges;
+            const QJsonArray breaks =
+                scaleSpec.value(QStringLiteral("breaks")).toArray();
+            if (breaks.size() >= 2) {
+                for (const QJsonValue& value : breaks) {
+                    double edge = 0.0;
+                    const bool ok = date ? dateDays(value, &edge)
+                                         : number(value, &edge);
+                    if (!ok) continue;
+                    edges << transform(edge, kind);
+                }
+            }
+            if (edges.size() < 2) {
+                edges.clear();
+                for (int i = 0; i <= bins; ++i)
+                    edges << lo + (hi - lo) * double(i) / double(bins);
+            }
+            const QJsonArray configured =
+                scaleSpec.value(QStringLiteral("labels")).toArray();
+            const int edgeBins = std::max(1, int(edges.size()) - 1);
+            for (int i = 0; i < edgeBins; ++i) {
+                ticks->append((edges[i] + edges[i + 1]) / 2.0);
+                if (configured.size() == edgeBins) {
+                    labels->append(configured.at(i).toString());
+                } else {
+                    const QString lowLabel = date
+                        ? dateLabel(edges[i], hi - lo)
+                        : axisText(edges[i], kind, hi - lo);
+                    const QString highLabel = date
+                        ? dateLabel(edges[i + 1], hi - lo)
+                        : axisText(edges[i + 1], kind, hi - lo);
+                    labels->append(lowLabel + QStringLiteral("–") + highLabel);
+                }
+            }
+        };
+        if (xBinned) {
+            binnedTicks(xScaleSpec, xDate, xTransKind, xMin, xMax, &xTicks,
+                        &xTickLabels);
+        } else if (categoricalX) {
             const QJsonArray configured = xScaleSpec.value(QStringLiteral("labels")).toArray();
             for (int i = 0; i < xCategories.size(); ++i) {
                 xTicks << i;
@@ -2714,7 +2764,10 @@ public:
         }
         QVector<double> yTicks;
         QStringList yTickLabels;
-        if (categoricalY) {
+        if (yBinned) {
+            binnedTicks(yScaleSpec, yDate, yTransKind, yMin, yMax, &yTicks,
+                        &yTickLabels);
+        } else if (categoricalY) {
             const QJsonArray configured =
                 yScaleSpec.value(QStringLiteral("labels")).toArray();
             for (int i = 0; i < yCategories.size(); ++i) {
@@ -2733,6 +2786,7 @@ public:
             const int index = xTicks.indexOf(tick);
             if (index >= 0 && index < configured.size())
                 return configured.at(index).toString();
+            if (xBinned) return xTickLabels.value(index);
             return categoricalX
                 ? xTickLabels.value(index)
                 : (xDate ? dateLabel(tick, xMax - xMin)
@@ -2744,6 +2798,7 @@ public:
             const int index = yTicks.indexOf(tick);
             if (index >= 0 && index < configured.size())
                 return configured.at(index).toString();
+            if (yBinned) return yTickLabels.value(index);
             return categoricalY
                 ? yTickLabels.value(index)
                 : (yDate ? dateLabel(tick, yMax - yMin)
@@ -2871,6 +2926,44 @@ public:
                 if (style == QLatin1String("dashed")) return Qt::DashLine;
                 if (style == QLatin1String("dotted")) return Qt::DotLine;
                 return Qt::SolidLine;
+            };
+            auto drawLineLabel = [&](const QString& text,
+                                     const QPointF& position,
+                                     double degrees) {
+                if (text.isEmpty()) return;
+                QFont labelFont = font;
+                labelFont.setPointSizeF(std::clamp(
+                    params.value(QStringLiteral("label.size")).toDouble(9.0),
+                    6.0, 24.0));
+                painter.setFont(labelFont);
+                QColor color = fixedColor.isValid() ? fixedColor : palette[0];
+                color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                painter.setPen(color);
+                const double nudgeX =
+                    params.value(QStringLiteral("nudge_x")).toDouble(0.0);
+                const double nudgeY =
+                    params.value(QStringLiteral("nudge_y")).toDouble(0.0);
+                painter.save();
+                painter.translate(position + QPointF(nudgeX, nudgeY));
+                painter.rotate(degrees);
+                const QFontMetrics labelMetrics(labelFont);
+                painter.drawText(
+                    QRectF(-200, -labelMetrics.height() / 2.0, 400,
+                           labelMetrics.height()),
+                    Qt::AlignCenter, text);
+                painter.restore();
+                painter.setFont(font);
+            };
+            auto connectorLabel = [&](const Point& point) {
+                QString text = labelOf(point.index);
+                if (text.isEmpty())
+                    text = params.value(QStringLiteral("label")).toString();
+                return text;
+            };
+            auto readableAngle = [](double degrees) {
+                if (degrees > 90.0) degrees -= 180.0;
+                else if (degrees < -90.0) degrees += 180.0;
+                return degrees;
             };
             if (geom == QLatin1String("point") ||
                 geom == QLatin1String("jitter")) {
@@ -3403,6 +3496,123 @@ public:
                         }
                     }
                 }
+            } else if (geom == QLatin1String("density_2d")) {
+                const int gridSize = std::clamp(
+                    params.value(QStringLiteral("bins")).toInt(60), 20, 120);
+                const int levelCount = std::clamp(
+                    params.value(QStringLiteral("levels")).toInt(5), 1, 12);
+                const double adjust = std::clamp(
+                    params.value(QStringLiteral("adjust")).toDouble(1.0),
+                    0.05, 10.0);
+                const double width = std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.2),
+                    0.5, 4.0);
+                const double dx = (xMax - xMin) / gridSize;
+                const double dy = (yMax - yMin) / gridSize;
+                if (!(dx > 0.0) || !(dy > 0.0)) continue;
+                for (int group = 0; group < groupedLayer.size(); ++group) {
+                    const QVector<Point>& set = groupedLayer[group];
+                    if (set.size() < 3) continue;
+                    double meanX = 0.0, meanY = 0.0;
+                    for (const Point& point : set) {
+                        meanX += point.x;
+                        meanY += point.y;
+                    }
+                    meanX /= set.size();
+                    meanY /= set.size();
+                    double varX = 0.0, varY = 0.0;
+                    for (const Point& point : set) {
+                        varX += (point.x - meanX) * (point.x - meanX);
+                        varY += (point.y - meanY) * (point.y - meanY);
+                    }
+                    varX /= std::max(1, int(set.size()) - 1);
+                    varY /= std::max(1, int(set.size()) - 1);
+                    const double factor =
+                        1.06 * std::pow(double(set.size()), -0.2) * adjust;
+                    double bx = std::sqrt(varX) * factor;
+                    double by = std::sqrt(varY) * factor;
+                    if (!(bx > 0.0)) bx = std::max(1e-9, (xMax - xMin) / 10.0);
+                    if (!(by > 0.0)) by = std::max(1e-9, (yMax - yMin) / 10.0);
+                    const int side = gridSize + 1;
+                    QVector<double> density(side * side, 0.0);
+                    double maximum = 0.0;
+                    const double norm =
+                        1.0 / (2.0 * 3.14159265358979323846 * bx * by *
+                               double(set.size()));
+                    for (int j = 0; j <= gridSize; ++j) {
+                        const double gy = yMin + j * dy;
+                        for (int i = 0; i <= gridSize; ++i) {
+                            const double gx = xMin + i * dx;
+                            double total = 0.0;
+                            for (const Point& point : set) {
+                                const double zx = (gx - point.x) / bx;
+                                const double zy = (gy - point.y) / by;
+                                total += std::exp(-0.5 * (zx * zx + zy * zy));
+                            }
+                            const double value = total * norm;
+                            density[j * side + i] = value;
+                            maximum = std::max(maximum, value);
+                        }
+                    }
+                    if (!(maximum > 0.0)) continue;
+                    QColor color = fixed.isValid() ? fixed
+                        : (continuousColor
+                               ? gradientColor((colorMinimum + colorMaximum) / 2.0,
+                                               colorMinimum, colorMaximum, scale)
+                               : palette[group % palette.size()]);
+                    color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+                    painter.setPen(QPen(color, width, lineStyle(),
+                                        Qt::RoundCap));
+                    painter.setBrush(Qt::NoBrush);
+                    for (int levelIndex = 1; levelIndex <= levelCount;
+                         ++levelIndex) {
+                        const double level =
+                            maximum * double(levelIndex) /
+                            double(levelCount + 1);
+                        QPainterPath path;
+                        for (int j = 0; j < gridSize; ++j) {
+                            for (int i = 0; i < gridSize; ++i) {
+                                const double v00 = density[j * side + i];
+                                const double v10 = density[j * side + i + 1];
+                                const double v01 =
+                                    density[(j + 1) * side + i];
+                                const double v11 =
+                                    density[(j + 1) * side + i + 1];
+                                const double x0 = xMin + i * dx;
+                                const double x1 = x0 + dx;
+                                const double y0 = yMin + j * dy;
+                                const double y1 = y0 + dy;
+                                QVector<QPointF> crossings;
+                                auto edge = [&](double a, double b,
+                                                QPointF pa, QPointF pb) {
+                                    if ((a - level) * (b - level) < 0.0) {
+                                        const double t =
+                                            (level - a) / (b - a);
+                                        crossings << QPointF(
+                                            pa.x() + (pb.x() - pa.x()) * t,
+                                            pa.y() + (pb.y() - pa.y()) * t);
+                                    }
+                                };
+                                edge(v00, v10, QPointF(x0, y0),
+                                     QPointF(x1, y0));
+                                edge(v10, v11, QPointF(x1, y0),
+                                     QPointF(x1, y1));
+                                edge(v11, v01, QPointF(x1, y1),
+                                     QPointF(x0, y1));
+                                edge(v01, v00, QPointF(x0, y1),
+                                     QPointF(x0, y0));
+                                for (int c = 0; c + 1 < crossings.size();
+                                     c += 2) {
+                                    path.moveTo(at(crossings[c].x(),
+                                                   crossings[c].y()));
+                                    path.lineTo(at(crossings[c + 1].x(),
+                                                   crossings[c + 1].y()));
+                                }
+                            }
+                        }
+                        painter.drawPath(path);
+                    }
+                }
             } else if (geom == QLatin1String("ecdf")) {
                 const double width = std::clamp(
                     params.value(QStringLiteral("linewidth")).toDouble(1.6),
@@ -3572,6 +3782,23 @@ public:
                     painter.drawLine(start, end);
                     if (arrow)
                         drawArrowHead(painter, end, start, arrowSize, color);
+                    const QString text = connectorLabel(point);
+                    if (!text.isEmpty()) {
+                        const double t = std::clamp(
+                            params.contains(QStringLiteral("label_pos"))
+                                ? params.value(QStringLiteral("label_pos")).toDouble(0.5)
+                                : params.value(QStringLiteral("label.pos")).toDouble(0.5),
+                            0.0, 1.0);
+                        const QPointF position = start + (end - start) * t;
+                        double degrees = params.contains(
+                                             QStringLiteral("angle"))
+                            ? params.value(QStringLiteral("angle")).toDouble()
+                            : readableAngle(
+                                  std::atan2(end.y() - start.y(),
+                                             end.x() - start.x()) *
+                                  180.0 / 3.14159265358979323846);
+                        drawLineLabel(text, position, degrees);
+                    }
                 }
             } else if (geom == QLatin1String("curve")) {
                 const double width = std::clamp(
@@ -3610,6 +3837,28 @@ public:
                     painter.drawPath(path);
                     if (arrow)
                         drawArrowHead(painter, end, control, arrowSize, color);
+                    const QString text = connectorLabel(point);
+                    if (!text.isEmpty()) {
+                        const double t = std::clamp(
+                            params.contains(QStringLiteral("label_pos"))
+                                ? params.value(QStringLiteral("label_pos")).toDouble(0.5)
+                                : params.value(QStringLiteral("label.pos")).toDouble(0.5),
+                            0.0, 1.0);
+                        const QPointF position =
+                            start * ((1 - t) * (1 - t)) +
+                            control * (2 * (1 - t) * t) +
+                            end * (t * t);
+                        const QPointF tangent =
+                            (control - start) * (2 * (1 - t)) +
+                            (end - control) * (2 * t);
+                        double degrees = params.contains(
+                                             QStringLiteral("angle"))
+                            ? params.value(QStringLiteral("angle")).toDouble()
+                            : readableAngle(
+                                  std::atan2(tangent.y(), tangent.x()) *
+                                  180.0 / 3.14159265358979323846);
+                        drawLineLabel(text, position, degrees);
+                    }
                 }
             } else if (geom == QLatin1String("bin2d")) {
                 if (layerIndex >= binGrids.size() || !haveBinCount) continue;
@@ -4202,6 +4451,41 @@ public:
                 }
                 painter.setBrush(Qt::NoBrush);
                 painter.drawPath(path);
+                const QString text =
+                    params.value(QStringLiteral("label")).toString();
+                if (!text.isEmpty()) {
+                    const double labelX = params.contains(
+                                              QStringLiteral("label_x"))
+                        ? params.value(QStringLiteral("label_x")).toDouble()
+                        : untransform((xMin + xMax) / 2.0, xTransKind);
+                    const double labelY = intercept + slope * labelX;
+                    if (!(yTransKind == 1 && labelY <= 0.0) &&
+                        labelX >= untransform(xMin, xTransKind) &&
+                        labelX <= untransform(xMax, xTransKind)) {
+                        const double x0 = untransform(xMin, xTransKind);
+                        const double x1 = untransform(xMax, xTransKind);
+                        const double y0 = intercept + slope * x0;
+                        const double y1 = intercept + slope * x1;
+                        double degrees = params.contains(
+                                             QStringLiteral("angle"))
+                            ? params.value(QStringLiteral("angle")).toDouble()
+                            : readableAngle(
+                                  std::atan2(
+                                      at(transform(x1, xTransKind),
+                                         transform(y1, yTransKind)).y() -
+                                          at(transform(x0, xTransKind),
+                                             transform(y0, yTransKind)).y(),
+                                      at(transform(x1, xTransKind),
+                                         transform(y1, yTransKind)).x() -
+                                          at(transform(x0, xTransKind),
+                                             transform(y0, yTransKind)).x()) *
+                                  180.0 / 3.14159265358979323846);
+                        drawLineLabel(text,
+                                      at(transform(labelX, xTransKind),
+                                         transform(labelY, yTransKind)),
+                                      degrees);
+                    }
+                }
             } else if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
                 const bool horizontal = geom == QLatin1String("hline");
                 const double raw = horizontal

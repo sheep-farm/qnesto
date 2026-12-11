@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
@@ -24,6 +25,7 @@
 #include <QSvgGenerator>
 #include <QProcess>
 #endif
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -485,12 +487,16 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             QStringLiteral("Export PDF, SVG or PNG..."));
         QAction* viaDaemon = menu.addAction(
             QStringLiteral("Export saved project via daemon..."));
+        QAction* allPanels = menu.addAction(
+            QStringLiteral("Export all panels via daemon..."));
         QAction* chosen = menu.exec(exportButton->mapToGlobal(
             QPoint(0, exportButton->height())));
         if (chosen == direct)
             exportGraph();
         else if (chosen == viaDaemon)
             exportViaDaemon();
+        else if (chosen == allPanels)
+            exportAllPanelsViaDaemon();
 #endif
     });
 
@@ -523,6 +529,168 @@ void LiveGraphView::exportGraph() {
     }
 }
 
+bool LiveGraphView::runDaemonRender(const QString& project,
+                                     const QString& daemon,
+                                     const QString& backend,
+                                     const QString& path, int nodeId,
+                                     int port, QString* error) {
+#if !defined(Q_OS_WASM)
+    QStringList arguments{QStringLiteral("run"), project,
+                          QStringLiteral("--render"), path,
+                          QStringLiteral("--node"), QString::number(nodeId),
+                          QStringLiteral("--port"), QString::number(port),
+                          QStringLiteral("--quiet")};
+    if (!backend.isEmpty())
+        arguments << QStringLiteral("--backend") << backend;
+    QProcess process;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("QT_QPA_PLATFORM"),
+                       QStringLiteral("offscreen"));
+    process.setProcessEnvironment(environment);
+    process.start(daemon, arguments);
+    if (!process.waitForStarted(10000)) {
+        if (error) *error = process.errorString();
+        return false;
+    }
+    if (!process.waitForFinished(180000)) {
+        process.kill();
+        process.waitForFinished(2000);
+        if (error) *error = QStringLiteral("The daemon timed out.");
+        return false;
+    }
+    const QString stdoutText =
+        QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed();
+    const QString stderrText =
+        QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+    const bool wroteFile =
+        QFileInfo(path).isFile() && QFileInfo(path).size() > 0;
+    if (!wroteFile) {
+        QString message = stderrText;
+        if (message.isEmpty()) message = stdoutText;
+        if (message.isEmpty())
+            message = QStringLiteral("The daemon could not export the graph.");
+        qWarning().noquote()
+            << "qnesto-daemon export failed:" << daemon << arguments.join(' ')
+            << "\nstdout:" << stdoutText << "\nstderr:" << stderrText;
+        if (error) *error = message;
+        return false;
+    }
+    if (process.exitStatus() != QProcess::NormalExit ||
+        process.exitCode() != 0) {
+        qWarning().noquote()
+            << "qnesto-daemon export wrote" << path
+            << "but exited with" << process.exitCode()
+            << "\nstdout:" << stdoutText << "\nstderr:" << stderrText;
+    }
+    return true;
+#else
+    Q_UNUSED(project);
+    Q_UNUSED(daemon);
+    Q_UNUSED(backend);
+    Q_UNUSED(path);
+    Q_UNUSED(nodeId);
+    Q_UNUSED(port);
+    if (error) *error = QStringLiteral("Not available in wasm");
+    return false;
+#endif
+}
+
+void LiveGraphView::exportAllPanelsViaDaemon() {
+#if !defined(Q_OS_WASM)
+    if (!source_) return;
+    const QString project = source_->projectPath();
+    if (project.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("Save the project before exporting through the daemon."));
+        return;
+    }
+    const QString daemon = findDaemonExecutable(project);
+    if (daemon.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("qnesto-daemon was not found. Set QNESTO_DAEMON."));
+        return;
+    }
+    bool ok = false;
+    const QString format = QInputDialog::getItem(
+        this, QStringLiteral("Export all panels"),
+        QStringLiteral("Format:"),
+        {QStringLiteral("PDF"), QStringLiteral("SVG"), QStringLiteral("PNG")},
+        0, false, &ok);
+    if (!ok || format.isEmpty()) return;
+    const QString suffix = format.toLower();
+    const QString directory = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("Export all panels"),
+        QDir::homePath());
+    if (directory.isEmpty()) return;
+    Graph* graph = source_->graph();
+    if (!graph) return;
+    struct Panel { int node; int port; QString name; };
+    QVector<Panel> panels;
+    for (const Node& node : graph->nodes) {
+        for (int port = 0; port < int(node.outGraphs.size()); ++port) {
+            if (!node.outGraphs[port].present) continue;
+            QString title = node.title.empty()
+                ? QStringLiteral("node%1").arg(node.id)
+                : QString::fromStdString(node.title);
+            for (QChar& c : title)
+                if (!c.isLetterOrNumber()) c = QLatin1Char('_');
+            QString label = port < int(node.outLabels.size()) &&
+                                    !node.outLabels[port].empty()
+                ? QString::fromStdString(node.outLabels[port])
+                : QString::number(port + 1);
+            for (QChar& c : label)
+                if (!c.isLetterOrNumber()) c = QLatin1Char('_');
+            panels << Panel{node.id, port + 1,
+                            QStringLiteral("%1_%2_%3.%4")
+                                .arg(node.id)
+                                .arg(port + 1)
+                                .arg(title, label, suffix)};
+        }
+    }
+    if (panels.isEmpty()) {
+        QMessageBox::information(this, QStringLiteral("Export all panels"),
+                                 QStringLiteral("This project has no @GRAPH panels."));
+        return;
+    }
+    const QString backend = findBackendPlugin(daemon, project);
+    QProgressDialog progress(QStringLiteral("Exporting panels..."),
+                             QStringLiteral("Cancel"), 0, panels.size(), this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setMinimumDuration(0);
+    QStringList failures;
+    int exported = 0;
+    for (int i = 0; i < panels.size(); ++i) {
+        progress.setValue(i);
+        if (progress.wasCanceled()) break;
+        progress.setLabelText(QStringLiteral("Exporting %1...").arg(panels[i].name));
+        QString error;
+        const QString path = QDir(directory).filePath(panels[i].name);
+        if (runDaemonRender(project, daemon, backend, path, panels[i].node,
+                            panels[i].port, &error))
+            ++exported;
+        else
+            failures << QStringLiteral("%1: %2").arg(panels[i].name, error);
+    }
+    progress.setValue(panels.size());
+    QString summary = QStringLiteral("Exported %1 of %2 panels to %3.")
+                          .arg(exported)
+                          .arg(panels.size())
+                          .arg(directory);
+    if (!failures.isEmpty()) {
+        summary += QStringLiteral("\n\nFailures:\n") +
+                   failures.mid(0, 6).join(QLatin1Char('\n'));
+        if (failures.size() > 6)
+            summary += QStringLiteral("\n…");
+        QMessageBox::warning(this, QStringLiteral("Export all panels"), summary);
+    } else {
+        QMessageBox::information(this, QStringLiteral("Export all panels"),
+                                 summary);
+    }
+#endif
+}
+
 void LiveGraphView::exportViaDaemon() {
 #if !defined(Q_OS_WASM)
     if (!source_) return;
@@ -550,56 +718,10 @@ void LiveGraphView::exportViaDaemon() {
         QStringLiteral("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png)"));
     if (path.isEmpty()) return;
     if (!path.contains(QLatin1Char('.'))) path += QStringLiteral(".pdf");
-    QStringList arguments{QStringLiteral("run"), project,
-                          QStringLiteral("--render"), path,
-                          QStringLiteral("--node"), QString::number(nodeId_),
-                          QStringLiteral("--port"),
-                          QString::number(port_ + 1),
-                          QStringLiteral("--quiet")};
-    const QString backend = findBackendPlugin(daemon, project);
-    if (!backend.isEmpty())
-        arguments << QStringLiteral("--backend") << backend;
-    QProcess process;
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("QT_QPA_PLATFORM"),
-                       QStringLiteral("offscreen"));
-    process.setProcessEnvironment(environment);
-    process.start(daemon, arguments);
-    if (!process.waitForStarted(10000)) {
-        QMessageBox::warning(this, QStringLiteral("Export failed"),
-                             process.errorString());
-        return;
-    }
-    if (!process.waitForFinished(180000)) {
-        process.kill();
-        process.waitForFinished(2000);
-        QMessageBox::warning(this, QStringLiteral("Export failed"),
-                             QStringLiteral("The daemon timed out."));
-        return;
-    }
-    const QString stdoutText =
-        QString::fromLocal8Bit(process.readAllStandardOutput()).trimmed();
-    const QString stderrText =
-        QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
-    const bool wroteFile =
-        QFileInfo(path).isFile() && QFileInfo(path).size() > 0;
-    if (!wroteFile) {
-        QString error = stderrText;
-        if (error.isEmpty()) error = stdoutText;
-        if (error.isEmpty())
-            error = QStringLiteral("The daemon could not export the graph.");
-        qWarning().noquote()
-            << "qnesto-daemon export failed:" << daemon << arguments.join(' ')
-            << "\nstdout:" << stdoutText << "\nstderr:" << stderrText;
+    QString error;
+    if (!runDaemonRender(project, daemon, findBackendPlugin(daemon, project),
+                         path, nodeId_, port_ + 1, &error)) {
         QMessageBox::warning(this, QStringLiteral("Export failed"), error);
-        return;
-    }
-    if (process.exitStatus() != QProcess::NormalExit ||
-        process.exitCode() != 0) {
-        qWarning().noquote()
-            << "qnesto-daemon export wrote" << path
-            << "but exited with" << process.exitCode()
-            << "\nstdout:" << stdoutText << "\nstderr:" << stderrText;
     }
 #endif
 }

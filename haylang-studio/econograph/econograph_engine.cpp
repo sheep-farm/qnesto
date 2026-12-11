@@ -668,6 +668,19 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.scales[QStringLiteral("size")] = value;
         return;
     }
+    if (name == "scale_x_binned" || name == "scale_y_binned") {
+        QJsonObject& scale =
+            name == "scale_x_binned" ? spec.xScale : spec.yScale;
+        scale[QStringLiteral("type")] = QStringLiteral("binned");
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "bins" || key == "breaks" || key == "labels" ||
+                key == "limits" || key == "title" || key == "name")
+                scale[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        return;
+    }
     if (name == "scale_x_reverse" || name == "scale_y_reverse") {
         QJsonObject& scale =
             name == "scale_x_reverse" ? spec.xScale : spec.yScale;
@@ -865,7 +878,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_tile", "geom_segment", "geom_summary", "geom_freqpoly",
         "geom_abline", "geom_pointrange", "geom_linerange", "geom_rug",
         "geom_jitter", "geom_bin2d", "geom_hex", "geom_ecdf",
-        "geom_curve", "geom_rect"};
+        "geom_curve", "geom_rect", "geom_density_2d"};
     if (geoms.count(name)) {
         GraphLayer layer;
         layer.geom = name.substr(5);

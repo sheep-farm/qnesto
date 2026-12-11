@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Recession bands",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nxmin xmax ymin ymax\n1980 1982 0 300\n1990 1991 0 300\n2001 2002 0 300\n2008 2009 0 300\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(xmin = xmin, xmax = xmax, ymin = ymin, ymax = ymax)\n  geom_rect(fill = \"#e15759\", alpha = 0.18, color = \"#b23b3b\")\n  labs(title = \"Recession bands\",\n       subtitle = \"Annotation-only rectangles without x or y\",\n       x = \"Year\",\n       y = \"\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}
