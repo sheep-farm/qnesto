@@ -6,18 +6,23 @@
 #include "econograph_runtime.h"
 #include "sdk/qnesto_plot.h"
 
+#include <QAction>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
 #if !defined(Q_OS_WASM)
 #include <QSvgGenerator>
+#include <QProcess>
 #endif
 #include <QPushButton>
 #include <QSettings>
@@ -27,6 +32,25 @@
 #include <QVBoxLayout>
 
 namespace econograph {
+
+#if !defined(Q_OS_WASM)
+QString findDaemonExecutable() {
+    const QString env = qEnvironmentVariable("QNESTO_DAEMON");
+    if (!env.isEmpty()) return env;
+    const QString path =
+        QStandardPaths::findExecutable(QStringLiteral("qnesto-daemon"));
+    if (!path.isEmpty()) return path;
+    const QString dir = QCoreApplication::applicationDirPath();
+    for (const QString& candidate :
+         {dir + QStringLiteral("/qnesto-daemon"),
+          dir + QStringLiteral("/../haylang-studio/qnesto-daemon"),
+          dir + QStringLiteral("/haylang-studio/qnesto-daemon")}) {
+        const QFileInfo info(candidate);
+        if (info.isFile() && info.isExecutable()) return info.absoluteFilePath();
+    }
+    return {};
+}
+#endif
 
 
 GrammarPlot::GrammarPlot(QWidget* parent) : QWidget(parent) {
@@ -409,8 +433,27 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         else manualPending_ = false;
         updateStatus();
     });
-    connect(exportButton, &QPushButton::clicked, this, [this]() {
+    connect(exportButton, &QPushButton::clicked, this,
+            [this, exportButton]() {
+#if defined(Q_OS_WASM)
         exportGraph();
+#else
+        QMenu menu(this);
+        QAction* direct = menu.addAction(
+            QStringLiteral("Export PDF, SVG or PNG..."));
+        const QString project =
+            source_ ? source_->projectPath() : QString();
+        const QString daemon = findDaemonExecutable();
+        QAction* viaDaemon = menu.addAction(
+            QStringLiteral("Export saved project via daemon..."));
+        viaDaemon->setEnabled(!project.isEmpty() && !daemon.isEmpty());
+        QAction* chosen = menu.exec(exportButton->mapToGlobal(
+            QPoint(0, exportButton->height())));
+        if (chosen == direct)
+            exportGraph();
+        else if (chosen == viaDaemon)
+            exportViaDaemon();
+#endif
     });
 
     loadBackend();
@@ -440,6 +483,63 @@ void LiveGraphView::exportGraph() {
     if (!plot_->saveImage(path, &error)) {
         QMessageBox::warning(this, QStringLiteral("Export failed"), error);
     }
+}
+
+void LiveGraphView::exportViaDaemon() {
+#if !defined(Q_OS_WASM)
+    if (!source_) return;
+    const QString project = source_->projectPath();
+    if (project.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("Save the project before exporting through the daemon."));
+        return;
+    }
+    const QString daemon = findDaemonExecutable();
+    if (daemon.isEmpty()) {
+        QMessageBox::warning(
+            this, QStringLiteral("Export failed"),
+            QStringLiteral("qnesto-daemon was not found. Set QNESTO_DAEMON."));
+        return;
+    }
+    QString suggested = graphTitle(GraphSpec{});
+    for (QChar& c : suggested)
+        if (!c.isLetterOrNumber()) c = QLatin1Char('_');
+    if (suggested.isEmpty()) suggested = QStringLiteral("graph");
+    QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Export through daemon"),
+        QDir::home().filePath(suggested + QStringLiteral(".pdf")),
+        QStringLiteral("PDF (*.pdf);;SVG (*.svg);;PNG image (*.png)"));
+    if (path.isEmpty()) return;
+    if (!path.contains(QLatin1Char('.'))) path += QStringLiteral(".pdf");
+    QProcess process;
+    process.start(daemon, {QStringLiteral("run"), project,
+                           QStringLiteral("--render"), path,
+                           QStringLiteral("--node"), QString::number(nodeId_),
+                           QStringLiteral("--port"),
+                           QString::number(port_ + 1),
+                           QStringLiteral("--quiet")});
+    if (!process.waitForStarted(10000)) {
+        QMessageBox::warning(this, QStringLiteral("Export failed"),
+                             process.errorString());
+        return;
+    }
+    if (!process.waitForFinished(180000)) {
+        process.kill();
+        process.waitForFinished(2000);
+        QMessageBox::warning(this, QStringLiteral("Export failed"),
+                             QStringLiteral("The daemon timed out."));
+        return;
+    }
+    if (process.exitStatus() != QProcess::NormalExit ||
+        process.exitCode() != 0) {
+        QString error =
+            QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+        if (error.isEmpty())
+            error = QStringLiteral("The daemon could not export the graph.");
+        QMessageBox::warning(this, QStringLiteral("Export failed"), error);
+    }
+#endif
 }
 
 QString LiveGraphView::graphTitle(const GraphSpec& spec) const {

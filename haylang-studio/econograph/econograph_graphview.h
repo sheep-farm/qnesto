@@ -69,6 +69,7 @@ private:
     void applyFrame();
     void updateStatus();
     void exportGraph();
+    void exportViaDaemon();
     void setInterval(int milliseconds);
     void loadInterval();
     void saveInterval(int milliseconds) const;

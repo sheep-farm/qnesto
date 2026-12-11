@@ -284,7 +284,12 @@ The refresh policy is stored per view in `QSettings`, keyed by project path,
 node and port. Backend images are cached per spec/data/size and invalidated by
 a new publication or a resize.
 
-**Export** saves the visible panel as PDF, SVG or PNG. PDF and SVG are truly
+**Export** opens a menu: the first action exports the visible panel directly
+from the loaded backend; on desktop, a second action exports the **saved
+project** through `qnesto-daemon run ... --render`, using exactly the headless
+vector path (a saved project and `qnesto-daemon` are required).
+
+The direct export saves the visible panel as PDF, SVG or PNG. PDF and SVG are truly
 vector when the active backend implements `VectorPlotBackendInterface`
 (`ggnative` does): the backend paints directly into the PDF/SVG painter.
 Other backends fall back to the widget raster image embedded in the PDF. SVG
@@ -907,7 +912,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - summary layers with independent center/lower/upper functions;
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
-  gradients.
+  gradients;
+- direct and daemon-backed export from the panel menu.
 - custom tick labels on continuous and date scales;
 - manual/brewer scales with limits, labels and titles;
 - linear secondary x/y axes through `sec_axis`, including `coord_flip()`.
