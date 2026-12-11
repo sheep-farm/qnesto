@@ -20,7 +20,7 @@
       "outTypes": [
         "DataFrame"
       ],
-      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage, alpha = exper)\n  geom_point(size = 6)\n  labs(title = \"Wage, education and experience\",\n       subtitle = \"Opacity follows years of experience\",\n       x = \"Years of education\",\n       y = \"Log wage\",\n       alpha = \"Experience\")\n  theme_minimal(base_size = 11)\n}\n"
+      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, exper)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage, alpha = exper)\n  geom_point(size = 6)\n  scale_alpha_continuous(range = [0.15, 0.9])\n  labs(title = \"Wage, education and experience\",\n       subtitle = \"Opacity follows years of experience\",\n       x = \"Years of education\",\n       y = \"Log wage\",\n       alpha = \"Experience\")\n  theme_minimal(base_size = 11)\n}\n"
     }
   ],
   "tolerance": 1e-06

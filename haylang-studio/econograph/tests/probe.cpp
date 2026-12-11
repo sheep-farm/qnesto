@@ -2452,6 +2452,21 @@ void runGraphSpecTest() {
                             "}\n";
     graph.setupHayScriptNode(alphaBaseGraph);
 
+    Node alphaRangeGraph;
+    alphaRangeGraph.type = NodeType::Script;
+    alphaRangeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, alpha = z)\n"
+                             "  geom_point(size = 6)\n"
+                             "  scale_alpha_continuous(range = [0.2, 0.6])\n"
+                             "}\n";
+    graph.setupHayScriptNode(alphaRangeGraph);
+    check(alphaRangeGraph.outGraphs.size() == 1 &&
+              alphaRangeGraph.outGraphs[0].error.isEmpty() &&
+              alphaRangeGraph.outGraphs[0].scales.value("alpha").toObject()
+                      .value("range").toArray().size() == 2,
+          "@GRAPH parses alpha scale ranges");
+
     Node alphaAllGraph;
     alphaAllGraph.type = NodeType::Script;
     alphaAllGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2802,6 +2817,17 @@ void runGraphSpecTest() {
     alphaBasePlot.setSpec(alphaBaseGraph.outGraphs[0]);
     alphaBasePlot.setFrame(gradientFacetFrame);
     const QImage alphaBaseImage = alphaBasePlot.grab().toImage();
+    GrammarPlot alphaRangePlot;
+    alphaRangePlot.setBackend(plotBackend);
+    alphaRangePlot.resize(420, 320);
+    alphaRangePlot.setSpec(alphaRangeGraph.outGraphs[0]);
+    alphaRangePlot.setFrame(gradientFacetFrame);
+    const QImage alphaRangeImage = alphaRangePlot.grab().toImage();
+    check(!alphaRangeImage.isNull() && !alphaImage.isNull() &&
+              alphaRangePlot.error().isEmpty() &&
+              alphaRangeImage != alphaImage,
+          "ggnative applies a custom alpha range");
+
     check(!alphaImage.isNull() && !alphaBaseImage.isNull() &&
               alphaPlot.error().isEmpty() && alphaBasePlot.error().isEmpty() &&
               alphaImage != alphaBaseImage,

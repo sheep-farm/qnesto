@@ -617,6 +617,18 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                                                   : QStringLiteral("color")] = value;
         return;
     }
+    if (name == "scale_alpha_continuous" || name == "scale_alpha") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("continuous")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "range" || key == "limits" || key == "breaks" ||
+                key == "labels" || key == "title" || key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        spec.scales[QStringLiteral("alpha")] = value;
+        return;
+    }
     if (name == "scale_shape_discrete" || name == "scale_shape") {
         QJsonObject value{{QStringLiteral("type"), QStringLiteral("discrete")}};
         for (const std::string& arg : args) {

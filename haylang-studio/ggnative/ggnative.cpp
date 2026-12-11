@@ -2471,14 +2471,35 @@ public:
             return (minimumDiameter +
                     (maximumDiameter - minimumDiameter) * std::sqrt(t)) / 2.0;
         };
+        const QJsonObject alphaScale =
+            spec.value(QStringLiteral("scales")).toObject()
+                .value(QStringLiteral("alpha")).toObject();
+        const QJsonArray alphaRange =
+            alphaScale.value(QStringLiteral("range")).toArray();
+        const bool haveAlphaRange = alphaRange.size() >= 2;
+        const double alphaRangeLow = haveAlphaRange
+            ? std::clamp(alphaRange.at(0).toDouble(), 0.0, 1.0) : 0.1;
+        const double alphaRangeHigh = haveAlphaRange
+            ? std::clamp(alphaRange.at(1).toDouble(), 0.0, 1.0) : 1.0;
+        const QJsonArray alphaLimits =
+            alphaScale.value(QStringLiteral("limits")).toArray();
+        const bool haveAlphaLimits = alphaLimits.size() >= 2;
+        const double alphaLimitLow = haveAlphaLimits
+            ? alphaLimits.at(0).toDouble() : alphaMinimum;
+        const double alphaLimitHigh = haveAlphaLimits
+            ? alphaLimits.at(1).toDouble() : alphaMaximum;
+        auto alphaLevel = [&](double value) {
+            const double low = haveAlphaLimits
+                ? std::min(alphaLimitLow, alphaLimitHigh) : alphaMinimum;
+            const double high = haveAlphaLimits
+                ? std::max(alphaLimitLow, alphaLimitHigh) : alphaMaximum;
+            double t = high > low ? (value - low) / (high - low) : 0.5;
+            t = std::clamp(t, 0.0, 1.0);
+            return alphaRangeLow + (alphaRangeHigh - alphaRangeLow) * t;
+        };
         auto pointAlpha = [&](const Point& point, double layerAlpha) {
             if (!point.hasAlpha) return layerAlpha;
-            const double t = alphaMaximum > alphaMinimum
-                ? (point.alphaValue - alphaMinimum) /
-                      (alphaMaximum - alphaMinimum)
-                : 0.5;
-            return std::clamp(layerAlpha *
-                                  (0.1 + 0.9 * std::clamp(t, 0.0, 1.0)),
+            return std::clamp(layerAlpha * alphaLevel(point.alphaValue),
                               0.02, 1.0);
         };
         auto pointColor = [&](const Point& point) {
@@ -4318,8 +4339,7 @@ public:
                     alphaMaximum};
                 const int entryWidth = qMax(80, int(plot.width()) / 3);
                 for (int i = 0; i < 3; ++i) {
-                    const double t = i / 2.0;
-                    const double opacity = 0.1 + 0.9 * t;
+                    const double opacity = alphaLevel(values[i]);
                     const double radius = 5.0;
                     const double centerX = horizontalLegend
                         ? legendX + i * entryWidth + radius + 4
