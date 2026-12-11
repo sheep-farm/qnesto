@@ -1859,6 +1859,35 @@ void runGraphSpecTest() {
                       .value("fixedRatio").toDouble() == 2.0,
           "@GRAPH parses coord_fixed ratios");
 
+    Node secAxisGraph;
+    secAxisGraph.type = NodeType::Script;
+    secAxisGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x, y = y)\n"
+                          "  geom_point(size = 6)\n"
+                          "  scale_y_continuous(sec_axis = 2.54,\n"
+                          "                     sec_title = \"cm\")\n"
+                          "}\n";
+    graph.setupHayScriptNode(secAxisGraph);
+    check(secAxisGraph.outGraphs.size() == 1 &&
+              secAxisGraph.outGraphs[0].error.isEmpty() &&
+              secAxisGraph.outGraphs[0].yScale
+                      .value("secAxis").toDouble() == 2.54 &&
+              secAxisGraph.outGraphs[0].yScale
+                      .value("secTitle").toString() == "cm",
+          "@GRAPH parses a secondary y axis");
+
+    Node secAxisLegendGraph;
+    secAxisLegendGraph.type = NodeType::Script;
+    secAxisLegendGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y, color = z)\n"
+                                "  geom_point(size = 6)\n"
+                                "  scale_y_continuous(sec_axis = 2.54,\n"
+                                "                     sec_title = \"cm\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(secAxisLegendGraph);
+
     Node customLabelsGraph;
     customLabelsGraph.type = NodeType::Script;
     customLabelsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3602,6 +3631,25 @@ void runGraphSpecTest() {
     check(!rugImage.isNull() && !circleImage.isNull() &&
               rugPlot.error().isEmpty() && rugImage != circleImage,
           "ggnative draws marginal rugs");
+
+    GrammarPlot secAxisPlot;
+    secAxisPlot.setBackend(plotBackend);
+    secAxisPlot.resize(420, 320);
+    secAxisPlot.setSpec(secAxisGraph.outGraphs[0]);
+    secAxisPlot.setFrame(gradientFacetFrame);
+    const QImage secAxisImage = secAxisPlot.grab().toImage();
+    check(!secAxisImage.isNull() && !circleImage.isNull() &&
+              secAxisPlot.error().isEmpty() && secAxisImage != circleImage,
+          "ggnative draws a secondary y axis");
+
+    GrammarPlot secAxisLegendPlot;
+    secAxisLegendPlot.setBackend(plotBackend);
+    secAxisLegendPlot.resize(420, 320);
+    secAxisLegendPlot.setSpec(secAxisLegendGraph.outGraphs[0]);
+    secAxisLegendPlot.setFrame(gradientFacetFrame);
+    secAxisLegendPlot.grab();
+    check(secAxisLegendPlot.error().isEmpty(),
+          "ggnative keeps a secondary axis clear of the legend");
 
     GrammarPlot customLabelsPlot;
     customLabelsPlot.setBackend(plotBackend);

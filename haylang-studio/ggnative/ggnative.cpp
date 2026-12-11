@@ -2341,6 +2341,11 @@ public:
             if (!horizontalLegend && !legendLeft) right = legendPanel;
             if (legendLeft) left += legendPanel;
         }
+        const bool hasSecondaryY = !flip &&
+            yScaleSpec.contains(QStringLiteral("secAxis")) &&
+            yScaleSpec.value(QStringLiteral("secAxis")).toDouble() != 0.0;
+        const int secondarySpace = hasSecondaryY ? 72 : 0;
+        if (hasSecondaryY) right += secondarySpace;
         double sizeLegendMax = 8.0;
         for (const QJsonValue& entry :
              spec.value(QStringLiteral("layers")).toArray()) {
@@ -4222,6 +4227,44 @@ public:
                 painter.restore();
             }
         }
+        if (hasSecondaryY) {
+            const double multiplier =
+                yScaleSpec.value(QStringLiteral("secAxis")).toDouble();
+            const double offset =
+                yScaleSpec.value(QStringLiteral("secOffset")).toDouble();
+            const double dataLow = untransform(yMin, yTransKind);
+            const double dataHigh = untransform(yMax, yTransKind);
+            const double span =
+                std::abs(multiplier) * std::abs(dataHigh - dataLow);
+            painter.setFont(tickFont);
+            painter.setPen(ink);
+            for (double tick : yTicks) {
+                if (tick < yMin || tick > yMax) continue;
+                const double y = ay(tick);
+                const double value =
+                    offset + multiplier * untransform(tick, yTransKind);
+                painter.drawLine(QPointF(plot.right(), y),
+                                 QPointF(plot.right() + 3, y));
+                painter.drawText(
+                    QRectF(plot.right() + 6, y - metrics.height() / 2.0,
+                           62, metrics.height()),
+                    Qt::AlignLeft | Qt::AlignVCenter,
+                    format(value, span));
+            }
+            const QString secondaryTitle =
+                yScaleSpec.value(QStringLiteral("secTitle")).toString();
+            if (!secondaryTitle.isEmpty()) {
+                painter.save();
+                painter.translate(size.width() - 6, plot.center().y());
+                painter.rotate(90);
+                painter.drawText(
+                    QRectF(-plot.height() / 2.0, 0, plot.height(),
+                           metrics.height() + 2),
+                    Qt::AlignCenter, secondaryTitle);
+                painter.restore();
+            }
+            painter.setFont(font);
+        }
         if (lightTheme || panelBorder) {
             painter.setPen(QPen(QColor(0, 0, 0, panelBorder ? 80 : 40), 1));
             painter.setBrush(Qt::NoBrush);
@@ -4231,14 +4274,16 @@ public:
         if (hasLegendContent) {
             const int legendX = legendLeft ? 10
                 : (horizontalLegend ? int(plot.left())
-                                    : int(plot.right() + 12));
+                                    : int(plot.right() + 12 +
+                                          secondarySpace));
             const int legendStartY = legendBottom
                 ? int(plot.bottom()) + 4 + 2 * metrics.height()
                 : (legendTop ? int(plot.top()) - legendHeight - 4
                              : int(plot.top()));
             int legendY = legendStartY;
+            const int legendRight = right - secondarySpace;
             const int titleWidth = horizontalLegend ? int(plot.width())
-                : (legendLeft ? legendPanel - 20 : right - 12);
+                : (legendLeft ? legendPanel - 20 : legendRight - 12);
             int colorEndY = legendStartY;
             int sizeEndY = legendStartY;
             int alphaEndY = legendStartY;
@@ -4328,7 +4373,7 @@ public:
                                          QPointF(legendX + 10, legendY + i));
                     }
                     const int labelWidth =
-                        legendLeft ? legendPanel - 20 : right - 20;
+                        legendLeft ? legendPanel - 20 : legendRight - 20;
                     painter.setPen(ink);
                     painter.drawText(
                         QRectF(legendX + 16, legendY, labelWidth,
@@ -4346,7 +4391,7 @@ public:
                     colorEndY = legendY + barHeight + 6;
                 } else {
                     const int entryWidth =
-                        legendLeft ? legendPanel - 20 : right - 18;
+                        legendLeft ? legendPanel - 20 : legendRight - 18;
                     for (int i = 0;
                          i < qMin(8, int(legendGroups.size())); ++i) {
                         painter.setBrush(palette[i % palette.size()]);

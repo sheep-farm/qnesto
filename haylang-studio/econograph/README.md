@@ -632,7 +632,9 @@ spaced).
 
 On continuous and date scales, `breaks = [...]` chooses the tick positions and
 `labels = [...]` overrides their text in order; the same arrays work on
-discrete scales for categories. `scale_x_reverse()` / `scale_y_reverse()` flip
+discrete scales for categories. `scale_y_continuous(sec_axis = m,
+sec_offset = b, sec_title = "...")` adds a linear secondary y axis on the
+right, showing `b + m * y` (non-flipped plots; useful for unit conversions). `scale_x_reverse()` / `scale_y_reverse()` flip
 an axis visually without
 reordering the data; they accept the usual `limits`, `breaks` and `labels`.
 
@@ -886,7 +888,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - `geom_bin2d` and `geom_hex` density grids with a count legend;
 - left/right closed histogram bins;
 - custom tick labels on continuous and date scales;
-- manual/brewer scales with limits, labels and titles.
+- manual/brewer scales with limits, labels and titles;
+- linear secondary y axes through `sec_axis`.
 - deterministic jittered points;
 - loess smoothers with `span` and an approximate confidence band;
 - `geom_linerange` and `geom_pointrange` for precomputed intervals;
@@ -940,6 +943,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_theme_gray.json` | Grey panel with a white grid |
 | `ggnative_bin2d.json` | 2D wage density with count colors |
 | `ggnative_hex.json` | Hexagonal wage density with a count legend |
+| `ggnative_sec_axis.json` | Hourly wage with an annual secondary axis |
 | `ggnative_fixed.json` | Square calibration plot through `coord_fixed()` |
 | `ggnative_reverse.json` | Airfare trend with a reversed time axis |
 | `ggnative_diverging.json` | Residuals colored by a diverging gradient around zero |
@@ -1229,6 +1233,7 @@ Examples:
 | `ggnative_theme_gray.json` | `theme_gray` panel and grid |
 | `ggnative_bin2d.json` | `geom_bin2d(bins = 20)` with a count legend |
 | `ggnative_hex.json` | `geom_hex(bins = 16)` with a count legend |
+| `ggnative_sec_axis.json` | `scale_y_continuous(sec_axis = 2080)` |
 | `ggnative_fixed.json` | `coord_fixed(ratio = 1)` |
 | `ggnative_reverse.json` | `scale_x_reverse()` on a time series |
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |
