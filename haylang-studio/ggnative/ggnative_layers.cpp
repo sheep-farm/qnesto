@@ -350,7 +350,8 @@ bool isBasicGeom(const QString& geom) {
         QStringLiteral("ribbon"), QStringLiteral("smooth"),
         QStringLiteral("bar"), QStringLiteral("col"),
         QStringLiteral("errorbar"), QStringLiteral("pointrange"),
-        QStringLiteral("linerange")};
+        QStringLiteral("linerange"), QStringLiteral("crossbar"),
+        QStringLiteral("dotplot")};
     return names.contains(geom);
 }
 
@@ -361,7 +362,7 @@ bool isStatsGeom(const QString& geom) {
         QStringLiteral("ecdf"), QStringLiteral("density"),
         QStringLiteral("bin2d"), QStringLiteral("hex"),
         QStringLiteral("summary"), QStringLiteral("boxplot"),
-        QStringLiteral("violin")};
+        QStringLiteral("violin"), QStringLiteral("ellipse")};
     return names.contains(geom);
 }
 

@@ -1029,6 +1029,86 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("ellipse")) {
+
+        const double level = std::clamp(
+            params.value(QStringLiteral("level")).toDouble(0.95),
+            0.01, 0.999);
+        const double confidence =
+            std::sqrt(std::max(0.0, -2.0 * std::log(1.0 - level)));
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(1.4),
+            0.5, 6.0);
+        const int steps = std::clamp(
+            params.value(QStringLiteral("segments")).toInt(72), 16, 180);
+        const bool filled = params.contains(QStringLiteral("fill")) ||
+                            params.contains(QStringLiteral("alpha"));
+        for (int group = 0; group < groupedLayer.size(); ++group) {
+            const QVector<Point>& set = groupedLayer[group];
+            if (set.size() < 3) continue;
+            double meanX = 0.0, meanY = 0.0;
+            for (const Point& point : set) {
+                meanX += point.x;
+                meanY += point.y;
+            }
+            meanX /= set.size();
+            meanY /= set.size();
+            double sxx = 0.0, syy = 0.0, sxy = 0.0;
+            for (const Point& point : set) {
+                const double dx = point.x - meanX;
+                const double dy = point.y - meanY;
+                sxx += dx * dx;
+                syy += dy * dy;
+                sxy += dx * dy;
+            }
+            const double denom = std::max(1.0, double(set.size() - 1));
+            sxx /= denom;
+            syy /= denom;
+            sxy /= denom;
+            const double trace = sxx + syy;
+            const double det = sxx * syy - sxy * sxy;
+            const double root = std::sqrt(std::max(
+                0.0, trace * trace / 4.0 - det));
+            const double l1 = trace / 2.0 + root;
+            const double l2 = std::max(0.0, trace / 2.0 - root);
+            double v1x = 1.0, v1y = 0.0;
+            if (std::abs(sxy) > 1e-12) {
+                v1x = sxy;
+                v1y = l1 - sxx;
+            } else if (sxx < syy) {
+                v1x = 0.0;
+                v1y = 1.0;
+            }
+            const double norm = std::hypot(v1x, v1y);
+            if (norm > 0.0) { v1x /= norm; v1y /= norm; }
+            const double v2x = -v1y;
+            const double v2y = v1x;
+            const double a = std::sqrt(std::max(0.0, l1)) * confidence;
+            const double b = std::sqrt(std::max(0.0, l2)) * confidence;
+            QColor color = fixed.isValid() ? fixed : colorOf(set.first().index);
+            QPolygonF polygon;
+            for (int i = 0; i < steps; ++i) {
+                const double t =
+                    2.0 * M_PI * double(i) / double(steps);
+                const double c = std::cos(t);
+                const double s = std::sin(t);
+                polygon << at(meanX + a * c * v1x + b * s * v2x,
+                              meanY + a * c * v1y + b * s * v2y);
+            }
+            painter.setPen(QPen(color,
+                                lineWidthFor(set.first().index, lineWidth),
+                                groupStyle(group), Qt::RoundCap));
+            if (filled) {
+                QColor fill = fixedFill.isValid() ? fixedFill : color;
+                fill.setAlphaF(std::clamp(alpha, 0.05, 1.0) * 0.35);
+                painter.setBrush(fill);
+            } else {
+                painter.setBrush(Qt::NoBrush);
+            }
+            painter.drawPolygon(polygon);
+        }
+
+    }
     return true;
 }
 

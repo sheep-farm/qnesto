@@ -616,6 +616,78 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("dotplot")) {
+
+        const double bins = std::clamp(
+            params.value(QStringLiteral("bins")).toInt(30), 1, 200);
+        const double configured = params.value(QStringLiteral("binwidth"))
+                                      .toDouble(0.0);
+        const double width = configured > 0.0
+            ? configured : (xMax - xMin) / std::max(1.0, bins);
+        const double dotSize = std::clamp(
+            params.value(QStringLiteral("size")).toDouble(6.0), 1.0, 16.0);
+        const double radius = dotSize / 2.0;
+        const double stackRatio = std::clamp(
+            params.value(QStringLiteral("stackratio")).toDouble(1.0),
+            0.2, 2.0);
+        const double spacing = radius * 2.0 * stackRatio;
+        const QString stackDir =
+            params.value(QStringLiteral("stackdir")).toString().toLower();
+        QHash<int, int> totals;
+        if (width > 0.0)
+            for (const Point& point : points)
+                ++totals[int(std::floor((point.x - xMin) / width))];
+        QHash<int, int> levels;
+        for (const Point& point : points) {
+            if (!(width > 0.0)) continue;
+            const int bin = int(std::floor((point.x - xMin) / width));
+            const int level = levels[bin]++;
+            const int total = std::max(1, totals.value(bin));
+            double offset = (level + 0.5) * spacing;
+            if (stackDir == QLatin1String("down"))
+                offset = -(level + 0.5) * spacing;
+            else if (stackDir == QLatin1String("center"))
+                offset = (level - (total - 1) / 2.0) * spacing;
+            const double centerX = xMin + (bin + 0.5) * width;
+            const QPointF base = at(centerX, 0.0);
+            const QPointF center = flip
+                ? QPointF(base.x() - offset, base.y())
+                : QPointF(base.x(), base.y() - offset);
+            QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+            color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+            painter.setPen(QPen(color.darker(135), 0.7));
+            painter.setBrush(color);
+            painter.drawEllipse(center, radius, radius);
+        }
+
+    }
+    else if (geom == QLatin1String("crossbar")) {
+
+        double width = params.value(QStringLiteral("width")).toDouble(0.0);
+        if (!(width > 0.0))
+            width = categoricalX ? 0.6 : axisStepFor(false) * 0.6;
+        width = std::clamp(width, (xMax - xMin) / 200.0,
+                           (xMax - xMin) / 2.0);
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(1.2),
+            0.5, 4.0);
+        for (const Point& point : points) {
+            if (!point.hasLo || !point.hasHi) continue;
+            QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+            QColor fill = fixedFill.isValid() ? fixedFill : color;
+            fill.setAlphaF(std::clamp(alpha, 0.05, 1.0) * 0.45);
+            painter.setPen(QPen(color, lineWidthFor(point.index, lineWidth)));
+            painter.setBrush(fill);
+            const QPointF a = at(point.x - width / 2.0, point.lo);
+            const QPointF b = at(point.x + width / 2.0, point.hi);
+            painter.drawRect(QRectF(a, b).normalized());
+            painter.setPen(QPen(color, lineWidthFor(point.index, lineWidth) * 1.6,
+                                penStyle(point.index), Qt::RoundCap));
+            painter.drawLine(at(point.x - width / 2.0, point.y),
+                             at(point.x + width / 2.0, point.y));
+        }
+
+    }
     else if (geom == QLatin1String("linerange") || geom == QLatin1String("pointrange")) {
 
         const bool drawPoint =

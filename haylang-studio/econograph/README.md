@@ -435,6 +435,8 @@ density, summaries) still derive their groupings from the global mapping.
 | `geom_violin` | Kernel-density violin by x group (`adjust`) | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
 | `geom_errorbarh` | Horizontal error bars | `xmin`, `xmax`, `y` |
+| `geom_crossbar` | Box from `ymin` to `ymax` with a middle line | `x`, `y`, `ymin`, `ymax` |
+| `geom_dotplot` | Stacked dots per bin (`bins`, `binwidth`, `size`, `stackdir`) | `x` |
 | `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
 | `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
 | `geom_rug` | Marginal ticks for x/y (`sides`, `length`) | `x`, `y` |
@@ -463,6 +465,7 @@ Statistical layers are also available as first-class `stat_*` calls. Each maps
 to its natural geom (`stat_count` → bar, `stat_bin` → histogram,
 `stat_summary` → summary, `stat_smooth` → smooth, `stat_density` → density,
 `stat_ecdf` → ecdf, `stat_boxplot` → boxplot, `stat_ydensity` → violin,
+`stat_ellipse` → ellipse,
 `stat_bin2d` → bin2d, `stat_binhex` → hex) and accepts the same parameters.
 `geom =` selects an equivalent rendering, including `"point"` for
 `stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics
@@ -1125,6 +1128,9 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_time_scales.json` | `scale_x_time()` with timezone datetimes |
 | `ggnative_polar.json` | `coord_polar(theta = "y")` pie chart |
 | `ggnative_radial.json` | `coord_radial` arcs, grid and donut hole |
+| `ggnative_crossbar.json` | `geom_crossbar` intervals with a middle line |
+| `ggnative_ellipse.json` | 95% confidence ellipses through `stat_ellipse` |
+| `ggnative_dotplot.json` | Stacked `geom_dotplot` bins |
 | `ggnative_guides.json` | `guides()` titles and hidden legends |
 | `ggnative_scale_semantics.json` | `oob = "squish"` with custom expansion |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |

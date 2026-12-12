@@ -1267,7 +1267,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_abline", "geom_pointrange", "geom_linerange", "geom_rug",
         "geom_jitter", "geom_bin2d", "geom_hex", "geom_ecdf",
         "geom_curve", "geom_rect", "geom_density_2d", "geom_spoke",
-        "geom_density_2d_filled", "geom_errorbarh"};
+        "geom_density_2d_filled", "geom_errorbarh", "geom_crossbar",
+        "geom_dotplot"};
     static const std::map<std::string, std::string> statGeoms = {
         {"stat_identity", "point"}, {"stat_count", "bar"},
         {"stat_bin", "histogram"}, {"stat_summary", "summary"},
@@ -1277,7 +1278,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         {"stat_density_2d", "density_2d"},
         {"stat_density_2d_filled", "density_2d_filled"},
         {"stat_bin2d", "bin2d"}, {"stat_bin_2d", "bin2d"},
-        {"stat_binhex", "hex"}, {"stat_bin_hex", "hex"}};
+        {"stat_binhex", "hex"}, {"stat_bin_hex", "hex"},
+        {"stat_ellipse", "ellipse"}};
     const bool isStat = statGeoms.count(name) > 0;
     if (geoms.count(name) || isStat) {
         GraphLayer layer;
@@ -1543,7 +1545,8 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
         if (layer.geom == "rect")
             continue;
         if (layer.geom == "histogram" || layer.geom == "density" ||
-            layer.geom == "freqpoly" || layer.geom == "ecdf") {
+            layer.geom == "freqpoly" || layer.geom == "ecdf" ||
+            layer.geom == "dotplot") {
             needsX = true;
             continue;
         }

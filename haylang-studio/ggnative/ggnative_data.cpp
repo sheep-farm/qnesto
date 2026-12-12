@@ -1180,6 +1180,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     QString barPosition;
     bool hasHistogram = false;
     bool hasDensity = false;
+    bool hasDotplot = false;
     bool hasTile = false;
     bool hasAreaStack = false;
     bool areaFill = false;
@@ -1248,6 +1249,26 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             hasBar = true;
             barPosition = layer.value(QStringLiteral("params")).toObject()
                               .value(QStringLiteral("position")).toString();
+        }
+        if (geom == QLatin1String("dotplot")) {
+            hasDotplot = true;
+            const double bins = std::clamp(
+                scanParams.value(QStringLiteral("bins")).toInt(30), 1, 200);
+            const double binwidth =
+                scanParams.value(QStringLiteral("binwidth")).toDouble(0.0);
+            const double width = binwidth > 0.0
+                ? binwidth : (xMax - xMin) / std::max(1.0, bins);
+            if (width > 0.0) {
+                QHash<int, int> counts;
+                int maxStack = 0;
+                for (const Point& point : points) {
+                    const int bin = int(std::floor((point.x - xMin) / width));
+                    const int count = ++counts[bin];
+                    maxStack = std::max(maxStack, count);
+                }
+                yMin = std::min(yMin, 0.0);
+                yMax = std::max(yMax, double(maxStack) + 1.0);
+            }
         }
         if (geom == QLatin1String("abline")) {
             const QJsonObject params =
@@ -1481,6 +1502,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         }
     }
     if (!categoricalY) pad(&yMin, &yMax, yLimited, yScaleSpec);
+    if (hasDotplot && !yLimited) yMin = 0.0;
     if (hasBar && yTransKind == 0 && !yLimited) {
         // Bars start on the baseline: keep zero at the axis instead of the
         // default 5% expansion below it.

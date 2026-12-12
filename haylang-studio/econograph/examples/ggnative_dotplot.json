@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Dotplot",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx group\n1 1\n1.1 1\n1.2 1\n1.3 1\n2 1\n2.1 1\n2.2 1\n3 1\n3.1 1\n4 1\n4.1 1\n1 2\n1.4 2\n2 2\n2.3 2\n2.4 2\n3 2\n3.2 2\n3.3 2\n4 2\n4.2 2\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, fill = group)\n  geom_dotplot(bins = 10, size = 7, stackdir = \"up\")\n  labs(title = \"Dotplot\", subtitle = \"stacked dots per bin\",\n       x = \"Value\", y = \"Count\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

@@ -2989,6 +2989,47 @@ void runGraphSpecTest() {
               hbarGraph.outGraphs[0].layers[0].geom == "errorbarh",
           "@GRAPH parses horizontal error bars");
 
+    Node crossbarGraph;
+    crossbarGraph.type = NodeType::Script;
+    crossbarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y, ymin = lo, ymax = hi)\n"
+                           "  geom_crossbar(width = 0.5)\n"
+                           "}\n";
+    graph.setupHayScriptNode(crossbarGraph);
+    check(crossbarGraph.outGraphs.size() == 1 &&
+              crossbarGraph.outGraphs[0].error.isEmpty() &&
+              crossbarGraph.outGraphs[0].layers[0].geom == "crossbar",
+          "@GRAPH parses geom_crossbar");
+
+    Node dotplotGraph;
+    dotplotGraph.type = NodeType::Script;
+    dotplotGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x)\n"
+                          "  geom_dotplot(bins = 8, size = 6)\n"
+                          "}\n";
+    graph.setupHayScriptNode(dotplotGraph);
+    check(dotplotGraph.outGraphs.size() == 1 &&
+              dotplotGraph.outGraphs[0].error.isEmpty() &&
+              dotplotGraph.outGraphs[0].layers[0].geom == "dotplot",
+          "@GRAPH parses geom_dotplot without y");
+
+    Node ellipseGraph;
+    ellipseGraph.type = NodeType::Script;
+    ellipseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = value, y = score, color = group)\n"
+                          "  geom_point()\n"
+                          "  stat_ellipse(level = 0.9)\n"
+                          "}\n";
+    graph.setupHayScriptNode(ellipseGraph);
+    check(ellipseGraph.outGraphs.size() == 1 &&
+              ellipseGraph.outGraphs[0].error.isEmpty() &&
+              ellipseGraph.outGraphs[0].layers.size() == 2 &&
+              ellipseGraph.outGraphs[0].layers[1].geom == "ellipse",
+          "@GRAPH parses stat_ellipse");
+
     Node pointrangeGraph;
     pointrangeGraph.type = NodeType::Script;
     pointrangeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4967,6 +5008,35 @@ void runGraphSpecTest() {
     linerangePlot.setSpec(linerangeGraph.outGraphs[0]);
     linerangePlot.setFrame(rangeFrame);
     const QImage linerangeImage = linerangePlot.grab().toImage();
+    GrammarPlot crossbarPlot;
+    crossbarPlot.setBackend(plotBackend);
+    crossbarPlot.resize(420, 320);
+    crossbarPlot.setSpec(crossbarGraph.outGraphs[0]);
+    crossbarPlot.setFrame(rangeFrame);
+    const QImage crossbarImage = crossbarPlot.grab().toImage();
+    check(!crossbarImage.isNull() && crossbarPlot.error().isEmpty() &&
+              crossbarImage != linerangeImage,
+          "ggnative renders crossbars");
+
+    GrammarPlot dotplotPlot;
+    dotplotPlot.setBackend(plotBackend);
+    dotplotPlot.resize(420, 320);
+    dotplotPlot.setSpec(dotplotGraph.outGraphs[0]);
+    dotplotPlot.setFrame(rangeFrame);
+    const QImage dotplotImage = dotplotPlot.grab().toImage();
+    check(!dotplotImage.isNull() && dotplotPlot.error().isEmpty(),
+          "ggnative renders dotplots");
+
+    GrammarPlot ellipsePlot;
+    ellipsePlot.setBackend(plotBackend);
+    ellipsePlot.resize(420, 320);
+    ellipsePlot.setSpec(ellipseGraph.outGraphs[0]);
+    ellipsePlot.setFrame(layerAesFrame);
+    const QImage ellipseImage = ellipsePlot.grab().toImage();
+    check(!ellipseImage.isNull() && ellipsePlot.error().isEmpty() &&
+              ellipseImage != layerAesPlot.grab().toImage(),
+          "ggnative renders confidence ellipses");
+
     check(!pointrangeImage.isNull() && !linerangeImage.isNull() &&
               pointrangePlot.error().isEmpty() &&
               linerangePlot.error().isEmpty() &&

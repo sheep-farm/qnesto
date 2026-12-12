@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Ellipse",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y group\n1 2 1\n2 3 1\n3 2.5 1\n2 4 1\n1.5 3.5 1\n5 6 2\n6 7 2\n7 6.5 2\n6 8 2\n5.5 7.5 2\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = group)\n  geom_point(size = 4, alpha = 0.7)\n  stat_ellipse(level = 0.95, linewidth = 1.6)\n  labs(title = \"Confidence ellipses\",\n       subtitle = \"stat_ellipse at 95% per group\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Crossbar",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y lo hi\n1 5 2 8\n2 6 3 9\n3 4 1 7\n4 7 4 10\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, ymin = lo, ymax = hi)\n  geom_crossbar(width = 0.55, fill = \"#4e79a7\", alpha = 0.35,\n                linewidth = 1.3)\n  geom_point(size = 3, color = \"#e15759\")\n  labs(title = \"Crossbars\", subtitle = \"ymin-ymax boxes with a middle line\",\n       x = \"Group\", y = \"Estimate\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}
