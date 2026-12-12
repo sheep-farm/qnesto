@@ -1143,7 +1143,25 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     key == "ncol" || key == "nrow" || key == "scales")
                     facet[QString::fromStdString(key)] = value;
             } else if (!arg.empty()) {
-                facet[QStringLiteral("by")] = parseGraphValue(arg, error);
+                std::string formula = trimCopy(arg);
+                if (!formula.empty() && formula.front() == '~')
+                    formula = trimCopy(formula.substr(1));
+                const size_t tilde = formula.find('~');
+                if (tilde != std::string::npos) {
+                    std::string rows = trimCopy(formula.substr(0, tilde));
+                    std::string cols = trimCopy(formula.substr(tilde + 1));
+                    if (rows == ".") rows.clear();
+                    if (cols == ".") cols.clear();
+                    if (!rows.empty())
+                        facet[QStringLiteral("rows")] =
+                            QJsonValue(QString::fromStdString(rows));
+                    if (!cols.empty())
+                        facet[QStringLiteral("cols")] =
+                            QJsonValue(QString::fromStdString(cols));
+                } else {
+                    facet[QStringLiteral("by")] =
+                        QJsonValue(QString::fromStdString(formula));
+                }
             }
         }
         if (name == "facet_grid" && !facet.contains(QStringLiteral("rows")) &&

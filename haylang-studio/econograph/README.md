@@ -673,8 +673,11 @@ scale_alpha_continuous(range = [0.15, 0.9])
 ```hay
 facet_wrap(by = region, ncol = 3)
 facet_wrap(region)                 // positional form
+facet_wrap(~ region, ncol = 3)     // formula form
 facet_wrap(by = region, scales = "free_y")
 facet_grid(rows = region, cols = year)
+facet_grid(region ~ year)          // formula form
+facet_grid(. ~ year)               // columns only
 ```
 
 - `facet_wrap` lays panels out left-to-right, top-to-bottom.

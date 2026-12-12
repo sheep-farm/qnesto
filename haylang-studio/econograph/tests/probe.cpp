@@ -3427,6 +3427,39 @@ void runGraphSpecTest() {
                   "free_y",
           "@GRAPH parses free facet scales");
 
+    Node formulaFacet;
+    formulaFacet.type = NodeType::Script;
+    formulaFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x, y = y)\n"
+                          "  geom_point()\n"
+                          "  facet_wrap(~ region, ncol = 2)\n"
+                          "}\n";
+    graph.setupHayScriptNode(formulaFacet);
+    check(formulaFacet.outGraphs.size() == 1 &&
+              formulaFacet.outGraphs[0].error.isEmpty() &&
+              formulaFacet.outGraphs[0].facet.value("by").toString() ==
+                  "region" &&
+              formulaFacet.outGraphs[0].facet.value("ncol").toInt() == 2,
+          "@GRAPH parses facet_wrap formulas");
+
+    Node formulaGrid;
+    formulaGrid.type = NodeType::Script;
+    formulaGrid.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point()\n"
+                         "  facet_grid(region ~ year)\n"
+                         "}\n";
+    graph.setupHayScriptNode(formulaGrid);
+    check(formulaGrid.outGraphs.size() == 1 &&
+              formulaGrid.outGraphs[0].error.isEmpty() &&
+              formulaGrid.outGraphs[0].facet.value("rows").toString() ==
+                  "region" &&
+              formulaGrid.outGraphs[0].facet.value("cols").toString() ==
+                  "year",
+          "@GRAPH parses facet_grid formulas");
+
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;
     badFacetScales.script = "@OUT[fit,1,DataFrame] = 1\n"
