@@ -23,6 +23,7 @@ struct LegendState {
     QFont font;
     QColor ink;
     QColor background;
+    QColor titleColor;
     double keyScale = 1.0;
     bool reverse = false;
     QString keyGlyph;

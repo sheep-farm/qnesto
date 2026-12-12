@@ -204,7 +204,11 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
             if (ncol <= 0)
                 ncol = qMax(1, int(std::ceil(std::sqrt(double(keys.size())))));
             const int nrow = qMax(1, (keys.size() + ncol - 1) / ncol);
-            const int gap = 6;
+            const QJsonObject themeLabs =
+                spec.value(QStringLiteral("labs")).toObject();
+            const int gap = std::clamp(
+                themeLabs.value(QStringLiteral("panel.spacing")).toInt(6),
+                0, 40);
             const int panelWidth = (size.width() - gap * (ncol - 1)) / ncol;
             const int panelHeight = (size.height() - gap * (nrow - 1)) / nrow;
             if (panelWidth < 80 || panelHeight < 60)

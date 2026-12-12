@@ -243,6 +243,57 @@ public:
         bool haveStripText = false;
         const QColor stripTextColor = elementColor(
             themeLabs.value(QStringLiteral("strip.text")), &haveStripText);
+        const QJsonObject axisTextStyle =
+            themeLabs.value(QStringLiteral("axis.text")).toObject();
+        bool haveAxisTextColor = false;
+        const QColor axisTextColor = elementColor(
+            themeLabs.value(QStringLiteral("axis.text")), &haveAxisTextColor);
+        const QJsonObject axisTitleStyle =
+            themeLabs.value(QStringLiteral("axis.title")).toObject();
+        bool haveAxisTitleColor = false;
+        const QColor axisTitleColor = elementColor(
+            themeLabs.value(QStringLiteral("axis.title")), &haveAxisTitleColor);
+        const QJsonObject plotTitleStyle =
+            themeLabs.value(QStringLiteral("plot.title")).toObject();
+        bool havePlotTitleColor = false;
+        const QColor plotTitleColor = elementColor(
+            themeLabs.value(QStringLiteral("plot.title")), &havePlotTitleColor);
+        const QJsonObject plotSubtitleStyle =
+            themeLabs.value(QStringLiteral("plot.subtitle")).toObject();
+        bool havePlotSubtitleColor = false;
+        const QColor plotSubtitleColor = elementColor(
+            themeLabs.value(QStringLiteral("plot.subtitle")),
+            &havePlotSubtitleColor);
+        const QJsonObject plotCaptionStyle =
+            themeLabs.value(QStringLiteral("plot.caption")).toObject();
+        bool havePlotCaptionColor = false;
+        const QColor plotCaptionColor = elementColor(
+            themeLabs.value(QStringLiteral("plot.caption")),
+            &havePlotCaptionColor);
+        const QJsonObject legendTextStyle =
+            themeLabs.value(QStringLiteral("legend.text")).toObject();
+        bool haveLegendTextColor = false;
+        const QColor legendTextColor = elementColor(
+            themeLabs.value(QStringLiteral("legend.text")),
+            &haveLegendTextColor);
+        const QJsonObject legendTitleStyle =
+            themeLabs.value(QStringLiteral("legend.title")).toObject();
+        bool haveLegendTitleColor = false;
+        const QColor legendTitleColor = elementColor(
+            themeLabs.value(QStringLiteral("legend.title")),
+            &haveLegendTitleColor);
+        const QJsonObject axisTicksStyle =
+            themeLabs.value(QStringLiteral("axis.ticks")).toObject();
+        const int axisTickLength = std::clamp(
+            axisTicksStyle.value(QStringLiteral("length")).toInt(
+                themeLabs.value(QStringLiteral("axis.ticks.length")).toInt(0)),
+            0, 20);
+        const double axisTickWidth = std::max(0.0,
+            axisTicksStyle.value(QStringLiteral("linewidth")).toDouble(1.0));
+        bool haveAxisTickColor = false;
+        const QColor axisTickColor = elementColor(
+            themeLabs.value(QStringLiteral("axis.ticks")),
+            &haveAxisTickColor);
         bool showGrid = themeName != QLatin1String("classic") && !voidTheme;
         bool gridVisible = false;
         QColor configuredGrid;
@@ -332,7 +383,8 @@ public:
         if (configuredGrid.isValid()) grid = configuredGrid;
         const double gridWidth = elementWidth(majorGrid, 1.0);
         if (!showGrid) grid.setAlpha(0);
-        const QColor tickInk = showAxes ? ink : QColor(0, 0, 0, 0);
+        const QColor tickInk = !showAxes ? QColor(0, 0, 0, 0)
+            : (haveAxisTextColor ? axisTextColor : ink);
         QFont font = painter.font();
         font.setPointSize(int(spec.value(QStringLiteral("baseSize")).toInt(11)));
         painter.setFont(font);
@@ -460,14 +512,24 @@ public:
             colorGuide.value(QStringLiteral("key_glyph")).toString();
         const QJsonObject legendOverride =
             colorGuide.value(QStringLiteral("override.aes")).toObject();
-        const int axisTextSize =
+        int axisTextSize =
             labs.value(QStringLiteral("axisTextSize")).toInt(0);
-        const int axisTextAngle =
+        int axisTextAngle =
             labs.value(QStringLiteral("axisTextAngle")).toInt(0);
-        const int legendTitleSize =
+        if (axisTextStyle.value(QStringLiteral("size")).toInt(0) > 0)
+            axisTextSize = axisTextStyle.value(QStringLiteral("size")).toInt();
+        if (axisTextStyle.contains(QStringLiteral("angle")))
+            axisTextAngle = axisTextStyle.value(QStringLiteral("angle")).toInt();
+        int legendTitleSize =
             labs.value(QStringLiteral("legendTitleSize")).toInt(0);
-        const int plotTitleSize =
+        if (legendTitleStyle.value(QStringLiteral("size")).toInt(0) > 0)
+            legendTitleSize =
+                legendTitleStyle.value(QStringLiteral("size")).toInt();
+        int plotTitleSize =
             labs.value(QStringLiteral("titleSize")).toInt(0);
+        if (plotTitleStyle.value(QStringLiteral("size")).toInt(0) > 0)
+            plotTitleSize =
+                plotTitleStyle.value(QStringLiteral("size")).toInt();
         const bool hasHeaderLine = !title.isEmpty() || !tag.isEmpty();
         const int topBase = 10 +
                             (hasHeaderLine ? metrics.height() + 7 : 0) +
@@ -1050,6 +1112,9 @@ public:
         };
         QFont tickFont = font;
         if (axisTextSize > 0) tickFont.setPointSize(axisTextSize);
+        if (axisTextStyle.value(QStringLiteral("face")).toString() ==
+            QLatin1String("bold"))
+            tickFont.setBold(true);
         painter.setFont(tickFont);
         if (!flip) {
             for (double tick : yTicks) {
@@ -1116,6 +1181,37 @@ public:
                                         100, metrics.height()),
                                  Qt::AlignHCenter | Qt::AlignTop,
                                  yTickText(tick));
+            }
+        }
+        if (showAxes && axisTickLength > 0) {
+            painter.setPen(QPen(haveAxisTickColor ? axisTickColor : ink,
+                                axisTickWidth));
+            if (!flip) {
+                for (double tick : xTicks) {
+                    if (tick < xMin || tick > xMax) continue;
+                    const double x = ax(tick);
+                    painter.drawLine(QPointF(x, plot.bottom()),
+                                     QPointF(x, plot.bottom() + axisTickLength));
+                }
+                for (double tick : yTicks) {
+                    if (tick < yMin || tick > yMax) continue;
+                    const double y = ay(tick);
+                    painter.drawLine(QPointF(plot.left(), y),
+                                     QPointF(plot.left() - axisTickLength, y));
+                }
+            } else {
+                for (double tick : xTicks) {
+                    if (tick < xMin || tick > xMax) continue;
+                    const double y = fx(tick);
+                    painter.drawLine(QPointF(plot.left(), y),
+                                     QPointF(plot.left() - axisTickLength, y));
+                }
+                for (double tick : yTicks) {
+                    if (tick < yMin || tick > yMax) continue;
+                    const double x = fy(tick);
+                    painter.drawLine(QPointF(x, plot.bottom()),
+                                     QPointF(x, plot.bottom() + axisTickLength));
+                }
             }
         }
         if (showAxisLine) {
@@ -1248,23 +1344,45 @@ public:
             titleFont.setPointSize(plotTitleSize > 0 ? plotTitleSize
                                                      : font.pointSize() + 2);
             painter.setFont(titleFont);
+            painter.setPen(havePlotTitleColor ? plotTitleColor : ink);
             painter.drawText(
                 QRectF(headerX, 4, size.width() - headerX - 10,
                        metrics.height() + 6),
                 Qt::AlignLeft | Qt::AlignVCenter, title);
             painter.setFont(font);
+            painter.setPen(ink);
         }
         if (!subtitle.isEmpty()) {
-            painter.setPen(QColor(ink.red(), ink.green(), ink.blue(), 170));
+            QFont subtitleFont = font;
+            const int subtitleSize =
+                plotSubtitleStyle.value(QStringLiteral("size")).toInt(0);
+            if (subtitleSize > 0) subtitleFont.setPointSize(subtitleSize);
+            if (plotSubtitleStyle.value(QStringLiteral("face")).toString() ==
+                QLatin1String("bold"))
+                subtitleFont.setBold(true);
+            painter.setFont(subtitleFont);
+            painter.setPen(havePlotSubtitleColor
+                               ? plotSubtitleColor
+                               : QColor(ink.red(), ink.green(), ink.blue(), 170));
             painter.drawText(
                 QRectF(headerX,
                        4 + (hasHeaderLine ? metrics.height() + 7 : 0),
                        size.width() - headerX - 10, metrics.height()),
                 Qt::AlignLeft | Qt::AlignVCenter, subtitle);
+            painter.setFont(font);
         }
         painter.setFont(font);
         if (showAxes) {
-            painter.setPen(ink);
+            QFont axisTitleFont = font;
+            const int axisTitleSize =
+                axisTitleStyle.value(QStringLiteral("size")).toInt(0);
+            if (axisTitleSize > 0)
+                axisTitleFont.setPointSize(axisTitleSize);
+            if (axisTitleStyle.value(QStringLiteral("face")).toString() ==
+                QLatin1String("bold"))
+                axisTitleFont.setBold(true);
+            painter.setFont(axisTitleFont);
+            painter.setPen(haveAxisTitleColor ? axisTitleColor : ink);
             const QString bottomLabel = flip ? yLabel : xLabel;
             const QString leftLabel = flip ? xLabel : yLabel;
             painter.drawText(
@@ -1281,6 +1399,7 @@ public:
                     Qt::AlignCenter, leftLabel);
                 painter.restore();
             }
+            painter.setFont(font);
         }
         if (secondaryRight) {
             const bool yAxis = hasSecondaryY && !flip;
@@ -1393,6 +1512,8 @@ public:
                 themeLabs.value(QStringLiteral("legend.background")),
                 &haveLegendBackground);
             if (!haveLegendBackground) legend.background = QColor();
+            legend.titleColor = haveLegendTitleColor
+                ? legendTitleColor : QColor();
             const double keySize =
                 themeLabs.value(QStringLiteral("legend.key.size"))
                     .toDouble(0.0);
@@ -1479,8 +1600,17 @@ public:
             paintLegend(legend);
         }
         if (!caption.isEmpty()) {
-            painter.setFont(font);
-            painter.setPen(QColor(ink.red(), ink.green(), ink.blue(), 170));
+            QFont captionFont = font;
+            const int captionSize =
+                plotCaptionStyle.value(QStringLiteral("size")).toInt(0);
+            if (captionSize > 0) captionFont.setPointSize(captionSize);
+            if (plotCaptionStyle.value(QStringLiteral("face")).toString() ==
+                QLatin1String("bold"))
+                captionFont.setBold(true);
+            painter.setFont(captionFont);
+            painter.setPen(havePlotCaptionColor
+                               ? plotCaptionColor
+                               : QColor(ink.red(), ink.green(), ink.blue(), 170));
             painter.drawText(
                 QRectF(10, size.height() - metrics.height() - 4,
                        size.width() - 20, metrics.height()),

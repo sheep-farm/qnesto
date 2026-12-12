@@ -2269,7 +2269,13 @@ void runGraphSpecTest() {
         "        panel.grid.major = element_line(color = \"#dddddd\"),\n"
         "        panel.border = element_rect(color = \"#666666\"),\n"
         "        legend.background = element_rect(fill = \"#f0f0f0\"),\n"
-        "        legend.key.size = 24)\n"
+        "        legend.key.size = 24,\n"
+        "        plot.title = element_text(color = \"#2b2b2b\", size = 13),\n"
+        "        axis.text = element_text(size = 10, color = \"#444444\"),\n"
+        "        axis.title = element_text(size = 11),\n"
+        "        axis.ticks = element_line(color = \"#666666\", linewidth = 1),\n"
+        "        axis.ticks.length = 5,\n"
+        "        panel.spacing = 14)\n"
         "}\n";
     graph.setupHayScriptNode(themeElementsGraph);
     check(themeElementsGraph.outGraphs.size() == 1 &&
@@ -2281,7 +2287,14 @@ void runGraphSpecTest() {
                       .value("strip.text").toObject()
                       .value("color").toString() == "#ffffff" &&
               themeElementsGraph.outGraphs[0].labs
-                      .value("legend.key.size").toDouble() == 24.0,
+                      .value("legend.key.size").toDouble() == 24.0 &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("axis.text").toObject()
+                      .value("size").toInt() == 10 &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("axis.ticks.length").toInt() == 5 &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("panel.spacing").toInt() == 14,
           "@GRAPH parses theme elements");
 
     Node themeElementsBaseGraph;

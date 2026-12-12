@@ -18,6 +18,8 @@ void paintLegend(LegendState& state) {
     const QFont& font = state.font;
     const QColor& ink = state.ink;
     const QColor background = state.background;
+    const QColor titleInk = state.titleColor.isValid()
+        ? state.titleColor : ink;
     const double keyScale = state.keyScale > 0.0 ? state.keyScale : 1.0;
     const bool reverse = state.reverse;
     const QString keyGlyph = state.keyGlyph.toLower();
@@ -255,7 +257,7 @@ void paintLegend(LegendState& state) {
                 if (legendTitleSize > 0)
                     titleFont.setPointSize(legendTitleSize);
                 painter.setFont(titleFont);
-                painter.setPen(ink);
+                painter.setPen(titleInk);
                 painter.drawText(
                     QRectF(legendX, legendY, titleWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
@@ -395,7 +397,7 @@ void paintLegend(LegendState& state) {
                 if (legendTitleSize > 0)
                     titleFont.setPointSize(legendTitleSize);
                 painter.setFont(titleFont);
-                painter.setPen(ink);
+                painter.setPen(titleInk);
                 painter.drawText(
                     QRectF(legendX, sizeY, titleWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
@@ -528,7 +530,7 @@ void paintLegend(LegendState& state) {
                 if (legendTitleSize > 0)
                     titleFont.setPointSize(legendTitleSize);
                 painter.setFont(titleFont);
-                painter.setPen(ink);
+                painter.setPen(titleInk);
                 painter.drawText(
                     QRectF(legendX, shapeY, titleWidth,
                            metrics.height()),
@@ -580,7 +582,7 @@ void paintLegend(LegendState& state) {
                 if (legendTitleSize > 0)
                     titleFont.setPointSize(legendTitleSize);
                 painter.setFont(titleFont);
-                painter.setPen(ink);
+                painter.setPen(titleInk);
                 painter.drawText(
                     QRectF(legendX, lineY, titleWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
@@ -623,7 +625,7 @@ void paintLegend(LegendState& state) {
                 if (legendTitleSize > 0)
                     titleFont.setPointSize(legendTitleSize);
                 painter.setFont(titleFont);
-                painter.setPen(ink);
+                painter.setPen(titleInk);
                 painter.drawText(
                     QRectF(legendX, widthY, titleWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,

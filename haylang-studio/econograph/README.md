@@ -793,8 +793,11 @@ gradients are present).
 
 `theme(...)` applies named element settings on top of any `theme_*` base:
 `panel.background`, `plot.background`, `strip.background`, `strip.text`,
-`panel.grid.major`, `panel.border`, `axis.line`, `legend.background` and
-`legend.key.size`. Values use `element_rect(fill, color, linewidth)`,
+`panel.grid.major`, `panel.border`, `axis.line`, `legend.background`,
+`legend.key.size`, `axis.text` (size/color/angle/face), `axis.title`,
+`plot.title`, `plot.subtitle`, `plot.caption`, `legend.title`,
+`axis.ticks` (length/colour/linewidth), `axis.ticks.length` and
+`panel.spacing`. Values use `element_rect(fill, color, linewidth)`,
 `element_line(color, linewidth)`, `element_text(color, size)` or
 `element_blank()`; booleans and colour strings are accepted too. Facet panels
 draw a strip background with the facet key, and `legend.key.size` scales the
