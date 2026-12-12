@@ -313,7 +313,8 @@ bool isAnnotationGeom(const QString& geom) {
         QStringLiteral("rect"), QStringLiteral("spoke"),
         QStringLiteral("segment"), QStringLiteral("curve"),
         QStringLiteral("tile"), QStringLiteral("rug"),
-        QStringLiteral("abline"), QStringLiteral("hline"),
+        QStringLiteral("abline"), QStringLiteral("errorbarh"),
+        QStringLiteral("hline"),
         QStringLiteral("vline"), QStringLiteral("text"),
         QStringLiteral("label")};
     return names.contains(geom);

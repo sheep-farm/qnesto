@@ -2607,6 +2607,19 @@ void runGraphSpecTest() {
               rugGraph.outGraphs[0].layers[1].geom == "rug",
           "@GRAPH parses marginal rugs");
 
+    Node hbarGraph;
+    hbarGraph.type = NodeType::Script;
+    hbarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y, xmin = lo, xmax = hi)\n"
+                       "  geom_errorbarh(height = 0.25, linetype = \"dashed\")\n"
+                       "}\n";
+    graph.setupHayScriptNode(hbarGraph);
+    check(hbarGraph.outGraphs.size() == 1 &&
+              hbarGraph.outGraphs[0].error.isEmpty() &&
+              hbarGraph.outGraphs[0].layers[0].geom == "errorbarh",
+          "@GRAPH parses horizontal error bars");
+
     Node pointrangeGraph;
     pointrangeGraph.type = NodeType::Script;
     pointrangeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4330,6 +4343,23 @@ void runGraphSpecTest() {
     rangeFrame.hasValue = true;
     rangeFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
                                   {"columns", rangeColumns}};
+    GrammarPlot hbarPlot;
+    hbarPlot.setBackend(plotBackend);
+    hbarPlot.resize(420, 320);
+    hbarPlot.setSpec(hbarGraph.outGraphs[0]);
+    hbarPlot.setFrame(rangeFrame);
+    const QImage hbarImage = hbarPlot.grab().toImage();
+    GrammarPlot hbarBasePlot;
+    hbarBasePlot.setBackend(plotBackend);
+    hbarBasePlot.resize(420, 320);
+    hbarBasePlot.setSpec(spokeBaseGraph.outGraphs[0]);
+    hbarBasePlot.setFrame(rangeFrame);
+    const QImage hbarBaseImage = hbarBasePlot.grab().toImage();
+    check(!hbarImage.isNull() && !hbarBaseImage.isNull() &&
+              hbarPlot.error().isEmpty() && hbarBasePlot.error().isEmpty() &&
+              hbarImage != hbarBaseImage,
+          "ggnative renders horizontal error bars");
+
     GrammarPlot pointrangePlot;
     pointrangePlot.setBackend(plotBackend);
     pointrangePlot.resize(420, 320);

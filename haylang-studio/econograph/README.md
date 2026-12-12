@@ -431,6 +431,7 @@ layer shares the same scales.
 | `geom_boxplot` | Box/whiskers/outliers by x group (`notch`, `varwidth`, `coef`) | `x`, `y` |
 | `geom_violin` | Kernel-density violin by x group (`adjust`) | `x`, `y` |
 | `geom_errorbar` | Vertical error bars | `x`, `ymin`, `ymax` |
+| `geom_errorbarh` | Horizontal error bars | `xmin`, `xmax`, `y` |
 | `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
 | `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
 | `geom_rug` | Marginal ticks for x/y (`sides`, `length`) | `x`, `y` |
@@ -980,8 +981,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - arrowheads and curved connectors;
 - annotated rectangles through `geom_rect` without x/y;
 - 2D density contours (lines and filled bands), binned axes/colors, spokes,
-  connector labels, linetype and linewidth mappings/legends, and batch
-  panel/data export.
+  connector labels, horizontal error bars, linetype and linewidth
+  mappings/legends, and batch panel/data export.
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
@@ -1039,6 +1040,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_spoke.json` | Angle/radius spokes with arrows |
 | `ggnative_linetype.json` | Colour + line type wage ECDFs |
 | `ggnative_linewidth.json` | Colour + line thickness wage ECDFs |
+| `ggnative_errorbarh.json` | Horizontal xmin–xmax intervals |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |
@@ -1344,6 +1346,7 @@ Examples:
 | `ggnative_spoke.json` | `geom_spoke` with angle/radius |
 | `ggnative_linetype.json` | `aes(linetype = female)` with a line legend |
 | `ggnative_linewidth.json` | `aes(linewidth = female)` with a thickness legend |
+| `ggnative_errorbarh.json` | `geom_errorbarh` with caps |
 | `ggnative_binned_counts.json` | `scale_*_binned` axes and colors |
 | `ggnative_binned.json` | `scale_x_binned(bins = 6)` |
 | `ggnative_binned_dates.json` | Automatic date strings with a binned axis |

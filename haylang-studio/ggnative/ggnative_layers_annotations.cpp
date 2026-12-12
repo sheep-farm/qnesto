@@ -413,6 +413,34 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("errorbarh")) {
+        const double cap = std::clamp(
+            params.value(QStringLiteral("height")).toDouble(5.0), 1.0, 16.0);
+        for (const Point& point : points) {
+            if (!point.hasXRange) continue;
+            QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+            painter.setPen(QPen(color,
+                                lineWidthFor(point.index, std::clamp(
+                                    params.value(QStringLiteral("linewidth"))
+                                        .toDouble(1.2),
+                                    0.5, 4.0)),
+                                penStyle(point.index), Qt::RoundCap));
+            const QPointF left = at(point.xlo, point.y);
+            const QPointF right = at(point.xhi, point.y);
+            painter.drawLine(left, right);
+            if (flip) {
+                painter.drawLine(QPointF(left.x() - cap, left.y()),
+                                 QPointF(left.x() + cap, left.y()));
+                painter.drawLine(QPointF(right.x() - cap, right.y()),
+                                 QPointF(right.x() + cap, right.y()));
+            } else {
+                painter.drawLine(QPointF(left.x(), left.y() - cap),
+                                 QPointF(left.x(), left.y() + cap));
+                painter.drawLine(QPointF(right.x(), right.y() - cap),
+                                 QPointF(right.x(), right.y() + cap));
+            }
+        }
+    }
     else if (geom == QLatin1String("hline") || geom == QLatin1String("vline")) {
 
         const bool horizontal = geom == QLatin1String("hline");
