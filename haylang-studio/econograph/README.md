@@ -675,6 +675,9 @@ scale_color_gradient2(low = "#2166ac", mid = "#f7f7f7",
 scale_color_gradientn(colors = ["#1b1f6b", "#2a9d8f", "#e9c46a"],
                       values = [0, 0.5, 1])
 scale_size_continuous(range = [2, 12])
+scale_size_area(max_size = 10)
+scale_shape_manual(values = [16, 17])
+scale_linetype_manual(values = ["solid", "dashed"])
 scale_shape_discrete(labels = ["Control", "Treated"])
 scale_linetype_discrete(labels = ["Control", "Treated"])
 scale_linewidth_continuous(range = [1, 4])
@@ -764,7 +767,9 @@ an axis visually without
 reordering the data; they accept the usual `limits`, `breaks` and `labels`.
 
 `scale_color_manual` and `scale_color_brewer` accept `values`/`palette` plus
-`limits`, `labels` and `title` (or `name`). A scale `title` also becomes the
+`limits`, `labels` and `title` (or `name`). `scale_shape_manual` and
+`scale_linetype_manual` take `values` in the same order as the categories;
+`scale_size_area(max_size = ...)` maps area to marker size. A scale `title` also becomes the
 axis title when `labs(x=...)` / `labs(y=...)` are absent.
 
 Legend entries can be reordered, renamed or extended with
@@ -1136,6 +1141,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_dotplot.json` | Stacked `geom_dotplot` bins |
 | `ggnative_guides.json` | `guides()` titles and hidden legends |
 | `ggnative_scale_semantics.json` | `oob = "squish"` with custom expansion |
+| `ggnative_manual_scales.json` | Manual shape/linetype and size-area scales |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |

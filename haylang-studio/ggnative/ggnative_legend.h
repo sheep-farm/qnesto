@@ -90,6 +90,7 @@ struct LegendState {
     QString countLegendTitle;
     QStringList legendGroups;
     QStringList shapeLabels;
+    QVector<int> shapeCodes;
     QStringList lineTypeLabels;
     QVector<int> lineTypeStyles;
     QJsonObject lineWidthScale;

@@ -44,6 +44,7 @@ struct DataPrep {
     QStringList groups;
     QStringList legendGroups;
     QStringList shapeLabels;
+    QVector<int> shapeLegendCodes;
     QStringList lineTypeLabels;
     QVector<int> lineTypeStyles;
     QString firstLayerLegend;

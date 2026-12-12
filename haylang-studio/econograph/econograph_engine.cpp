@@ -874,6 +874,44 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.scales[QStringLiteral("shape")] = value;
         return;
     }
+    if (name == "scale_linetype_manual") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("manual")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "values" || key == "limits" || key == "labels" ||
+                key == "title" || key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        spec.scales[QStringLiteral("linetype")] = value;
+        return;
+    }
+    if (name == "scale_shape_manual") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("manual")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "values" || key == "limits" || key == "labels" ||
+                key == "title" || key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        spec.scales[QStringLiteral("shape")] = value;
+        return;
+    }
+    if (name == "scale_size_area") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("area")},
+                          {QStringLiteral("max_size"), 8.0}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "max_size" || key == "range" || key == "limits" ||
+                key == "breaks" || key == "labels" || key == "title" ||
+                key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        spec.scales[QStringLiteral("size")] = value;
+        return;
+    }
     if (name == "scale_size_continuous" || name == "scale_size") {
         QJsonObject value{{QStringLiteral("type"), QStringLiteral("continuous")}};
         for (const std::string& arg : args) {

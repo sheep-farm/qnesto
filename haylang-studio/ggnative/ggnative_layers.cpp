@@ -222,12 +222,19 @@ double LayerPaintContext::axisStepFor(bool vertical) const {
 }
 
 double LayerPaintContext::sizeRadius(double value, double configured) const {
+    const bool area =
+        sizeScale.value(QStringLiteral("type")).toString() ==
+        QLatin1String("area");
     const QJsonArray range = sizeScale.value(QStringLiteral("range")).toArray();
     const bool haveRange =
         range.size() >= 2 && range.at(1).toDouble() > 0.0;
     double maximumDiameter = configured > 0.0 ? configured : 8.0;
     double minimumDiameter = std::max(1.5, maximumDiameter * 0.4);
-    if (haveRange) {
+    if (area) {
+        maximumDiameter = sizeScale.value(QStringLiteral("max_size"))
+                              .toDouble(maximumDiameter);
+        minimumDiameter = 0.0;
+    } else if (haveRange) {
         minimumDiameter = std::max(0.5, range.at(0).toDouble());
         maximumDiameter = range.at(1).toDouble();
     }
@@ -242,6 +249,7 @@ double LayerPaintContext::sizeRadius(double value, double configured) const {
         : sizeMaximum;
     double t = high > low ? (value - low) / (high - low) : 0.5;
     t = std::clamp(t, 0.0, 1.0);
+    if (area) return maximumDiameter * std::sqrt(t) / 2.0;
     return (minimumDiameter +
             (maximumDiameter - minimumDiameter) * std::sqrt(t)) / 2.0;
 }

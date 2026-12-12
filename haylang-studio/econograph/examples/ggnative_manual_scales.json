@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Manual scales",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y group weight\n1 2 1 1\n2 4 2 2\n3 3 1 3\n4 6 2 4\n5 5 1 5\n6 7 2 6\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = group, shape = group,\n      linetype = group, size = weight)\n  geom_line(linewidth = 1.6)\n  geom_point()\n  scale_color_manual(values = [\"#4e79a7\", \"#e15759\"])\n  scale_shape_manual(values = [16, 17])\n  scale_linetype_manual(values = [\"solid\", \"dashed\"])\n  scale_size_area(max_size = 10)\n  labs(title = \"Manual scales\",\n       subtitle = \"manual colour/shape/linetype and size area\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

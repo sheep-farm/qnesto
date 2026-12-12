@@ -1584,6 +1584,7 @@ public:
             legend.countLegendTitle = countLegendTitle;
             legend.legendGroups = legendGroups;
             legend.shapeLabels = shapeLabels;
+            legend.shapeCodes = prepared.shapeLegendCodes;
             legend.lineTypeLabels = lineTypeLabels;
             legend.lineTypeStyles = lineTypeStyles;
             legend.lineWidthScale = lineWidthScale;

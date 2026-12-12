@@ -2694,6 +2694,35 @@ void runGraphSpecTest() {
                       .value("trans").toString() == "sqrt",
           "@GRAPH parses sqrt scales");
 
+    Node manualScalesGraph;
+    manualScalesGraph.type = NodeType::Script;
+    manualScalesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x, y = y, color = group,\n"
+                               "      shape = group, linetype = group,\n"
+                               "      size = weight)\n"
+                               "  geom_line()\n"
+                               "  geom_point()\n"
+                               "  scale_color_manual(values = [\"#4e79a7\", \"#e15759\"])\n"
+                               "  scale_shape_manual(values = [16, 17])\n"
+                               "  scale_linetype_manual(values = [\"solid\", \"dashed\"])\n"
+                               "  scale_size_area(max_size = 9)\n"
+                               "}\n";
+    graph.setupHayScriptNode(manualScalesGraph);
+    check(manualScalesGraph.outGraphs.size() == 1 &&
+              manualScalesGraph.outGraphs[0].error.isEmpty() &&
+              manualScalesGraph.outGraphs[0].scales.value("shape")
+                      .toObject().value("type").toString() == "manual" &&
+              manualScalesGraph.outGraphs[0].scales.value("shape")
+                      .toObject().value("values").toArray().size() == 2 &&
+              manualScalesGraph.outGraphs[0].scales.value("linetype")
+                      .toObject().value("type").toString() == "manual" &&
+              manualScalesGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("type").toString() == "area" &&
+              manualScalesGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("max_size").toDouble() == 9.0,
+          "@GRAPH parses manual shape/linetype and size-area scales");
+
     Node semanticsGraph;
     semanticsGraph.type = NodeType::Script;
     semanticsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4854,6 +4883,30 @@ void runGraphSpecTest() {
     const QImage identityImage = identityPlot.grab().toImage();
     check(!identityImage.isNull() && identityPlot.error().isEmpty(),
           "ggnative renders identity color scales");
+
+    QJsonArray manualColumns;
+    manualColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                     {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    manualColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                     {"values", QJsonArray{2, 4, 3, 6, 5, 7}}});
+    manualColumns.append(QJsonObject{{"name", "group"}, {"type", "float"},
+                                     {"values", QJsonArray{1, 2, 1, 2, 1, 2}}});
+    manualColumns.append(QJsonObject{{"name", "weight"}, {"type", "float"},
+                                     {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    PortValue manualFrame;
+    manualFrame.kind = PortKind::DataFrame;
+    manualFrame.hasValue = true;
+    manualFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                   {"columns", manualColumns}};
+    GrammarPlot manualScalesPlot;
+    manualScalesPlot.setBackend(plotBackend);
+    manualScalesPlot.resize(460, 340);
+    manualScalesPlot.setSpec(manualScalesGraph.outGraphs[0]);
+    manualScalesPlot.setFrame(manualFrame);
+    const QImage manualScalesImage = manualScalesPlot.grab().toImage();
+    check(!manualScalesImage.isNull() &&
+              manualScalesPlot.error().isEmpty(),
+          "ggnative renders manual shape/linetype and size-area scales");
 
     GrammarPlot moreTransformsPlot;
     moreTransformsPlot.setBackend(plotBackend);

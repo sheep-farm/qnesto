@@ -112,6 +112,7 @@ void paintLegend(LegendState& state) {
     const QString& countLegendTitle = state.countLegendTitle;
     const QStringList& legendGroups = state.legendGroups;
     const QStringList& shapeLabels = state.shapeLabels;
+    const QVector<int>& shapeCodes = state.shapeCodes;
     const QStringList& lineTypeLabels = state.lineTypeLabels;
     const QVector<int>& lineTypeStyles = state.lineTypeStyles;
     const QJsonObject lineWidthScale = state.lineWidthScale;
@@ -552,7 +553,8 @@ void paintLegend(LegendState& state) {
                     shapeY + row * (metrics.height() + 3);
                 drawPointMarker(
                     painter, QPointF(ex + 8, ey + metrics.height() / 2.0),
-                    kLegendShapes[index % kLegendShapeCount],
+                    shapeCodes.value(index,
+                        kLegendShapes[index % kLegendShapeCount]),
                     keyOverride.isValid() ? keyOverride : ink,
                     keySizeOverride > 0.0 ? keySizeOverride * keyScale / 2.0
                                           : 4.5);

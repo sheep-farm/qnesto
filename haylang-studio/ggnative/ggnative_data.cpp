@@ -873,6 +873,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             if (point.hasAlpha) includeAlpha(point.alphaValue);
     QStringList shapeKeys;
     QStringList shapeLabels;
+    QVector<int> resultShapeLegendCodes;
     QJsonObject shapeScale;
     if (!shapeName.isEmpty()) {
         for (const Point& point : points) {
@@ -905,20 +906,36 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         QHash<QString, int> shapeIndex;
         for (int i = 0; i < shapeKeys.size(); ++i)
             shapeIndex[shapeKeys[i]] = i;
+        const QJsonArray shapeManual =
+            shapeScale.value(QStringLiteral("type")).toString() ==
+                    QLatin1String("manual")
+                ? shapeScale.value(QStringLiteral("values")).toArray()
+                : QJsonArray();
+        auto shapeCodeFor = [&](int index) {
+            if (!shapeManual.isEmpty()) {
+                QJsonObject params;
+                params[QStringLiteral("shape")] =
+                    shapeManual.at(index % shapeManual.size());
+                return parsePointShape(params);
+            }
+            return kLegendShapes[index % kLegendShapeCount];
+        };
         for (Point& point : points) {
             if (!point.hasShape) continue;
             const int index = shapeIndex.value(point.shapeValue, 0);
-            point.shapeCode = kLegendShapes[index % kLegendShapeCount];
+            point.shapeCode = shapeCodeFor(index);
             point.hasShapeCode = true;
         }
         for (LayerAes& layer : layerAes) {
             for (Point& point : layer.points) {
                 if (!point.hasShape) continue;
                 const int index = shapeIndex.value(point.shapeValue, 0);
-                point.shapeCode = kLegendShapes[index % kLegendShapeCount];
+                point.shapeCode = shapeCodeFor(index);
                 point.hasShapeCode = true;
             }
         }
+        for (int i = 0; i < shapeKeys.size(); ++i)
+            resultShapeLegendCodes << shapeCodeFor(i);
         shapeLabels = shapeKeys;
         const QJsonArray labels =
             shapeScale.value(QStringLiteral("labels")).toArray();
@@ -981,19 +998,49 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         static const int styles[] = {
             int(Qt::SolidLine), int(Qt::DashLine), int(Qt::DotLine),
             int(Qt::DashDotLine), int(Qt::DashDotDotLine)};
+        const QJsonArray lineTypeManual =
+            lineTypeScale.value(QStringLiteral("type")).toString() ==
+                    QLatin1String("manual")
+                ? lineTypeScale.value(QStringLiteral("values")).toArray()
+                : QJsonArray();
+        auto penStyleForValue = [](const QJsonValue& value) {
+            if (value.isDouble()) return int(value.toDouble());
+            const QString style = value.toString().toLower();
+            if (style == QLatin1String("dashed") ||
+                style == QLatin1String("dash"))
+                return int(Qt::DashLine);
+            if (style == QLatin1String("dotted") ||
+                style == QLatin1String("dot"))
+                return int(Qt::DotLine);
+            if (style == QLatin1String("dotdash") ||
+                style == QLatin1String("dashdot"))
+                return int(Qt::DashDotLine);
+            if (style == QLatin1String("longdash"))
+                return int(Qt::DashDotDotLine);
+            if (style == QLatin1String("blank") ||
+                style == QLatin1String("none"))
+                return int(Qt::NoPen);
+            return int(Qt::SolidLine);
+        };
+        auto lineStyleFor = [&](int i) {
+            if (!lineTypeManual.isEmpty())
+                return penStyleForValue(
+                    lineTypeManual.at(i % lineTypeManual.size()));
+            return styles[i % 5];
+        };
         QHash<QString, int> index;
         for (int i = 0; i < lineTypeKeys.size(); ++i)
             index[lineTypeKeys[i]] = i;
         for (Point& point : points) {
             if (point.lineTypeValue.isEmpty()) continue;
             const int i = index.value(point.lineTypeValue, 0);
-            point.lineType = styles[i % 5];
+            point.lineType = lineStyleFor(i);
         }
         for (LayerAes& layer : layerAes) {
             for (Point& point : layer.points) {
                 if (point.lineTypeValue.isEmpty()) continue;
                 const int i = index.value(point.lineTypeValue, 0);
-                point.lineType = styles[i % 5];
+                point.lineType = lineStyleFor(i);
             }
         }
         lineTypeLabels = lineTypeKeys;
@@ -1003,7 +1050,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             for (int i = 0; i < lineTypeKeys.size(); ++i)
                 lineTypeLabels[i] = labels.at(i).toString();
         for (int i = 0; i < lineTypeKeys.size(); ++i)
-            lineTypeStyles << styles[i % 5];
+            lineTypeStyles << lineStyleFor(i);
     }
     const bool hasLineTypeScale = !lineTypeKeys.isEmpty();
     double colorMinimum = 0.0, colorMaximum = 1.0;
@@ -1603,6 +1650,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     result.groups = groups;
     result.legendGroups = legendGroups;
     result.shapeLabels = shapeLabels;
+    result.shapeLegendCodes = resultShapeLegendCodes;
     result.lineTypeLabels = lineTypeLabels;
     result.lineTypeStyles = lineTypeStyles;
     result.firstLayerLegend = firstLayerLegend;
