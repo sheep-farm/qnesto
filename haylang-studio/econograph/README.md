@@ -484,7 +484,12 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 Grouped bars, boxes and points accept `position = "dodge2"` or
 `"jitterdodge"`. `dodge2` reserves centred slots per x value and shrinks each
 slot by `padding` (0–0.9, default 0.1); `jitterdodge` combines that dodge
-offset with deterministic jitter (`width`, `height`, `dodge_width`).
+offset with deterministic jitter (`width`, `height`, `dodge_width`). The
+`position_*` call forms are accepted too:
+`position_dodge(width = 0.9)`, `position_dodge2(padding = 0.1)`,
+`position_jitter(width = 0.1, height = 0.2)`,
+`position_jitterdodge(jitter.width = ..., dodge.width = ...)`,
+`position_stack()` and `position_fill()`.
 
 `geom_point` / `geom_jitter` accept `max_points = N` to cap large scatters:
 when the data has more rows, every k-th point is drawn (axes, ranges and
@@ -791,6 +796,8 @@ Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
 color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_fixed(ratio = 1)` keeps a fixed data aspect ratio (`ratio` is y units per
 x unit) and centres the panel; `coord_equal()` is an alias for `ratio = 1`.
+`coord_trans(x = "log10", y = "sqrt")` applies axis transforms; it is
+implemented through the same transform pipeline as the scale shorthands.
 `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
 ylim = [...])` zooms without dropping rows, so geoms outside the window are
 clipped rather than removed. `coord_polar(theta = "x", start = 0,

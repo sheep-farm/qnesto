@@ -89,9 +89,11 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             params.value(QStringLiteral("size")).toDouble(4.0);
         const double radius = configuredSize / 2.0;
         const int layerShape = parsePointShape(params);
-        const bool jitter = geom == QLatin1String("jitter");
         const QString position =
             params.value(QStringLiteral("position")).toString().toLower();
+        const bool jitter =
+            geom == QLatin1String("jitter") ||
+            position == QLatin1String("jitter");
         const bool jitterDodge =
             position == QLatin1String("jitterdodge") && layerGroupCount > 1;
         const bool dodgePoints =
@@ -532,7 +534,12 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                     const int count = int(set.size());
                     const int positionIndex = int(std::distance(
                         set.begin(), set.find(groupOf(point.index))));
-                    slot = width / std::max(1, count);
+                    const double dodgeTotal =
+                        params.contains(QStringLiteral("dodge_width"))
+                            ? params.value(QStringLiteral("dodge_width"))
+                                  .toDouble(width)
+                            : width;
+                    slot = dodgeTotal / std::max(1, count);
                     center = point.x +
                              (positionIndex - (count - 1) / 2.0) * slot;
                     if (dodge2) {

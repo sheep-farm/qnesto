@@ -730,6 +730,19 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         }
         return;
     }
+    if (name == "coord_trans") {
+        spec.coord = QStringLiteral("cartesian");
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            const QJsonValue value = parseGraphValue(raw, error);
+            if (key == "x")
+                spec.xScale[QStringLiteral("trans")] = value;
+            else if (key == "y")
+                spec.yScale[QStringLiteral("trans")] = value;
+        }
+        return;
+    }
     if (name == "scale_x_date" || name == "scale_y_date") {
         QJsonObject& scale = name == "scale_x_date" ? spec.xScale : spec.yScale;
         scale[QStringLiteral("date")] = true;
@@ -1220,6 +1233,65 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 continue;
             }
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "position") {
+                const std::string positionText = trimCopy(raw);
+                if (positionText.rfind("position_", 0) == 0 &&
+                    positionText.back() == ')') {
+                    const size_t open = positionText.find('(');
+                    if (open != std::string::npos) {
+                        const std::string positionName =
+                            positionText.substr(9, open - 9);
+                        QString mapped = QString::fromStdString(positionName);
+                        if (mapped == QLatin1String("dodge"))
+                            mapped = QStringLiteral("dodge");
+                        else if (mapped == QLatin1String("dodge2"))
+                            mapped = QStringLiteral("dodge2");
+                        else if (mapped == QLatin1String("jitter"))
+                            mapped = QStringLiteral("jitter");
+                        else if (mapped == QLatin1String("jitterdodge"))
+                            mapped = QStringLiteral("jitterdodge");
+                        else if (mapped == QLatin1String("stack"))
+                            mapped = QStringLiteral("stack");
+                        else if (mapped == QLatin1String("fill"))
+                            mapped = QStringLiteral("fill");
+                        else if (mapped == QLatin1String("identity"))
+                            mapped = QStringLiteral("identity");
+                        else {
+                            *error = QStringLiteral(
+                                         "line %1: unsupported %2")
+                                         .arg(lineNumber)
+                                         .arg(QString::fromStdString(positionText));
+                            return;
+                        }
+                        layer.params[QStringLiteral("position")] = mapped;
+                        const std::string inner = positionText.substr(
+                            open + 1, positionText.size() - open - 2);
+                        for (const std::string& positionArg :
+                             splitArguments(inner)) {
+                            std::string positionKey, positionValue;
+                            if (!splitNamedGraphArg(positionArg, &positionKey,
+                                                    &positionValue))
+                                continue;
+                            QString target =
+                                QString::fromStdString(positionKey);
+                            const bool dodgePosition =
+                                mapped == QLatin1String("dodge") ||
+                                mapped == QLatin1String("dodge2");
+                            if (target == QLatin1String("dodge.width") ||
+                                (dodgePosition &&
+                                 target == QLatin1String("width")))
+                                target = QStringLiteral("dodge_width");
+                            else if (target == QLatin1String("jitter.width"))
+                                target = QStringLiteral("width");
+                            else if (target == QLatin1String("jitter.height"))
+                                target = QStringLiteral("height");
+                            layer.params[target] =
+                                parseGraphValue(positionValue, error);
+                        }
+                        continue;
+                    }
+                }
+            }
             layer.params[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         if (isStat) {

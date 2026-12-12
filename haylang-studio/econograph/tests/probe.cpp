@@ -1523,6 +1523,41 @@ void runGraphSpecTest() {
                       .toString() == "jitterdodge",
           "@GRAPH parses dodge2 and jitterdodge positions");
 
+    Node positionCallGraph;
+    positionCallGraph.type = NodeType::Script;
+    positionCallGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+        "@GRAPH(fit) {\n"
+        "  aes(x = group, y = value, fill = series)\n"
+        "  geom_col(position = position_dodge(width = 0.9))\n"
+        "  geom_point(position = position_jitter(width = 0.1,\n"
+        "                                       height = 0.2), size = 2)\n"
+        "}\n";
+    graph.setupHayScriptNode(positionCallGraph);
+    check(positionCallGraph.outGraphs.size() == 1 &&
+              positionCallGraph.outGraphs[0].error.isEmpty() &&
+              positionCallGraph.outGraphs[0].layers.size() == 2 &&
+              positionCallGraph.outGraphs[0].layers[0].params
+                      .value("position").toString() == "dodge" &&
+              positionCallGraph.outGraphs[0].layers[0].params
+                      .value("dodge_width").toDouble() == 0.9 &&
+              positionCallGraph.outGraphs[0].layers[1].params
+                      .value("position").toString() == "jitter" &&
+              positionCallGraph.outGraphs[0].layers[1].params
+                      .value("width").toDouble() == 0.1 &&
+              positionCallGraph.outGraphs[0].layers[1].params
+                      .value("height").toDouble() == 0.2,
+          "@GRAPH parses position_* calls");
+
+    Node positionCallBaseGraph;
+    positionCallBaseGraph.type = NodeType::Script;
+    positionCallBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+        "@GRAPH(fit) {\n"
+        "  aes(x = group, y = value, fill = series)\n"
+        "  geom_col()\n"
+        "  geom_point(size = 2)\n"
+        "}\n";
+    graph.setupHayScriptNode(positionCallBaseGraph);
+
     Node statGraph;
     statGraph.type = NodeType::Script;
     statGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -2591,6 +2626,23 @@ void runGraphSpecTest() {
               yLimits.size() == 2 && yLimits.at(0).toDouble() == 2.0 &&
               yLimits.at(1).toDouble() == 8.0,
           "@GRAPH parses xlim() and ylim() limits");
+
+    Node coordTransGraph;
+    coordTransGraph.type = NodeType::Script;
+    coordTransGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_point()\n"
+                             "  coord_trans(x = \"log10\", y = \"sqrt\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(coordTransGraph);
+    check(coordTransGraph.outGraphs.size() == 1 &&
+              coordTransGraph.outGraphs[0].error.isEmpty() &&
+              coordTransGraph.outGraphs[0].xScale.value("trans")
+                      .toString() == "log10" &&
+              coordTransGraph.outGraphs[0].yScale.value("trans")
+                      .toString() == "sqrt",
+          "@GRAPH parses coord_trans");
 
     Node moreTransformsGraph;
     moreTransformsGraph.type = NodeType::Script;
@@ -3939,6 +3991,25 @@ void runGraphSpecTest() {
               !polarImage.isNull() && !polarCartesianImage.isNull() &&
               polarImage != polarCartesianImage,
           "ggnative renders polar wedges");
+
+    GrammarPlot positionCallPlot;
+    positionCallPlot.setBackend(plotBackend);
+    positionCallPlot.resize(420, 320);
+    positionCallPlot.setSpec(positionCallGraph.outGraphs[0]);
+    positionCallPlot.setFrame(dodgeFrame);
+    const QImage positionCallImage = positionCallPlot.grab().toImage();
+    GrammarPlot positionCallBasePlot;
+    positionCallBasePlot.setBackend(plotBackend);
+    positionCallBasePlot.resize(420, 320);
+    positionCallBasePlot.setSpec(positionCallBaseGraph.outGraphs[0]);
+    positionCallBasePlot.setFrame(dodgeFrame);
+    const QImage positionCallBaseImage =
+        positionCallBasePlot.grab().toImage();
+    check(positionCallPlot.error().isEmpty() &&
+              positionCallBasePlot.error().isEmpty() &&
+              !positionCallImage.isNull() && !positionCallBaseImage.isNull() &&
+              positionCallImage != positionCallBaseImage,
+          "ggnative renders position_dodge and position_jitter calls");
 
     GrammarPlot positionPlot;
     positionPlot.setBackend(plotBackend);

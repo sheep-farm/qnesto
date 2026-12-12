@@ -813,7 +813,12 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                 const int count = int(set.size());
                 const int position = int(std::distance(set.begin(),
                                                        set.find(group)));
-                slot = baseWidth / std::max(1, count);
+                const double dodgeTotal =
+                    params.contains(QStringLiteral("dodge_width"))
+                        ? params.value(QStringLiteral("dodge_width"))
+                              .toDouble(baseWidth)
+                        : baseWidth;
+                slot = dodgeTotal / std::max(1, count);
                 center = x + (position - (count - 1) / 2.0) * slot;
                 if (dodge2)
                     slot *= 1.0 - dodgePadding;
