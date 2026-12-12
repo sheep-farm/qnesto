@@ -438,6 +438,9 @@ density, summaries) still derive their groupings from the global mapping.
 | `geom_crossbar` | Box from `ymin` to `ymax` with a middle line | `x`, `y`, `ymin`, `ymax` |
 | `geom_dotplot` | Stacked dots per bin (`bins`, `binwidth`, `size`, `stackdir`) | `x` |
 | `geom_contour` | Contour lines from a z surface (`bins`, `levels`, `breaks`) | `x`, `y`, `z` |
+| `stat_summary_2d` | Mean/summary of z per rectangular bin (`bins`, `fun`) | `x`, `y`, `z` |
+| `stat_summary_hex` | Mean/summary of z per hexagonal bin (`bins`, `fun`) | `x`, `y`, `z` |
+| `stat_unique` | Drops duplicate x/y rows before drawing | `x`, `y` |
 | `geom_quantile` | Quantile-regression lines (`quantiles`) | `x`, `y` |
 | `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
 | `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
@@ -469,6 +472,7 @@ to its natural geom (`stat_count` → bar, `stat_bin` → histogram,
 `stat_ecdf` → ecdf, `stat_boxplot` → boxplot, `stat_ydensity` → violin,
 `stat_summary_bin` → binned summary, `stat_ellipse` → ellipse,
 `stat_quantile` → quantile, `stat_contour` → contour,
+`stat_summary_2d`/`stat_summary_hex` → binned z summaries,
 `stat_bin2d` → bin2d, `stat_binhex` → hex) and accepts the same parameters.
 `geom =` selects an equivalent rendering, including `"point"` for
 `stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics written as `after_stat(count)`, `after_stat(density)`
@@ -711,6 +715,7 @@ facet_grid(. ~ year)               // columns only
 facet_wrap(~ region, labeller = "label_both")
 facet_wrap(~ region, switch = "x")  // strips below
 facet_grid(region ~ year, drop = false)
+facet_null()                       // remove faceting
 ```
 
 - `facet_wrap` lays panels out left-to-right, top-to-bottom.
@@ -1184,6 +1189,9 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_facet_switch.json` | Bottom facet strips via `switch = "x"` |
 | `ggnative_facet_drop.json` | Empty combinations kept with `drop = false` |
 | `ggnative_contour.json` | Contour lines from x/y/z data |
+| `ggnative_summary_2d.json` | Mean z per rectangular bin |
+| `ggnative_summary_hex.json` | Mean z per hexagonal bin |
+| `ggnative_unique.json` | Duplicate rows removed with `stat_unique` |
 | `ggnative_summary_bin.json` | Binned mean/se through `stat_summary_bin` |
 | `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
 | `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |

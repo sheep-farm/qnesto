@@ -1305,6 +1305,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                                                 : QStringLiteral("color")] = value;
         return;
     }
+    if (name == "facet_null") {
+        spec.facet = QJsonObject();
+        return;
+    }
     if (name == "facet_wrap" || name == "facet_grid") {
         QJsonObject facet{{QStringLiteral("type"),
                            name == "facet_wrap" ? QStringLiteral("wrap")
@@ -1460,6 +1464,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         {"stat_summary_bin", "summary_bin"},
         {"stat_quantile", "quantile"},
         {"stat_contour", "contour"},
+        {"stat_unique", "point"},
+        {"stat_summary_2d", "summary_2d"},
+        {"stat_summary_hex", "summary_hex"},
         {"stat_bin", "histogram"}, {"stat_summary", "summary"},
         {"stat_sum", "summary"}, {"stat_smooth", "smooth"},
         {"stat_ecdf", "ecdf"}, {"stat_density", "density"},
@@ -1595,6 +1602,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 }
             }
         }
+        if (name == "stat_unique")
+            layer.params[QStringLiteral("stat")] = QStringLiteral("unique");
         if (isExtension && name.rfind("stat_", 0) == 0) {
             const QString id = QString::fromStdString(name.substr(5));
             layer.params[QStringLiteral("stat")] = id;

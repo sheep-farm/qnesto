@@ -1085,6 +1085,131 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("summary_2d") ||
+             geom == QLatin1String("summary_hex")) {
+
+        const bool hex = geom == QLatin1String("summary_hex");
+        bool haveZ = false;
+        for (const Point& point : points)
+            if (point.hasZ) { haveZ = true; break; }
+        if (!haveZ) {
+            if (error)
+                *error = QStringLiteral(
+                    "ggnative: summary_2d/summary_hex need aes(z = ...)");
+            return false;
+        }
+        const QString fun = params.value(QStringLiteral("fun"))
+            .toString(QStringLiteral("mean"));
+        std::map<qint64, QVector<double>> buckets;
+        double radius = 0.0, dx = 0.0, dy = 0.0;
+        int nx = 0, ny = 0;
+        double wx = 0.0, wy = 0.0;
+        if (hex) {
+            const int bins = std::clamp(
+                params.value(QStringLiteral("bins")).toInt(30), 2, 200);
+            const double spanX = xMax - xMin;
+            radius = spanX > 0.0
+                ? spanX / (1.5 * (bins - 1))
+                : std::max(1e-9, (yMax - yMin) / (1.5 * (bins - 1)));
+            if (!(radius > 0.0)) radius = 1e-9;
+            dx = 1.5 * radius;
+            dy = std::sqrt(3.0) * radius;
+            for (const Point& point : points) {
+                if (!point.hasZ) continue;
+                const int cx = int(std::round((point.x - xMin) / dx));
+                const double offset =
+                    (std::abs(cx) % 2) != 0 ? 0.5 : 0.0;
+                const int cy = int(std::round(
+                    (point.y - yMin) / dy - offset));
+                const qint64 key =
+                    qint64(cy + 50000) * 100000 + (cx + 50000);
+                buckets[key] << point.zValue;
+            }
+        } else {
+            int bins = std::clamp(
+                params.value(QStringLiteral("bins")).toInt(30), 1, 200);
+            const QJsonArray widths =
+                params.value(QStringLiteral("binwidth")).toArray();
+            if (widths.size() >= 2) {
+                wx = std::max(1e-12, widths.at(0).toDouble());
+                wy = std::max(1e-12, widths.at(1).toDouble());
+                nx = int(std::ceil((xMax - xMin) / wx));
+                ny = int(std::ceil((yMax - yMin) / wy));
+            } else {
+                nx = bins;
+                ny = bins;
+                wx = (xMax - xMin) / nx;
+                wy = (yMax - yMin) / ny;
+            }
+            nx = std::clamp(nx, 1, 500);
+            ny = std::clamp(ny, 1, 500);
+            for (const Point& point : points) {
+                if (!point.hasZ) continue;
+                const int ix = std::clamp(
+                    int((point.x - xMin) / wx), 0, nx - 1);
+                const int iy = std::clamp(
+                    int((point.y - yMin) / wy), 0, ny - 1);
+                buckets[qint64(iy) * 100000 + ix] << point.zValue;
+            }
+        }
+        double valueMin = 0.0, valueMax = 0.0;
+        bool haveValue = false;
+        QHash<qint64, double> values;
+        for (auto& entry : buckets) {
+            std::sort(entry.second.begin(), entry.second.end());
+            double value = 0.0;
+            if (!summaryValue(entry.second, fun.isEmpty()
+                                                ? QStringLiteral("mean")
+                                                : fun,
+                              &value))
+                continue;
+            values[entry.first] = value;
+            if (!haveValue) { valueMin = valueMax = value; haveValue = true; }
+            else {
+                valueMin = std::min(valueMin, value);
+                valueMax = std::max(valueMax, value);
+            }
+        }
+        if (!haveValue) return true;
+        QJsonObject colorScale = binColorScale;
+        if (colorScale.isEmpty()) {
+            colorScale = QJsonObject{
+                {QStringLiteral("low"), QStringLiteral("#440154")},
+                {QStringLiteral("high"), QStringLiteral("#fde725")}};
+        }
+        const double fillAlpha = std::clamp(
+            params.contains(QStringLiteral("alpha"))
+                ? alpha : 0.85, 0.05, 1.0);
+        for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+            const qint64 key = it.key();
+            const int cx = int(key % 100000) - 50000;
+            const int cy = int(key / 100000) - 50000;
+            QColor color = gradientColor(it.value(), valueMin, valueMax,
+                                         colorScale);
+            color.setAlphaF(fillAlpha);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(color);
+            if (hex) {
+                const double offset =
+                    (std::abs(cx) % 2) != 0 ? 0.5 : 0.0;
+                const double centerX = xMin + cx * dx;
+                const double centerY = yMin + (cy + offset) * dy;
+                QPolygonF polygon;
+                for (int i = 0; i < 6; ++i) {
+                    const double angle = M_PI / 3.0 * i;
+                    polygon << at(centerX + radius * std::cos(angle),
+                                  centerY + radius * std::sin(angle));
+                }
+                painter.drawPolygon(polygon);
+            } else {
+                const double x0 = xMin + cx * wx;
+                const double y0 = yMin + cy * wy;
+                painter.drawRect(QRectF(at(x0, y0),
+                                        at(x0 + wx, y0 + wy)).normalized());
+            }
+        }
+
+    }
     else if (geom == QLatin1String("contour")) {
 
         double zMin = 0.0, zMax = 0.0;

@@ -1726,6 +1726,47 @@ void runGraphSpecTest() {
                                 "}\n";
     graph.setupHayScriptNode(extensionBaseGraph);
 
+    Node summary2dGraph;
+    summary2dGraph.type = NodeType::Script;
+    summary2dGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, z = z)\n"
+                            "  stat_summary_2d(bins = 8, fun = \"mean\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(summary2dGraph);
+    check(summary2dGraph.outGraphs.size() == 1 &&
+              summary2dGraph.outGraphs[0].error.isEmpty() &&
+              summary2dGraph.outGraphs[0].layers[0].geom == "summary_2d",
+          "@GRAPH parses stat_summary_2d");
+
+    Node summaryHexGraph;
+    summaryHexGraph.type = NodeType::Script;
+    summaryHexGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, z = z)\n"
+                             "  stat_summary_hex(bins = 8, fun = \"mean\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(summaryHexGraph);
+    check(summaryHexGraph.outGraphs.size() == 1 &&
+              summaryHexGraph.outGraphs[0].error.isEmpty() &&
+              summaryHexGraph.outGraphs[0].layers[0].geom == "summary_hex",
+          "@GRAPH parses stat_summary_hex");
+
+    Node uniqueGraph;
+    uniqueGraph.type = NodeType::Script;
+    uniqueGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  stat_unique()\n"
+                         "}\n";
+    graph.setupHayScriptNode(uniqueGraph);
+    check(uniqueGraph.outGraphs.size() == 1 &&
+              uniqueGraph.outGraphs[0].error.isEmpty() &&
+              uniqueGraph.outGraphs[0].layers[0].geom == "point" &&
+              uniqueGraph.outGraphs[0].layers[0].params.value("stat")
+                      .toString() == "unique",
+          "@GRAPH parses stat_unique");
+
     Node contourGraph;
     contourGraph.type = NodeType::Script;
     contourGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4086,6 +4127,21 @@ void runGraphSpecTest() {
               dropFacet.outGraphs[0].facet.value("drop").toBool() == false,
           "@GRAPH parses facet drop");
 
+    Node nullFacet;
+    nullFacet.type = NodeType::Script;
+    nullFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y)\n"
+                       "  geom_point()\n"
+                       "  facet_wrap(~ region)\n"
+                       "  facet_null()\n"
+                       "}\n";
+    graph.setupHayScriptNode(nullFacet);
+    check(nullFacet.outGraphs.size() == 1 &&
+              nullFacet.outGraphs[0].error.isEmpty() &&
+              nullFacet.outGraphs[0].facet.isEmpty(),
+          "@GRAPH parses facet_null");
+
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;
     badFacetScales.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4842,6 +4898,44 @@ void runGraphSpecTest() {
     contourFrame.hasValue = true;
     contourFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 36},
                                     {"columns", contourColumns}};
+    GrammarPlot summary2dPlot;
+    summary2dPlot.setBackend(plotBackend);
+    summary2dPlot.resize(460, 340);
+    summary2dPlot.setSpec(summary2dGraph.outGraphs[0]);
+    summary2dPlot.setFrame(contourFrame);
+    const QImage summary2dImage = summary2dPlot.grab().toImage();
+    check(summary2dPlot.error().isEmpty() && !summary2dImage.isNull(),
+          "ggnative renders 2D summaries");
+
+    GrammarPlot summaryHexPlot;
+    summaryHexPlot.setBackend(plotBackend);
+    summaryHexPlot.resize(460, 340);
+    summaryHexPlot.setSpec(summaryHexGraph.outGraphs[0]);
+    summaryHexPlot.setFrame(contourFrame);
+    const QImage summaryHexImage = summaryHexPlot.grab().toImage();
+    check(summaryHexPlot.error().isEmpty() && !summaryHexImage.isNull() &&
+              summaryHexImage != summary2dImage,
+          "ggnative renders hex summaries");
+
+    QJsonArray uniqueColumns;
+    uniqueColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                     {"values", QJsonArray{1, 1, 2, 2, 2, 3}}});
+    uniqueColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                     {"values", QJsonArray{2, 2, 4, 4, 4, 3}}});
+    PortValue uniqueFrame;
+    uniqueFrame.kind = PortKind::DataFrame;
+    uniqueFrame.hasValue = true;
+    uniqueFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                   {"columns", uniqueColumns}};
+    GrammarPlot uniquePlot;
+    uniquePlot.setBackend(plotBackend);
+    uniquePlot.resize(420, 320);
+    uniquePlot.setSpec(uniqueGraph.outGraphs[0]);
+    uniquePlot.setFrame(uniqueFrame);
+    const QImage uniqueImage = uniquePlot.grab().toImage();
+    check(uniquePlot.error().isEmpty() && !uniqueImage.isNull(),
+          "ggnative renders unique points");
+
     GrammarPlot contourPlot;
     contourPlot.setBackend(plotBackend);
     contourPlot.resize(460, 340);

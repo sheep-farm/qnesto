@@ -17,6 +17,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace ggnative {
 namespace {
@@ -628,7 +629,18 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         la.afterStat = la.inheritAes ? globalAfterStat : QJsonObject{};
         la.hasOverride = !local.isEmpty() || !la.inheritAes;
         if (!la.hasOverride) {
-            layerAes << la;
+            if (layerParams.value(QStringLiteral("stat")).toString() ==
+            QLatin1String("unique")) {
+            std::set<std::tuple<double, double, int, QString>> seen;
+            QVector<Point> uniquePoints;
+            for (const Point& point : la.points) {
+                const auto key = std::make_tuple(
+                    point.x, point.y, point.group, point.label);
+                if (seen.insert(key).second) uniquePoints << point;
+            }
+            la.points = uniquePoints;
+        }
+        layerAes << la;
             continue;
         }
         if (firstLayerLegend.isEmpty()) {
