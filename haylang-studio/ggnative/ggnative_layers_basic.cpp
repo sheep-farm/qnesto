@@ -448,6 +448,35 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
             painter.setPen(QPen(color.darker(120), 0.8));
             painter.setBrush(color);
+            if (c.polar) {
+                const QPointF origin = c.polarOrigin();
+                const double a0 = c.polarAngle(center - slot / 2.0);
+                const double a1 = c.polarAngle(center + slot / 2.0);
+                const double r0 = c.polarRadius(bottom);
+                const double r1 = c.polarRadius(top);
+                constexpr double degrees = 180.0 / M_PI;
+                const double start = 90.0 - a0 * degrees;
+                const double sweep = -(a1 - a0) * degrees;
+                const QRectF outer(origin.x() - r1, origin.y() - r1,
+                                   r1 * 2.0, r1 * 2.0);
+                QPainterPath band;
+                if (r0 <= 0.01) {
+                    band.moveTo(origin);
+                    band.arcTo(outer, start, sweep);
+                    band.closeSubpath();
+                } else {
+                    const QRectF inner(origin.x() - r0, origin.y() - r0,
+                                       r0 * 2.0, r0 * 2.0);
+                    band.arcMoveTo(outer, start);
+                    band.arcTo(outer, start, sweep);
+                    band.lineTo(origin.x() + r0 * std::sin(a1),
+                                origin.y() - r0 * std::cos(a1));
+                    band.arcTo(inner, start + sweep, -sweep);
+                    band.closeSubpath();
+                }
+                painter.drawPath(band);
+                return;
+            }
             if (flip) {
                 const double v0 = mx(center - slot / 2.0);
                 const double v1 = mx(center + slot / 2.0);

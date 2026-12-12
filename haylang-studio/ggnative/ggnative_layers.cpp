@@ -39,6 +39,10 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     colorMaximum = state.colorMaximum;
     continuousColor = state.continuousColor;
     flip = state.flip;
+    polar = state.polar;
+    polarTheta = state.polarTheta;
+    polarStart = state.polarStart;
+    polarDirection = state.polarDirection;
     categoricalX = state.categoricalX;
     categoricalY = state.categoricalY;
     surfaceDark = state.surfaceDark;
@@ -146,11 +150,49 @@ double LayerPaintContext::fy(double y) const {
 }
 
 QPointF LayerPaintContext::at(double x, double y) const {
+    if (polar) return polarPoint(x, y);
     return flip ? QPointF(fy(y), fx(x)) : QPointF(ax(x), ay(y));
 }
 
-double LayerPaintContext::mx(double x) const { return flip ? fx(x) : ax(x); }
-double LayerPaintContext::my(double y) const { return flip ? fy(y) : ay(y); }
+QPointF LayerPaintContext::polarOrigin() const { return plot.center(); }
+
+double LayerPaintContext::polarAngle(double theta) const {
+    const bool thetaIsY = polarTheta == QLatin1String("y");
+    const double lo = thetaIsY ? yMin : xMin;
+    const double hi = thetaIsY ? yMax : xMax;
+    const double span = hi - lo;
+    const double t = span == 0.0 ? 0.0 : (theta - lo) / span;
+    return polarStart + polarDirection * t * 2.0 * M_PI;
+}
+
+double LayerPaintContext::polarRadius(double radius) const {
+    const bool thetaIsY = polarTheta == QLatin1String("y");
+    const double lo = thetaIsY ? xMin : yMin;
+    const double hi = thetaIsY ? xMax : yMax;
+    const double span = hi - lo;
+    const double t = span == 0.0 ? 0.0 : (radius - lo) / span;
+    return t * std::min(plot.width(), plot.height()) / 2.0;
+}
+
+QPointF LayerPaintContext::polarPoint(double x, double y) const {
+    const bool thetaIsY = polarTheta == QLatin1String("y");
+    const double theta = thetaIsY ? y : x;
+    const double radius = thetaIsY ? x : y;
+    const double angle = polarAngle(theta);
+    const double r = polarRadius(radius);
+    const QPointF center = polarOrigin();
+    return QPointF(center.x() + r * std::sin(angle),
+                   center.y() - r * std::cos(angle));
+}
+
+double LayerPaintContext::mx(double x) const {
+    if (polar) return polarPoint(x, (yMin + yMax) / 2.0).x();
+    return flip ? fx(x) : ax(x);
+}
+double LayerPaintContext::my(double y) const {
+    if (polar) return polarPoint((xMin + xMax) / 2.0, y).y();
+    return flip ? fy(y) : ay(y);
+}
 
 double LayerPaintContext::axisStepFor(bool vertical) const {
     QVector<double> values;

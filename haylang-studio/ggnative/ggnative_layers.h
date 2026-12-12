@@ -55,6 +55,10 @@ struct LayerRenderState {
     double colorMaximum = 1.0;
     bool continuousColor = false;
     bool flip = false;
+    bool polar = false;
+    QString polarTheta = QStringLiteral("x");
+    double polarStart = 0.0;
+    double polarDirection = 1.0;
     bool categoricalX = false;
     bool categoricalY = false;
     bool xDate = false;
@@ -124,6 +128,10 @@ struct LayerPaintContext {
     double colorMaximum = 1.0;
     bool continuousColor = false;
     bool flip = false;
+    bool polar = false;
+    QString polarTheta = QStringLiteral("x");
+    double polarStart = 0.0;
+    double polarDirection = 1.0;
     bool categoricalX = false;
     bool categoricalY = false;
     bool surfaceDark = false;
@@ -166,6 +174,10 @@ struct LayerPaintContext {
     double fx(double x) const;
     double fy(double y) const;
     QPointF at(double x, double y) const;
+    QPointF polarOrigin() const;
+    QPointF polarPoint(double x, double y) const;
+    double polarAngle(double theta) const;
+    double polarRadius(double radius) const;
     double mx(double x) const;
     double my(double y) const;
     double axisStepFor(bool vertical) const;

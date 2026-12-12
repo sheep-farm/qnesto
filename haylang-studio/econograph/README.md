@@ -785,7 +785,11 @@ color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `c
 x unit) and centres the panel; `coord_equal()` is an alias for `ratio = 1`.
 `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
 ylim = [...])` zooms without dropping rows, so geoms outside the window are
-clipped rather than removed. On categorical axes, pass category names (for
+clipped rather than removed. `coord_polar(theta = "x", start = 0,
+direction = 1)` maps x (or y) to the angle and the other axis to the radius;
+bars become wedges, so `theta = "y"` with a single categorical x and stacked
+shares draws a pie. `start` is in degrees and `direction = -1` reverses the
+rotation; axes and grid lines are hidden in polar coordinates. On categorical axes, pass category names (for
 example `xlim = ["Low", "High"]`). Per-layer `x`/`y` mappings are still rejected.
 
 ### Unsupported input
@@ -1079,6 +1083,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_theme_elements.json` | `theme()` elements, facet strips, legend keys |
 | `ggnative_transforms.json` | `scale_x_log2()` with `scale_y_ln()` |
 | `ggnative_time_scales.json` | `scale_x_time()` with timezone datetimes |
+| `ggnative_polar.json` | `coord_polar(theta = "y")` pie chart |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |

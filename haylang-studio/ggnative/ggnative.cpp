@@ -271,7 +271,7 @@ public:
         if (majorGrid.isBool() || majorGrid.isObject() ||
             majorGrid.isString())
             showGrid = gridVisible;
-        const bool showAxes = !voidTheme;
+        bool showAxes = !voidTheme;
         bool showAxisLine = showAxes;
         QColor axisLineColor;
         double axisLineWidth = 1.0;
@@ -360,6 +360,33 @@ public:
         const QString coordKind = spec.value(QStringLiteral("coord")).toString();
         const bool flip = coordKind == QLatin1String("flip");
         const bool fixedAspect = coordKind == QLatin1String("fixed");
+        const bool polar = coordKind == QLatin1String("polar");
+        const QString polarTheta =
+            labs.value(QStringLiteral("polarTheta")).toString(
+                QStringLiteral("x")).toLower();
+        const double polarStart =
+            labs.value(QStringLiteral("polarStart")).toDouble(0.0) *
+            M_PI / 180.0;
+        const double polarDirection =
+            labs.value(QStringLiteral("polarDirection")).toDouble(1.0) < 0.0
+                ? -1.0 : 1.0;
+        if (polar) {
+            const bool thetaIsY = polarTheta == QLatin1String("y");
+            if ((thetaIsY ? categoricalY : categoricalX)) {
+                if (thetaIsY) {
+                    yMin = -0.5;
+                    yMax = std::max(0.5, yMax);
+                } else {
+                    xMin = -0.5;
+                    xMax = std::max(0.5, xMax);
+                }
+            }
+            if (!thetaIsY && yMin >= 0.0 && yMax > 0.0) yMin = 0.0;
+            if (thetaIsY && xMin >= 0.0 && xMax > 0.0) xMin = 0.0;
+            showAxes = false;
+            showAxisLine = false;
+            grid.setAlpha(0);
+        }
         QString legendTitle = labs.value(QStringLiteral("color")).toString();
         if (legendTitle.isEmpty())
             legendTitle = labs.value(QStringLiteral("fill")).toString();
@@ -678,12 +705,21 @@ public:
         }
         if (plot.width() < 30 || plot.height() < 30)
             return fail(QStringLiteral("ggnative: panel too small"));
-        if (grayTheme)
-            painter.fillRect(plot, QColor("#EBEBEB"));
-        if (lightTheme)
-            painter.fillRect(plot, QColor("#FFFFFF"));
-        if (havePanelBackground)
-            painter.fillRect(plot, panelBackground);
+        if (grayTheme) {
+            if (polar) painter.setBrush(QColor("#EBEBEB")),
+                painter.setPen(Qt::NoPen), painter.drawEllipse(plot);
+            else painter.fillRect(plot, QColor("#EBEBEB"));
+        }
+        if (lightTheme) {
+            if (polar) painter.setBrush(QColor("#FFFFFF")),
+                painter.setPen(Qt::NoPen), painter.drawEllipse(plot);
+            else painter.fillRect(plot, QColor("#FFFFFF"));
+        }
+        if (havePanelBackground) {
+            if (polar) painter.setBrush(panelBackground),
+                painter.setPen(Qt::NoPen), painter.drawEllipse(plot);
+            else painter.fillRect(plot, panelBackground);
+        }
         const int axisInkX = legendLeft ? legendPanel : 0;
         auto ax = [&](double x) {
             const double t = (x - xMin) / (xMax - xMin);
@@ -982,6 +1018,10 @@ public:
         layerState.colorMaximum = colorMaximum;
         layerState.continuousColor = continuousColor;
         layerState.flip = flip;
+        layerState.polar = polar;
+        layerState.polarTheta = polarTheta;
+        layerState.polarStart = polarStart;
+        layerState.polarDirection = polarDirection;
         layerState.categoricalX = categoricalX;
         layerState.categoricalY = categoricalY;
         layerState.xDate = xDate;
@@ -1181,7 +1221,14 @@ public:
                                     : QColor(0, 0, 0, showPanelBorder ? 80 : 40),
                                 panelBorderWidth));
             painter.setBrush(Qt::NoBrush);
-            painter.drawRect(plot);
+            if (polar) {
+                const double diameter =
+                    std::min(plot.width(), plot.height());
+                painter.drawEllipse(QPointF(plot.center()),
+                                    diameter / 2.0, diameter / 2.0);
+            } else {
+                painter.drawRect(plot);
+            }
         }
 
         if (hasLegendContent) {

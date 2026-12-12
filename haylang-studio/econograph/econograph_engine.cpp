@@ -635,6 +635,40 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.coord = QStringLiteral("flip");
         return;
     }
+    if (name == "coord_polar" || name == "coord_radial") {
+        spec.coord = QStringLiteral("polar");
+        QString theta = QStringLiteral("x");
+        double start = 0.0;
+        double direction = 1.0;
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            const QJsonValue value = parseGraphValue(raw, error);
+            if (key == "theta") {
+                theta = value.toString().toLower();
+                if (theta != QLatin1String("x") &&
+                    theta != QLatin1String("y")) {
+                    *error = QStringLiteral(
+                                 "line %1: coord_polar theta must be x or y")
+                                 .arg(lineNumber);
+                    return;
+                }
+            } else if (key == "start") {
+                if (value.isDouble()) start = value.toDouble();
+            } else if (key == "direction") {
+                const QString text = value.toVariant().toString().toLower();
+                if (value.isDouble()) direction = value.toDouble() < 0 ? -1.0 : 1.0;
+                else if (text == QLatin1String("-1") ||
+                         text == QLatin1String("clockwise") ||
+                         text == QLatin1String("cw")) direction = -1.0;
+                else direction = 1.0;
+            }
+        }
+        spec.labs[QStringLiteral("polarTheta")] = theta;
+        spec.labs[QStringLiteral("polarStart")] = start;
+        spec.labs[QStringLiteral("polarDirection")] = direction;
+        return;
+    }
     if (name == "coord_fixed" || name == "coord_equal") {
         spec.coord = QStringLiteral("fixed");
         double ratio = 1.0;

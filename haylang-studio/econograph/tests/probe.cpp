@@ -1460,6 +1460,34 @@ void runGraphSpecTest() {
               flipGraph.outGraphs[0].coord == "flip",
           "@GRAPH parses coord_flip");
 
+    Node polarGraph;
+    polarGraph.type = NodeType::Script;
+    polarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y, fill = series)\n"
+                        "  geom_col(width = 1.0)\n"
+                        "  scale_x_discrete(labels = [\"\"])\n"
+                        "  coord_polar(theta = \"y\", start = 90, direction = -1)\n"
+                        "}\n";
+    graph.setupHayScriptNode(polarGraph);
+    check(polarGraph.outGraphs.size() == 1 &&
+              polarGraph.outGraphs[0].error.isEmpty() &&
+              polarGraph.outGraphs[0].coord == "polar" &&
+              polarGraph.outGraphs[0].labs.value("polarTheta").toString() == "y" &&
+              polarGraph.outGraphs[0].labs.value("polarStart").toDouble() == 90.0 &&
+              polarGraph.outGraphs[0].labs.value("polarDirection").toDouble() == -1.0,
+          "@GRAPH parses coord_polar");
+
+    Node polarCartesianGraph;
+    polarCartesianGraph.type = NodeType::Script;
+    polarCartesianGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y, fill = series)\n"
+                                 "  geom_col(width = 1.0)\n"
+                                 "  scale_x_discrete(labels = [\"\"])\n"
+                                 "}\n";
+    graph.setupHayScriptNode(polarCartesianGraph);
+
     Node dodgeGraph;
     dodgeGraph.type = NodeType::Script;
     dodgeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3828,6 +3856,35 @@ void runGraphSpecTest() {
     dodgePlot.grab();
     check(dodgePlot.error().isEmpty(),
           "ggnative renders dodged bars");
+
+    QJsonArray polarColumns;
+    polarColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 1, 1}}});
+    polarColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                    {"values", QJsonArray{30, 45, 25}}});
+    polarColumns.append(QJsonObject{{"name", "series"}, {"type", "string"},
+                                    {"values", QJsonArray{"A", "B", "C"}}});
+    PortValue polarFrame;
+    polarFrame.kind = PortKind::DataFrame;
+    polarFrame.hasValue = true;
+    polarFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                  {"columns", polarColumns}};
+    GrammarPlot polarPlot;
+    polarPlot.setBackend(plotBackend);
+    polarPlot.resize(420, 320);
+    polarPlot.setSpec(polarGraph.outGraphs[0]);
+    polarPlot.setFrame(polarFrame);
+    const QImage polarImage = polarPlot.grab().toImage();
+    GrammarPlot polarCartesianPlot;
+    polarCartesianPlot.setBackend(plotBackend);
+    polarCartesianPlot.resize(420, 320);
+    polarCartesianPlot.setSpec(polarCartesianGraph.outGraphs[0]);
+    polarCartesianPlot.setFrame(polarFrame);
+    const QImage polarCartesianImage = polarCartesianPlot.grab().toImage();
+    check(polarPlot.error().isEmpty() && polarCartesianPlot.error().isEmpty() &&
+              !polarImage.isNull() && !polarCartesianImage.isNull() &&
+              polarImage != polarCartesianImage,
+          "ggnative renders polar wedges");
 
     GrammarPlot positionPlot;
     positionPlot.setBackend(plotBackend);

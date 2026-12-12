@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Polar",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nslice share group\n1 30 1\n1 45 2\n1 25 3\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = slice, y = share, fill = group)\n  geom_col(width = 1.0, color = \"#ffffff\", linewidth = 1.2)\n  scale_x_discrete(labels = [\"\"])\n  scale_fill_discrete(labels = [\"A\", \"B\", \"C\"])\n  coord_polar(theta = \"y\", start = 0)\n  labs(title = \"Polar coordinates\",\n       subtitle = \"Stacked shares as a pie\",\n       fill = \"Slice\")\n  theme_minimal(base_size = 11, legend.position = \"right\")\n  theme(panel.grid.major = element_blank(),\n        panel.border = element_blank(),\n        axis.line = element_blank())\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}
