@@ -3,6 +3,8 @@
 
 #include "ggnative_util.h"
 
+#include "ggnative_extensions.h"
+
 #include <QDate>
 #include <QDateTime>
 #include <QJsonArray>
@@ -43,6 +45,13 @@ QVector<QColor> namedPalette(const QString& name) {
                 QColor("#33a02c"), QColor("#fb9a99"), QColor("#e31a1c"),
                 QColor("#fdbf6f"), QColor("#ff7f00"), QColor("#cab2d6"),
                 QColor("#6a3d9a"), QColor("#ffff99"), QColor("#b15928")};
+    }
+    if (qnesto::sdk::PaletteExtension* palette =
+            findPaletteExtension(name)) {
+        QVector<QColor> colors;
+        for (const QColor& color : palette->colors())
+            if (color.isValid()) colors << color;
+        if (!colors.isEmpty()) return colors;
     }
     return defaultPalette();
 }
@@ -155,16 +164,28 @@ int transKind(const QJsonObject& scale) {
         trans == QLatin1String("inverse"))
         return 5;
     if (trans == QLatin1String("exp")) return 6;
+    if (!trans.isEmpty()) {
+        const int extension = extensionTransformKind(trans);
+        if (extension != 0) return extension;
+    }
     return 0;
 }
 
 bool transDomain(double value, int kind) {
+    if (kind >= 1000) {
+        const auto* extension = transformExtensionForKind(kind);
+        return extension ? extension->domain(value) : std::isfinite(value);
+    }
     if (kind == 1 || kind == 3 || kind == 4) return value > 0.0;
     if (kind == 5) return value != 0.0;
     return std::isfinite(value);
 }
 
 double transform(double value, int kind) {
+    if (kind >= 1000) {
+        const auto* extension = transformExtensionForKind(kind);
+        return extension ? extension->transform(value) : value;
+    }
     if (kind == 1) return std::log10(value);
     if (kind == 2) return std::sqrt(value);
     if (kind == 3) return std::log2(value);
@@ -175,6 +196,10 @@ double transform(double value, int kind) {
 }
 
 double untransform(double value, int kind) {
+    if (kind >= 1000) {
+        const auto* extension = transformExtensionForKind(kind);
+        return extension ? extension->untransform(value) : value;
+    }
     if (kind == 1) return std::pow(10.0, value);
     if (kind == 2) return value * value;
     if (kind == 3) return std::exp2(value);

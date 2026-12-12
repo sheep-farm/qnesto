@@ -89,6 +89,12 @@ void loadPlotBackend(HostContext* host) {
                     extensions.addGeom(geometry);
                 for (qnesto::sdk::StatExtension* stat : extension->stats())
                     extensions.addStat(stat);
+                for (qnesto::sdk::TransformExtension* transform :
+                     extension->transforms())
+                    extensions.addTransform(transform);
+                for (qnesto::sdk::PaletteExtension* palette :
+                     extension->palettes())
+                    extensions.addPalette(palette);
                 extensionLoaders << loader;
             }
         }
@@ -2911,6 +2917,24 @@ void runGraphSpecTest() {
                       .toObject().value("max_size").toDouble() == 9.0,
           "@GRAPH parses manual shape/linetype and size-area scales");
 
+    Node extensionScalesGraph;
+    extensionScalesGraph.type = NodeType::Script;
+    extensionScalesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                  "@GRAPH(fit) {\n"
+                                  "  aes(x = x, y = y, color = group)\n"
+                                  "  geom_point()\n"
+                                  "  scale_x_continuous(trans = \"asinh\")\n"
+                                  "  scale_color_brewer(palette = \"ocean\")\n"
+                                  "}\n";
+    graph.setupHayScriptNode(extensionScalesGraph);
+    check(extensionScalesGraph.outGraphs.size() == 1 &&
+              extensionScalesGraph.outGraphs[0].error.isEmpty() &&
+              extensionScalesGraph.outGraphs[0].xScale.value("trans")
+                      .toString() == "asinh" &&
+              extensionScalesGraph.outGraphs[0].scales.value("color")
+                      .toObject().value("palette").toString() == "ocean",
+          "@GRAPH parses extension transform and palette names");
+
     Node semanticsGraph;
     semanticsGraph.type = NodeType::Script;
     semanticsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5239,6 +5263,29 @@ void runGraphSpecTest() {
     manualFrame.hasValue = true;
     manualFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
                                    {"columns", manualColumns}};
+    QJsonArray extensionScaleColumns;
+    extensionScaleColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                             {"values", QJsonArray{-8, -4, -1, 0, 1, 4, 8}}});
+    extensionScaleColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                             {"values", QJsonArray{2, 3, 4, 5, 4, 3, 2}}});
+    extensionScaleColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                             {"values", QJsonArray{"A", "A", "A", "A",
+                                                                   "B", "B", "B"}}});
+    PortValue extensionScaleFrame;
+    extensionScaleFrame.kind = PortKind::DataFrame;
+    extensionScaleFrame.hasValue = true;
+    extensionScaleFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 7},
+                                           {"columns", extensionScaleColumns}};
+    GrammarPlot extensionScalesPlot;
+    extensionScalesPlot.setBackend(plotBackend);
+    extensionScalesPlot.resize(460, 340);
+    extensionScalesPlot.setSpec(extensionScalesGraph.outGraphs[0]);
+    extensionScalesPlot.setFrame(extensionScaleFrame);
+    const QImage extensionScalesImage = extensionScalesPlot.grab().toImage();
+    check(extensionScalesPlot.error().isEmpty() &&
+              !extensionScalesImage.isNull(),
+          "ggnative renders plugin transforms and palettes");
+
     GrammarPlot manualScalesPlot;
     manualScalesPlot.setBackend(plotBackend);
     manualScalesPlot.resize(460, 340);

@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Scale extension",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y group\n-8 2 1\n-4 3 1\n-1 4 1\n0 5 1\n1 4 2\n4 3 2\n8 2 2\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = group)\n  geom_line(linewidth = 1.6)\n  geom_point(size = 4.5)\n  scale_x_continuous(trans = \"asinh\")\n  scale_color_brewer(palette = \"ocean\")\n  labs(title = \"Scale extensions\",\n       subtitle = \"asinh transform and ocean palette from a plugin\",\n       x = \"x (asinh)\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

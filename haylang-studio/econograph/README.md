@@ -1165,6 +1165,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |
 | `ggnative_legend_inside.json` | Legend positioned inside the panel |
 | `ggnative_extension_demo.json` | Plugin-provided `geom_range` and `stat_trend` |
+| `ggnative_scale_extension.json` | Plugin `asinh` transform and `ocean` palette |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
@@ -1247,8 +1248,10 @@ contribute `GeomExtension`/`StatExtension` objects. The shell owns a
 `PlotExtensionAware`; backends never call extension plugins directly. The
 grammar accepts unknown `geom_<id>`/`stat_<id>` names and the renderer reports
 the required aesthetics when the id is missing. `plot_ext_demo` is the
-reference plugin: `geom_range` (x/y/xend/yend) and `stat_trend` (least-squares
-line per group).
+reference plugin: `geom_range` (x/y/xend/yend), `stat_trend` (least-squares
+line per group), the `asinh` transform and the `ocean` palette. Extension
+transforms are selected like built-ins (`scale_x_continuous(trans = "asinh")`)
+and palettes through `scale_color_brewer(palette = "ocean")`.
 
 and registers it during `PluginInterface::initialize`:
 

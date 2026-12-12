@@ -170,4 +170,34 @@ sdk::StatExtension* findStatExtension(const QString& id) {
     return nullptr;
 }
 
+sdk::PaletteExtension* findPaletteExtension(const QString& id) {
+    if (pluginRegistry) return pluginRegistry->findPalette(id);
+    return nullptr;
+}
+
+const sdk::TransformExtension* findTransformExtension(const QString& id) {
+    if (pluginRegistry) return pluginRegistry->findTransform(id);
+    return nullptr;
+}
+
+int extensionTransformKind(const QString& id) {
+    if (!pluginRegistry) return 0;
+    const QList<sdk::TransformExtension*> transforms =
+        pluginRegistry->transforms();
+    for (int i = 0; i < transforms.size(); ++i) {
+        if (transforms.at(i) && transforms.at(i)->id() == id)
+            return 1000 + i;
+    }
+    return 0;
+}
+
+const sdk::TransformExtension* transformExtensionForKind(int kind) {
+    if (kind < 1000 || !pluginRegistry) return nullptr;
+    const QList<sdk::TransformExtension*> transforms =
+        pluginRegistry->transforms();
+    const int index = kind - 1000;
+    if (index < 0 || index >= transforms.size()) return nullptr;
+    return transforms.at(index);
+}
+
 } // namespace ggnative

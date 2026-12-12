@@ -172,6 +172,10 @@ void PluginManager::register_plot_extensions(sdk::PluginInterface* plugin) {
         registry.addGeom(geometry);
     for (sdk::StatExtension* stat : extensions->stats())
         registry.addStat(stat);
+    for (sdk::TransformExtension* transform : extensions->transforms())
+        registry.addTransform(transform);
+    for (sdk::PaletteExtension* palette : extensions->palettes())
+        registry.addPalette(palette);
 }
 
 void PluginManager::validate_extension(const PluginLib& lib, size_t lib_index,

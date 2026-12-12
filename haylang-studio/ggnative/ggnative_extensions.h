@@ -58,5 +58,10 @@ void setPlotExtensions(qnesto::sdk::PlotExtensionRegistry* registry);
 qnesto::sdk::PlotExtensionRegistry& builtinExtensions();
 qnesto::sdk::GeomExtension* findGeomExtension(const QString& id);
 qnesto::sdk::StatExtension* findStatExtension(const QString& id);
+qnesto::sdk::PaletteExtension* findPaletteExtension(const QString& id);
+const qnesto::sdk::TransformExtension* findTransformExtension(
+    const QString& id);
+int extensionTransformKind(const QString& id);
+const qnesto::sdk::TransformExtension* transformExtensionForKind(int kind);
 
 } // namespace ggnative

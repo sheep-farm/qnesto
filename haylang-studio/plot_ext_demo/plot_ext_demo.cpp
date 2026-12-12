@@ -145,6 +145,22 @@ public:
     }
 };
 
+class AsinhTransform final : public sdk::TransformExtension {
+public:
+    QString id() const override { return QStringLiteral("asinh"); }
+    double transform(double value) const override { return std::asinh(value); }
+    double untransform(double value) const override { return std::sinh(value); }
+};
+
+class OceanPalette final : public sdk::PaletteExtension {
+public:
+    QString id() const override { return QStringLiteral("ocean"); }
+    QList<QColor> colors() const override {
+        return {QColor("#0b3c5d"), QColor("#2a9d8f"), QColor("#8ecae6"),
+                QColor("#e9c46a"), QColor("#f4a261"), QColor("#e76f51")};
+    }
+};
+
 } // namespace
 
 class PlotExtDemoPlugin : public QObject,
@@ -170,10 +186,22 @@ public:
         result << const_cast<TrendStat*>(&trend_);
         return result;
     }
+    QList<qnesto::sdk::TransformExtension*> transforms() const override {
+        QList<qnesto::sdk::TransformExtension*> result;
+        result << const_cast<AsinhTransform*>(&asinh_);
+        return result;
+    }
+    QList<qnesto::sdk::PaletteExtension*> palettes() const override {
+        QList<qnesto::sdk::PaletteExtension*> result;
+        result << const_cast<OceanPalette*>(&ocean_);
+        return result;
+    }
 
 private:
     RangeGeom range_;
     TrendStat trend_;
+    AsinhTransform asinh_;
+    OceanPalette ocean_;
 };
 
 #if defined(QNESTO_STATIC_PLUGINS)

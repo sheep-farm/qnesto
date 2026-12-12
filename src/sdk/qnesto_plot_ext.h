@@ -19,6 +19,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <cmath>
+
 namespace qnesto::sdk {
 
 // Prepared point handed to extensions. This is a stable, POD-like view of a
@@ -102,6 +104,24 @@ public:
     virtual bool paint(PlotGeomContext& context, QString* error) = 0;
 };
 
+class TransformExtension {
+public:
+    virtual ~TransformExtension() = default;
+    virtual QString id() const = 0;
+    virtual double transform(double value) const = 0;
+    virtual double untransform(double value) const = 0;
+    virtual bool domain(double value) const {
+        return std::isfinite(value);
+    }
+};
+
+class PaletteExtension {
+public:
+    virtual ~PaletteExtension() = default;
+    virtual QString id() const = 0;
+    virtual QList<QColor> colors() const = 0;
+};
+
 class PlotExtensionRegistry {
 public:
     void addGeom(GeomExtension* geometry) {
@@ -109,6 +129,14 @@ public:
     }
     void addStat(StatExtension* stat) {
         if (stat && !stat->id().isEmpty()) stats_.append(stat);
+    }
+    void addTransform(TransformExtension* transform) {
+        if (transform && !transform->id().isEmpty())
+            transforms_.append(transform);
+    }
+    void addPalette(PaletteExtension* palette) {
+        if (palette && !palette->id().isEmpty())
+            palettes_.append(palette);
     }
     GeomExtension* findGeom(const QString& id) const {
         for (GeomExtension* geometry : geoms_)
@@ -132,11 +160,42 @@ public:
             if (stat) ids << stat->id();
         return ids;
     }
-    void clear() { geoms_.clear(); stats_.clear(); }
+    TransformExtension* findTransform(const QString& id) const {
+        for (TransformExtension* transform : transforms_)
+            if (transform && transform->id() == id) return transform;
+        return nullptr;
+    }
+    PaletteExtension* findPalette(const QString& id) const {
+        for (PaletteExtension* palette : palettes_)
+            if (palette && palette->id() == id) return palette;
+        return nullptr;
+    }
+    QList<TransformExtension*> transforms() const { return transforms_; }
+    QList<PaletteExtension*> palettes() const { return palettes_; }
+    QStringList transformIds() const {
+        QStringList ids;
+        for (TransformExtension* transform : transforms_)
+            if (transform) ids << transform->id();
+        return ids;
+    }
+    QStringList paletteIds() const {
+        QStringList ids;
+        for (PaletteExtension* palette : palettes_)
+            if (palette) ids << palette->id();
+        return ids;
+    }
+    void clear() {
+        geoms_.clear();
+        stats_.clear();
+        transforms_.clear();
+        palettes_.clear();
+    }
 
 private:
     QList<GeomExtension*> geoms_;
     QList<StatExtension*> stats_;
+    QList<TransformExtension*> transforms_;
+    QList<PaletteExtension*> palettes_;
 };
 
 class PlotExtensionInterface {
@@ -144,6 +203,8 @@ public:
     virtual ~PlotExtensionInterface() = default;
     virtual QList<GeomExtension*> geoms() const { return {}; }
     virtual QList<StatExtension*> stats() const { return {}; }
+    virtual QList<TransformExtension*> transforms() const { return {}; }
+    virtual QList<PaletteExtension*> palettes() const { return {}; }
 };
 
 // Implemented by plot backends that accept extension registries.
