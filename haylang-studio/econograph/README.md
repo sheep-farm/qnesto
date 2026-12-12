@@ -437,6 +437,7 @@ density, summaries) still derive their groupings from the global mapping.
 | `geom_errorbarh` | Horizontal error bars | `xmin`, `xmax`, `y` |
 | `geom_crossbar` | Box from `ymin` to `ymax` with a middle line | `x`, `y`, `ymin`, `ymax` |
 | `geom_dotplot` | Stacked dots per bin (`bins`, `binwidth`, `size`, `stackdir`) | `x` |
+| `geom_quantile` | Quantile-regression lines (`quantiles`) | `x`, `y` |
 | `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
 | `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
 | `geom_rug` | Marginal ticks for x/y (`sides`, `length`) | `x`, `y` |
@@ -466,6 +467,7 @@ to its natural geom (`stat_count` → bar, `stat_bin` → histogram,
 `stat_summary` → summary, `stat_smooth` → smooth, `stat_density` → density,
 `stat_ecdf` → ecdf, `stat_boxplot` → boxplot, `stat_ydensity` → violin,
 `stat_summary_bin` → binned summary, `stat_ellipse` → ellipse,
+`stat_quantile` → quantile,
 `stat_bin2d` → bin2d, `stat_binhex` → hex) and accepts the same parameters.
 `geom =` selects an equivalent rendering, including `"point"` for
 `stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics
@@ -1158,6 +1160,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_facet_labellers.json` | Multi-variable facets with `label_both` |
 | `ggnative_summary_bin.json` | Binned mean/se through `stat_summary_bin` |
 | `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
+| `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |

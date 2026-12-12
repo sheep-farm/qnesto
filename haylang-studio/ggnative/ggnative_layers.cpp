@@ -371,7 +371,8 @@ bool isStatsGeom(const QString& geom) {
         QStringLiteral("bin2d"), QStringLiteral("hex"),
         QStringLiteral("summary"), QStringLiteral("summary_bin"),
         QStringLiteral("boxplot"),
-        QStringLiteral("violin"), QStringLiteral("ellipse")};
+        QStringLiteral("violin"), QStringLiteral("ellipse"),
+        QStringLiteral("quantile")};
     return names.contains(geom);
 }
 

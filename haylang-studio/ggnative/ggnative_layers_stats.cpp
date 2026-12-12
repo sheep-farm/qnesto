@@ -1047,6 +1047,95 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("quantile")) {
+
+        QVector<double> quantiles;
+        const QJsonValue quantileValue =
+            params.value(QStringLiteral("quantiles"));
+        if (quantileValue.isArray()) {
+            for (const QJsonValue& value : quantileValue.toArray())
+                if (value.isDouble())
+                    quantiles << std::clamp(value.toDouble(), 0.0, 1.0);
+        } else if (quantileValue.isDouble()) {
+            quantiles << std::clamp(quantileValue.toDouble(), 0.0, 1.0);
+        }
+        if (quantiles.isEmpty()) quantiles = {0.25, 0.5, 0.75};
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(1.4),
+            0.5, 6.0);
+        for (int group = 0; group < groupedLayer.size(); ++group) {
+            const QVector<Point>& set = groupedLayer[group];
+            if (set.size() < 3) continue;
+            const QColor color = fixed.isValid() ? fixed : colorOf(
+                set.first().index);
+            const Qt::PenStyle style = groupStyle(group);
+            for (double tau : quantiles) {
+                double meanX = 0.0, meanY = 0.0;
+                for (const Point& point : set) {
+                    meanX += point.x;
+                    meanY += point.y;
+                }
+                meanX /= set.size();
+                meanY /= set.size();
+                double sxx = 0.0, sxy = 0.0, syy = 0.0;
+                for (const Point& point : set) {
+                    const double dx = point.x - meanX;
+                    const double dy = point.y - meanY;
+                    sxx += dx * dx;
+                    sxy += dx * dy;
+                    syy += dy * dy;
+                }
+                double slope = sxx > 0.0 ? sxy / sxx : 0.0;
+                double intercept = meanY - slope * meanX;
+                for (int iteration = 0; iteration < 32; ++iteration) {
+                    double sw = 0.0, swx = 0.0, swy = 0.0;
+                    double swxx = 0.0, swxy = 0.0;
+                    for (const Point& point : set) {
+                        const double residual =
+                            point.y - (intercept + slope * point.x);
+                        const double base = residual >= 0.0
+                            ? tau : (1.0 - tau);
+                        const double weight =
+                            base / std::max(std::abs(residual), 1e-6);
+                        sw += weight;
+                        swx += weight * point.x;
+                        swy += weight * point.y;
+                        swxx += weight * point.x * point.x;
+                        swxy += weight * point.x * point.y;
+                    }
+                    const double denominator =
+                        sw * swxx - swx * swx;
+                    if (std::abs(denominator) < 1e-12) break;
+                    slope = (sw * swxy - swx * swy) / denominator;
+                    intercept = (swy - slope * swx) / sw;
+                }
+                double lowX = set.first().x, highX = set.first().x;
+                for (const Point& point : set) {
+                    lowX = std::min(lowX, point.x);
+                    highX = std::max(highX, point.x);
+                }
+                painter.setPen(QPen(color,
+                                    lineWidthFor(set.first().index, lineWidth),
+                                    style, Qt::RoundCap));
+                if (c.polar) {
+                    QPainterPath path;
+                    path.moveTo(at(lowX, intercept + slope * lowX));
+                    const int samples = 48;
+                    for (int i = 1; i <= samples; ++i) {
+                        const double x = lowX +
+                            (highX - lowX) * double(i) / samples;
+                        path.lineTo(c.polarPoint(
+                            x, intercept + slope * x));
+                    }
+                    painter.drawPath(path);
+                } else {
+                    painter.drawLine(at(lowX, intercept + slope * lowX),
+                                     at(highX, intercept + slope * highX));
+                }
+            }
+        }
+
+    }
     else if (geom == QLatin1String("ellipse")) {
 
         const double level = std::clamp(

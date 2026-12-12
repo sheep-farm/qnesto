@@ -1624,6 +1624,32 @@ void runGraphSpecTest() {
                   .toInt() == 5,
           "@GRAPH parses stat_summary_bin");
 
+    Node quantileGraph;
+    quantileGraph.type = NodeType::Script;
+    quantileGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y)\n"
+                           "  geom_point()\n"
+                           "  geom_quantile(quantiles = c(0.1, 0.9))\n"
+                           "}\n";
+    graph.setupHayScriptNode(quantileGraph);
+    check(quantileGraph.outGraphs.size() == 1 &&
+              quantileGraph.outGraphs[0].error.isEmpty() &&
+              quantileGraph.outGraphs[0].layers.size() == 2 &&
+              quantileGraph.outGraphs[0].layers[1].geom == "quantile" &&
+              quantileGraph.outGraphs[0].layers[1].params
+                      .value("quantiles").toArray().size() == 2,
+          "@GRAPH parses geom_quantile");
+
+    Node quantileBaseGraph;
+    quantileBaseGraph.type = NodeType::Script;
+    quantileBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x, y = y)\n"
+                               "  geom_point()\n"
+                               "}\n";
+    graph.setupHayScriptNode(quantileBaseGraph);
+
     Node stackVjustGraph;
     stackVjustGraph.type = NodeType::Script;
     stackVjustGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4409,6 +4435,23 @@ void runGraphSpecTest() {
     stackFrame.hasValue = true;
     stackFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
                                   {"columns", stackColumns}};
+    GrammarPlot quantilePlot;
+    quantilePlot.setBackend(plotBackend);
+    quantilePlot.resize(420, 320);
+    quantilePlot.setSpec(quantileGraph.outGraphs[0]);
+    quantilePlot.setFrame(statLayerFrame);
+    const QImage quantileImage = quantilePlot.grab().toImage();
+    GrammarPlot quantileBasePlot;
+    quantileBasePlot.setBackend(plotBackend);
+    quantileBasePlot.resize(420, 320);
+    quantileBasePlot.setSpec(quantileBaseGraph.outGraphs[0]);
+    quantileBasePlot.setFrame(statLayerFrame);
+    const QImage quantileBaseImage = quantileBasePlot.grab().toImage();
+    check(quantilePlot.error().isEmpty() && quantileBasePlot.error().isEmpty() &&
+              !quantileImage.isNull() && !quantileBaseImage.isNull() &&
+              quantileImage != quantileBaseImage,
+          "ggnative renders quantile regression lines");
+
     GrammarPlot stackVjustPlot;
     stackVjustPlot.setBackend(plotBackend);
     stackVjustPlot.resize(420, 320);
