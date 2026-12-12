@@ -1380,6 +1380,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_dotplot"};
     static const std::map<std::string, std::string> statGeoms = {
         {"stat_identity", "point"}, {"stat_count", "bar"},
+        {"stat_summary_bin", "summary_bin"},
         {"stat_bin", "histogram"}, {"stat_summary", "summary"},
         {"stat_sum", "summary"}, {"stat_smooth", "smooth"},
         {"stat_ecdf", "ecdf"}, {"stat_density", "density"},
@@ -1495,7 +1496,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     name == "stat_count" &&
                     (target == "bar" || target == "col");
                 const bool summaryPoint =
-                    (name == "stat_summary" || name == "stat_sum") &&
+                    (name == "stat_summary" || name == "stat_sum" ||
+                     name == "stat_summary_bin") &&
                     target == "point";
                 if (countText) {
                     layer.geom = target;
@@ -1526,9 +1528,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             const QString stat =
                 layer.params.value(QStringLiteral("stat")).toString().toLower();
             if (!stat.isEmpty() && stat != QLatin1String("count") &&
-                stat != QLatin1String("percent")) {
+                stat != QLatin1String("percent") &&
+                stat != QLatin1String("identity")) {
                 *error = QStringLiteral(
-                             "line %1: geom_text supports stat = count or percent")
+                             "line %1: geom_text supports stat = identity, count or percent")
                              .arg(lineNumber);
                 return;
             }
@@ -1544,7 +1547,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 return;
             }
         }
-        if (layer.geom == "summary") {
+        if (layer.geom == "summary" || layer.geom == "summary_bin") {
             const QString fun = layer.params.contains(QStringLiteral("fun"))
                 ? layer.params.value(QStringLiteral("fun")).toString()
                 : layer.params.value(QStringLiteral("method")).toString();

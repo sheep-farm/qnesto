@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Stack vjust",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y group\n1 2 1\n1 3 2\n1 4 3\n2 3 1\n2 2 2\n2 5 3\n3 4 1\n3 4 2\n3 2 3\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, fill = group)\n  geom_col(alpha = 0.85)\n  geom_text(position = position_stack(vjust = 0.5),\n            stat = \"identity\", size = 9, color = \"#ffffff\")\n  labs(title = \"Stack vjust\",\n       subtitle = \"labels centred inside each stacked segment\",\n       x = \"Group\", y = \"Value\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

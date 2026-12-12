@@ -502,6 +502,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             position == QLatin1String("dodge");
         const bool percent = stat == QLatin1String("percent") ||
                              fillPosition;
+        const double stackVjust = std::clamp(
+            params.value(QStringLiteral("vjust")).toDouble(0.5), 0.0, 1.0);
         const bool count = stat == QLatin1String("count");
         QHash<double, double> positiveTotal;
         QHash<double, double> negativeTotal;
@@ -665,7 +667,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                         low = high + value;
                         negativeBase[point.x] = low;
                     }
-                    drawLabel(point, point.x, (low + high) / 2.0,
+                    drawLabel(point, point.x,
+                              low + (high - low) * stackVjust,
                               point.y, total);
                 }
             }

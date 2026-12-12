@@ -659,7 +659,8 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
-    else if (geom == QLatin1String("summary")) {
+    else if (geom == QLatin1String("summary") ||
+             geom == QLatin1String("summary_bin")) {
 
         const QString method = params.contains(QStringLiteral("fun"))
             ? params.value(QStringLiteral("fun")).toString()
@@ -685,11 +686,28 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         baseWidth = std::clamp(baseWidth, (xMax - xMin) / 200.0,
                                (xMax - xMin) / 3.0);
         std::map<std::pair<double, int>, QVector<double>> samples;
-        for (const Point& point : points)
-            samples[{point.x, groupOf(point.index)}] << point.y;
+        if (geom == QLatin1String("summary_bin")) {
+            const double bins = std::clamp(
+                params.value(QStringLiteral("bins")).toInt(30), 1, 200);
+            const double configuredWidth =
+                params.value(QStringLiteral("binwidth")).toDouble(0.0);
+            const double width = configuredWidth > 0.0
+                ? configuredWidth : (xMax - xMin) / std::max(1.0, bins);
+            if (width > 0.0) {
+                for (const Point& point : points) {
+                    const int bin =
+                        int(std::floor((point.x - xMin) / width));
+                    const double center = xMin + (bin + 0.5) * width;
+                    samples[{center, groupOf(point.index)}] << point.y;
+                }
+            }
+        } else {
+            for (const Point& point : points)
+                samples[{point.x, groupOf(point.index)}] << point.y;
+        }
         std::map<double, std::set<int>> xGroups;
-        for (const Point& point : points)
-            xGroups[point.x].insert(groupOf(point.index));
+        for (const auto& entry : samples)
+            xGroups[entry.first.first].insert(entry.first.second);
         const bool dodge = layerGroupCount > 1 &&
             params.value(QStringLiteral("position")).toString() !=
                 QLatin1String("identity");

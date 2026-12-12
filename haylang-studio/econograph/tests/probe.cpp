@@ -1608,6 +1608,41 @@ void runGraphSpecTest() {
               statGraph.outGraphs[0].layers[2].geom == "smooth",
           "@GRAPH parses independent stat_* layers");
 
+    Node summaryBinGraph;
+    summaryBinGraph.type = NodeType::Script;
+    summaryBinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  stat_summary_bin(bins = 5, fun = \"mean\",\n"
+                             "                   error = \"se\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(summaryBinGraph);
+    check(summaryBinGraph.outGraphs.size() == 1 &&
+              summaryBinGraph.outGraphs[0].error.isEmpty() &&
+              summaryBinGraph.outGraphs[0].layers[0].geom == "summary_bin" &&
+              summaryBinGraph.outGraphs[0].layers[0].params.value("bins")
+                  .toInt() == 5,
+          "@GRAPH parses stat_summary_bin");
+
+    Node stackVjustGraph;
+    stackVjustGraph.type = NodeType::Script;
+    stackVjustGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, fill = group)\n"
+                             "  geom_col()\n"
+                             "  geom_text(position = position_stack(vjust = 0.5),\n"
+                             "            stat = \"identity\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(stackVjustGraph);
+    check(stackVjustGraph.outGraphs.size() == 1 &&
+              stackVjustGraph.outGraphs[0].error.isEmpty() &&
+              stackVjustGraph.outGraphs[0].layers.size() == 2 &&
+              stackVjustGraph.outGraphs[0].layers[1].params.value("position")
+                  .toString() == "stack" &&
+              stackVjustGraph.outGraphs[0].layers[1].params.value("vjust")
+                  .toDouble() == 0.5,
+          "@GRAPH parses position_stack vjust");
+
     Node afterStatGraph;
     afterStatGraph.type = NodeType::Script;
     afterStatGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1798,7 +1833,7 @@ void runGraphSpecTest() {
     graph.setupHayScriptNode(badLabelGraph);
     check(badLabelGraph.outGraphs.size() == 1 &&
               badLabelGraph.outGraphs[0].error.contains(
-                  QStringLiteral("stat = count")),
+                  QStringLiteral("stat = identity")),
           "@GRAPH rejects unknown text stats");
 
     Node legendOrderBlocksGraph;
@@ -4351,6 +4386,37 @@ void runGraphSpecTest() {
     const QImage statImage = statPlot.grab().toImage();
     check(statPlot.error().isEmpty() && !statImage.isNull(),
           "ggnative renders independent stat layers");
+
+    GrammarPlot summaryBinPlot;
+    summaryBinPlot.setBackend(plotBackend);
+    summaryBinPlot.resize(420, 320);
+    summaryBinPlot.setSpec(summaryBinGraph.outGraphs[0]);
+    summaryBinPlot.setFrame(statLayerFrame);
+    const QImage summaryBinImage = summaryBinPlot.grab().toImage();
+    check(summaryBinPlot.error().isEmpty() && !summaryBinImage.isNull() &&
+              summaryBinImage != statImage,
+          "ggnative renders binned summaries");
+
+    QJsonArray stackColumns;
+    stackColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 1, 2, 2}}});
+    stackColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                    {"values", QJsonArray{2, 3, 4, 2}}});
+    stackColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                    {"values", QJsonArray{"A", "B", "A", "B"}}});
+    PortValue stackFrame;
+    stackFrame.kind = PortKind::DataFrame;
+    stackFrame.hasValue = true;
+    stackFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                  {"columns", stackColumns}};
+    GrammarPlot stackVjustPlot;
+    stackVjustPlot.setBackend(plotBackend);
+    stackVjustPlot.resize(420, 320);
+    stackVjustPlot.setSpec(stackVjustGraph.outGraphs[0]);
+    stackVjustPlot.setFrame(stackFrame);
+    const QImage stackVjustImage = stackVjustPlot.grab().toImage();
+    check(stackVjustPlot.error().isEmpty() && !stackVjustImage.isNull(),
+          "ggnative renders stacked labels with vjust");
 
     GrammarPlot afterStatPlot;
     afterStatPlot.setBackend(plotBackend);

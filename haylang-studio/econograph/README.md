@@ -465,7 +465,7 @@ Statistical layers are also available as first-class `stat_*` calls. Each maps
 to its natural geom (`stat_count` → bar, `stat_bin` → histogram,
 `stat_summary` → summary, `stat_smooth` → smooth, `stat_density` → density,
 `stat_ecdf` → ecdf, `stat_boxplot` → boxplot, `stat_ydensity` → violin,
-`stat_ellipse` → ellipse,
+`stat_summary_bin` → binned summary, `stat_ellipse` → ellipse,
 `stat_bin2d` → bin2d, `stat_binhex` → hex) and accepts the same parameters.
 `geom =` selects an equivalent rendering, including `"point"` for
 `stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics
@@ -495,7 +495,9 @@ offset with deterministic jitter (`width`, `height`, `dodge_width`). The
 `position_dodge(width = 0.9)`, `position_dodge2(padding = 0.1)`,
 `position_jitter(width = 0.1, height = 0.2)`,
 `position_jitterdodge(jitter.width = ..., dodge.width = ...)`,
-`position_stack()` and `position_fill()`.
+`position_stack(vjust = 0.5)` and `position_fill(vjust = 0.5)`. The `vjust`
+shifts `geom_text`/`geom_label` inside each stacked segment (0 = bottom,
+1 = top).
 
 `geom_point` / `geom_jitter` accept `max_points = N` to cap large scatters:
 when the data has more rows, every k-th point is drawn (axes, ranges and
@@ -1154,6 +1156,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_manual_scales.json` | Manual shape/linetype and size-area scales |
 | `ggnative_annotate.json` | Fixed-coordinate text, rect, arrow and point |
 | `ggnative_facet_labellers.json` | Multi-variable facets with `label_both` |
+| `ggnative_summary_bin.json` | Binned mean/se through `stat_summary_bin` |
+| `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
