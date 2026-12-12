@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <map>
 #include <set>
 
@@ -1102,8 +1103,19 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                     "ggnative: geom_contour needs aes(z = ...)");
             return false;
         }
-        const int grid = std::clamp(
+        int grid = std::clamp(
             params.value(QStringLiteral("bins")).toInt(40), 8, 120);
+        std::set<double> uniqueX, uniqueY;
+        for (const Point& point : points) {
+            if (!point.hasZ) continue;
+            uniqueX.insert(point.x);
+            uniqueY.insert(point.y);
+        }
+        if (uniqueX.size() > 1)
+            grid = std::min(grid, std::max(4, int(uniqueX.size()) - 1));
+        if (uniqueY.size() > 1)
+            grid = std::min(grid, std::max(4, int(uniqueY.size()) - 1));
+        grid = std::clamp(grid, 4, 120);
         const double dx = (xMax - xMin) / grid;
         const double dy = (yMax - yMin) / grid;
         if (!(dx > 0.0) || !(dy > 0.0)) return true;
@@ -1119,10 +1131,46 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             sums[index] += point.zValue;
             ++counts[index];
         }
+        QVector<char> filled(counts.size(), 0);
+        for (int i = 0; i < counts.size(); ++i)
+            if (counts[i] > 0) {
+                sums[i] /= counts[i];
+                filled[i] = 1;
+            }
+        for (int pass = 0; pass < 12; ++pass) {
+            bool changed = false;
+            for (int iy = 0; iy <= grid; ++iy) {
+                for (int ix = 0; ix <= grid; ++ix) {
+                    const int index = iy * (grid + 1) + ix;
+                    if (filled[index]) continue;
+                    double total = 0.0;
+                    int neighbours = 0;
+                    for (int oy = -1; oy <= 1; ++oy) {
+                        for (int ox = -1; ox <= 1; ++ox) {
+                            if (ox == 0 && oy == 0) continue;
+                            const int nx = ix + ox;
+                            const int ny = iy + oy;
+                            if (nx < 0 || ny < 0 || nx > grid || ny > grid)
+                                continue;
+                            const int neighbour = ny * (grid + 1) + nx;
+                            if (!filled[neighbour]) continue;
+                            total += sums[neighbour];
+                            ++neighbours;
+                        }
+                    }
+                    if (neighbours > 0) {
+                        sums[index] = total / neighbours;
+                        filled[index] = 1;
+                        changed = true;
+                    }
+                }
+            }
+            if (!changed) break;
+        }
         auto zAt = [&](int ix, int iy, double* value) {
             const int index = iy * (grid + 1) + ix;
-            if (counts[index] == 0) return false;
-            *value = sums[index] / counts[index];
+            if (!filled[index]) return false;
+            *value = sums[index];
             return true;
         };
         QVector<double> levels;
