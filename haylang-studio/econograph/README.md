@@ -597,13 +597,20 @@ scale_y_log10()
 ```
 
 - Linear scales are the default.
-- `log10` and `sqrt` are supported for x and/or y; non-positive rows are
-  skipped.
+- `log10`, `log2`, `ln`, `sqrt`, `exp` and `reciprocal` are supported for x
+  and/or y; rows outside the transform domain (non-positive for logs/sqrt,
+  zero for reciprocal) are skipped. `scale_x_log2()`, `scale_y_ln()`,
+  `scale_x_reciprocal()` and `scale_x_exp()` are shorthands, and
+  `scale_x_continuous(trans = "...")` accepts the same names.
 - Date axes use ISO-like date strings in the DataFrame; `scale_x_date` /
   `scale_y_date` are optional because ISO-looking string columns are detected
   automatically. Numeric decimal years such as `1996.85` are accepted when a
   date scale is requested (or with `date = true` on a binned scale). Ticks
-  adapt to days, months or years.
+  adapt to days, months or years, and sub-day spans label hours/minutes.
+- `scale_x_datetime()` / `scale_y_datetime()` show a timezone-aware timestamp;
+  pass `timezone = "America/Sao_Paulo"` (any IANA name) or a numeric
+  `dateOffset` in hours. `scale_x_time()` / `scale_y_time()` format numeric
+  seconds-of-day as `HH:MM` (or `MM:SS` for short spans).
 - `limits` are expressed in the original units, even for log scales.
 - Custom `breaks` and `labels` are supported.
 - Continuous color:
@@ -1070,6 +1077,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_stats.json` | Independent `stat_summary` / `stat_smooth` layers |
 | `ggnative_after_stat.json` | `stat_count` with `after_stat(count)` |
 | `ggnative_theme_elements.json` | `theme()` elements, facet strips, legend keys |
+| `ggnative_transforms.json` | `scale_x_log2()` with `scale_y_ln()` |
+| `ggnative_time_scales.json` | `scale_x_time()` with timezone datetimes |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |

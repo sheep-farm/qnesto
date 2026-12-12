@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Time scales",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\ntime value\n0 2023.999\n28800 2024.0\n57600 2024.001\n86400 2024.002\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = time, y = value)\n  geom_line(color = \"#4e79a7\", linewidth = 1.4)\n  geom_point(size = 4, color = \"#e15759\")\n  scale_x_time(title = \"Time of day\")\n  scale_y_datetime(title = \"Local timestamp\",\n                   timezone = \"America/Sao_Paulo\")\n  labs(title = \"Time and datetime scales\",\n       subtitle = \"scale_x_time() and scale_y_datetime(timezone = ...)\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

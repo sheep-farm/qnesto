@@ -870,10 +870,12 @@ public:
             if (index >= 0 && index < configured.size())
                 return configured.at(index).toString();
             if (xBinned) return xTickLabels.value(index);
-            return categoricalX
-                ? xTickLabels.value(index)
-                : (xDate ? dateLabel(tick, xMax - xMin)
-                         : axisText(tick, xTransKind, xMax - xMin));
+            if (categoricalX) return xTickLabels.value(index);
+            if (xDate) return dateLabel(tick, xMax - xMin, xScaleSpec);
+            if (xScaleSpec.value(QStringLiteral("time")).toBool(false))
+                return timeLabel(untransform(tick, xTransKind),
+                                 xMax - xMin);
+            return axisText(tick, xTransKind, xMax - xMin);
         };
         auto yTickText = [&](double tick) {
             const QJsonArray configured =
@@ -882,10 +884,12 @@ public:
             if (index >= 0 && index < configured.size())
                 return configured.at(index).toString();
             if (yBinned) return yTickLabels.value(index);
-            return categoricalY
-                ? yTickLabels.value(index)
-                : (yDate ? dateLabel(tick, yMax - yMin)
-                         : axisText(tick, yTransKind, yMax - yMin));
+            if (categoricalY) return yTickLabels.value(index);
+            if (yDate) return dateLabel(tick, yMax - yMin, yScaleSpec);
+            if (yScaleSpec.value(QStringLiteral("time")).toBool(false))
+                return timeLabel(untransform(tick, yTransKind),
+                                 yMax - yMin);
+            return axisText(tick, yTransKind, yMax - yMin);
         };
         QFont tickFont = font;
         if (axisTextSize > 0) tickFont.setPointSize(axisTextSize);

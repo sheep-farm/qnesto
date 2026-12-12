@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Transforms",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y\n1 1\n2 3\n4 8\n8 20\n16 48\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y)\n  geom_line(color = \"#4e79a7\", linewidth = 1.4)\n  geom_point(size = 4, color = \"#e15759\")\n  scale_x_log2(title = \"log2 x\")\n  scale_y_ln(title = \"ln y\")\n  labs(title = \"Log2 and natural-log scales\",\n       subtitle = \"scale_x_log2() with scale_y_ln()\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

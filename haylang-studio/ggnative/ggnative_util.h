@@ -28,9 +28,12 @@ QString format(double value, double span);
 int transKind(const QJsonObject& scale);
 double transform(double value, int kind);
 double untransform(double value, int kind);
+bool transDomain(double value, int kind);
 bool dateDays(const QJsonValue& value, double* days);
-QString dateLabel(double days, double span);
+QString dateLabel(double days, double span,
+                  const QJsonObject& scale = QJsonObject());
 QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi);
+QString timeLabel(double seconds, double span);
 QString axisText(double value, int kind, double span);
 QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo,
                          double hi);

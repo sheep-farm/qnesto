@@ -362,7 +362,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             const double xValue = xMin + (xMax - xMin) * i / 64.0;
             const double dataX = untransform(xValue, xTransKind);
             const double dataY = intercept + slope * dataX;
-            if (yTransKind != 0 && dataY <= 0.0) {
+            if (!transDomain(dataY, yTransKind)) {
                 started = false;
                 continue;
             }
@@ -384,7 +384,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                 ? params.value(QStringLiteral("label_x")).toDouble()
                 : untransform((xMin + xMax) / 2.0, xTransKind);
             const double labelY = intercept + slope * labelX;
-            if (!(yTransKind != 0 && labelY <= 0.0) &&
+            if (transDomain(labelY, yTransKind) &&
                 labelX >= untransform(xMin, xTransKind) &&
                 labelX <= untransform(xMax, xTransKind)) {
                 const double x0 = untransform(xMin, xTransKind);

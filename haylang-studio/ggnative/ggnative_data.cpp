@@ -306,7 +306,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         } else if (!number(yValues.at(i), &y)) {
             continue;
         }
-        if ((xTransKind != 0 && x <= 0.0) || (yTransKind != 0 && y <= 0.0))
+        if (!transDomain(x, xTransKind) || !transDomain(y, yTransKind))
             continue;
         Point point;
         if (!weightValues.isEmpty() && i < weightValues.size()) {
@@ -423,7 +423,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             i < yminValues.size() && i < ymaxValues.size()) {
             double lo = 0.0, hi = 0.0;
             if (number(yminValues.at(i), &lo) && number(ymaxValues.at(i), &hi) &&
-                !(yTransKind != 0 && (lo <= 0.0 || hi <= 0.0))) {
+                transDomain(lo, yTransKind) && transDomain(hi, yTransKind)) {
                 point.lo = transform(lo, yTransKind);
                 point.hi = transform(hi, yTransKind);
                 point.hasLo = point.hasHi = true;
@@ -433,7 +433,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             i < xminValues.size() && i < xmaxValues.size()) {
             double lo = 0.0, hi = 0.0;
             if (number(xminValues.at(i), &lo) && number(xmaxValues.at(i), &hi) &&
-                !(xTransKind != 0 && (lo <= 0.0 || hi <= 0.0))) {
+                transDomain(lo, xTransKind) && transDomain(hi, xTransKind)) {
                 point.xlo = transform(lo, xTransKind);
                 point.xhi = transform(hi, xTransKind);
                 point.hasXRange = true;
@@ -939,7 +939,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 const double xValue = xMin + (xMax - xMin) * i / 32.0;
                 const double dataX = untransform(xValue, xTransKind);
                 const double dataY = intercept + slope * dataX;
-                if (yTransKind != 0 && dataY <= 0.0) continue;
+                if (!transDomain(dataY, yTransKind)) continue;
                 const double yValue = transform(dataY, yTransKind);
                 yMin = std::min(yMin, yValue);
                 yMax = std::max(yMax, yValue);

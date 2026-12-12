@@ -4,8 +4,10 @@
 #include "ggnative_util.h"
 
 #include <QDate>
+#include <QDateTime>
 #include <QJsonArray>
 #include <QStringList>
+#include <QTimeZone>
 
 #include <algorithm>
 #include <cmath>
@@ -146,18 +148,39 @@ int transKind(const QJsonObject& scale) {
     if (trans == QLatin1String("log") || trans == QLatin1String("log10"))
         return 1;
     if (trans == QLatin1String("sqrt")) return 2;
+    if (trans == QLatin1String("log2")) return 3;
+    if (trans == QLatin1String("ln") || trans == QLatin1String("natural"))
+        return 4;
+    if (trans == QLatin1String("reciprocal") ||
+        trans == QLatin1String("inverse"))
+        return 5;
+    if (trans == QLatin1String("exp")) return 6;
     return 0;
+}
+
+bool transDomain(double value, int kind) {
+    if (kind == 1 || kind == 3 || kind == 4) return value > 0.0;
+    if (kind == 5) return value != 0.0;
+    return std::isfinite(value);
 }
 
 double transform(double value, int kind) {
     if (kind == 1) return std::log10(value);
     if (kind == 2) return std::sqrt(value);
+    if (kind == 3) return std::log2(value);
+    if (kind == 4) return std::log(value);
+    if (kind == 5) return 1.0 / value;
+    if (kind == 6) return std::exp(value);
     return value;
 }
 
 double untransform(double value, int kind) {
     if (kind == 1) return std::pow(10.0, value);
     if (kind == 2) return value * value;
+    if (kind == 3) return std::exp2(value);
+    if (kind == 4) return std::exp(value);
+    if (kind == 5) return value == 0.0 ? 0.0 : 1.0 / value;
+    if (kind == 6) return std::log(value);
     return value;
 }
 
@@ -194,12 +217,79 @@ bool dateDays(const QJsonValue& value, double* days) {
     return true;
 }
 
-QString dateLabel(double days, double span) {
-    const QDate date = QDate::fromJulianDay(qRound64(days));
-    if (!date.isValid()) return QString::number(days, 'f', 0);
-    if (span > 365.0 * 3.0) return date.toString(QStringLiteral("yyyy"));
-    if (span > 120.0) return date.toString(QStringLiteral("yyyy-MM"));
-    return date.toString(QStringLiteral("yyyy-MM-dd"));
+namespace {
+double dateOffsetDays(const QJsonObject& scale) {
+    const QJsonValue offset = scale.value(QStringLiteral("dateOffset"));
+    if (offset.isDouble()) return offset.toDouble() / 24.0;
+    return 0.0;
+}
+
+QDateTime dateTimeAt(double days, const QJsonObject& scale) {
+    const double whole = std::floor(days);
+    const double fraction = std::clamp(days - whole, 0.0, 0.999999);
+    QDateTime utc(QDate::fromJulianDay(qint64(whole)),
+                  QTime::fromMSecsSinceStartOfDay(
+                      int(fraction * 86400000.0)),
+                  Qt::UTC);
+    if (!utc.isValid()) return utc;
+    const QString zoneName =
+        scale.value(QStringLiteral("timezone")).toString();
+    const QString tz =
+        zoneName.isEmpty() ? scale.value(QStringLiteral("tz")).toString()
+                           : zoneName;
+    if (!tz.isEmpty()) {
+        const QTimeZone zone(tz.toUtf8());
+        if (zone.isValid()) return utc.toTimeZone(zone);
+    }
+    return utc.addSecs(qint64(dateOffsetDays(scale) * 86400.0));
+}
+
+double rawDaysForLocal(double localDays, const QJsonObject& scale) {
+    const double whole = std::floor(localDays);
+    const double fraction = std::clamp(localDays - whole, 0.0, 0.999999);
+    const QString zoneName =
+        scale.value(QStringLiteral("timezone")).toString();
+    const QString tz =
+        zoneName.isEmpty() ? scale.value(QStringLiteral("tz")).toString()
+                           : zoneName;
+    if (!tz.isEmpty()) {
+        const QTimeZone zone(tz.toUtf8());
+        if (zone.isValid()) {
+            QDateTime zoned(QDate::fromJulianDay(qint64(whole)),
+                            QTime::fromMSecsSinceStartOfDay(
+                                int(fraction * 86400000.0)),
+                            zone);
+            return zoned.toUTC().toMSecsSinceEpoch() / 86400000.0 +
+                   2440587.5;
+        }
+    }
+    return localDays - dateOffsetDays(scale);
+}
+} // namespace
+
+QString dateLabel(double days, double span, const QJsonObject& scale) {
+    const QDateTime local = dateTimeAt(days, scale);
+    if (!local.isValid()) return QString::number(days, 'f', 0);
+    const QString pattern = span < 0.5 ? QStringLiteral("HH:mm")
+        : span < 3.0 ? QStringLiteral("MM-dd HH:mm")
+        : span > 365.0 * 3.0 ? QStringLiteral("yyyy")
+        : span > 120.0 ? QStringLiteral("yyyy-MM")
+                       : QStringLiteral("yyyy-MM-dd");
+    return local.toString(pattern);
+}
+
+QString timeLabel(double seconds, double span) {
+    const qint64 total = qRound64(seconds);
+    const qint64 hours = total / 3600;
+    const qint64 minutes = (total % 3600) / 60;
+    const qint64 secs = total % 60;
+    if (span < 60.0)
+        return QStringLiteral("%1s").arg(total);
+    if (span < 3600.0)
+        return QStringLiteral("%1:%2").arg(minutes, 2, 10, QLatin1Char('0'))
+            .arg(secs, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("%1:%2").arg(hours, 2, 10, QLatin1Char('0'))
+        .arg(minutes, 2, 10, QLatin1Char('0'));
 }
 
 QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
@@ -214,28 +304,29 @@ QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
         if (ticks.size() >= 2) return ticks;
         ticks.clear();
     }
-    const QDate start = QDate::fromJulianDay(qRound64(lo));
-    const QDate end = QDate::fromJulianDay(qRound64(hi));
+    const double localLo = lo + dateOffsetDays(scale);
+    const double localHi = hi + dateOffsetDays(scale);
+    const QDate start = QDate::fromJulianDay(qRound64(localLo));
+    const QDate end = QDate::fromJulianDay(qRound64(localHi));
     if (!start.isValid() || !end.isValid() || start > end) return ticks;
+    auto append = [&](double localDay) {
+        const double raw = rawDaysForLocal(localDay, scale);
+        if (raw >= lo && raw <= hi) ticks << raw;
+    };
     const int span = start.daysTo(end);
     if (span > 365 * 3) {
-        for (int year = start.year(); year <= end.year(); ++year) {
-            const double day = QDate(year, 1, 1).toJulianDay();
-            if (day >= lo && day <= hi) ticks << day;
-        }
+        for (int year = start.year(); year <= end.year(); ++year)
+            append(QDate(year, 1, 1).toJulianDay());
     } else if (span > 120) {
         QDate date(start.year(), start.month(), 1);
         while (date <= end) {
-            const double day = date.toJulianDay();
-            if (day >= lo && day <= hi) ticks << day;
+            append(date.toJulianDay());
             date = date.addMonths(1);
         }
     } else {
         const int stepDays = qMax(1, span / 6);
-        for (QDate date = start; date <= end; date = date.addDays(stepDays)) {
-            const double day = date.toJulianDay();
-            if (day >= lo && day <= hi) ticks << day;
-        }
+        for (QDate date = start; date <= end; date = date.addDays(stepDays))
+            append(date.toJulianDay());
     }
     if (ticks.size() < 2) ticks = {lo, hi};
     return ticks;
@@ -252,7 +343,7 @@ QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo, double h
     if (breaks.size() >= 2) {
         for (const QJsonValue& entry : breaks) {
             double value = entry.toDouble();
-            if (kind != 0 && value <= 0.0) continue;
+            if (!transDomain(value, kind)) continue;
             value = transform(value, kind);
             if (value >= lo && value <= hi) ticks << value;
         }
@@ -287,7 +378,7 @@ bool limitsFor(const QJsonObject& scale, int kind, double* lo, double* hi) {
     if (limits.size() < 2) return false;
     double low = limits.at(0).toDouble();
     double high = limits.at(1).toDouble();
-    if (kind != 0 && (low <= 0.0 || high <= 0.0)) return false;
+    if (!transDomain(low, kind) || !transDomain(high, kind)) return false;
     low = transform(low, kind);
     high = transform(high, kind);
     if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;

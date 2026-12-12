@@ -2510,6 +2510,42 @@ void runGraphSpecTest() {
                       .value("trans").toString() == "sqrt",
           "@GRAPH parses sqrt scales");
 
+    Node moreTransformsGraph;
+    moreTransformsGraph.type = NodeType::Script;
+    moreTransformsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y)\n"
+                                 "  geom_point()\n"
+                                 "  scale_x_log2()\n"
+                                 "  scale_y_ln()\n"
+                                 "}\n";
+    graph.setupHayScriptNode(moreTransformsGraph);
+    check(moreTransformsGraph.outGraphs.size() == 1 &&
+              moreTransformsGraph.outGraphs[0].error.isEmpty() &&
+              moreTransformsGraph.outGraphs[0].xScale
+                      .value("trans").toString() == "log2" &&
+              moreTransformsGraph.outGraphs[0].yScale
+                      .value("trans").toString() == "ln",
+          "@GRAPH parses log2 and natural-log scales");
+
+    Node timeScalesGraph;
+    timeScalesGraph.type = NodeType::Script;
+    timeScalesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = t, y = d)\n"
+                             "  geom_line()\n"
+                             "  scale_x_time()\n"
+                             "  scale_y_datetime(timezone = \"America/Sao_Paulo\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(timeScalesGraph);
+    check(timeScalesGraph.outGraphs.size() == 1 &&
+              timeScalesGraph.outGraphs[0].error.isEmpty() &&
+              timeScalesGraph.outGraphs[0].xScale.value("time").toBool() &&
+              timeScalesGraph.outGraphs[0].yScale.value("date").toBool() &&
+              timeScalesGraph.outGraphs[0].yScale.value("timezone")
+                      .toString() == "America/Sao_Paulo",
+          "@GRAPH parses time and datetime scales");
+
     Node binnedGraph;
     binnedGraph.type = NodeType::Script;
     binnedGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4374,6 +4410,37 @@ void runGraphSpecTest() {
     check(!sqrtImage.isNull() && !density2dBaseImage.isNull() &&
               sqrtPlot.error().isEmpty() && sqrtImage != density2dBaseImage,
           "ggnative applies sqrt transforms");
+
+    GrammarPlot moreTransformsPlot;
+    moreTransformsPlot.setBackend(plotBackend);
+    moreTransformsPlot.resize(420, 320);
+    moreTransformsPlot.setSpec(moreTransformsGraph.outGraphs[0]);
+    moreTransformsPlot.setFrame(gradientFacetFrame);
+    const QImage moreTransformsImage = moreTransformsPlot.grab().toImage();
+    check(!moreTransformsImage.isNull() &&
+              moreTransformsPlot.error().isEmpty() &&
+              moreTransformsImage != sqrtImage,
+          "ggnative applies log2 and ln transforms");
+
+    QJsonArray timeColumns;
+    timeColumns.append(QJsonObject{{"name", "t"}, {"type", "float"},
+                                   {"values", QJsonArray{0, 28800, 57600, 86400}}});
+    timeColumns.append(QJsonObject{{"name", "d"}, {"type", "float"},
+                                   {"values", QJsonArray{2023.999, 2024.0,
+                                                         2024.001, 2024.002}}});
+    PortValue timeFrame;
+    timeFrame.kind = PortKind::DataFrame;
+    timeFrame.hasValue = true;
+    timeFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                 {"columns", timeColumns}};
+    GrammarPlot timeScalesPlot;
+    timeScalesPlot.setBackend(plotBackend);
+    timeScalesPlot.resize(460, 340);
+    timeScalesPlot.setSpec(timeScalesGraph.outGraphs[0]);
+    timeScalesPlot.setFrame(timeFrame);
+    const QImage timeScalesImage = timeScalesPlot.grab().toImage();
+    check(!timeScalesImage.isNull() && timeScalesPlot.error().isEmpty(),
+          "ggnative renders time and timezone datetime axes");
 
     GrammarPlot binnedPlot;
     binnedPlot.setBackend(plotBackend);
