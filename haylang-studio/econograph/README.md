@@ -1175,6 +1175,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_legend_inside.json` | Legend positioned inside the panel |
 | `ggnative_extension_demo.json` | Plugin-provided `geom_range` and `stat_trend` |
 | `ggnative_scale_extension.json` | Plugin `asinh` transform and `ocean` palette |
+| `ggnative_scale_extension_breaks.json` | Plugin `percent` axis breaks and labels |
 | `ggnative_scale_guide.json` | Per-scale `guide = "none"` for axis and legend |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
@@ -1262,8 +1263,9 @@ grammar accepts unknown `geom_<id>`/`stat_<id>` names and the renderer reports
 the required aesthetics when the id is missing. `plot_ext_demo` is the
 reference plugin: `geom_range` (x/y/xend/yend), `stat_trend` (least-squares
 line per group), the `asinh` transform and the `ocean` palette. Extension
-transforms are selected like built-ins (`scale_x_continuous(trans = "asinh")`)
-and palettes through `scale_color_brewer(palette = "ocean")`.
+transforms are selected like built-ins (`scale_x_continuous(trans = "asinh")`),
+palettes through `scale_color_brewer(palette = "ocean")`, and continuous axis
+breaks/labels through `scale_y_continuous(extension = "percent")`.
 
 and registers it during `PluginInterface::initialize`:
 

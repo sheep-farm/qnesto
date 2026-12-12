@@ -95,6 +95,8 @@ void loadPlotBackend(HostContext* host) {
                 for (qnesto::sdk::PaletteExtension* palette :
                      extension->palettes())
                     extensions.addPalette(palette);
+                for (qnesto::sdk::ScaleExtension* scale : extension->scales())
+                    extensions.addScale(scale);
                 extensionLoaders << loader;
             }
         }
@@ -2963,6 +2965,22 @@ void runGraphSpecTest() {
                       .toObject().value("max_size").toDouble() == 9.0,
           "@GRAPH parses manual shape/linetype and size-area scales");
 
+    Node scaleExtensionBreaksGraph;
+    scaleExtensionBreaksGraph.type = NodeType::Script;
+    scaleExtensionBreaksGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                       "@GRAPH(fit) {\n"
+                                       "  aes(x = x, y = y)\n"
+                                       "  geom_point()\n"
+                                       "  scale_y_continuous(extension = \"percent\",\n"
+                                       "                     limits = [0, 1])\n"
+                                       "}\n";
+    graph.setupHayScriptNode(scaleExtensionBreaksGraph);
+    check(scaleExtensionBreaksGraph.outGraphs.size() == 1 &&
+              scaleExtensionBreaksGraph.outGraphs[0].error.isEmpty() &&
+              scaleExtensionBreaksGraph.outGraphs[0].yScale
+                      .value("extension").toString() == "percent",
+          "@GRAPH parses extension scale breaks");
+
     Node scaleGuideGraph;
     scaleGuideGraph.type = NodeType::Script;
     scaleGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5399,6 +5417,26 @@ void runGraphSpecTest() {
     extensionScaleFrame.hasValue = true;
     extensionScaleFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 7},
                                            {"columns", extensionScaleColumns}};
+    QJsonArray percentColumns;
+    percentColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                      {"values", QJsonArray{1, 2, 3, 4}}});
+    percentColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                      {"values", QJsonArray{0.12, 0.34, 0.58, 0.91}}});
+    PortValue percentFrame;
+    percentFrame.kind = PortKind::DataFrame;
+    percentFrame.hasValue = true;
+    percentFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                    {"columns", percentColumns}};
+    GrammarPlot scaleExtensionBreaksPlot;
+    scaleExtensionBreaksPlot.setBackend(plotBackend);
+    scaleExtensionBreaksPlot.resize(460, 340);
+    scaleExtensionBreaksPlot.setSpec(
+        scaleExtensionBreaksGraph.outGraphs[0]);
+    scaleExtensionBreaksPlot.setFrame(percentFrame);
+    check(scaleExtensionBreaksPlot.error().isEmpty() &&
+              !scaleExtensionBreaksPlot.grab().toImage().isNull(),
+          "ggnative renders extension scale breaks and labels");
+
     GrammarPlot scaleGuidePlot;
     scaleGuidePlot.setBackend(plotBackend);
     scaleGuidePlot.resize(460, 340);

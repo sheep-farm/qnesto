@@ -175,6 +175,11 @@ sdk::PaletteExtension* findPaletteExtension(const QString& id) {
     return nullptr;
 }
 
+sdk::ScaleExtension* findScaleExtension(const QString& id) {
+    if (pluginRegistry) return pluginRegistry->findScale(id);
+    return nullptr;
+}
+
 const sdk::TransformExtension* findTransformExtension(const QString& id) {
     if (pluginRegistry) return pluginRegistry->findTransform(id);
     return nullptr;

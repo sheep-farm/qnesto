@@ -161,7 +161,8 @@ Transform matrix:
 - [x] `reverse`, date, datetime/timezone, time-of-day, binned axes
 - [x] `oob = keep/censor/squish`, `expand`
 - [x] Plugin transforms (example: `asinh`)
-- [ ] Full scale extension objects (breaks/labels/guide ownership)
+- [x] Plugin continuous axis breaks/labels (example: `percent`)
+- [ ] Full scale extension objects for every aesthetic, including guides
 - [ ] `date_breaks` / `date_labels`
 - [ ] `guide` per scale
 - [ ] `scale_*_identity` beyond color/fill

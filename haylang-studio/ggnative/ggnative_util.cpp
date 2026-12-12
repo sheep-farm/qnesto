@@ -357,6 +357,21 @@ QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
     return ticks;
 }
 
+QStringList scaleExtensionLabels(const QJsonObject& scale,
+                                 const QVector<double>& ticks, int kind) {
+    QStringList labels;
+    const QString extensionId =
+        scale.value(QStringLiteral("extension")).toString();
+    if (extensionId.isEmpty()) return labels;
+    qnesto::sdk::ScaleExtension* extension = findScaleExtension(extensionId);
+    if (!extension) return labels;
+    QList<double> values;
+    for (double tick : ticks) values << untransform(tick, kind);
+    labels = extension->labels(values);
+    if (labels.size() != ticks.size()) labels.clear();
+    return labels;
+}
+
 QString axisText(double value, int kind, double span) {
     if (kind != 0) return QString::number(untransform(value, kind), 'g', 4);
     return format(value, span);
@@ -373,6 +388,22 @@ QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo, double h
             if (value >= lo && value <= hi) ticks << value;
         }
         if (ticks.size() >= 2) return ticks;
+    }
+    const QString extensionId =
+        scale.value(QStringLiteral("extension")).toString();
+    if (!extensionId.isEmpty()) {
+        if (qnesto::sdk::ScaleExtension* extension =
+                findScaleExtension(extensionId)) {
+            const QList<double> breaks = extension->breaks(
+                untransform(lo, kind), untransform(hi, kind));
+            for (double raw : breaks) {
+                if (!transDomain(raw, kind)) continue;
+                const double value = transform(raw, kind);
+                if (value >= lo && value <= hi) ticks << value;
+            }
+            if (ticks.size() >= 2) return ticks;
+            ticks.clear();
+        }
     }
     if (kind == 1) {
         const int first = int(std::ceil(lo));

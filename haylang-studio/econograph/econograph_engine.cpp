@@ -1031,6 +1031,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (key == "title" || key == "name") scale[QStringLiteral("title")] = parseGraphValue(raw, error);
             else if (key == "limits") scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide") scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension" || key == "scale")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "trans") scale[QStringLiteral("trans")] = parseGraphValue(raw, error);
             else if (key == "oob" || key == "na.rm" || key == "expand")
                 scale[QString::fromStdString(key)] = parseGraphValue(raw, error);

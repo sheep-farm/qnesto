@@ -1175,12 +1175,18 @@ public:
             yTicks = yDate ? dateTicks(yScaleSpec, yMin, yMax)
                            : ticksFor(yScaleSpec, yTransKind, yMin, yMax);
         }
+        const QStringList xExtensionLabels =
+            scaleExtensionLabels(xScaleSpec, xTicks, xTransKind);
+        const QStringList yExtensionLabels =
+            scaleExtensionLabels(yScaleSpec, yTicks, yTransKind);
         auto xTickText = [&](double tick) {
             const QJsonArray configured =
                 xScaleSpec.value(QStringLiteral("labels")).toArray();
             const int index = xTicks.indexOf(tick);
             if (index >= 0 && index < configured.size())
                 return configured.at(index).toString();
+            if (index >= 0 && index < xExtensionLabels.size())
+                return xExtensionLabels.at(index);
             if (xBinned) return xTickLabels.value(index);
             if (categoricalX) return xTickLabels.value(index);
             if (xDate) return dateLabel(tick, xMax - xMin, xScaleSpec);
@@ -1195,6 +1201,8 @@ public:
             const int index = yTicks.indexOf(tick);
             if (index >= 0 && index < configured.size())
                 return configured.at(index).toString();
+            if (index >= 0 && index < yExtensionLabels.size())
+                return yExtensionLabels.at(index);
             if (yBinned) return yTickLabels.value(index);
             if (categoricalY) return yTickLabels.value(index);
             if (yDate) return dateLabel(tick, yMax - yMin, yScaleSpec);

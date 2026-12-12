@@ -152,6 +152,29 @@ public:
     double untransform(double value) const override { return std::sinh(value); }
 };
 
+class PercentScale final : public sdk::ScaleExtension {
+public:
+    QString id() const override { return QStringLiteral("percent"); }
+    QString aesthetic() const override { return QStringLiteral("y"); }
+    QList<double> breaks(double low, double high) const override {
+        QList<double> result;
+        for (int i = 0; i <= 4; ++i) {
+            const double value = i * 0.25;
+            if (value >= low && value <= high) result << value;
+        }
+        if (result.size() < 2) {
+            result = {low, high};
+        }
+        return result;
+    }
+    QStringList labels(const QList<double>& values) const override {
+        QStringList result;
+        for (double value : values)
+            result << QString::number(value * 100.0, 'f', 0) + QLatin1Char('%');
+        return result;
+    }
+};
+
 class OceanPalette final : public sdk::PaletteExtension {
 public:
     QString id() const override { return QStringLiteral("ocean"); }
@@ -196,12 +219,18 @@ public:
         result << const_cast<OceanPalette*>(&ocean_);
         return result;
     }
+    QList<qnesto::sdk::ScaleExtension*> scales() const override {
+        QList<qnesto::sdk::ScaleExtension*> result;
+        result << const_cast<PercentScale*>(&percent_);
+        return result;
+    }
 
 private:
     RangeGeom range_;
     TrendStat trend_;
     AsinhTransform asinh_;
     OceanPalette ocean_;
+    PercentScale percent_;
 };
 
 #if defined(QNESTO_STATIC_PLUGINS)

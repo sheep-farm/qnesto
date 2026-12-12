@@ -176,6 +176,8 @@ void PluginManager::register_plot_extensions(sdk::PluginInterface* plugin) {
         registry.addTransform(transform);
     for (sdk::PaletteExtension* palette : extensions->palettes())
         registry.addPalette(palette);
+    for (sdk::ScaleExtension* scale : extensions->scales())
+        registry.addScale(scale);
 }
 
 void PluginManager::validate_extension(const PluginLib& lib, size_t lib_index,

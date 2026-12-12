@@ -149,6 +149,8 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
             extensions.addTransform(transform);
         for (qnesto::sdk::PaletteExtension* palette : extension->palettes())
             extensions.addPalette(palette);
+        for (qnesto::sdk::ScaleExtension* scale : extension->scales())
+            extensions.addScale(scale);
         extensionLoaders.push_back(std::move(loader));
     }
     if (auto* aware = dynamic_cast<qnesto::sdk::PlotExtensionAware*>(backend))

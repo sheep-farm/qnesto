@@ -122,6 +122,17 @@ public:
     virtual QList<QColor> colors() const = 0;
 };
 
+// Axis/scale preset: supplies breaks and labels for a continuous scale. The
+// transform/palette pieces stay in their own extension types.
+class ScaleExtension {
+public:
+    virtual ~ScaleExtension() = default;
+    virtual QString id() const = 0;
+    virtual QString aesthetic() const = 0; // "x", "y", ...
+    virtual QList<double> breaks(double low, double high) const = 0;
+    virtual QStringList labels(const QList<double>& values) const = 0;
+};
+
 class PlotExtensionRegistry {
 public:
     void addGeom(GeomExtension* geometry) {
@@ -137,6 +148,9 @@ public:
     void addPalette(PaletteExtension* palette) {
         if (palette && !palette->id().isEmpty())
             palettes_.append(palette);
+    }
+    void addScale(ScaleExtension* scale) {
+        if (scale && !scale->id().isEmpty()) scales_.append(scale);
     }
     GeomExtension* findGeom(const QString& id) const {
         for (GeomExtension* geometry : geoms_)
@@ -170,8 +184,14 @@ public:
             if (palette && palette->id() == id) return palette;
         return nullptr;
     }
+    ScaleExtension* findScale(const QString& id) const {
+        for (ScaleExtension* scale : scales_)
+            if (scale && scale->id() == id) return scale;
+        return nullptr;
+    }
     QList<TransformExtension*> transforms() const { return transforms_; }
     QList<PaletteExtension*> palettes() const { return palettes_; }
+    QList<ScaleExtension*> scales() const { return scales_; }
     QStringList transformIds() const {
         QStringList ids;
         for (TransformExtension* transform : transforms_)
@@ -184,11 +204,18 @@ public:
             if (palette) ids << palette->id();
         return ids;
     }
+    QStringList scaleIds() const {
+        QStringList ids;
+        for (ScaleExtension* scale : scales_)
+            if (scale) ids << scale->id();
+        return ids;
+    }
     void clear() {
         geoms_.clear();
         stats_.clear();
         transforms_.clear();
         palettes_.clear();
+        scales_.clear();
     }
 
 private:
@@ -196,6 +223,7 @@ private:
     QList<StatExtension*> stats_;
     QList<TransformExtension*> transforms_;
     QList<PaletteExtension*> palettes_;
+    QList<ScaleExtension*> scales_;
 };
 
 class PlotExtensionInterface {
@@ -205,6 +233,7 @@ public:
     virtual QList<StatExtension*> stats() const { return {}; }
     virtual QList<TransformExtension*> transforms() const { return {}; }
     virtual QList<PaletteExtension*> palettes() const { return {}; }
+    virtual QList<ScaleExtension*> scales() const { return {}; }
 };
 
 // Implemented by plot backends that accept extension registries.

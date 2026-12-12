@@ -37,6 +37,8 @@ QString timeLabel(double seconds, double span);
 QString axisText(double value, int kind, double span);
 QVector<double> ticksFor(const QJsonObject& scale, int kind, double lo,
                          double hi);
+QStringList scaleExtensionLabels(const QJsonObject& scale,
+                                 const QVector<double>& ticks, int kind);
 bool dateLimitsFor(const QJsonObject& scale, double* lo, double* hi);
 bool limitsFor(const QJsonObject& scale, int kind, double* lo, double* hi);
 int parsePointShape(const QJsonObject& params);

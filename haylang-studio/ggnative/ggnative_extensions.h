@@ -59,6 +59,7 @@ qnesto::sdk::PlotExtensionRegistry& builtinExtensions();
 qnesto::sdk::GeomExtension* findGeomExtension(const QString& id);
 qnesto::sdk::StatExtension* findStatExtension(const QString& id);
 qnesto::sdk::PaletteExtension* findPaletteExtension(const QString& id);
+qnesto::sdk::ScaleExtension* findScaleExtension(const QString& id);
 const qnesto::sdk::TransformExtension* findTransformExtension(
     const QString& id);
 int extensionTransformKind(const QString& id);
