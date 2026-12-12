@@ -123,17 +123,39 @@ void paintLegend(LegendState& state) {
     const auto& sizeRadius = state.sizeRadius;
     const auto& alphaLevel = state.alphaLevel;
 
-        const int legendX = legendLeft ? 10
-            : (horizontalLegend ? int(plot.left())
-                                : int(plot.right() + 12 +
-                                      secondarySpace));
-        const int legendStartY = legendBottom
-            ? int(plot.bottom()) + 4 + 2 * metrics.height()
-            : (legendTop ? int(plot.top()) - legendHeight - 4
-                         : int(plot.top()));
-        const int legendRight = right - secondarySpace;
-        const int titleWidth = horizontalLegend ? int(plot.width())
-            : (legendLeft ? legendPanel - 20 : legendRight - 12);
+        int legendX = 0;
+        int legendStartY = 0;
+        int legendRight = 0;
+        int titleWidth = 0;
+        if (state.inside) {
+            const double anchorX =
+                plot.left() + state.anchorX * plot.width();
+            const double anchorY =
+                plot.top() + (1.0 - state.anchorY) * plot.height();
+            legendX = int(anchorX - legendPanel / 2.0);
+            legendStartY = int(anchorY - legendHeight / 2.0);
+            legendX = std::clamp(legendX, int(plot.left()) + 4,
+                                 std::max(int(plot.left()) + 4,
+                                          int(plot.right()) - legendPanel - 4));
+            legendStartY = std::clamp(
+                legendStartY, int(plot.top()) + 4,
+                std::max(int(plot.top()) + 4,
+                         int(plot.bottom()) - legendHeight - 4));
+            legendRight = legendX + legendPanel;
+            titleWidth = legendPanel - 20;
+        } else {
+            legendX = legendLeft ? 10
+                : (horizontalLegend ? int(plot.left())
+                                    : int(plot.right() + 12 +
+                                          secondarySpace));
+            legendStartY = legendBottom
+                ? int(plot.bottom()) + 4 + 2 * metrics.height()
+                : (legendTop ? int(plot.top()) - legendHeight - 4
+                             : int(plot.top()));
+            legendRight = right - secondarySpace;
+            titleWidth = horizontalLegend ? int(plot.width())
+                : (legendLeft ? legendPanel - 20 : legendRight - 12);
+        }
         QStringList requestedOrder;
         const QJsonValue orderValue = state.legendOrder;
         if (orderValue.isArray()) {

@@ -550,8 +550,26 @@ public:
                                       metrics.horizontalAdvance(category));
             left = std::max(left, labelWidth + 16);
         }
-        const QString legendPosition =
-            labs.value(QStringLiteral("legendPosition")).toString();
+        QJsonValue legendPositionSetting =
+            labs.value(QStringLiteral("legendPosition"));
+        if (legendPositionSetting.isUndefined())
+            legendPositionSetting =
+                labs.value(QStringLiteral("legend.position"));
+        bool legendInside = false;
+        double legendAnchorX = 1.0;
+        double legendAnchorY = 1.0;
+        if (legendPositionSetting.isArray()) {
+            const QJsonArray values = legendPositionSetting.toArray();
+            if (values.size() >= 2 && values.at(0).isDouble() &&
+                values.at(1).isDouble()) {
+                legendInside = true;
+                legendAnchorX = std::clamp(values.at(0).toDouble(), 0.0, 1.0);
+                legendAnchorY = std::clamp(values.at(1).toDouble(), 0.0, 1.0);
+            }
+        }
+        const QString legendPosition = legendInside
+            ? QStringLiteral("inside")
+            : legendPositionSetting.toString();
         const bool showLegend = anyShowLegend &&
             legendPosition != QLatin1String("none");
         const bool identityScale =
@@ -592,7 +610,9 @@ public:
         const bool horizontalLegend = legendBottom || legendTop;
         const int legendGap = std::clamp(
             labs.value(QStringLiteral("legendSpacing")).toInt(8), 0, 40);
-        const int legendPanel = qMin(140, size.width() / 3);
+        const int legendPanel = legendInside
+            ? qMin(180, size.width() / 3)
+            : qMin(140, size.width() / 3);
         int right = 12;
         int legendColumns = 1;
         int legendRows = 0;
@@ -623,7 +643,8 @@ public:
             }
         }
         if (hasLegendContent) {
-            if (!horizontalLegend && !legendLeft) right = legendPanel;
+            if (!horizontalLegend && !legendLeft && !legendInside)
+                right = legendPanel;
             if (legendLeft) left += legendPanel;
         }
         const bool hasSecondaryY =
@@ -1667,6 +1688,9 @@ public:
                     .toDouble(0.0);
             legend.keyScale = keySize > 0.0
                 ? std::clamp(keySize / 16.0, 0.5, 3.0) : 1.0;
+            legend.inside = legendInside;
+            legend.anchorX = legendAnchorX;
+            legend.anchorY = legendAnchorY;
             legend.reverse = legendReverse;
             legend.keyGlyph = legendKeyGlyph;
             legend.overrideAes = legendOverride;

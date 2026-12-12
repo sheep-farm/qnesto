@@ -744,7 +744,9 @@ theme_minimal(legend.position = "none") // hide the legend
 
 The legend sits on the right by default; `legend.position = "top"`,
 `"bottom"` and `"left"` move it around the plot (top/bottom wrap entries,
-left/right stack them) and `"none"` hides it. `labs(color=...)` /
+left/right stack them) and `"none"` hides it.
+`legend.position = c(x, y)` places it inside the panel at normalised
+coordinates (`c(0.8, 0.2)` = 80% across, 20% up). `labs(color=...)` /
 `labs(fill=...)` set its title. `labs(caption=...)` is drawn at the bottom
 right, below the axis title and any bottom legend; `labs(tag = "A")` draws a
 bold panel tag at the top left and shifts the title to its right.
@@ -1161,6 +1163,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_summary_bin.json` | Binned mean/se through `stat_summary_bin` |
 | `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
 | `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |
+| `ggnative_legend_inside.json` | Legend positioned inside the panel |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |

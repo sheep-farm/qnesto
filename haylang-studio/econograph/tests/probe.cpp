@@ -1650,6 +1650,31 @@ void runGraphSpecTest() {
                                "}\n";
     graph.setupHayScriptNode(quantileBaseGraph);
 
+    Node insideLegendGraph;
+    insideLegendGraph.type = NodeType::Script;
+    insideLegendGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = value, y = score, color = group)\n"
+                               "  geom_point()\n"
+                               "  theme_minimal(legend.position = c(0.8, 0.2))\n"
+                               "}\n";
+    graph.setupHayScriptNode(insideLegendGraph);
+    check(insideLegendGraph.outGraphs.size() == 1 &&
+              insideLegendGraph.outGraphs[0].error.isEmpty() &&
+              insideLegendGraph.outGraphs[0].labs.value("legendPosition")
+                  .toArray().size() == 2,
+          "@GRAPH parses an inside legend position");
+
+    Node insideLegendBaseGraph;
+    insideLegendBaseGraph.type = NodeType::Script;
+    insideLegendBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                   "@GRAPH(fit) {\n"
+                                   "  aes(x = value, y = score, color = group)\n"
+                                   "  geom_point()\n"
+                                   "  theme_minimal()\n"
+                                   "}\n";
+    graph.setupHayScriptNode(insideLegendBaseGraph);
+
     Node stackVjustGraph;
     stackVjustGraph.type = NodeType::Script;
     stackVjustGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4769,6 +4794,26 @@ void runGraphSpecTest() {
     legendPlot.grab();
     check(legendPlot.error().isEmpty(),
           "ggnative renders a titled or hidden legend");
+
+    GrammarPlot insideLegendPlot;
+    insideLegendPlot.setBackend(plotBackend);
+    insideLegendPlot.resize(460, 340);
+    insideLegendPlot.setSpec(insideLegendGraph.outGraphs[0]);
+    insideLegendPlot.setFrame(layerAesFrame);
+    const QImage insideLegendImage = insideLegendPlot.grab().toImage();
+    GrammarPlot insideLegendBasePlot;
+    insideLegendBasePlot.setBackend(plotBackend);
+    insideLegendBasePlot.resize(460, 340);
+    insideLegendBasePlot.setSpec(insideLegendBaseGraph.outGraphs[0]);
+    insideLegendBasePlot.setFrame(layerAesFrame);
+    const QImage insideLegendBaseImage =
+        insideLegendBasePlot.grab().toImage();
+    check(insideLegendPlot.error().isEmpty() &&
+              insideLegendBasePlot.error().isEmpty() &&
+              !insideLegendImage.isNull() &&
+              !insideLegendBaseImage.isNull() &&
+              insideLegendImage != insideLegendBaseImage,
+          "ggnative renders a legend inside the panel");
 
     GrammarPlot stackedAreaPlot;
     stackedAreaPlot.setBackend(plotBackend);
