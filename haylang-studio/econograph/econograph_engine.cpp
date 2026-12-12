@@ -1235,15 +1235,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     *error = QStringLiteral("line %1: %2").arg(lineNumber).arg(aesError);
                     return;
                 }
-                if (!layerAes.x.empty() || !layerAes.y.empty() ||
-                    !layerAes.ymin.empty() || !layerAes.ymax.empty() ||
-                    !layerAes.xmin.empty() || !layerAes.xmax.empty() ||
-                    !layerAes.size.empty() || !layerAes.alpha.empty() ||
-                    !layerAes.shape.empty() || !layerAes.linetype.empty() ||
-                    !layerAes.linewidth.empty() || !layerAes.angle.empty() ||
-                    !layerAes.radius.empty()) {
+                if (!layerAes.angle.empty() || !layerAes.radius.empty()) {
                     *error = QStringLiteral(
-                                 "line %1: per-layer aes() supports color, fill, group and label")
+                                 "line %1: per-layer aes() does not support angle or radius")
                                  .arg(lineNumber);
                     return;
                 }

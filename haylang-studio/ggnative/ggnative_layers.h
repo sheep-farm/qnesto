@@ -21,6 +21,8 @@ namespace ggnative {
 
 struct LayerAes {
     bool hasOverride = false;
+    bool inheritAes = true;
+    QVector<Point> points;
     QVector<int> groupOf;
     QStringList names;
     QVector<double> colorValues;
@@ -45,6 +47,7 @@ struct LayerRenderState {
     QPainter* painter = nullptr;
     QRectF plot;
     QVector<Point> points;
+    QVector<QVector<Point>> layerPoints;
     QVector<LayerAes> layerAes;
     QStringList groups;
     QVector<QColor> palette;

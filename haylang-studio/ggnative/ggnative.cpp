@@ -1074,6 +1074,9 @@ public:
         layerState.painter = &painter;
         layerState.plot = plot;
         layerState.points = points;
+        layerState.layerPoints.clear();
+        for (const LayerAes& layer : layerAes)
+            layerState.layerPoints << layer.points;
         layerState.layerAes = layerAes;
         layerState.groups = groups;
         layerState.palette = palette;

@@ -478,174 +478,6 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             groups = ordered;
         }
     }
-    double sizeMinimum = 0.0, sizeMaximum = 1.0;
-    bool hasSizeScale = false;
-    for (const Point& point : points) {
-        if (!point.hasSize) continue;
-        if (!hasSizeScale) {
-            sizeMinimum = sizeMaximum = point.sizeValue;
-            hasSizeScale = true;
-        } else {
-            sizeMinimum = std::min(sizeMinimum, point.sizeValue);
-            sizeMaximum = std::max(sizeMaximum, point.sizeValue);
-        }
-    }
-    double alphaMinimum = 0.0, alphaMaximum = 1.0;
-    bool hasAlphaScale = false;
-    for (const Point& point : points) {
-        if (!point.hasAlpha) continue;
-        if (!hasAlphaScale) {
-            alphaMinimum = alphaMaximum = point.alphaValue;
-            hasAlphaScale = true;
-        } else {
-            alphaMinimum = std::min(alphaMinimum, point.alphaValue);
-            alphaMaximum = std::max(alphaMaximum, point.alphaValue);
-        }
-    }
-    QStringList shapeKeys;
-    QStringList shapeLabels;
-    QJsonObject shapeScale;
-    if (!shapeName.isEmpty()) {
-        for (const Point& point : points) {
-            if (point.hasShape && !shapeKeys.contains(point.shapeValue))
-                shapeKeys << point.shapeValue;
-        }
-        std::sort(shapeKeys.begin(), shapeKeys.end());
-        shapeScale =
-            spec.value(QStringLiteral("scales")).toObject()
-                .value(QStringLiteral("shape")).toObject();
-        const QJsonArray limits =
-            shapeScale.value(QStringLiteral("limits")).toArray();
-        if (!limits.isEmpty()) {
-            QStringList ordered;
-            for (const QJsonValue& value : limits) {
-                const QString key = value.toVariant().toString();
-                if (!key.isEmpty() && !ordered.contains(key))
-                    ordered << key;
-            }
-            for (const QString& key : shapeKeys)
-                if (!ordered.contains(key)) ordered << key;
-            shapeKeys = ordered;
-        }
-        QHash<QString, int> shapeIndex;
-        for (int i = 0; i < shapeKeys.size(); ++i)
-            shapeIndex[shapeKeys[i]] = i;
-        for (Point& point : points) {
-            if (!point.hasShape) continue;
-            const int index = shapeIndex.value(point.shapeValue, 0);
-            point.shapeCode = kLegendShapes[index % kLegendShapeCount];
-            point.hasShapeCode = true;
-        }
-        shapeLabels = shapeKeys;
-        const QJsonArray labels =
-            shapeScale.value(QStringLiteral("labels")).toArray();
-        if (labels.size() == shapeKeys.size())
-            for (int i = 0; i < shapeKeys.size(); ++i)
-                shapeLabels[i] = labels.at(i).toString();
-    }
-    const bool hasShapeScale = !shapeKeys.isEmpty();
-
-    double lineWidthMinimum = 0.0;
-    double lineWidthMaximum = 1.0;
-    bool hasLineWidthScale = false;
-    for (const Point& point : points) {
-        if (!point.hasLineWidth) continue;
-        if (!hasLineWidthScale) {
-            lineWidthMinimum = lineWidthMaximum = point.lineWidthValue;
-            hasLineWidthScale = true;
-        } else {
-            lineWidthMinimum = std::min(lineWidthMinimum, point.lineWidthValue);
-            lineWidthMaximum = std::max(lineWidthMaximum, point.lineWidthValue);
-        }
-    }
-
-    QStringList lineTypeKeys;
-    QStringList lineTypeLabels;
-    QVector<int> lineTypeStyles;
-    if (!linetypeName.isEmpty()) {
-        for (const Point& point : points) {
-            if (!point.lineTypeValue.isEmpty() &&
-                !lineTypeKeys.contains(point.lineTypeValue))
-                lineTypeKeys << point.lineTypeValue;
-        }
-        std::sort(lineTypeKeys.begin(), lineTypeKeys.end());
-        const QJsonObject lineTypeScale =
-            spec.value(QStringLiteral("scales")).toObject()
-                .value(QStringLiteral("linetype")).toObject();
-        const QJsonArray limits =
-            lineTypeScale.value(QStringLiteral("limits")).toArray();
-        if (!limits.isEmpty()) {
-            QStringList ordered;
-            for (const QJsonValue& value : limits) {
-                const QString key = value.toVariant().toString();
-                if (!key.isEmpty() && !ordered.contains(key)) ordered << key;
-            }
-            for (const QString& key : lineTypeKeys)
-                if (!ordered.contains(key)) ordered << key;
-            lineTypeKeys = ordered;
-        }
-        static const int styles[] = {
-            int(Qt::SolidLine), int(Qt::DashLine), int(Qt::DotLine),
-            int(Qt::DashDotLine), int(Qt::DashDotDotLine)};
-        QHash<QString, int> index;
-        for (int i = 0; i < lineTypeKeys.size(); ++i)
-            index[lineTypeKeys[i]] = i;
-        for (Point& point : points) {
-            if (point.lineTypeValue.isEmpty()) continue;
-            const int i = index.value(point.lineTypeValue, 0);
-            point.lineType = styles[i % 5];
-        }
-        lineTypeLabels = lineTypeKeys;
-        const QJsonArray labels =
-            lineTypeScale.value(QStringLiteral("labels")).toArray();
-        if (labels.size() == lineTypeKeys.size())
-            for (int i = 0; i < lineTypeKeys.size(); ++i)
-                lineTypeLabels[i] = labels.at(i).toString();
-        for (int i = 0; i < lineTypeKeys.size(); ++i)
-            lineTypeStyles << styles[i % 5];
-    }
-    const bool hasLineTypeScale = !lineTypeKeys.isEmpty();
-    double colorMinimum = 0.0, colorMaximum = 1.0;
-    if (continuousColor) {
-        bool first = true;
-        for (const Point& point : points) {
-            if (!point.hasColor) continue;
-            if (first) {
-                colorMinimum = colorMaximum = point.colorValue;
-                first = false;
-            } else {
-                colorMinimum = std::min(colorMinimum, point.colorValue);
-                colorMaximum = std::max(colorMaximum, point.colorValue);
-            }
-        }
-        const QJsonArray colorLimits =
-            scale.value(QStringLiteral("limits")).toArray();
-        if (colorLimits.size() >= 2) {
-            const double low = colorLimits.at(0).toDouble();
-            const double high = colorLimits.at(1).toDouble();
-            if (low != high) {
-                colorMinimum = std::min(low, high);
-                colorMaximum = std::max(low, high);
-            }
-        }
-    }
-
-    QVector<QColor> palette = defaultPalette();
-    const QString scaleType = scale.value(QStringLiteral("type")).toString();
-    if (scaleType == QLatin1String("manual")) {
-        QVector<QColor> manual;
-        for (const QJsonValue& value : scale.value(QStringLiteral("values")).toArray()) {
-            const QColor color(value.toString());
-            if (color.isValid()) manual << color;
-        }
-        if (!manual.isEmpty()) palette = manual;
-    } else if (scaleType == QLatin1String("brewer")) {
-        palette = namedPalette(scale.value(QStringLiteral("palette")).toString());
-    }
-    if (palette.isEmpty()) palette << QColor("#4e79a7");
-    QVector<QVector<Point>> groupedPoints(qMax(1, groups.size()));
-    for (const Point& point : points)
-        groupedPoints[point.group < 0 ? 0 : point.group].append(point);
     QVector<LayerAes> layerAes;
     QString firstLayerLegend;
     const QJsonArray layerSpecs = spec.value(QStringLiteral("layers")).toArray();
@@ -653,7 +485,11 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         const QJsonObject layer = entry.toObject();
         const QJsonObject local = layer.value(QStringLiteral("aes")).toObject();
         LayerAes la;
-        la.hasOverride = !local.isEmpty();
+        const QJsonObject layerParams =
+            layer.value(QStringLiteral("params")).toObject();
+        la.inheritAes =
+            layerParams.value(QStringLiteral("inherit.aes")).toBool(true);
+        la.hasOverride = !local.isEmpty() || !la.inheritAes;
         if (!la.hasOverride) {
             layerAes << la;
             continue;
@@ -671,11 +507,11 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         QString layerColor = local.value(QStringLiteral("color")).toString();
         if (layerColor.isEmpty())
             layerColor = local.value(QStringLiteral("fill")).toString();
-        if (layerColor.isEmpty()) layerColor = colorName;
+        if (layerColor.isEmpty() && la.inheritAes) layerColor = colorName;
         QString layerGroup = local.value(QStringLiteral("group")).toString();
-        if (layerGroup.isEmpty()) layerGroup = groupName;
+        if (layerGroup.isEmpty() && la.inheritAes) layerGroup = groupName;
         QString layerLabel = local.value(QStringLiteral("label")).toString();
-        if (layerLabel.isEmpty()) layerLabel = labelName;
+        if (layerLabel.isEmpty() && la.inheritAes) layerLabel = labelName;
         const QJsonArray layerColorValues = values.value(layerColor);
         const QJsonArray layerGroupValues = values.value(layerGroup);
         const QJsonArray layerLabelValues = values.value(layerLabel);
@@ -744,8 +580,415 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 group = remap.value(group, group);
             la.names = sorted;
         }
+        auto effectiveName = [&](const char* key,
+                                 const QString& fallback) {
+            const QString name = columnName(local, key);
+            if (!name.isEmpty()) return name;
+            return la.inheritAes ? fallback : QString();
+        };
+        const QString exName = effectiveName("x", xName);
+        const QString eyName = effectiveName("y", yName);
+        const QString exMin = effectiveName("xmin", columnName(aes, "xmin"));
+        const QString exMax = effectiveName("xmax", columnName(aes, "xmax"));
+        const QString eyMin = effectiveName("ymin", columnName(aes, "ymin"));
+        const QString eyMax = effectiveName("ymax", columnName(aes, "ymax"));
+        const QString exEnd = effectiveName("xend", columnName(aes, "xend"));
+        const QString eyEnd = effectiveName("yend", columnName(aes, "yend"));
+        const QString eSize = effectiveName("size", sizeName);
+        const QString eAlpha = effectiveName("alpha", alphaName);
+        const QString eShape = effectiveName("shape", shapeName);
+        const QString eLineType = effectiveName("linetype", linetypeName);
+        const QString eLineWidth = effectiveName("linewidth", lineWidthName);
+        const QString eWeight = effectiveName("weight", weightName);
+        const QString eLabel = effectiveName("label", labelName);
+        const QJsonArray exValues = values.value(exName);
+        const QJsonArray eyValues = values.value(eyName);
+        const QJsonArray exMinValues = values.value(exMin);
+        const QJsonArray exMaxValues = values.value(exMax);
+        const QJsonArray eyMinValues = values.value(eyMin);
+        const QJsonArray eyMaxValues = values.value(eyMax);
+        const QJsonArray exEndValues = values.value(exEnd);
+        const QJsonArray eyEndValues = values.value(eyEnd);
+        const QJsonArray eSizeValues = values.value(eSize);
+        const QJsonArray eAlphaValues = values.value(eAlpha);
+        const QJsonArray eShapeValues = values.value(eShape);
+        const QJsonArray eLineTypeValues = values.value(eLineType);
+        const QJsonArray eLineWidthValues = values.value(eLineWidth);
+        const QJsonArray eWeightValues = values.value(eWeight);
+        const QJsonArray eLabelValues = values.value(eLabel);
+        auto layerX = [&](const QJsonValue& value, double* out) {
+            if (xDate) return dateDays(value, out);
+            if (categoricalX) {
+                if (value.isNull() || value.isUndefined()) return false;
+                const int category = categoryFor(value);
+                if (category < 0) return false;
+                *out = double(category);
+                return true;
+            }
+            return number(value, out);
+        };
+        auto layerY = [&](const QJsonValue& value, double* out) {
+            if (yDate) return dateDays(value, out);
+            if (categoricalY) {
+                if (value.isNull() || value.isUndefined()) return false;
+                const int category = yCategoryFor(value);
+                if (category < 0) return false;
+                *out = double(category);
+                return true;
+            }
+            return number(value, out);
+        };
+        la.points = points;
+        QStringList layerShapeKeys;
+        QStringList layerLineTypeKeys;
+        for (Point& point : la.points) {
+            const int row = point.sourceRow;
+            if (!exName.isEmpty() && row < exValues.size()) {
+                double value = 0.0;
+                if (layerX(exValues.at(row), &value) &&
+                    transDomain(value, xTransKind))
+                    point.x = transform(value, xTransKind);
+            }
+            if (!eyName.isEmpty() && row < eyValues.size()) {
+                double value = 0.0;
+                if (layerY(eyValues.at(row), &value) &&
+                    transDomain(value, yTransKind))
+                    point.y = transform(value, yTransKind);
+            }
+            if (!la.inheritAes) {
+                point.hasEnd = false;
+                point.hasLo = point.hasHi = false;
+                point.hasXRange = false;
+                point.hasSize = false;
+                point.hasAlpha = false;
+                point.hasShape = false;
+                point.hasShapeCode = false;
+                point.hasLineWidth = false;
+                point.lineType = -1;
+                point.lineTypeValue.clear();
+                point.label.clear();
+            }
+            if (!exEnd.isEmpty() && !eyEnd.isEmpty() &&
+                row < exEndValues.size() && row < eyEndValues.size()) {
+                double xend = 0.0, yend = 0.0;
+                if (layerX(exEndValues.at(row), &xend) &&
+                    layerY(eyEndValues.at(row), &yend) &&
+                    transDomain(xend, xTransKind) &&
+                    transDomain(yend, yTransKind)) {
+                    point.xend = transform(xend, xTransKind);
+                    point.yend = transform(yend, yTransKind);
+                    point.hasEnd = true;
+                }
+            }
+            if (!eyMin.isEmpty() && !eyMax.isEmpty() &&
+                row < eyMinValues.size() && row < eyMaxValues.size()) {
+                double lo = 0.0, hi = 0.0;
+                if (layerY(eyMinValues.at(row), &lo) &&
+                    layerY(eyMaxValues.at(row), &hi) &&
+                    transDomain(lo, yTransKind) &&
+                    transDomain(hi, yTransKind)) {
+                    point.lo = transform(lo, yTransKind);
+                    point.hi = transform(hi, yTransKind);
+                    point.hasLo = point.hasHi = true;
+                }
+            }
+            if (!exMin.isEmpty() && !exMax.isEmpty() &&
+                row < exMinValues.size() && row < exMaxValues.size()) {
+                double lo = 0.0, hi = 0.0;
+                if (layerX(exMinValues.at(row), &lo) &&
+                    layerX(exMaxValues.at(row), &hi) &&
+                    transDomain(lo, xTransKind) &&
+                    transDomain(hi, xTransKind)) {
+                    point.xlo = transform(lo, xTransKind);
+                    point.xhi = transform(hi, xTransKind);
+                    point.hasXRange = true;
+                }
+            }
+            if (!eSize.isEmpty() && row < eSizeValues.size()) {
+                double size = 0.0;
+                if (number(eSizeValues.at(row), &size)) {
+                    point.sizeValue = size;
+                    point.hasSize = true;
+                }
+            }
+            if (!eAlpha.isEmpty() && row < eAlphaValues.size()) {
+                double alphaValue = 0.0;
+                if (number(eAlphaValues.at(row), &alphaValue)) {
+                    point.alphaValue = alphaValue;
+                    point.hasAlpha = true;
+                }
+            }
+            if (!eShape.isEmpty() && row < eShapeValues.size()) {
+                const QString shape =
+                    eShapeValues.at(row).toVariant().toString();
+                if (!shape.isEmpty()) {
+                    point.shapeValue = shape;
+                    point.hasShape = true;
+                    if (!layerShapeKeys.contains(shape))
+                        layerShapeKeys << shape;
+                }
+            }
+            if (!eLineType.isEmpty() && row < eLineTypeValues.size()) {
+                const QString lineType =
+                    eLineTypeValues.at(row).toVariant().toString();
+                if (!lineType.isEmpty()) {
+                    point.lineTypeValue = lineType;
+                    if (!layerLineTypeKeys.contains(lineType))
+                        layerLineTypeKeys << lineType;
+                }
+            }
+            if (!eLineWidth.isEmpty() && row < eLineWidthValues.size()) {
+                double width = 0.0;
+                if (number(eLineWidthValues.at(row), &width)) {
+                    point.lineWidthValue = width;
+                    point.hasLineWidth = true;
+                }
+            }
+            if (!eWeight.isEmpty() && row < eWeightValues.size()) {
+                double weight = 0.0;
+                if (number(eWeightValues.at(row), &weight)) point.weight = weight;
+            }
+            if (!eLabel.isEmpty() && row < eLabelValues.size())
+                point.label = eLabelValues.at(row).toVariant().toString();
+        }
+        if (!layerShapeKeys.isEmpty()) {
+            std::sort(layerShapeKeys.begin(), layerShapeKeys.end());
+            QHash<QString, int> shapeIndex;
+            for (int i = 0; i < layerShapeKeys.size(); ++i)
+                shapeIndex[layerShapeKeys[i]] = i;
+            for (Point& point : la.points) {
+                if (!point.hasShape) continue;
+                point.shapeCode = kLegendShapes[
+                    shapeIndex.value(point.shapeValue, 0) %
+                    kLegendShapeCount];
+                point.hasShapeCode = true;
+            }
+        }
+        if (!layerLineTypeKeys.isEmpty()) {
+            std::sort(layerLineTypeKeys.begin(), layerLineTypeKeys.end());
+            static const int styles[] = {
+                int(Qt::SolidLine), int(Qt::DashLine), int(Qt::DotLine),
+                int(Qt::DashDotLine), int(Qt::DashDotDotLine)};
+            QHash<QString, int> lineTypeIndex;
+            for (int i = 0; i < layerLineTypeKeys.size(); ++i)
+                lineTypeIndex[layerLineTypeKeys[i]] = i;
+            for (Point& point : la.points) {
+                if (point.lineTypeValue.isEmpty()) continue;
+                const int index =
+                    lineTypeIndex.value(point.lineTypeValue, 0) % 5;
+                point.lineType = styles[index];
+            }
+        }
         layerAes << la;
     }
+    double sizeMinimum = 0.0, sizeMaximum = 1.0;
+    bool hasSizeScale = false;
+    auto includeSize = [&](double value) {
+        if (!hasSizeScale) {
+            sizeMinimum = sizeMaximum = value;
+            hasSizeScale = true;
+        } else {
+            sizeMinimum = std::min(sizeMinimum, value);
+            sizeMaximum = std::max(sizeMaximum, value);
+        }
+    };
+    for (const Point& point : points)
+        if (point.hasSize) includeSize(point.sizeValue);
+    for (const LayerAes& layer : layerAes)
+        for (const Point& point : layer.points)
+            if (point.hasSize) includeSize(point.sizeValue);
+    double alphaMinimum = 0.0, alphaMaximum = 1.0;
+    bool hasAlphaScale = false;
+    auto includeAlpha = [&](double value) {
+        if (!hasAlphaScale) {
+            alphaMinimum = alphaMaximum = value;
+            hasAlphaScale = true;
+        } else {
+            alphaMinimum = std::min(alphaMinimum, value);
+            alphaMaximum = std::max(alphaMaximum, value);
+        }
+    };
+    for (const Point& point : points)
+        if (point.hasAlpha) includeAlpha(point.alphaValue);
+    for (const LayerAes& layer : layerAes)
+        for (const Point& point : layer.points)
+            if (point.hasAlpha) includeAlpha(point.alphaValue);
+    QStringList shapeKeys;
+    QStringList shapeLabels;
+    QJsonObject shapeScale;
+    if (!shapeName.isEmpty()) {
+        for (const Point& point : points) {
+            if (point.hasShape && !shapeKeys.contains(point.shapeValue))
+                shapeKeys << point.shapeValue;
+        }
+    }
+    for (const LayerAes& layer : layerAes)
+        for (const Point& point : layer.points)
+            if (point.hasShape && !shapeKeys.contains(point.shapeValue))
+                shapeKeys << point.shapeValue;
+    if (!shapeKeys.isEmpty()) {
+        std::sort(shapeKeys.begin(), shapeKeys.end());
+        shapeScale =
+            spec.value(QStringLiteral("scales")).toObject()
+                .value(QStringLiteral("shape")).toObject();
+        const QJsonArray limits =
+            shapeScale.value(QStringLiteral("limits")).toArray();
+        if (!limits.isEmpty()) {
+            QStringList ordered;
+            for (const QJsonValue& value : limits) {
+                const QString key = value.toVariant().toString();
+                if (!key.isEmpty() && !ordered.contains(key))
+                    ordered << key;
+            }
+            for (const QString& key : shapeKeys)
+                if (!ordered.contains(key)) ordered << key;
+            shapeKeys = ordered;
+        }
+        QHash<QString, int> shapeIndex;
+        for (int i = 0; i < shapeKeys.size(); ++i)
+            shapeIndex[shapeKeys[i]] = i;
+        for (Point& point : points) {
+            if (!point.hasShape) continue;
+            const int index = shapeIndex.value(point.shapeValue, 0);
+            point.shapeCode = kLegendShapes[index % kLegendShapeCount];
+            point.hasShapeCode = true;
+        }
+        for (LayerAes& layer : layerAes) {
+            for (Point& point : layer.points) {
+                if (!point.hasShape) continue;
+                const int index = shapeIndex.value(point.shapeValue, 0);
+                point.shapeCode = kLegendShapes[index % kLegendShapeCount];
+                point.hasShapeCode = true;
+            }
+        }
+        shapeLabels = shapeKeys;
+        const QJsonArray labels =
+            shapeScale.value(QStringLiteral("labels")).toArray();
+        if (labels.size() == shapeKeys.size())
+            for (int i = 0; i < shapeKeys.size(); ++i)
+                shapeLabels[i] = labels.at(i).toString();
+    }
+    const bool hasShapeScale = !shapeKeys.isEmpty();
+
+    double lineWidthMinimum = 0.0;
+    double lineWidthMaximum = 1.0;
+    bool hasLineWidthScale = false;
+    auto includeLineWidth = [&](double value) {
+        if (!hasLineWidthScale) {
+            lineWidthMinimum = lineWidthMaximum = value;
+            hasLineWidthScale = true;
+        } else {
+            lineWidthMinimum = std::min(lineWidthMinimum, value);
+            lineWidthMaximum = std::max(lineWidthMaximum, value);
+        }
+    };
+    for (const Point& point : points)
+        if (point.hasLineWidth) includeLineWidth(point.lineWidthValue);
+    for (const LayerAes& layer : layerAes)
+        for (const Point& point : layer.points)
+            if (point.hasLineWidth) includeLineWidth(point.lineWidthValue);
+
+    QStringList lineTypeKeys;
+    QStringList lineTypeLabels;
+    QVector<int> lineTypeStyles;
+    if (!linetypeName.isEmpty()) {
+        for (const Point& point : points) {
+            if (!point.lineTypeValue.isEmpty() &&
+                !lineTypeKeys.contains(point.lineTypeValue))
+                lineTypeKeys << point.lineTypeValue;
+        }
+    }
+    for (const LayerAes& layer : layerAes)
+        for (const Point& point : layer.points)
+            if (!point.lineTypeValue.isEmpty() &&
+                !lineTypeKeys.contains(point.lineTypeValue))
+                lineTypeKeys << point.lineTypeValue;
+    if (!lineTypeKeys.isEmpty()) {
+        std::sort(lineTypeKeys.begin(), lineTypeKeys.end());
+        const QJsonObject lineTypeScale =
+            spec.value(QStringLiteral("scales")).toObject()
+                .value(QStringLiteral("linetype")).toObject();
+        const QJsonArray limits =
+            lineTypeScale.value(QStringLiteral("limits")).toArray();
+        if (!limits.isEmpty()) {
+            QStringList ordered;
+            for (const QJsonValue& value : limits) {
+                const QString key = value.toVariant().toString();
+                if (!key.isEmpty() && !ordered.contains(key)) ordered << key;
+            }
+            for (const QString& key : lineTypeKeys)
+                if (!ordered.contains(key)) ordered << key;
+            lineTypeKeys = ordered;
+        }
+        static const int styles[] = {
+            int(Qt::SolidLine), int(Qt::DashLine), int(Qt::DotLine),
+            int(Qt::DashDotLine), int(Qt::DashDotDotLine)};
+        QHash<QString, int> index;
+        for (int i = 0; i < lineTypeKeys.size(); ++i)
+            index[lineTypeKeys[i]] = i;
+        for (Point& point : points) {
+            if (point.lineTypeValue.isEmpty()) continue;
+            const int i = index.value(point.lineTypeValue, 0);
+            point.lineType = styles[i % 5];
+        }
+        for (LayerAes& layer : layerAes) {
+            for (Point& point : layer.points) {
+                if (point.lineTypeValue.isEmpty()) continue;
+                const int i = index.value(point.lineTypeValue, 0);
+                point.lineType = styles[i % 5];
+            }
+        }
+        lineTypeLabels = lineTypeKeys;
+        const QJsonArray labels =
+            lineTypeScale.value(QStringLiteral("labels")).toArray();
+        if (labels.size() == lineTypeKeys.size())
+            for (int i = 0; i < lineTypeKeys.size(); ++i)
+                lineTypeLabels[i] = labels.at(i).toString();
+        for (int i = 0; i < lineTypeKeys.size(); ++i)
+            lineTypeStyles << styles[i % 5];
+    }
+    const bool hasLineTypeScale = !lineTypeKeys.isEmpty();
+    double colorMinimum = 0.0, colorMaximum = 1.0;
+    if (continuousColor) {
+        bool first = true;
+        for (const Point& point : points) {
+            if (!point.hasColor) continue;
+            if (first) {
+                colorMinimum = colorMaximum = point.colorValue;
+                first = false;
+            } else {
+                colorMinimum = std::min(colorMinimum, point.colorValue);
+                colorMaximum = std::max(colorMaximum, point.colorValue);
+            }
+        }
+        const QJsonArray colorLimits =
+            scale.value(QStringLiteral("limits")).toArray();
+        if (colorLimits.size() >= 2) {
+            const double low = colorLimits.at(0).toDouble();
+            const double high = colorLimits.at(1).toDouble();
+            if (low != high) {
+                colorMinimum = std::min(low, high);
+                colorMaximum = std::max(low, high);
+            }
+        }
+    }
+
+    QVector<QColor> palette = defaultPalette();
+    const QString scaleType = scale.value(QStringLiteral("type")).toString();
+    if (scaleType == QLatin1String("manual")) {
+        QVector<QColor> manual;
+        for (const QJsonValue& value : scale.value(QStringLiteral("values")).toArray()) {
+            const QColor color(value.toString());
+            if (color.isValid()) manual << color;
+        }
+        if (!manual.isEmpty()) palette = manual;
+    } else if (scaleType == QLatin1String("brewer")) {
+        palette = namedPalette(scale.value(QStringLiteral("palette")).toString());
+    }
+    if (palette.isEmpty()) palette << QColor("#4e79a7");
+    QVector<QVector<Point>> groupedPoints(qMax(1, groups.size()));
+    for (const Point& point : points)
+        groupedPoints[point.group < 0 ? 0 : point.group].append(point);
     QStringList legendGroups = groups;
     for (const LayerAes& la : layerAes) {
         if (la.hasOverride && la.names.size() > 1) {
@@ -820,6 +1063,26 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             xMax = std::max(xMax, point.xend);
             yMin = std::min(yMin, point.yend);
             yMax = std::max(yMax, point.yend);
+        }
+    }
+    for (const LayerAes& la : layerAes) {
+        for (const Point& point : la.points) {
+            xMin = std::min(xMin, point.x);
+            xMax = std::max(xMax, point.x);
+            yMin = std::min(yMin, point.y);
+            yMax = std::max(yMax, point.y);
+            if (point.hasLo) yMin = std::min(yMin, point.lo);
+            if (point.hasHi) yMax = std::max(yMax, point.hi);
+            if (point.hasXRange) {
+                xMin = std::min(xMin, point.xlo);
+                xMax = std::max(xMax, point.xhi);
+            }
+            if (point.hasEnd) {
+                xMin = std::min(xMin, point.xend);
+                xMax = std::max(xMax, point.xend);
+                yMin = std::min(yMin, point.yend);
+                yMax = std::max(yMax, point.yend);
+            }
         }
     }
     const QJsonArray layerArray = spec.value(QStringLiteral("layers")).toArray();

@@ -5,22 +5,22 @@
   "nodes": [
     {
       "id": 1,
-      "x": 120,
-      "y": 120,
+      "x": 60,
+      "y": 80,
       "type": 1,
-      "title": "Returns to education",
+      "title": "Layer aes",
       "pluginType": "",
       "nIn": 0,
       "nOut": 1,
       "inDefaults": [],
       "inLabels": [],
       "outLabels": [
-        "fit"
+        "df"
       ],
       "outTypes": [
         "DataFrame"
       ],
-      "script": "import(\"sheep-farm/haywooldridge\", as=wool)\n\nlet df = wool::wooldridge_data(\"wage1\")\nlet fit = keep(df, educ, lwage, female, married)\n\n@OUT[fit, 1, DataFrame] = fit\n\n@GRAPH(fit) {\n  aes(x = educ, y = lwage)\n  geom_point(aes(color = female), alpha = 0.4, size = 1.8)\n  geom_smooth(aes(group = married), se = false,\n              color = \"#e15759\", linewidth = 1.6)\n  labs(title = \"Returns to education\",\n       subtitle = \"Points by sex; red lines by marital status\",\n       x = \"Years of education\",\n       y = \"Log wage\")\n  theme_minimal(base_size = 11)\n}\n"
+      "script": "input df\nx y1 y2 group\n1 2 4 1\n2 4 5 2\n3 3 7 1\n4 6 8 2\n5 5 9 1\n6 7 11 2\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y1, color = group)\n  geom_line(linewidth = 1.4)\n  geom_point(aes(y = y2), size = 3.5, shape = 17)\n  geom_point(aes(x = x, y = y2 + y1, color = group),\n             inherit.aes = false, size = 2.5, shape = 15)\n  labs(title = \"Per-layer aesthetics\",\n       subtitle = \"local y mappings and inherit.aes = false\",\n       x = \"x\", y = \"value\")\n  theme_minimal(base_size = 11)\n}\n"
     }
   ],
   "tolerance": 1e-06

@@ -1898,17 +1898,54 @@ void runGraphSpecTest() {
               layerAesGraph.outGraphs[0].layers[1].aes.color == "group",
           "@GRAPH parses per-layer aes()");
 
-    Node layerAesRejected;
-    layerAesRejected.type = NodeType::Script;
-    layerAesRejected.script = "@OUT[fit,1,DataFrame] = 1\n"
+    Node layerPositionAes;
+    layerPositionAes.type = NodeType::Script;
+    layerPositionAes.script = "@OUT[fit,1,DataFrame] = 1\n"
                               "@GRAPH(fit) {\n"
-                              "  aes(x = value, y = score)\n"
-                              "  geom_point(aes(x = other))\n"
+                              "  aes(x = value, y = score, size = n)\n"
+                              "  geom_point(aes(x = other, y = alt, size = weight),\n"
+                              "             inherit.aes = false)\n"
                               "}\n";
-    graph.setupHayScriptNode(layerAesRejected);
-    check(layerAesRejected.outGraphs.size() == 1 &&
-              !layerAesRejected.outGraphs[0].error.isEmpty(),
-          "per-layer x/y aes() is rejected with a clear error");
+    graph.setupHayScriptNode(layerPositionAes);
+    check(layerPositionAes.outGraphs.size() == 1 &&
+              layerPositionAes.outGraphs[0].error.isEmpty() &&
+              layerPositionAes.outGraphs[0].layers[0].aes.x == "other" &&
+              layerPositionAes.outGraphs[0].layers[0].aes.y == "alt" &&
+              layerPositionAes.outGraphs[0].layers[0].aes.size == "weight" &&
+              layerPositionAes.outGraphs[0].layers[0].params
+                      .value("inherit.aes").toBool() == false,
+          "per-layer x/y/size aes() and inherit.aes are parsed");
+
+    Node layerPositionGraph;
+    layerPositionGraph.type = NodeType::Script;
+    layerPositionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = value, y = score, color = group)\n"
+                                "  geom_point(size = 2)\n"
+                                "  geom_line(aes(y = alt), linewidth = 1.4)\n"
+                                "}\n";
+    graph.setupHayScriptNode(layerPositionGraph);
+
+    Node layerPositionBaseGraph;
+    layerPositionBaseGraph.type = NodeType::Script;
+    layerPositionBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                    "@GRAPH(fit) {\n"
+                                    "  aes(x = value, y = score, color = group)\n"
+                                    "  geom_point(size = 2)\n"
+                                    "}\n";
+    graph.setupHayScriptNode(layerPositionBaseGraph);
+
+    Node layerAngleRejected;
+    layerAngleRejected.type = NodeType::Script;
+    layerAngleRejected.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = value, y = score)\n"
+                                "  geom_point(aes(angle = theta))\n"
+                                "}\n";
+    graph.setupHayScriptNode(layerAngleRejected);
+    check(layerAngleRejected.outGraphs.size() == 1 &&
+              !layerAngleRejected.outGraphs[0].error.isEmpty(),
+          "per-layer angle/radius aes() is rejected with a clear error");
 
     Node segmentGraph;
     segmentGraph.type = NodeType::Script;
@@ -4149,6 +4186,41 @@ void runGraphSpecTest() {
     layerAesPlot.grab();
     check(layerAesPlot.error().isEmpty(),
           "ggnative renders per-layer color mappings");
+
+    QJsonArray layerPositionColumns;
+    layerPositionColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    layerPositionColumns.append(QJsonObject{{"name", "score"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 4, 2, 5, 3, 6}}});
+    layerPositionColumns.append(QJsonObject{{"name", "alt"}, {"type", "float"},
+                                            {"values", QJsonArray{3, 2, 5, 4, 6, 5}}});
+    layerPositionColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                            {"values", QJsonArray{"A", "A", "A",
+                                                                  "B", "B", "B"}}});
+    PortValue layerPositionFrame;
+    layerPositionFrame.kind = PortKind::DataFrame;
+    layerPositionFrame.hasValue = true;
+    layerPositionFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                          {"columns", layerPositionColumns}};
+    GrammarPlot layerPositionPlot;
+    layerPositionPlot.setBackend(plotBackend);
+    layerPositionPlot.resize(420, 320);
+    layerPositionPlot.setSpec(layerPositionGraph.outGraphs[0]);
+    layerPositionPlot.setFrame(layerPositionFrame);
+    const QImage layerPositionImage = layerPositionPlot.grab().toImage();
+    GrammarPlot layerPositionBasePlot;
+    layerPositionBasePlot.setBackend(plotBackend);
+    layerPositionBasePlot.resize(420, 320);
+    layerPositionBasePlot.setSpec(layerPositionBaseGraph.outGraphs[0]);
+    layerPositionBasePlot.setFrame(layerPositionFrame);
+    const QImage layerPositionBaseImage =
+        layerPositionBasePlot.grab().toImage();
+    check(layerPositionPlot.error().isEmpty() &&
+              layerPositionBasePlot.error().isEmpty() &&
+              !layerPositionImage.isNull() &&
+              !layerPositionBaseImage.isNull() &&
+              layerPositionImage != layerPositionBaseImage,
+          "ggnative renders per-layer x/y mappings");
 
     GrammarPlot legendOrderBlocksPlot;
     legendOrderBlocksPlot.setBackend(plotBackend);

@@ -17,7 +17,9 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     : state(renderState),
       painter(*renderState.painter),
       plot(renderState.plot),
-      points(renderState.points),
+      points(renderState.layerPoints.size() > index &&
+                     !renderState.layerPoints[index].isEmpty()
+                 ? renderState.layerPoints[index] : renderState.points),
       layerAes(renderState.layerAes),
       layers(renderState.layers),
       palette(renderState.palette),

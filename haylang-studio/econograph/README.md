@@ -411,10 +411,13 @@ global `x`/`y` (the global `size` mapping still applies):
 }
 ```
 
-Each layer gets its own grouping and legend labels; the panel legend follows
-the first layer with a per-layer mapping. Per-layer `x`, `y`, `ymin`, `ymax`,
-`xmin` and `xmax` are rejected; put those in the global `aes(...)` so every
-layer shares the same scales.
+Each layer gets its own grouping, geometry and legend labels. Per-layer
+`aes()` may override `x`, `y`, `ymin`, `ymax`, `xmin`, `xmax`, `xend`,
+`yend`, `size`, `alpha`, `shape`, `linetype`, `linewidth` and `weight`, on top
+of the global mapping. Use `inherit.aes = false` to ignore the global `aes()`
+for a layer entirely. The axes still use the union of every layer's mapped
+values. `angle` and `radius` remain global-only. Statistical layers (bins,
+density, summaries) still derive their groupings from the global mapping.
 
 ### Layers
 
@@ -822,9 +825,9 @@ Errors are explicit rather than silent:
 - missing `x`, or `y` on a geom that needs it;
 - unsupported geom, scale or function;
 - missing `ymin`/`ymax` for `errorbar`/`ribbon`;
-- per-layer `x`/`y`/range mappings;
+- per-layer `angle`/`radius` mappings;
 - `facet_grid` without rows/cols;
-- renderer limits: per-layer `x`/`y`/range mappings (use the global `aes`).
+- renderer limits: per-layer `angle`/`radius` mappings.
 
 If a graph panel is open when the spec is wrong, it shows the error text.
 
@@ -1011,7 +1014,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 - kernel densities with `adjust`;
 - heatmaps (`geom_tile`) with categorical x/y or numeric grids;
 - segments from `xend`/`yend`;
-- per-layer `color`/`fill`/`group`/`label` mappings;
+- per-layer `x`/`y`/range mappings and per-layer `size`/`alpha`/`shape`/
+  `linetype`/`linewidth`/`weight` mappings, with `inherit.aes = false`;
 - areas, ribbons, error bars, reference lines, text and boxed labels;
 - `facet_wrap` and `facet_grid`, with shared or free panel ranges;
 - base-10 log and square-root axes, date axes, discrete x/y scales and custom
@@ -1065,8 +1069,8 @@ The backend panel status shows `ggnative` or `backend missing`.
 
 It supports character x and y columns as ordered categories, categorical
 boxplots and violins, dodged bars/boxes/violins, `coord_flip()` for every
-geometry, and per-layer `color`/`fill`/`group`/`label` mappings. It does not
-support per-layer `x`/`y`/range mappings yet.
+geometry, and per-layer `x`/`y`/range and style mappings. Statistical layers
+still compute their groups from the global mapping.
 
 ### `ggnative` gallery
 
@@ -1134,7 +1138,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_shape_map.json` | Jittered wages with marker shapes by sex |
 | `ggnative_label_position.json` | Rotated labels inside airfare bars |
 | `ggnative_gradientn.json` | Four-stop color ramp for education |
-| `ggnative_layer_aes.json` | Per-layer point color and smoother grouping |
+| `ggnative_layer_aes.json` | Per-layer geometry, color, style and `inherit.aes` |
 
 Open one with **File → Open Project**; the panel header already shows
 `ggnative`. The same specs render from the CLI:
@@ -1347,8 +1351,8 @@ work.
 - The GUI daemon path currently applies to saved projects on desktop; new
   projects, files without a path and wasm run in-process.
 - One `hay-server` per project; projects do not share sessions.
-- `@GRAPH` does not support: per-layer `x`/`y`/range mappings.
-- `ggnative` does not support per-layer `x`/`y`/range mappings yet.
+- `@GRAPH` does not support per-layer `angle`/`radius` mappings.
+- `ggnative` statistical layers derive their groups from the global mapping.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
 
@@ -1464,7 +1468,7 @@ the panel shows the error.
 `ggnative` is the only renderer. Check that `libggnative.so` is installed next
 to the studio (or set `ECONOGRAPH_GGNATIVE`). If the status shows `ggnative`
 and the panel still reports an error, the spec uses a feature the backend does
-not implement yet (for example per-layer x/y mappings).
+not implement yet (for example per-layer angle/radius mappings).
 
 **Nothing updates in a live panel.**
 The policy is `Off` by default. Choose an interval or press **Refresh**. If the
