@@ -276,6 +276,48 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                     .value(QStringLiteral("fill")).toObject();
     const bool continuousColor =
         scale.value(QStringLiteral("type")).toString() == QLatin1String("gradient");
+    const bool identityColor =
+        scale.value(QStringLiteral("type")).toString() == QLatin1String("identity");
+    bool xOobLimited = false;
+    bool yOobLimited = false;
+    double xOobLow = 0.0, xOobHigh = 0.0;
+    double yOobLow = 0.0, yOobHigh = 0.0;
+    auto readOobLimits = [&](const QJsonObject& scaleSpec, bool date,
+                             bool categorical, bool* limited,
+                             double* low, double* high) {
+        if (categorical) return;
+        const QJsonArray limits =
+            scaleSpec.value(QStringLiteral("limits")).toArray();
+        if (limits.size() < 2) return;
+        double lo = 0.0, hi = 0.0;
+        if (date) {
+            if (!dateDays(limits.at(0), &lo) ||
+                !dateDays(limits.at(1), &hi)) return;
+        } else {
+            if (!number(limits.at(0), &lo) ||
+                !number(limits.at(1), &hi)) return;
+        }
+        *low = std::min(lo, hi);
+        *high = std::max(lo, hi);
+        *limited = true;
+    };
+    readOobLimits(xScaleSpec, xDate, categoricalX, &xOobLimited,
+                  &xOobLow, &xOobHigh);
+    readOobLimits(yScaleSpec, yDate, categoricalY, &yOobLimited,
+                  &yOobLow, &yOobHigh);
+    auto oobMode = [](const QJsonObject& scaleSpec) {
+        return scaleSpec.value(QStringLiteral("oob")).toString().toLower();
+    };
+    const QString xOob = oobMode(xScaleSpec);
+    const QString yOob = oobMode(yScaleSpec);
+    const bool xCensor = xOob == QLatin1String("censor") ||
+                         xOob == QLatin1String("drop");
+    const bool yCensor = yOob == QLatin1String("censor") ||
+                         yOob == QLatin1String("drop");
+    const bool xSquish = xOob == QLatin1String("squish") ||
+                         xOob == QLatin1String("clamp");
+    const bool ySquish = yOob == QLatin1String("squish") ||
+                         yOob == QLatin1String("clamp");
     QStringList groups;
     QHash<QString, int> groupIndex;
     QVector<Point> points;
@@ -305,6 +347,14 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             y = double(category);
         } else if (!number(yValues.at(i), &y)) {
             continue;
+        }
+        if (xOobLimited && (x < xOobLow || x > xOobHigh)) {
+            if (xCensor) continue;
+            if (xSquish) x = std::clamp(x, xOobLow, xOobHigh);
+        }
+        if (yOobLimited && (y < yOobLow || y > yOobHigh)) {
+            if (yCensor) continue;
+            if (ySquish) y = std::clamp(y, yOobLow, yOobHigh);
         }
         if (!transDomain(x, xTransKind) || !transDomain(y, yTransKind))
             continue;
@@ -361,7 +411,15 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         point.index = points.size();
         point.x = transform(x, xTransKind);
         point.y = transform(y, yTransKind);
-        if (continuousColor) {
+        if (identityColor) {
+            const QString colorText = i < colorValues.size()
+                ? colorValues.at(i).toVariant().toString() : QString();
+            if (!colorText.isEmpty()) {
+                point.colorText = colorText;
+                point.hasColorText = true;
+            }
+            point.group = 0;
+        } else if (continuousColor) {
             double colorValue = 0.0;
             if (!colorValues.isEmpty() && number(colorValues.at(i), &colorValue)) {
                 point.colorValue = colorValue;
@@ -1318,13 +1376,35 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         ? false
         : (yDate ? dateLimitsFor(yScaleSpec, &yMin, &yMax)
                  : limitsFor(yScaleSpec, yTransKind, &yMin, &yMax));
-    auto pad = [](double* lo, double* hi, bool limited) {
+    auto expandFor = [](const QJsonObject& scaleSpec, double* multiplier,
+                        double* additive) {
+        *multiplier = 0.05;
+        *additive = 0.0;
+        const QJsonValue expand =
+            scaleSpec.value(QStringLiteral("expand"));
+        if (expand.isBool()) {
+            if (!expand.toBool()) *multiplier = 0.0;
+        } else if (expand.isDouble()) {
+            *multiplier = std::max(0.0, expand.toDouble());
+        } else if (expand.isArray()) {
+            const QJsonArray values = expand.toArray();
+            if (!values.isEmpty() && values.at(0).isDouble())
+                *multiplier = std::max(0.0, values.at(0).toDouble());
+            if (values.size() > 1 && values.at(1).isDouble())
+                *additive = std::max(0.0, values.at(1).toDouble());
+        }
+    };
+    auto pad = [&](double* lo, double* hi, bool limited,
+                   const QJsonObject& scaleSpec) {
         if (limited) return;
+        double multiplier = 0.05, additive = 0.0;
+        expandFor(scaleSpec, &multiplier, &additive);
         double span = *hi - *lo;
         if (span <= 0.0) span = std::max(1.0, std::abs(*hi) * 0.1);
-        *lo -= span * 0.05; *hi += span * 0.05;
+        *lo -= span * multiplier + additive;
+        *hi += span * multiplier + additive;
     };
-    if (!categoricalX) pad(&xMin, &xMax, xLimited);
+    if (!categoricalX) pad(&xMin, &xMax, xLimited, xScaleSpec);
     if (hasHistogram) {
         yMin = std::min(yMin, 0.0);
         for (const QJsonValue& entry : layerArray) {
@@ -1400,7 +1480,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             }
         }
     }
-    if (!categoricalY) pad(&yMin, &yMax, yLimited);
+    if (!categoricalY) pad(&yMin, &yMax, yLimited, yScaleSpec);
     if (hasBar && yTransKind == 0 && !yLimited) {
         // Bars start on the baseline: keep zero at the axis instead of the
         // default 5% expansion below it.

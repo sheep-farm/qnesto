@@ -620,6 +620,13 @@ scale_y_log10()
   `dateOffset` in hours. `scale_x_time()` / `scale_y_time()` format numeric
   seconds-of-day as `HH:MM` (or `MM:SS` for short spans).
 - `limits` are expressed in the original units, even for log scales.
+- `oob = "keep" | "censor" | "squish"` controls rows outside `limits`:
+  `keep` leaves them for clipping, `censor` drops them and `squish` clamps them
+  to the limits. `expand = 0.05`, `expand = c(mult, add)` or
+  `expand = false` controls the axis expansion.
+- `scale_color_identity()` / `scale_fill_identity()` use the mapped values
+  directly as colours (for example a column of `"#e15759"`); no colour legend
+  is drawn. `na.rm` is accepted; missing or non-finite values are dropped.
 - Custom `breaks` and `labels` are supported.
 - Continuous color:
 
@@ -1110,6 +1117,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_time_scales.json` | `scale_x_time()` with timezone datetimes |
 | `ggnative_polar.json` | `coord_polar(theta = "y")` pie chart |
 | `ggnative_guides.json` | `guides()` titles and hidden legends |
+| `ggnative_scale_semantics.json` | `oob = "squish"` with custom expansion |
+| `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |

@@ -2640,6 +2640,28 @@ void runGraphSpecTest() {
                       .value("trans").toString() == "sqrt",
           "@GRAPH parses sqrt scales");
 
+    Node semanticsGraph;
+    semanticsGraph.type = NodeType::Script;
+    semanticsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, color = color)\n"
+                            "  geom_point()\n"
+                            "  scale_x_continuous(limits = [2, 5],\n"
+                            "                     oob = \"squish\",\n"
+                            "                     expand = c(0.1, 1))\n"
+                            "  scale_color_identity()\n"
+                            "}\n";
+    graph.setupHayScriptNode(semanticsGraph);
+    check(semanticsGraph.outGraphs.size() == 1 &&
+              semanticsGraph.outGraphs[0].error.isEmpty() &&
+              semanticsGraph.outGraphs[0].xScale.value("oob")
+                      .toString() == "squish" &&
+              semanticsGraph.outGraphs[0].xScale.value("expand")
+                      .toArray().size() == 2 &&
+              semanticsGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("type").toString() == "identity",
+          "@GRAPH parses oob, expand and identity scales");
+
     Node limitsGraph;
     limitsGraph.type = NodeType::Script;
     limitsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4697,6 +4719,29 @@ void runGraphSpecTest() {
     check(!sqrtImage.isNull() && !density2dBaseImage.isNull() &&
               sqrtPlot.error().isEmpty() && sqrtImage != density2dBaseImage,
           "ggnative applies sqrt transforms");
+
+    QJsonArray identityColumns;
+    identityColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 3, 4}}});
+    identityColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                       {"values", QJsonArray{2, 4, 3, 5}}});
+    identityColumns.append(QJsonObject{{"name", "color"}, {"type", "string"},
+                                       {"values", QJsonArray{
+                                           "#e15759", "#4e79a7",
+                                           "#59a14f", "#f28e2b"}}});
+    PortValue identityFrame;
+    identityFrame.kind = PortKind::DataFrame;
+    identityFrame.hasValue = true;
+    identityFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                     {"columns", identityColumns}};
+    GrammarPlot identityPlot;
+    identityPlot.setBackend(plotBackend);
+    identityPlot.resize(420, 320);
+    identityPlot.setSpec(semanticsGraph.outGraphs[0]);
+    identityPlot.setFrame(identityFrame);
+    const QImage identityImage = identityPlot.grab().toImage();
+    check(!identityImage.isNull() && identityPlot.error().isEmpty(),
+          "ggnative renders identity color scales");
 
     GrammarPlot moreTransformsPlot;
     moreTransformsPlot.setBackend(plotBackend);

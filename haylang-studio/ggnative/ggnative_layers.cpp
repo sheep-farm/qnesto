@@ -101,6 +101,10 @@ QColor LayerPaintContext::colorOf(int pointIndex) const {
     if (la.hasOverride && !la.groupOf.isEmpty())
         return palette[groupOf(pointIndex) % palette.size()];
     const Point& point = points[pointIndex];
+    if (point.hasColorText) {
+        const QColor color(point.colorText);
+        if (color.isValid()) return color;
+    }
     if (continuousColor && point.hasColor)
         return gradientColor(point.colorValue, colorMinimum, colorMaximum,
                              scale);

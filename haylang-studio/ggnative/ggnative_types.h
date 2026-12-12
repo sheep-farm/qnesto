@@ -23,6 +23,8 @@ struct Point {
     bool hasEnd = false;
     double colorValue = 0.0;
     bool hasColor = false;
+    QString colorText;
+    bool hasColorText = false;
     int group = -1;
     int sourceRow = -1;
     int index = -1;

@@ -477,7 +477,10 @@ public:
             labs.value(QStringLiteral("legendPosition")).toString();
         const bool showLegend = anyShowLegend &&
             legendPosition != QLatin1String("none");
-        const bool hasColorLegend = showLegend &&
+        const bool identityScale =
+            scale.value(QStringLiteral("type")).toString() ==
+            QLatin1String("identity");
+        const bool hasColorLegend = showLegend && !identityScale &&
             !guideDisabled(legendAesthetic) &&
             (continuousColor || legendGroups.size() > 1);
         const bool hasSizeLegend = showLegend &&
