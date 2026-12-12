@@ -431,6 +431,30 @@ bool splitNamedGraphArg(const std::string& raw, std::string* key,
     return false;
 }
 
+std::string graphAesText(const std::string& raw) {
+    std::string text = trimCopy(raw);
+    if (text.size() > 2 && text.front() == '"' && text.back() == '"')
+        text = trimCopy(text.substr(1, text.size() - 2));
+    auto unwrap = [&](const std::string& prefix) {
+        if (text.rfind(prefix, 0) != 0 || text.back() != ')') return false;
+        text = trimCopy(text.substr(prefix.size(),
+                                    text.size() - prefix.size() - 1));
+        if (text.size() > 2 && text.front() == '"' && text.back() == '"')
+            text = trimCopy(text.substr(1, text.size() - 2));
+        return true;
+    };
+    unwrap("after_stat(") || unwrap("stat(") || unwrap("stage(") ||
+        unwrap("factor(") || unwrap("as.factor(") ||
+        unwrap("as_factor(");
+    if (text.size() > 4 && text.rfind("..", 0) == 0 &&
+        text.compare(text.size() - 2, 2, "..") == 0)
+        text = text.substr(2, text.size() - 4);
+    static const std::set<std::string> computed = {
+        "count", "n", "density", "prop", "sum", "mean", "median"};
+    if (computed.count(text)) return std::string();
+    return text;
+}
+
 bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
     for (const std::string& arg : splitArguments(content)) {
         std::string key, raw;
@@ -439,8 +463,8 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
             return false;
         }
         const QJsonValue value = parseGraphValue(raw, error);
-        const QString text = value.isString() ? value.toString()
-                                                : value.toVariant().toString();
+        Q_UNUSED(value);
+        const QString text = QString::fromStdString(graphAesText(raw));
         const std::string name = trimCopy(key);
         if (name == "x") aes.x = text.toStdString();
         else if (name == "y") aes.y = text.toStdString();
@@ -951,9 +975,20 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_jitter", "geom_bin2d", "geom_hex", "geom_ecdf",
         "geom_curve", "geom_rect", "geom_density_2d", "geom_spoke",
         "geom_density_2d_filled", "geom_errorbarh"};
-    if (geoms.count(name)) {
+    static const std::map<std::string, std::string> statGeoms = {
+        {"stat_identity", "point"}, {"stat_count", "bar"},
+        {"stat_bin", "histogram"}, {"stat_summary", "summary"},
+        {"stat_sum", "summary"}, {"stat_smooth", "smooth"},
+        {"stat_ecdf", "ecdf"}, {"stat_density", "density"},
+        {"stat_boxplot", "boxplot"}, {"stat_ydensity", "violin"},
+        {"stat_density_2d", "density_2d"},
+        {"stat_density_2d_filled", "density_2d_filled"},
+        {"stat_bin2d", "bin2d"}, {"stat_bin_2d", "bin2d"},
+        {"stat_binhex", "hex"}, {"stat_bin_hex", "hex"}};
+    const bool isStat = statGeoms.count(name) > 0;
+    if (geoms.count(name) || isStat) {
         GraphLayer layer;
-        layer.geom = name.substr(5);
+        layer.geom = isStat ? statGeoms.at(name) : name.substr(5);
         for (const std::string& arg : args) {
             std::string key, raw;
             if (arg.rfind("aes(", 0) == 0 && arg.back() == ')') {
@@ -982,6 +1017,42 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             }
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             layer.params[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        if (isStat) {
+            QString geomName =
+                layer.params.value(QStringLiteral("geom")).toString();
+            if (!geomName.isEmpty()) {
+                if (geomName.startsWith(QLatin1String("geom_")))
+                    geomName = geomName.mid(5);
+                const std::string target = geomName.toStdString();
+                if (!geoms.count("geom_" + target)) {
+                    *error = QStringLiteral(
+                                 "line %1: stat_* geom '%2' is not supported")
+                                 .arg(lineNumber).arg(geomName);
+                    return;
+                }
+                const bool countText =
+                    name == "stat_count" &&
+                    (target == "text" || target == "label");
+                const bool countBar =
+                    name == "stat_count" &&
+                    (target == "bar" || target == "col");
+                const bool summaryPoint =
+                    (name == "stat_summary" || name == "stat_sum") &&
+                    target == "point";
+                if (countText) {
+                    layer.geom = target;
+                    layer.params[QStringLiteral("stat")] =
+                        QStringLiteral("count");
+                } else if (countBar) {
+                    // The natural bar geom already counts rows.
+                } else if (summaryPoint) {
+                    layer.params[QStringLiteral("error")] =
+                        QStringLiteral("none");
+                } else {
+                    layer.geom = target;
+                }
+            }
         }
         if (layer.geom == "smooth") {
             const QString method = layer.params.value(QStringLiteral("method")).toString();

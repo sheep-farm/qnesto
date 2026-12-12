@@ -456,6 +456,17 @@ layer shares the same scales.
 | `geom_segment` | Line from (x,y) to (xend,yend), optional arrowhead | `x`, `y`, `xend`, `yend` |
 | `geom_curve` | Curved connector with `curvature`, optional arrowhead | `x`, `y`, `xend`, `yend` |
 
+Statistical layers are also available as first-class `stat_*` calls. Each maps
+to its natural geom (`stat_count` → bar, `stat_bin` → histogram,
+`stat_summary` → summary, `stat_smooth` → smooth, `stat_density` → density,
+`stat_ecdf` → ecdf, `stat_boxplot` → boxplot, `stat_ydensity` → violin,
+`stat_bin2d` → bin2d, `stat_binhex` → hex) and accepts the same parameters.
+`geom =` selects an equivalent rendering, including `"point"` for
+`stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics
+written as `after_stat(count)`, `after_stat(density)` or `after_stat(prop)`
+resolve to the values computed by the layer; `stat(...)` and `..count..` are
+accepted aliases.
+
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
 `error`, `fun.min`, `fun.max`, `position`, `stat`, `shape`, `span`, `coef`,
@@ -1047,6 +1058,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_linewidth.json` | Colour + line thickness wage ECDFs |
 | `ggnative_errorbarh.json` | Horizontal xmin–xmax intervals |
 | `ggnative_positions.json` | `dodge2` bars with `jitterdodge` points |
+| `ggnative_stats.json` | Independent `stat_summary` / `stat_smooth` layers |
+| `ggnative_after_stat.json` | `stat_count` with `after_stat(count)` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |

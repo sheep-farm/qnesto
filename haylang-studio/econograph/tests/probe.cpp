@@ -1495,6 +1495,45 @@ void runGraphSpecTest() {
                       .toString() == "jitterdodge",
           "@GRAPH parses dodge2 and jitterdodge positions");
 
+    Node statGraph;
+    statGraph.type = NodeType::Script;
+    statGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y)\n"
+                       "  stat_summary(fun = \"mean\", error = \"se\")\n"
+                       "  stat_summary(fun = \"median\", geom = \"point\", size = 5)\n"
+                       "  stat_smooth(method = \"ols\", se = false)\n"
+                       "}\n";
+    graph.setupHayScriptNode(statGraph);
+    check(statGraph.outGraphs.size() == 1 &&
+              statGraph.outGraphs[0].error.isEmpty() &&
+              statGraph.outGraphs[0].layers.size() == 3 &&
+              statGraph.outGraphs[0].layers[0].geom == "summary" &&
+              statGraph.outGraphs[0].layers[0].params.value("fun").toString() ==
+                  "mean" &&
+              statGraph.outGraphs[0].layers[1].geom == "summary" &&
+              statGraph.outGraphs[0].layers[2].geom == "smooth",
+          "@GRAPH parses independent stat_* layers");
+
+    Node afterStatGraph;
+    afterStatGraph.type = NodeType::Script;
+    afterStatGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = after_stat(count))\n"
+                            "  stat_count(geom = \"col\")\n"
+                            "  stat_count(geom = \"text\",\n"
+                            "             aes(label = after_stat(count)))\n"
+                            "}\n";
+    graph.setupHayScriptNode(afterStatGraph);
+    check(afterStatGraph.outGraphs.size() == 1 &&
+              afterStatGraph.outGraphs[0].error.isEmpty() &&
+              afterStatGraph.outGraphs[0].aes.y.empty() &&
+              afterStatGraph.outGraphs[0].aes.label.empty() &&
+              afterStatGraph.outGraphs[0].layers.size() == 2 &&
+              afterStatGraph.outGraphs[0].layers[0].geom == "bar" &&
+              afterStatGraph.outGraphs[0].layers[1].geom == "text",
+          "@GRAPH resolves after_stat() and stat_* aliases");
+
     Node stackBarGraph;
     stackBarGraph.type = NodeType::Script;
     stackBarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3723,6 +3762,35 @@ void runGraphSpecTest() {
     check(positionPlot.error().isEmpty() && !positionImage.isNull() &&
               positionImage != dodgePlot.grab().toImage(),
           "ggnative renders dodge2 bars with jitterdodge points");
+
+    QJsonArray statLayerColumns;
+    statLayerColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 1, 2, 2, 3, 3}}});
+    statLayerColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 3, 2, 4, 3, 5}}});
+    PortValue statLayerFrame;
+    statLayerFrame.kind = PortKind::DataFrame;
+    statLayerFrame.hasValue = true;
+    statLayerFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                 {"columns", statLayerColumns}};
+    GrammarPlot statPlot;
+    statPlot.setBackend(plotBackend);
+    statPlot.resize(420, 320);
+    statPlot.setSpec(statGraph.outGraphs[0]);
+    statPlot.setFrame(statLayerFrame);
+    const QImage statImage = statPlot.grab().toImage();
+    check(statPlot.error().isEmpty() && !statImage.isNull(),
+          "ggnative renders independent stat layers");
+
+    GrammarPlot afterStatPlot;
+    afterStatPlot.setBackend(plotBackend);
+    afterStatPlot.resize(420, 320);
+    afterStatPlot.setSpec(afterStatGraph.outGraphs[0]);
+    afterStatPlot.setFrame(statLayerFrame);
+    const QImage afterStatImage = afterStatPlot.grab().toImage();
+    check(afterStatPlot.error().isEmpty() && !afterStatImage.isNull() &&
+              afterStatImage != statImage,
+          "ggnative renders after_stat() counts");
 
     GrammarPlot stackPlot;
     stackPlot.setBackend(plotBackend);
