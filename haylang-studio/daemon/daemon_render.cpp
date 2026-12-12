@@ -26,6 +26,66 @@ using qnesto::sdk::PlotBackendInterface;
 using qnesto::sdk::VectorPlotBackendInterface;
 
 namespace econograph {
+namespace {
+
+void normalizePdfMetadata(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadWrite)) return;
+    QByteArray data = file.readAll();
+    for (const char* marker : {"/CreationDate (D:", "/ModDate (D:"}) {
+        int position = 0;
+        const QByteArray needle(marker);
+        while ((position = data.indexOf(needle, position)) >= 0) {
+            const int start = position + needle.size();
+            for (int i = start; i < start + 14 && i < data.size(); ++i)
+                if (data.at(i) >= '0' && data.at(i) <= '9')
+                    data[i] = '0';
+            position = start + 14;
+        }
+    }
+    const QByteArray fixedDate("2000-01-01T00:00:00+00:00");
+    for (const char* marker : {"xmp:CreateDate=\"", "xmp:ModifyDate=\"",
+                               "xmp:MetadataDate=\""}) {
+        int position = 0;
+        const QByteArray needle(marker);
+        while ((position = data.indexOf(needle, position)) >= 0) {
+            const int start = position + needle.size();
+            for (int i = 0; i < fixedDate.size() &&
+                            start + i < data.size(); ++i)
+                data[start + i] = fixedDate.at(i);
+            position = start + fixedDate.size();
+        }
+    }
+    int uuid = 0;
+    const QByteArray uuidNeedle("uuid:");
+    while ((uuid = data.indexOf(uuidNeedle, uuid)) >= 0) {
+        const int start = uuid + uuidNeedle.size();
+        for (int i = 0; i < 36 && start + i < data.size(); ++i) {
+            const char c = data.at(start + i);
+            if (c != '-') data[start + i] = '0';
+        }
+        uuid = start + 36;
+    }
+    int id = 0;
+    const QByteArray idNeedle("/ID [");
+    while ((id = data.indexOf(idNeedle, id)) >= 0) {
+        int position = id + idNeedle.size();
+        while (position < data.size() && data.at(position) != ']') {
+            const char c = data.at(position);
+            const bool hex = (c >= '0' && c <= '9') ||
+                             (c >= 'a' && c <= 'f') ||
+                             (c >= 'A' && c <= 'F');
+            if (hex) data[position] = '0';
+            ++position;
+        }
+        id = position + 1;
+    }
+    file.seek(0);
+    file.write(data);
+    file.resize(data.size());
+}
+
+} // namespace
 
 QString findBackendPlugin(const QString& requested) {
     if (!requested.isEmpty()) return requested;
@@ -179,26 +239,30 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
         return false;
     }
     if (suffix == QLatin1String("pdf")) {
-        QPdfWriter writer(outputPath);
-        writer.setResolution(96);
-        writer.setPageSize(QPageSize(QSizeF(size) * 0.75,
-                                     QPageSize::Point, QString()));
-        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
-        writer.setTitle(spec.labs.value(QStringLiteral("title")).toString());
-        writer.setCreator(QStringLiteral("QNesto Econograph"));
-        QPainter painter;
-        if (!painter.begin(&writer)) {
-            if (error) *error = QStringLiteral("could not open the PDF");
-            return false;
+        {
+            QPdfWriter writer(outputPath);
+            writer.setResolution(96);
+            writer.setPageSize(QPageSize(QSizeF(size) * 0.75,
+                                         QPageSize::Point, QString()));
+            writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
+            writer.setTitle(spec.labs.value(QStringLiteral("title")).toString());
+            writer.setCreator(QStringLiteral("QNesto Econograph"));
+            QPainter painter;
+            if (!painter.begin(&writer)) {
+                if (error) *error = QStringLiteral("could not open the PDF");
+                return false;
+            }
+            const bool ok =
+                vector->renderTo(&painter, spec.toJson(), data, size,
+                                 darkSurface, &renderError);
+            painter.end();
+            if (!ok) {
+                QFile::remove(outputPath);
+                if (error) *error = renderError;
+                return false;
+            }
         }
-        const bool ok = vector->renderTo(&painter, spec.toJson(), data, size,
-                                         darkSurface, &renderError);
-        painter.end();
-        if (!ok) {
-            QFile::remove(outputPath);
-            if (error) *error = renderError;
-            return false;
-        }
+        normalizePdfMetadata(outputPath);
         return true;
     }
     QSvgGenerator generator;

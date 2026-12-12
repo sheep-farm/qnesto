@@ -90,7 +90,7 @@ explicit owner/decision or moves to Out of scope.
 | Facets | **Partial** | M2 | `drop`/`switch`/`space`/`facet_null` done; `as.table` and custom labellers remain. |
 | Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
 | Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes done; full scales/guides/themes missing. |
-| Output and quality | **Partial** | M2 | Determinism and performance gates are enforced; PDF metadata normalisation and large-data memory remain. |
+| Output and quality | **Partial** | M2 | PNG/SVG determinism and performance gates are enforced; PDF metadata is normalised but font fallback can still vary. Large-data memory remains. |
 
 ## Feature matrices
 
@@ -257,8 +257,8 @@ The determinism and performance items are enforced by `tests/run.sh`; the
 memory item remains a target:
 
 1. **Determinism:** the same spec, data and size produces byte-identical PNG
-   and SVG output across runs. PDF is content-deterministic apart from the
-   standard creation timestamp.
+   and SVG output across runs. PDF creation/modification dates and document
+   IDs are normalised, but font fallback may still vary by environment.
 2. **Performance:** a 10k-point scatter and a 100k-row bin2d render under the
    headless time ceilings (15s/30s by default, overridable with
    `QNESTO_PERF_SCATTER_MS` and `QNESTO_PERF_BIN2D_MS`).
@@ -284,4 +284,4 @@ memory item remains a target:
 2. Full scale extension objects for every aesthetic and guide ownership.
 3. Tier B geoms driven by demand (text-repel, map, sf).
 4. Facet `space = "free"`, `as.table`, `facet_null`, custom labellers.
-5. PDF metadata normalisation and large-data memory ceilings.
+5. PDF font-fallback determinism and large-data memory ceilings.
