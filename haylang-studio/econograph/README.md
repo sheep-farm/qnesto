@@ -690,17 +690,23 @@ scale_alpha_continuous(range = [0.15, 0.9])
 facet_wrap(by = region, ncol = 3)
 facet_wrap(region)                 // positional form
 facet_wrap(~ region, ncol = 3)     // formula form
+facet_wrap(~ region + year, ncol = 2) // multiple variables
 facet_wrap(by = region, scales = "free_y")
 facet_grid(rows = region, cols = year)
+facet_grid(region + year ~ .)      // multiple row variables
 facet_grid(region ~ year)          // formula form
 facet_grid(. ~ year)               // columns only
+facet_wrap(~ region, labeller = "label_both")
 ```
 
 - `facet_wrap` lays panels out left-to-right, top-to-bottom.
 - `facet_grid` lays panels in a row/column matrix.
 - Panels share x/y ranges by default; `scales = "free_x"`, `"free_y"` or
   `"free"` gives each panel its own range (and its own ticks/labels).
-- Facet strips show the facet column and value.
+- Facet strips show the facet value (`label_value`, the default) or the
+  variable and value (`label_both`); `label_parsed` and `label_wrap` are
+  accepted as aliases of the value form. Multiple `+`-joined variables are
+  combined into one strip, joined with ` / `.
 - `facet_wrap`/`facet_grid` require the named columns to exist.
 
 ### Labels, themes, coordinates
@@ -1147,6 +1153,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_scale_semantics.json` | `oob = "squish"` with custom expansion |
 | `ggnative_manual_scales.json` | Manual shape/linetype and size-area scales |
 | `ggnative_annotate.json` | Fixed-coordinate text, rect, arrow and point |
+| `ggnative_facet_labellers.json` | Multi-variable facets with `label_both` |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |

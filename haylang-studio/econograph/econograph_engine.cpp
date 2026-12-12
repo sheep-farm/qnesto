@@ -1259,32 +1259,62 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         QJsonObject facet{{QStringLiteral("type"),
                            name == "facet_wrap" ? QStringLiteral("wrap")
                                                 : QStringLiteral("grid")}};
+        auto varsJson = [](const std::string& text) -> QJsonValue {
+            std::vector<std::string> vars;
+            for (const std::string& part : splitArguments(
+                     QString::fromStdString(text).replace('+', ',').toStdString())) {
+                std::string name = trimCopy(part);
+                if (!name.empty() && name.front() == '~')
+                    name = trimCopy(name.substr(1));
+                if (name.empty() || name == ".") continue;
+                vars.push_back(name);
+            }
+            if (vars.empty()) return QJsonValue();
+            if (vars.size() == 1)
+                return QJsonValue(QString::fromStdString(vars.front()));
+            QJsonArray array;
+            for (const std::string& var : vars)
+                array.append(QString::fromStdString(var));
+            return array;
+        };
         for (const std::string& arg : args) {
             std::string key, raw;
             if (splitNamedGraphArg(arg, &key, &raw)) {
-                QJsonValue value = parseGraphValue(raw, error);
-                if (key == "by" || key == "rows" || key == "cols" ||
-                    key == "ncol" || key == "nrow" || key == "scales")
+                if (key == "by" || key == "rows" || key == "cols") {
+                    const QJsonValue value = trimCopy(raw).find('+') !=
+                        std::string::npos
+                        ? varsJson(raw) : parseGraphValue(raw, error);
+                    if (!value.isUndefined() && !value.isNull())
+                        facet[QString::fromStdString(key)] = value;
+                } else if (key == "ncol" || key == "nrow" ||
+                           key == "scales" || key == "labeller") {
+                    QJsonValue value = parseGraphValue(raw, error);
+                    if (key == "labeller") {
+                        QString labeller = value.toString().toLower();
+                        if (labeller == QLatin1String("both"))
+                            labeller = QStringLiteral("label_both");
+                        else if (labeller == QLatin1String("value"))
+                            labeller = QStringLiteral("label_value");
+                        value = labeller;
+                    }
                     facet[QString::fromStdString(key)] = value;
+                }
             } else if (!arg.empty()) {
                 std::string formula = trimCopy(arg);
                 if (!formula.empty() && formula.front() == '~')
                     formula = trimCopy(formula.substr(1));
                 const size_t tilde = formula.find('~');
                 if (tilde != std::string::npos) {
-                    std::string rows = trimCopy(formula.substr(0, tilde));
-                    std::string cols = trimCopy(formula.substr(tilde + 1));
-                    if (rows == ".") rows.clear();
-                    if (cols == ".") cols.clear();
-                    if (!rows.empty())
-                        facet[QStringLiteral("rows")] =
-                            QJsonValue(QString::fromStdString(rows));
-                    if (!cols.empty())
-                        facet[QStringLiteral("cols")] =
-                            QJsonValue(QString::fromStdString(cols));
+                    const QJsonValue rows = varsJson(formula.substr(0, tilde));
+                    const QJsonValue cols = varsJson(formula.substr(tilde + 1));
+                    if (!rows.isUndefined() && !rows.isNull())
+                        facet[QStringLiteral("rows")] = rows;
+                    if (!cols.isUndefined() && !cols.isNull())
+                        facet[QStringLiteral("cols")] = cols;
                 } else {
-                    facet[QStringLiteral("by")] =
-                        QJsonValue(QString::fromStdString(formula));
+                    const QJsonValue by = varsJson(formula);
+                    if (!by.isUndefined() && !by.isNull())
+                        facet[QStringLiteral("by")] = by;
                 }
             }
         }
@@ -1299,6 +1329,19 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 facet[QStringLiteral("by")] = facet.value(QStringLiteral("rows"));
             else if (facet.contains(QStringLiteral("cols")))
                 facet[QStringLiteral("by")] = facet.value(QStringLiteral("cols"));
+        }
+        if (facet.contains(QStringLiteral("labeller"))) {
+            const QString labeller =
+                facet.value(QStringLiteral("labeller")).toString().toLower();
+            if (labeller != QLatin1String("label_value") &&
+                labeller != QLatin1String("label_both") &&
+                labeller != QLatin1String("label_parsed") &&
+                labeller != QLatin1String("label_wrap")) {
+                *error = QStringLiteral(
+                             "line %1: facet labeller must be label_value, label_both, label_parsed or label_wrap")
+                             .arg(lineNumber);
+                return;
+            }
         }
         if (facet.contains(QStringLiteral("scales"))) {
             const QString scales =

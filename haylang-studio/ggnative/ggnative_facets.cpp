@@ -17,6 +17,33 @@
 namespace ggnative {
 
 namespace {
+QStringList facetVars(const QJsonValue& value) {
+    QStringList vars;
+    if (value.isString()) {
+        const QString name = value.toString();
+        if (!name.isEmpty()) vars << name;
+    } else if (value.isArray()) {
+        for (const QJsonValue& entry : value.toArray()) {
+            const QString name = entry.toString();
+            if (!name.isEmpty()) vars << name;
+        }
+    }
+    return vars;
+}
+
+QString facetLabel(const QStringList& vars, const QStringList& values,
+                   const QString& labeller) {
+    const bool both = labeller == QLatin1String("label_both");
+    QStringList parts;
+    for (int i = 0; i < values.size(); ++i) {
+        if (both && i < vars.size())
+            parts << vars[i] + QStringLiteral(": ") + values[i];
+        else
+            parts << values[i];
+    }
+    return parts.join(QStringLiteral(" / "));
+}
+
 auto failFn(QString* error) {
     return [error](const QString& message) {
         if (error) *error = message;
@@ -32,23 +59,45 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
     const QJsonObject facetSpec =
         spec.value(QStringLiteral("facet")).toObject();
 
-            const QString by = facetSpec.value(QStringLiteral("by")).toString();
+            const QStringList byVars =
+                facetVars(facetSpec.value(QStringLiteral("by")));
+            if (byVars.isEmpty())
+                return fail(QStringLiteral("ggnative: facet needs a column"));
+            const QString labeller =
+                facetSpec.value(QStringLiteral("labeller"))
+                    .toString(QStringLiteral("label_value")).toLower();
             const QJsonArray sourceColumns = data.value(QStringLiteral("columns")).toArray();
-            QJsonArray facetValues;
-            for (const QJsonValue& entry : sourceColumns) {
-                const QJsonObject column = entry.toObject();
-                if (column.value(QStringLiteral("name")).toString() == by) {
-                    facetValues = column.value(QStringLiteral("values")).toArray();
-                    break;
+            QVector<QJsonArray> byValues;
+            for (const QString& by : byVars) {
+                QJsonArray values;
+                for (const QJsonValue& entry : sourceColumns) {
+                    const QJsonObject column = entry.toObject();
+                    if (column.value(QStringLiteral("name")).toString() == by) {
+                        values = column.value(QStringLiteral("values")).toArray();
+                        break;
+                    }
                 }
+                if (values.isEmpty())
+                    return fail(QStringLiteral(
+                                    "ggnative: facet column '%1' not found")
+                                    .arg(by));
+                byValues << values;
             }
-            if (facetValues.isEmpty())
-                return fail(QStringLiteral("ggnative: facet column '%1' not found").arg(by));
             QStringList keys;
+            QHash<QString, QString> labels;
             QHash<QString, QVector<int>> selections;
-            for (int i = 0; i < facetValues.size(); ++i) {
-                const QString key = facetValues.at(i).toVariant().toString();
+            const int facetRows = byValues.isEmpty()
+                ? 0 : byValues.first().size();
+            for (int i = 0; i < facetRows; ++i) {
+                QStringList values;
+                for (const QJsonArray& array : byValues)
+                    values << (i < array.size()
+                                   ? array.at(i).toVariant().toString()
+                                   : QString());
+                const QString key =
+                    values.join(QStringLiteral("\x1f"));
                 if (!selections.contains(key)) keys << key;
+                labels[key] = facetLabel(byVars, values, labeller);
                 selections[key] << i;
             }
             // Share ranges across panels unless the spec set explicit limits
@@ -266,7 +315,7 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                     subSpec[QStringLiteral("xCategories")] =
                         QJsonArray::fromStringList(sharedCategories);
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
-                labs[QStringLiteral("title")] = by + QStringLiteral(": ") + key;
+                labs[QStringLiteral("title")] = labels.value(key, key);
                 labs[QStringLiteral("facetStrip")] = true;
                 labs.remove(QStringLiteral("subtitle"));
                 subSpec[QStringLiteral("labs")] = labs;
@@ -296,8 +345,13 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
     const QJsonObject facetSpec =
         spec.value(QStringLiteral("facet")).toObject();
 
-            const QString rowName = facetSpec.value(QStringLiteral("rows")).toString();
-            const QString colName = facetSpec.value(QStringLiteral("cols")).toString();
+            const QStringList rowVars =
+                facetVars(facetSpec.value(QStringLiteral("rows")));
+            const QStringList colVars =
+                facetVars(facetSpec.value(QStringLiteral("cols")));
+            const QString labeller =
+                facetSpec.value(QStringLiteral("labeller"))
+                    .toString(QStringLiteral("label_value")).toLower();
             const QJsonArray sourceColumns = data.value(QStringLiteral("columns")).toArray();
             auto sourceValues = [&](const QString& name) {
                 for (const QJsonValue& entry : sourceColumns) {
@@ -307,23 +361,47 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
                 }
                 return QJsonArray();
             };
-            const QJsonArray rowValues = sourceValues(rowName);
-            const QJsonArray colValues = sourceValues(colName);
-            if ((!rowName.isEmpty() && rowValues.isEmpty()) ||
-                (!colName.isEmpty() && colValues.isEmpty()) ||
-                (rowName.isEmpty() && colName.isEmpty()))
+            QVector<QJsonArray> rowValues, colValues;
+            for (const QString& name : rowVars) {
+                const QJsonArray values = sourceValues(name);
+                if (values.isEmpty())
+                    return fail(QStringLiteral(
+                                    "ggnative: facet_grid column '%1' not found")
+                                    .arg(name));
+                rowValues << values;
+            }
+            for (const QString& name : colVars) {
+                const QJsonArray values = sourceValues(name);
+                if (values.isEmpty())
+                    return fail(QStringLiteral(
+                                    "ggnative: facet_grid column '%1' not found")
+                                    .arg(name));
+                colValues << values;
+            }
+            if (rowVars.isEmpty() && colVars.isEmpty())
                 return fail(QStringLiteral("ggnative: facet_grid columns not found"));
             QStringList rowKeys, colKeys;
             QVector<QString> rowOf, colOf;
-            const int rowCount = int(std::max(rowValues.size(), colValues.size()));
+            int rowCount = 0;
+            for (const QJsonArray& values : rowValues)
+                rowCount = std::max(rowCount, int(values.size()));
+            for (const QJsonArray& values : colValues)
+                rowCount = std::max(rowCount, int(values.size()));
             for (int i = 0; i < rowCount; ++i) {
-                const QString rowKey = rowName.isEmpty() || i >= rowValues.size()
-                    ? QString() : rowValues.at(i).toVariant().toString();
-                const QString colKey = colName.isEmpty() || i >= colValues.size()
-                    ? QString() : colValues.at(i).toVariant().toString();
+                QStringList rowParts, colParts;
+                for (const QJsonArray& values : rowValues)
+                    rowParts << (i < values.size()
+                                     ? values.at(i).toVariant().toString()
+                                     : QString());
+                for (const QJsonArray& values : colValues)
+                    colParts << (i < values.size()
+                                     ? values.at(i).toVariant().toString()
+                                     : QString());
+                const QString rowKey = facetLabel(rowVars, rowParts, labeller);
+                const QString colKey = facetLabel(colVars, colParts, labeller);
                 rowOf << rowKey; colOf << colKey;
-                if (!rowName.isEmpty() && !rowKeys.contains(rowKey)) rowKeys << rowKey;
-                if (!colName.isEmpty() && !colKeys.contains(colKey)) colKeys << colKey;
+                if (!rowVars.isEmpty() && !rowKeys.contains(rowKey)) rowKeys << rowKey;
+                if (!colVars.isEmpty() && !colKeys.contains(colKey)) colKeys << colKey;
             }
             if (rowKeys.isEmpty()) rowKeys << QString();
             if (colKeys.isEmpty()) colKeys << QString();
@@ -333,14 +411,14 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
             for (const QString& rowKey : rowKeys) {
                 for (const QString& colKey : colKeys) {
                     QString label;
-                    if (!rowName.isEmpty() && !colName.isEmpty())
+                    if (!rowVars.isEmpty() && !colVars.isEmpty())
                         label = rowKey + QStringLiteral(" / ") + colKey;
-                    else if (!rowName.isEmpty()) label = rowKey;
+                    else if (!rowVars.isEmpty()) label = rowKey;
                     else label = colKey;
                     QVector<int> selected;
                     for (int i = 0; i < rowOf.size(); ++i) {
                         if (rowOf[i] != rowKey) continue;
-                        if (!colName.isEmpty() && colOf[i] != colKey) continue;
+                        if (!colVars.isEmpty() && colOf[i] != colKey) continue;
                         selected << i;
                     }
                     if (selected.isEmpty()) continue;
@@ -351,10 +429,7 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
             if (orderedKeys.isEmpty())
                 return fail(QStringLiteral("ggnative: facet_grid has no rows"));
 
-            QString keyColumn = rowName.isEmpty() ? colName
-                : colName.isEmpty() ? rowName
-                : rowName + QStringLiteral(" / ") + colName;
-            if (keyColumn.isEmpty()) keyColumn = QStringLiteral("facet");
+            QString keyColumn = QStringLiteral("facet");
             while (true) {
                 bool collision = false;
                 for (const QJsonValue& entry : sourceColumns)
@@ -390,7 +465,7 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
             QJsonObject wrapFacet{
                 {QStringLiteral("type"), QStringLiteral("wrap")},
                 {QStringLiteral("by"), keyColumn},
-                {QStringLiteral("ncol"), colName.isEmpty() ? 1 : colKeys.size()}};
+                {QStringLiteral("ncol"), colVars.isEmpty() ? 1 : colKeys.size()}};
             if (facetSpec.contains(QStringLiteral("scales")))
                 wrapFacet[QStringLiteral("scales")] =
                     facetSpec.value(QStringLiteral("scales"));

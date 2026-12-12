@@ -3688,6 +3688,40 @@ void runGraphSpecTest() {
                   "year",
           "@GRAPH parses facet_grid formulas");
 
+    Node multiFacet;
+    multiFacet.type = NodeType::Script;
+    multiFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y)\n"
+                        "  geom_point()\n"
+                        "  facet_wrap(~ region + year, ncol = 2,\n"
+                        "             labeller = \"label_both\")\n"
+                        "}\n";
+    graph.setupHayScriptNode(multiFacet);
+    check(multiFacet.outGraphs.size() == 1 &&
+              multiFacet.outGraphs[0].error.isEmpty() &&
+              multiFacet.outGraphs[0].facet.value("by").toArray().size() == 2 &&
+              multiFacet.outGraphs[0].facet.value("labeller").toString() ==
+                  "label_both",
+          "@GRAPH parses multi-variable facet_wrap and labellers");
+
+    Node multiGrid;
+    multiGrid.type = NodeType::Script;
+    multiGrid.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y)\n"
+                       "  geom_point()\n"
+                       "  facet_grid(region + year ~ .,\n"
+                       "             labeller = \"label_value\")\n"
+                       "}\n";
+    graph.setupHayScriptNode(multiGrid);
+    check(multiGrid.outGraphs.size() == 1 &&
+              multiGrid.outGraphs[0].error.isEmpty() &&
+              multiGrid.outGraphs[0].facet.value("rows").toArray().size() == 2 &&
+              multiGrid.outGraphs[0].facet.value("labeller").toString() ==
+                  "label_value",
+          "@GRAPH parses multi-variable facet_grid");
+
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;
     badFacetScales.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5591,6 +5625,16 @@ void runGraphSpecTest() {
     const QImage gridImage = gridPlot.grab().toImage();
     check(!gridImage.isNull() && gridPlot.error().isEmpty(),
           "facet_grid renders rows and columns");
+
+    GrammarPlot multiFacetPlot;
+    multiFacetPlot.setBackend(plotBackend);
+    multiFacetPlot.resize(520, 360);
+    multiFacetPlot.setSpec(multiFacet.outGraphs[0]);
+    multiFacetPlot.setFrame(advancedFrame);
+    const QImage multiFacetImage = multiFacetPlot.grab().toImage();
+    check(!multiFacetImage.isNull() && multiFacetPlot.error().isEmpty() &&
+              multiFacetImage != gridImage,
+          "ggnative renders multi-variable facet strips and labellers");
 
     auto* liveGraph = new Graph;
     const int liveId = liveGraph->addNode(0, 0, NodeType::Dedicated);
