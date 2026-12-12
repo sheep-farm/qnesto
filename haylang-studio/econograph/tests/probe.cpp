@@ -2084,6 +2084,46 @@ void runGraphSpecTest() {
                       .value("panelBorder").toBool() == true,
           "@GRAPH parses panel and axis options");
 
+    Node themeElementsGraph;
+    themeElementsGraph.type = NodeType::Script;
+    themeElementsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+        "@GRAPH(fit) {\n"
+        "  aes(x = x, y = y, color = region)\n"
+        "  geom_point(size = 4)\n"
+        "  facet_wrap(region, ncol = 2)\n"
+        "  theme_minimal()\n"
+        "  theme(panel.background = element_rect(fill = \"#f7f7f7\"),\n"
+        "        strip.background = element_rect(fill = \"#4e79a7\"),\n"
+        "        strip.text = element_text(color = \"#ffffff\"),\n"
+        "        panel.grid.major = element_line(color = \"#dddddd\"),\n"
+        "        panel.border = element_rect(color = \"#666666\"),\n"
+        "        legend.background = element_rect(fill = \"#f0f0f0\"),\n"
+        "        legend.key.size = 24)\n"
+        "}\n";
+    graph.setupHayScriptNode(themeElementsGraph);
+    check(themeElementsGraph.outGraphs.size() == 1 &&
+              themeElementsGraph.outGraphs[0].error.isEmpty() &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("panel.background").toObject()
+                      .value("fill").toString() == "#f7f7f7" &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("strip.text").toObject()
+                      .value("color").toString() == "#ffffff" &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("legend.key.size").toDouble() == 24.0,
+          "@GRAPH parses theme elements");
+
+    Node themeElementsBaseGraph;
+    themeElementsBaseGraph.type = NodeType::Script;
+    themeElementsBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+        "@GRAPH(fit) {\n"
+        "  aes(x = x, y = y, color = region)\n"
+        "  geom_point(size = 4)\n"
+        "  facet_wrap(region, ncol = 2)\n"
+        "  theme_minimal()\n"
+        "}\n";
+    graph.setupHayScriptNode(themeElementsBaseGraph);
+
     Node panelBaseGraph;
     panelBaseGraph.type = NodeType::Script;
     panelBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4572,6 +4612,24 @@ void runGraphSpecTest() {
               panelBasePlot.error().isEmpty() &&
               panelOptionsImage != panelBaseImage,
           "ggnative applies panel and axis options");
+
+    GrammarPlot themeElementsPlot;
+    themeElementsPlot.setBackend(plotBackend);
+    themeElementsPlot.resize(520, 360);
+    themeElementsPlot.setSpec(themeElementsGraph.outGraphs[0]);
+    themeElementsPlot.setFrame(gradientFacetFrame);
+    const QImage themeElementsImage = themeElementsPlot.grab().toImage();
+    GrammarPlot themeElementsBasePlot;
+    themeElementsBasePlot.setBackend(plotBackend);
+    themeElementsBasePlot.resize(520, 360);
+    themeElementsBasePlot.setSpec(themeElementsBaseGraph.outGraphs[0]);
+    themeElementsBasePlot.setFrame(gradientFacetFrame);
+    const QImage themeElementsBaseImage = themeElementsBasePlot.grab().toImage();
+    check(!themeElementsImage.isNull() && !themeElementsBaseImage.isNull() &&
+              themeElementsPlot.error().isEmpty() &&
+              themeElementsBasePlot.error().isEmpty() &&
+              themeElementsImage != themeElementsBaseImage,
+          "ggnative renders theme elements, strips and legend keys");
 
     GrammarPlot captionPlot;
     captionPlot.setBackend(plotBackend);

@@ -763,6 +763,15 @@ across the full available width when placed at the top/bottom, and across the
 remaining height when placed at the left/right (sharing the space if both
 gradients are present).
 
+`theme(...)` applies named element settings on top of any `theme_*` base:
+`panel.background`, `plot.background`, `strip.background`, `strip.text`,
+`panel.grid.major`, `panel.border`, `axis.line`, `legend.background` and
+`legend.key.size`. Values use `element_rect(fill, color, linewidth)`,
+`element_line(color, linewidth)`, `element_text(color, size)` or
+`element_blank()`; booleans and colour strings are accepted too. Facet panels
+draw a strip background with the facet key, and `legend.key.size` scales the
+colour/alpha keys.
+
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
 color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_fixed(ratio = 1)` keeps a fixed data aspect ratio (`ratio` is y units per
@@ -1060,6 +1069,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_positions.json` | `dodge2` bars with `jitterdodge` points |
 | `ggnative_stats.json` | Independent `stat_summary` / `stat_smooth` layers |
 | `ggnative_after_stat.json` | `stat_count` with `after_stat(count)` |
+| `ggnative_theme_elements.json` | `theme()` elements, facet strips, legend keys |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |

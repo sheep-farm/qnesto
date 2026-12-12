@@ -201,8 +201,63 @@ public:
         const bool voidTheme = themeName == QLatin1String("void");
         const QJsonObject themeLabs =
             spec.value(QStringLiteral("labs")).toObject();
-        bool showGrid =
-            themeName != QLatin1String("classic") && !voidTheme;
+        auto elementColor = [](const QJsonValue& value, bool* found) {
+            QColor color;
+            if (value.isString()) {
+                color = QColor(value.toString());
+            } else if (value.isObject()) {
+                const QJsonObject object = value.toObject();
+                const QString fill =
+                    object.value(QStringLiteral("fill")).toString();
+                const QString stroke =
+                    object.value(QStringLiteral("color")).toString();
+                if (!fill.isEmpty()) color = QColor(fill);
+                else if (!stroke.isEmpty()) color = QColor(stroke);
+                else if (object.value(QStringLiteral("colour")).isString())
+                    color = QColor(object.value(QStringLiteral("colour"))
+                                       .toString());
+            }
+            if (found) *found = color.isValid();
+            return color;
+        };
+        auto elementWidth = [](const QJsonValue& value, double fallback) {
+            if (!value.isObject()) return fallback;
+            const QJsonObject object = value.toObject();
+            return std::max(0.0, object.value(QStringLiteral("linewidth"))
+                                     .toDouble(object.value(
+                                         QStringLiteral("size")).toDouble(
+                                             fallback)));
+        };
+        bool havePlotBackground = false;
+        const QColor plotBackground = elementColor(
+            themeLabs.value(QStringLiteral("plot.background")),
+            &havePlotBackground);
+        bool havePanelBackground = false;
+        const QColor panelBackground = elementColor(
+            themeLabs.value(QStringLiteral("panel.background")),
+            &havePanelBackground);
+        bool haveStripBackground = false;
+        const QColor stripBackground = elementColor(
+            themeLabs.value(QStringLiteral("strip.background")),
+            &haveStripBackground);
+        bool haveStripText = false;
+        const QColor stripTextColor = elementColor(
+            themeLabs.value(QStringLiteral("strip.text")), &haveStripText);
+        bool showGrid = themeName != QLatin1String("classic") && !voidTheme;
+        bool gridVisible = false;
+        QColor configuredGrid;
+        const QJsonValue majorGrid =
+            themeLabs.value(QStringLiteral("panel.grid.major"));
+        if (majorGrid.isBool()) {
+            gridVisible = majorGrid.toBool();
+        } else if (majorGrid.isObject() || majorGrid.isString()) {
+            bool found = false;
+            const QColor color = elementColor(majorGrid, &found);
+            if (found) {
+                configuredGrid = color;
+                gridVisible = true;
+            }
+        }
         const QJsonValue gridSetting =
             themeLabs.value(QStringLiteral("panelGrid"));
         if (gridSetting.isBool())
@@ -213,10 +268,15 @@ public:
                        value != QLatin1String("blank") &&
                        value != QLatin1String("false");
         }
+        if (majorGrid.isBool() || majorGrid.isObject() ||
+            majorGrid.isString())
+            showGrid = gridVisible;
         const bool showAxes = !voidTheme;
         bool showAxisLine = showAxes;
+        QColor axisLineColor;
+        double axisLineWidth = 1.0;
         const QJsonValue lineSetting =
-            themeLabs.value(QStringLiteral("axisLine"));
+            themeLabs.value(QStringLiteral("axis.line"));
         if (lineSetting.isBool())
             showAxisLine = lineSetting.toBool();
         else if (lineSetting.isString()) {
@@ -224,12 +284,44 @@ public:
             showAxisLine = value != QLatin1String("none") &&
                            value != QLatin1String("blank") &&
                            value != QLatin1String("false");
+        } else if (lineSetting.isObject()) {
+            showAxisLine = true;
+            bool found = false;
+            const QColor color = elementColor(lineSetting, &found);
+            if (found) axisLineColor = color;
+            axisLineWidth = elementWidth(lineSetting, 1.0);
         }
-        const bool panelBorder =
+        const QJsonValue camelAxisLine =
+            themeLabs.value(QStringLiteral("axisLine"));
+        if (!lineSetting.isObject() && !camelAxisLine.isUndefined()) {
+            if (camelAxisLine.isBool()) showAxisLine = camelAxisLine.toBool();
+            else if (camelAxisLine.isString()) {
+                const QString value = camelAxisLine.toString().toLower();
+                showAxisLine = value != QLatin1String("none") &&
+                               value != QLatin1String("blank") &&
+                               value != QLatin1String("false");
+            }
+        }
+        bool showPanelBorder =
             themeLabs.value(QStringLiteral("panelBorder")).toBool(false);
+        QColor panelBorderColor;
+        double panelBorderWidth = 1.0;
+        const QJsonValue borderSetting =
+            themeLabs.value(QStringLiteral("panel.border"));
+        if (borderSetting.isBool()) showPanelBorder = borderSetting.toBool();
+        else if (borderSetting.isObject() || borderSetting.isString()) {
+            bool found = false;
+            const QColor color = elementColor(borderSetting, &found);
+            showPanelBorder = found || borderSetting.isObject();
+            if (found) panelBorderColor = color;
+            panelBorderWidth = elementWidth(borderSetting, 1.0);
+        }
         const bool surfaceDark = dark && !grayTheme && !lightTheme;
         painter.fillRect(QRectF(0, 0, size.width(), size.height()),
-                         surfaceDark ? QColor("#1e1e1e") : QColor("#ffffff"));
+                         havePlotBackground
+                             ? plotBackground
+                             : (surfaceDark ? QColor("#1e1e1e")
+                                            : QColor("#ffffff")));
         painter.setRenderHint(QPainter::Antialiasing, true);
         const QColor ink = surfaceDark ? QColor("#d4d4d4")
             : ((grayTheme || lightTheme) ? QColor("#333333")
@@ -237,6 +329,8 @@ public:
         QColor grid = surfaceDark ? QColor(255, 255, 255, 30)
             : (grayTheme ? QColor(255, 255, 255, 235)
                          : QColor(0, 0, 0, lightTheme ? 28 : 24));
+        if (configuredGrid.isValid()) grid = configuredGrid;
+        const double gridWidth = elementWidth(majorGrid, 1.0);
         if (!showGrid) grid.setAlpha(0);
         const QColor tickInk = showAxes ? ink : QColor(0, 0, 0, 0);
         QFont font = painter.font();
@@ -588,6 +682,8 @@ public:
             painter.fillRect(plot, QColor("#EBEBEB"));
         if (lightTheme)
             painter.fillRect(plot, QColor("#FFFFFF"));
+        if (havePanelBackground)
+            painter.fillRect(plot, panelBackground);
         const int axisInkX = legendLeft ? legendPanel : 0;
         auto ax = [&](double x) {
             const double t = (x - xMin) / (xMax - xMin);
@@ -798,7 +894,7 @@ public:
             for (double tick : yTicks) {
                 if (tick < yMin || tick > yMax) continue;
                 const double y = ay(tick);
-                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
                 painter.setPen(tickInk);
                 painter.drawText(QRectF(4 + axisInkX,
@@ -812,7 +908,7 @@ public:
             for (double tick : xTicks) {
                 if (tick < xMin || tick > xMax) continue;
                 const double x = ax(tick);
-                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
                 painter.setPen(tickInk);
                 const int xAngle = axisTextAngle != 0
@@ -838,7 +934,7 @@ public:
             for (double tick : xTicks) {
                 if (tick < xMin || tick > xMax) continue;
                 const double y = fx(tick);
-                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
                 painter.setPen(tickInk);
                 painter.drawText(QRectF(4 + axisInkX,
@@ -852,7 +948,7 @@ public:
             for (double tick : yTicks) {
                 if (tick < yMin || tick > yMax) continue;
                 const double x = fy(tick);
-                painter.setPen(QPen(grid, 1, Qt::DotLine));
+                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
                 painter.setPen(tickInk);
                 painter.drawText(QRectF(x - 50, plot.bottom() + 4,
@@ -862,7 +958,8 @@ public:
             }
         }
         if (showAxisLine) {
-            painter.setPen(QPen(ink, 1));
+            painter.setPen(QPen(axisLineColor.isValid() ? axisLineColor : ink,
+                                axisLineWidth));
             painter.drawLine(plot.bottomLeft(), plot.bottomRight());
             painter.drawLine(plot.topLeft(), plot.bottomLeft());
         }
@@ -933,7 +1030,24 @@ public:
             headerX = 10 + tagWidth + 10;
             painter.setFont(font);
         }
-        if (!title.isEmpty()) {
+        if (!title.isEmpty() && labs.value(QStringLiteral("facetStrip")).toBool(false)) {
+            QFont titleFont = font;
+            titleFont.setBold(true);
+            titleFont.setPointSize(plotTitleSize > 0 ? plotTitleSize
+                                                     : font.pointSize() + 1);
+            const QRectF strip(plot.left(), 2, plot.width(),
+                               metrics.height() + 6);
+            painter.fillRect(strip, haveStripBackground
+                                        ? stripBackground
+                                        : (surfaceDark ? QColor("#3a3a3a")
+                                                       : QColor("#d9d9d9")));
+            painter.setFont(titleFont);
+            painter.setPen(haveStripText ? stripTextColor : ink);
+            painter.drawText(strip.adjusted(6, 0, -6, 0),
+                             Qt::AlignLeft | Qt::AlignVCenter, title);
+            painter.setFont(font);
+            painter.setPen(ink);
+        } else if (!title.isEmpty()) {
             QFont titleFont = font;
             titleFont.setBold(true);
             titleFont.setPointSize(plotTitleSize > 0 ? plotTitleSize
@@ -1057,8 +1171,11 @@ public:
             }
             painter.setFont(font);
         }
-        if (lightTheme || panelBorder) {
-            painter.setPen(QPen(QColor(0, 0, 0, panelBorder ? 80 : 40), 1));
+        if (showPanelBorder || lightTheme) {
+            painter.setPen(QPen(panelBorderColor.isValid()
+                                    ? panelBorderColor
+                                    : QColor(0, 0, 0, showPanelBorder ? 80 : 40),
+                                panelBorderWidth));
             painter.setBrush(Qt::NoBrush);
             painter.drawRect(plot);
         }
@@ -1069,6 +1186,16 @@ public:
             legend.plot = plot;
             legend.font = font;
             legend.ink = ink;
+            bool haveLegendBackground = false;
+            legend.background = elementColor(
+                themeLabs.value(QStringLiteral("legend.background")),
+                &haveLegendBackground);
+            if (!haveLegendBackground) legend.background = QColor();
+            const double keySize =
+                themeLabs.value(QStringLiteral("legend.key.size"))
+                    .toDouble(0.0);
+            legend.keyScale = keySize > 0.0
+                ? std::clamp(keySize / 16.0, 0.5, 3.0) : 1.0;
             legend.horizontalLegend = horizontalLegend;
             legend.legendLeft = legendLeft;
             legend.legendBottom = legendBottom;

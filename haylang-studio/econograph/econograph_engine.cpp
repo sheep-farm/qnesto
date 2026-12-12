@@ -406,6 +406,40 @@ QJsonValue parseGraphValue(const std::string& raw, QString* error) {
 }
 
 bool splitNamedGraphArg(const std::string& raw, std::string* key,
+                        std::string* value);
+
+QJsonValue parseThemeElement(const std::string& raw, QString* error) {
+    const std::string text = trimCopy(raw);
+    auto element = [&](const char* type, const char* prefix) -> QJsonValue {
+        if (text.rfind(prefix, 0) != 0 || text.back() != ')')
+            return QJsonValue();
+        QJsonObject object{{QStringLiteral("type"),
+                            QString::fromLatin1(type)}};
+        const std::string inner =
+            text.substr(std::strlen(prefix),
+                        text.size() - std::strlen(prefix) - 1);
+        for (const std::string& arg : splitArguments(inner)) {
+            std::string key, value;
+            if (!splitNamedGraphArg(arg, &key, &value)) continue;
+            object[QString::fromStdString(key)] = parseGraphValue(value, error);
+        }
+        return object;
+    };
+    for (const char* prefix : {"element_blank(", "element_rect(",
+                               "element_line(", "element_text("}) {
+        if (text.rfind(prefix, 0) != 0) continue;
+        if (QString::fromLatin1(prefix) == QLatin1String("element_blank("))
+            return false;
+        const QJsonValue parsed = element(
+            std::strstr(prefix, "rect") ? "rect"
+                : std::strstr(prefix, "line") ? "line" : "text",
+            prefix);
+        if (parsed.isObject()) return parsed;
+    }
+    return parseGraphValue(raw, error);
+}
+
+bool splitNamedGraphArg(const std::string& raw, std::string* key,
                         std::string* value) {
     const std::string text = trimCopy(raw);
     int paren = 0, bracket = 0;
@@ -582,6 +616,18 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             else if (key == "legend.order" || key == "legend_order")
                 spec.labs[QStringLiteral("legendOrder")] =
                     parseGraphValue(raw, error);
+            else
+                spec.labs[QString::fromStdString(key)] =
+                    parseThemeElement(raw, error);
+        }
+        return;
+    }
+    if (name == "theme") {
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            spec.labs[QString::fromStdString(key)] =
+                parseThemeElement(raw, error);
         }
         return;
     }

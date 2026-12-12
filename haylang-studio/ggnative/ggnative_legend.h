@@ -22,6 +22,8 @@ struct LegendState {
     QRectF plot;
     QFont font;
     QColor ink;
+    QColor background;
+    double keyScale = 1.0;
     bool horizontalLegend = false;
     bool legendLeft = false;
     bool legendBottom = false;

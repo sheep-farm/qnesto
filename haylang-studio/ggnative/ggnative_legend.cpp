@@ -17,6 +17,8 @@ void paintLegend(LegendState& state) {
     const QRectF& plot = state.plot;
     const QFont& font = state.font;
     const QColor& ink = state.ink;
+    const QColor background = state.background;
+    const double keyScale = state.keyScale > 0.0 ? state.keyScale : 1.0;
     const QFontMetrics metrics(font);
     const bool horizontalLegend = state.horizontalLegend;
     const bool legendLeft = state.legendLeft;
@@ -203,6 +205,15 @@ void paintLegend(LegendState& state) {
             blockStart[name] = cursorY;
             cursorY += finalHeight(name) + legendGap;
         }
+        if (background.isValid() && !resolvedOrder.isEmpty()) {
+            const int top = legendStartY - 6;
+            const int bottom = std::max(legendStartY,
+                cursorY - legendGap) + 6;
+            painter.fillRect(QRectF(legendX - 8, top,
+                                    legendRight - legendX + 14,
+                                    bottom - top),
+                             background);
+        }
         int legendY = blockStart.value(QStringLiteral("color"),
                                        legendStartY);
         int colorEndY = legendStartY;
@@ -267,7 +278,7 @@ void paintLegend(LegendState& state) {
                         painter.drawEllipse(
                             QPointF(ex + 5,
                                     ey + metrics.height() / 2.0),
-                            4, 4);
+                            4 * keyScale, 4 * keyScale);
                         painter.setPen(ink);
                         painter.drawText(
                             QRectF(ex + 14, ey, legendEntryWidth - 16,
@@ -322,7 +333,7 @@ void paintLegend(LegendState& state) {
                     painter.drawEllipse(
                         QPointF(legendX + 5,
                                 legendY + metrics.height() / 2.0),
-                        4, 4);
+                        4 * keyScale, 4 * keyScale);
                     painter.setPen(ink);
                     painter.drawText(
                         QRectF(legendX + 14, legendY, entryWidth,
@@ -437,7 +448,7 @@ void paintLegend(LegendState& state) {
             const int entryWidth = qMax(80, int(plot.width()) / 3);
             for (int i = 0; i < 3; ++i) {
                 const double opacity = alphaLevel(values[i]);
-                const double radius = 5.0;
+                const double radius = 5.0 * keyScale;
                 const double centerX = horizontalLegend
                     ? legendX + i * entryWidth + radius + 4
                     : legendX + 4 + radius;

@@ -263,6 +263,7 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                         QJsonArray::fromStringList(sharedCategories);
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
                 labs[QStringLiteral("title")] = by + QStringLiteral(": ") + key;
+                labs[QStringLiteral("facetStrip")] = true;
                 labs.remove(QStringLiteral("subtitle"));
                 subSpec[QStringLiteral("labs")] = labs;
                 const int col = index % ncol;
