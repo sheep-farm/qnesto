@@ -661,33 +661,6 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
-    else if (geom == QLatin1String("crossbar")) {
-
-        double width = params.value(QStringLiteral("width")).toDouble(0.0);
-        if (!(width > 0.0))
-            width = categoricalX ? 0.6 : axisStepFor(false) * 0.6;
-        width = std::clamp(width, (xMax - xMin) / 200.0,
-                           (xMax - xMin) / 2.0);
-        const double lineWidth = std::clamp(
-            params.value(QStringLiteral("linewidth")).toDouble(1.2),
-            0.5, 4.0);
-        for (const Point& point : points) {
-            if (!point.hasLo || !point.hasHi) continue;
-            QColor color = fixed.isValid() ? fixed : colorOf(point.index);
-            QColor fill = fixedFill.isValid() ? fixedFill : color;
-            fill.setAlphaF(std::clamp(alpha, 0.05, 1.0) * 0.45);
-            painter.setPen(QPen(color, lineWidthFor(point.index, lineWidth)));
-            painter.setBrush(fill);
-            const QPointF a = at(point.x - width / 2.0, point.lo);
-            const QPointF b = at(point.x + width / 2.0, point.hi);
-            painter.drawRect(QRectF(a, b).normalized());
-            painter.setPen(QPen(color, lineWidthFor(point.index, lineWidth) * 1.6,
-                                penStyle(point.index), Qt::RoundCap));
-            painter.drawLine(at(point.x - width / 2.0, point.y),
-                             at(point.x + width / 2.0, point.y));
-        }
-
-    }
     else if (geom == QLatin1String("linerange") || geom == QLatin1String("pointrange")) {
 
         const bool drawPoint =

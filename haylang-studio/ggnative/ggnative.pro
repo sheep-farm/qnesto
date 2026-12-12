@@ -17,6 +17,7 @@ SOURCES += \
     ggnative_layers_basic.cpp \
     ggnative_layers_stats.cpp \
     ggnative_layers_annotations.cpp \
+    ggnative_extensions.cpp \
     ggnative_legend.cpp
 HEADERS += \
     ggnative_types.h \
@@ -26,5 +27,6 @@ HEADERS += \
     ggnative_facets.h \
     ggnative_stats.h \
     ggnative_layers.h \
+    ggnative_extensions.h \
     ggnative_legend.h
 DISTFILES += ggnative.json

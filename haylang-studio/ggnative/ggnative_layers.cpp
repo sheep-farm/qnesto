@@ -3,6 +3,7 @@
 
 #include "ggnative_layers.h"
 
+#include "ggnative_extensions.h"
 #include "ggnative_stats.h"
 #include "ggnative_util.h"
 
@@ -358,8 +359,7 @@ bool isBasicGeom(const QString& geom) {
         QStringLiteral("ribbon"), QStringLiteral("smooth"),
         QStringLiteral("bar"), QStringLiteral("col"),
         QStringLiteral("errorbar"), QStringLiteral("pointrange"),
-        QStringLiteral("linerange"), QStringLiteral("crossbar"),
-        QStringLiteral("dotplot")};
+        QStringLiteral("linerange"), QStringLiteral("dotplot")};
     return names.contains(geom);
 }
 
@@ -397,7 +397,11 @@ bool paintLayers(LayerRenderState& state, QString* error) {
     for (int layerIndex = 0; layerIndex < state.layers.size(); ++layerIndex) {
         LayerPaintContext context(state, layerIndex);
         bool ok = true;
-        if (isBasicGeom(context.geom))
+        if (GeomExtension* extension =
+                geomRegistry().find(context.geom)) {
+            PlotGeomContext extensionContext(context);
+            ok = extension->paint(extensionContext, error);
+        } else if (isBasicGeom(context.geom))
             ok = paintBasicLayer(context, error);
         else if (isStatsGeom(context.geom))
             ok = paintStatsLayer(context, error);

@@ -1222,6 +1222,26 @@ public:
 };
 ```
 
+`ggnative` additionally exposes an internal geometry extension point in
+`ggnative/ggnative_extensions.h`:
+
+```cpp
+class GeomExtension {
+public:
+    virtual QString id() const = 0;              // without "geom_"
+    virtual QStringList requiredAes() const;
+    virtual QJsonObject defaultParams() const;
+    virtual bool paint(PlotGeomContext& context, QString* error) = 0;
+};
+```
+
+`PlotGeomContext` gives extensions prepared points, layer parameters,
+coordinate mapping, colour/size/linewidth helpers and panel bounds; the full
+`LayerPaintContext` stays private. `GeomRegistry` is non-owning and is checked
+before the built-in dispatch. `geom_crossbar` now runs through this path as
+the phase-1 proof of concept; the public `PlotExtensionInterface` /
+`PlotExtensionAware` wrapper is the next phase.
+
 and registers it during `PluginInterface::initialize`:
 
 ```cpp
