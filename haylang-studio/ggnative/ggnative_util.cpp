@@ -473,6 +473,48 @@ Fit fit(const QVector<Point>& points) {
     return result;
 }
 
+bool evaluateFunction(const QString& name, double x, double a, double b,
+                      double c, double* y) {
+    const double u = b * x;
+    double value = 0.0;
+    const QString function = name.toLower();
+    if (function == QLatin1String("identity") ||
+        function == QLatin1String("linear")) {
+        value = u;
+    } else if (function == QLatin1String("sin")) {
+        value = std::sin(u);
+    } else if (function == QLatin1String("cos")) {
+        value = std::cos(u);
+    } else if (function == QLatin1String("tan")) {
+        value = std::tan(u);
+    } else if (function == QLatin1String("exp")) {
+        value = std::exp(u);
+    } else if (function == QLatin1String("log") ||
+               function == QLatin1String("ln")) {
+        if (u <= 0.0) return false;
+        value = std::log(u);
+    } else if (function == QLatin1String("log10")) {
+        if (u <= 0.0) return false;
+        value = std::log10(u);
+    } else if (function == QLatin1String("sqrt")) {
+        if (u < 0.0) return false;
+        value = std::sqrt(u);
+    } else if (function == QLatin1String("square")) {
+        value = u * u;
+    } else if (function == QLatin1String("cube")) {
+        value = u * u * u;
+    } else if (function == QLatin1String("abs")) {
+        value = std::abs(u);
+    } else if (function == QLatin1String("inverse")) {
+        if (u == 0.0) return false;
+        value = 1.0 / u;
+    } else {
+        return false;
+    }
+    *y = c + a * value;
+    return std::isfinite(*y);
+}
+
 int parsePointShape(const QJsonObject& params) {
     const QString shapeName =
         params.value(QStringLiteral("shape")).toString().toLower();

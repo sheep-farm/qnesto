@@ -135,7 +135,7 @@ demand-driven.
 - [x] `stage()` and computed `after_stat` terms for count/density/prop/ecdf
 - [x] Arbitrary stat output columns via `StatExtension::column()` and
       `after_stat(name)` (x/y/color/size/alpha/linewidth/label)
-- [ ] `stat_function`
+- [x] `stat_function` (named functions, a/b/c scaling)
 - [x] `stat_contour`
 - [x] `stat_summary_2d`, `stat_summary_hex`
 - [x] `stat_unique`
@@ -280,7 +280,7 @@ memory item remains a target:
 
 ## Immediate next work
 
-1. `stat_function` and remaining scale/guide details.
+1. Remaining scale/guide details and custom labellers.
 2. Full scale extension objects for every aesthetic and guide ownership.
 3. Tier B geoms driven by demand (text-repel, map, sf).
 4. Facet `space = "free"`, `as.table`, `facet_null`, custom labellers.

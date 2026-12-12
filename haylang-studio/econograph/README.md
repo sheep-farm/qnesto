@@ -441,6 +441,7 @@ density, summaries) still derive their groupings from the global mapping.
 | `stat_summary_2d` | Mean/summary of z per rectangular bin (`bins`, `fun`) | `x`, `y`, `z` |
 | `stat_summary_hex` | Mean/summary of z per hexagonal bin (`bins`, `fun`) | `x`, `y`, `z` |
 | `stat_unique` | Drops duplicate x/y rows before drawing | `x`, `y` |
+| `stat_function` / `geom_function` | Evaluates a named function over the x range (`fun`, `a`, `b`, `c`, `n`) | `x` |
 | `geom_quantile` | Quantile-regression lines (`quantiles`) | `x`, `y` |
 | `geom_linerange` | Vertical line from `ymin` to `ymax` | `x`, `ymin`, `ymax` |
 | `geom_pointrange` | Line range plus a point at `y` | `x`, `y`, `ymin`, `ymax` |
@@ -473,6 +474,7 @@ to its natural geom (`stat_count` → bar, `stat_bin` → histogram,
 `stat_summary_bin` → binned summary, `stat_ellipse` → ellipse,
 `stat_quantile` → quantile, `stat_contour` → contour,
 `stat_summary_2d`/`stat_summary_hex` → binned z summaries,
+`stat_function` → function curve (sin/cos/tan/exp/log/log10/sqrt/square/cube/abs/inverse/identity),
 `stat_bin2d` → bin2d, `stat_binhex` → hex) and accepts the same parameters.
 `geom =` selects an equivalent rendering, including `"point"` for
 `stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics written as `after_stat(count)`, `after_stat(density)`
@@ -1194,6 +1196,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_summary_2d.json` | Mean z per rectangular bin |
 | `ggnative_summary_hex.json` | Mean z per hexagonal bin |
 | `ggnative_unique.json` | Duplicate rows removed with `stat_unique` |
+| `ggnative_function.json` | `stat_function` with sin and cos curves |
 | `ggnative_summary_bin.json` | Binned mean/se through `stat_summary_bin` |
 | `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
 | `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |

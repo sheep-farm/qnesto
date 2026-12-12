@@ -1085,6 +1085,46 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("function")) {
+
+        const QString fun = params.value(QStringLiteral("fun"))
+            .toString(QStringLiteral("identity"));
+        const double a = params.value(QStringLiteral("a")).toDouble(1.0);
+        const double b = params.value(QStringLiteral("b")).toDouble(1.0);
+        const double c = params.value(QStringLiteral("c")).toDouble(0.0);
+        const int samples = std::clamp(
+            params.value(QStringLiteral("n")).toInt(101), 2, 1000);
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(1.6),
+            0.5, 6.0);
+        QColor color = fixed.isValid() ? fixed : palette[0];
+        color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+        painter.setPen(QPen(color, lineWidth, lineStyle(),
+                            Qt::RoundCap));
+        painter.setBrush(Qt::NoBrush);
+        QPainterPath path;
+        bool active = false;
+        for (int i = 0; i <= samples; ++i) {
+            const double xValue = xMin + (xMax - xMin) * i / samples;
+            const double rawX = untransform(xValue, xTransKind);
+            double rawY = 0.0;
+            if (!evaluateFunction(fun, rawX, a, b, c, &rawY) ||
+                !transDomain(rawY, yTransKind)) {
+                active = false;
+                continue;
+            }
+            const QPointF screen = at(xValue,
+                                      transform(rawY, yTransKind));
+            if (!active) {
+                path.moveTo(screen);
+                active = true;
+            } else {
+                path.lineTo(screen);
+            }
+        }
+        painter.drawPath(path);
+
+    }
     else if (geom == QLatin1String("summary_2d") ||
              geom == QLatin1String("summary_hex")) {
 

@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Function",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx\n0\n1\n2\n3\n4\n5\n6\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x)\n  stat_function(fun = \"sin\", a = 2, color = \"#4e79a7\", linewidth = 1.8)\n  stat_function(fun = \"cos\", a = 2, color = \"#e15759\", linewidth = 1.5)\n  labs(title = \"Function curves\",\n       subtitle = \"stat_function with sin and cos\",\n       x = \"x\", y = \"f(x)\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

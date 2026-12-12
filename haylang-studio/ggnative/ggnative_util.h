@@ -41,6 +41,8 @@ QStringList scaleExtensionLabels(const QJsonObject& scale,
                                  const QVector<double>& ticks, int kind);
 bool dateLimitsFor(const QJsonObject& scale, double* lo, double* hi);
 bool limitsFor(const QJsonObject& scale, int kind, double* lo, double* hi);
+bool evaluateFunction(const QString& name, double x, double a, double b,
+                      double c, double* y);
 int parsePointShape(const QJsonObject& params);
 void drawPointMarker(QPainter& painter, const QPointF& center, int shape,
                      const QColor& color, double radius);

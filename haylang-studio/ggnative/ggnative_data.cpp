@@ -1522,6 +1522,25 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 yMax = std::max(yMax, 1.0);
             }
         }
+        if (geom == QLatin1String("function")) {
+            const QString fun = scanParams.value(QStringLiteral("fun"))
+                .toString(QStringLiteral("identity"));
+            const double a = scanParams.value(QStringLiteral("a")).toDouble(1.0);
+            const double b = scanParams.value(QStringLiteral("b")).toDouble(1.0);
+            const double c = scanParams.value(QStringLiteral("c")).toDouble(0.0);
+            const int samples = std::clamp(
+                scanParams.value(QStringLiteral("n")).toInt(101), 2, 1000);
+            for (int i = 0; i <= samples; ++i) {
+                const double xValue = xMin + (xMax - xMin) * i / samples;
+                const double rawX = untransform(xValue, xTransKind);
+                double y = 0.0;
+                if (!evaluateFunction(fun, rawX, a, b, c, &y)) continue;
+                if (!transDomain(y, yTransKind)) continue;
+                const double yValue = transform(y, yTransKind);
+                yMin = std::min(yMin, yValue);
+                yMax = std::max(yMax, yValue);
+            }
+        }
         if (geom == QLatin1String("tile")) hasTile = true;
         if (geom == QLatin1String("area")) {
             const QJsonObject params = layer.value(QStringLiteral("params")).toObject();

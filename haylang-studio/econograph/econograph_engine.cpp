@@ -1458,7 +1458,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_jitter", "geom_bin2d", "geom_hex", "geom_ecdf",
         "geom_curve", "geom_rect", "geom_density_2d", "geom_spoke",
         "geom_density_2d_filled", "geom_errorbarh", "geom_crossbar",
-        "geom_dotplot", "geom_quantile", "geom_contour"};
+        "geom_dotplot", "geom_quantile", "geom_contour",
+        "geom_function"};
     static const std::map<std::string, std::string> statGeoms = {
         {"stat_identity", "point"}, {"stat_count", "bar"},
         {"stat_summary_bin", "summary_bin"},
@@ -1467,6 +1468,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         {"stat_unique", "point"},
         {"stat_summary_2d", "summary_2d"},
         {"stat_summary_hex", "summary_hex"},
+        {"stat_function", "function"},
         {"stat_bin", "histogram"}, {"stat_summary", "summary"},
         {"stat_sum", "summary"}, {"stat_smooth", "smooth"},
         {"stat_ecdf", "ecdf"}, {"stat_density", "density"},
@@ -1760,7 +1762,7 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
             continue;
         if (layer.geom == "histogram" || layer.geom == "density" ||
             layer.geom == "freqpoly" || layer.geom == "ecdf" ||
-            layer.geom == "dotplot") {
+            layer.geom == "dotplot" || layer.geom == "function") {
             needsX = true;
             continue;
         }

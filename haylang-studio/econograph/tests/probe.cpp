@@ -1726,6 +1726,19 @@ void runGraphSpecTest() {
                                 "}\n";
     graph.setupHayScriptNode(extensionBaseGraph);
 
+    Node functionGraph;
+    functionGraph.type = NodeType::Script;
+    functionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x)\n"
+                           "  stat_function(fun = \"sin\", a = 2)\n"
+                           "}\n";
+    graph.setupHayScriptNode(functionGraph);
+    check(functionGraph.outGraphs.size() == 1 &&
+              functionGraph.outGraphs[0].error.isEmpty() &&
+              functionGraph.outGraphs[0].layers[0].geom == "function",
+          "@GRAPH parses stat_function");
+
     Node summary2dGraph;
     summary2dGraph.type = NodeType::Script;
     summary2dGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4924,6 +4937,23 @@ void runGraphSpecTest() {
     contourFrame.hasValue = true;
     contourFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 36},
                                     {"columns", contourColumns}};
+    QJsonArray functionColumns;
+    functionColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                       {"values", QJsonArray{0, 1, 2, 3, 4, 5, 6}}});
+    PortValue functionFrame;
+    functionFrame.kind = PortKind::DataFrame;
+    functionFrame.hasValue = true;
+    functionFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 7},
+                                     {"columns", functionColumns}};
+    GrammarPlot functionPlot;
+    functionPlot.setBackend(plotBackend);
+    functionPlot.resize(460, 340);
+    functionPlot.setSpec(functionGraph.outGraphs[0]);
+    functionPlot.setFrame(functionFrame);
+    check(functionPlot.error().isEmpty() &&
+              !functionPlot.grab().toImage().isNull(),
+          "ggnative renders stat_function curves");
+
     GrammarPlot summary2dPlot;
     summary2dPlot.setBackend(plotBackend);
     summary2dPlot.resize(460, 340);
