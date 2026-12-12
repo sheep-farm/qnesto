@@ -4142,6 +4142,32 @@ void runGraphSpecTest() {
               nullFacet.outGraphs[0].facet.isEmpty(),
           "@GRAPH parses facet_null");
 
+    Node spaceFacet;
+    spaceFacet.type = NodeType::Script;
+    spaceFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y)\n"
+                        "  geom_point()\n"
+                        "  facet_grid(region ~ year, scales = \"free\",\n"
+                        "             space = \"free\")\n"
+                        "}\n";
+    graph.setupHayScriptNode(spaceFacet);
+    check(spaceFacet.outGraphs.size() == 1 &&
+              spaceFacet.outGraphs[0].error.isEmpty() &&
+              spaceFacet.outGraphs[0].facet.value("space").toString() ==
+                  "free",
+          "@GRAPH parses facet space");
+
+    Node spaceFacetBase;
+    spaceFacetBase.type = NodeType::Script;
+    spaceFacetBase.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point()\n"
+                            "  facet_grid(region ~ year, scales = \"free\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(spaceFacetBase);
+
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;
     badFacetScales.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6398,6 +6424,25 @@ void runGraphSpecTest() {
     const QImage gridImage = gridPlot.grab().toImage();
     check(!gridImage.isNull() && gridPlot.error().isEmpty(),
           "facet_grid renders rows and columns");
+
+    GrammarPlot spaceFacetPlot;
+    spaceFacetPlot.setBackend(plotBackend);
+    spaceFacetPlot.resize(620, 420);
+    spaceFacetPlot.setSpec(spaceFacet.outGraphs[0]);
+    spaceFacetPlot.setFrame(advancedFrame);
+    const QImage spaceFacetImage = spaceFacetPlot.grab().toImage();
+    GrammarPlot spaceFacetBasePlot;
+    spaceFacetBasePlot.setBackend(plotBackend);
+    spaceFacetBasePlot.resize(620, 420);
+    spaceFacetBasePlot.setSpec(spaceFacetBase.outGraphs[0]);
+    spaceFacetBasePlot.setFrame(advancedFrame);
+    const QImage spaceFacetBaseImage =
+        spaceFacetBasePlot.grab().toImage();
+    check(spaceFacetPlot.error().isEmpty() &&
+              spaceFacetBasePlot.error().isEmpty() &&
+              !spaceFacetImage.isNull() && !spaceFacetBaseImage.isNull() &&
+              spaceFacetImage != spaceFacetBaseImage,
+          "ggnative renders free facet space");
 
     GrammarPlot switchFacetPlot;
     switchFacetPlot.setBackend(plotBackend);

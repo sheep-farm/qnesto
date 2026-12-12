@@ -575,10 +575,65 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
             const int gap = std::clamp(
                 themeLabs.value(QStringLiteral("panel.spacing")).toInt(6),
                 0, 40);
-            const int panelWidth =
-                (layoutWidth - gap * (ncol - 1)) / ncol;
-            const int panelHeight = (size.height() - gap * (nrow - 1)) / nrow;
-            if (panelWidth < 80 || panelHeight < 60)
+            auto layoutSizes = [&](const QString& key, int count,
+                                   int available, QVector<int>* sizes,
+                                   QVector<int>* offsets) {
+                sizes->resize(count);
+                offsets->resize(count);
+                QVector<double> weights(count, 1.0);
+                const QJsonArray configured =
+                    facetSpec.value(key).toArray();
+                if (configured.size() == count) {
+                    bool valid = true;
+                    for (int i = 0; i < count; ++i) {
+                        weights[i] = configured.at(i).toDouble(1.0);
+                        if (!(weights[i] > 0.0)) valid = false;
+                    }
+                    if (!valid)
+                        for (int i = 0; i < count; ++i) weights[i] = 1.0;
+                }
+                double totalWeight = 0.0;
+                for (double weight : weights) totalWeight += weight;
+                if (totalWeight <= 0.0) totalWeight = count;
+                const int minimum = key == QLatin1String("panelWidths")
+                    ? 220 : 160;
+                for (int i = 0; i < count; ++i)
+                    (*sizes)[i] = std::max(
+                        minimum, int(available * weights[i] / totalWeight));
+                int used = 0;
+                for (int size : *sizes) used += size;
+                int excess = used - available;
+                while (excess > 0) {
+                    int largest = 0;
+                    for (int i = 1; i < count; ++i)
+                        if ((*sizes)[i] > (*sizes)[largest]) largest = i;
+                    const int reducible =
+                        (*sizes)[largest] - minimum;
+                    if (reducible <= 0) break;
+                    const int cut = std::min(excess, reducible);
+                    (*sizes)[largest] -= cut;
+                    excess -= cut;
+                }
+                int offset = 0;
+                for (int i = 0; i < count; ++i) {
+                    (*offsets)[i] = offset;
+                    offset += (*sizes)[i] + gap;
+                }
+            };
+            QVector<int> colWidths, colOffsets, rowHeights, rowOffsets;
+            layoutSizes(QStringLiteral("panelWidths"), ncol,
+                        layoutWidth - gap * (ncol - 1), &colWidths,
+                        &colOffsets);
+            layoutSizes(QStringLiteral("panelHeights"), nrow,
+                        size.height() - gap * (nrow - 1), &rowHeights,
+                        &rowOffsets);
+            int minimumPanel = std::min(colWidths.value(0, 0),
+                                        rowHeights.value(0, 0));
+            for (int width : colWidths)
+                minimumPanel = std::min(minimumPanel, width);
+            for (int height : rowHeights)
+                minimumPanel = std::min(minimumPanel, height);
+            if (minimumPanel < 40)
                 return fail(QStringLiteral("ggnative: facets need a larger panel"));
             const QString switchMode =
                 facetSpec.value(QStringLiteral("switch")).toString().toLower();
@@ -657,13 +712,15 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                 subSpec[QStringLiteral("labs")] = labs;
                 const int col = index % ncol;
                 const int row = index / ncol;
+                const int cellWidth = colWidths.value(col, 80);
+                const int cellHeight = rowHeights.value(row, 60);
                 const int contentWidth =
-                    std::max(40, panelWidth - (stripLeft ? stripSize : 0));
+                    std::max(40, cellWidth - (stripLeft ? stripSize : 0));
                 const int contentHeight =
-                    std::max(40, panelHeight - (stripBottom ? stripSize : 0));
+                    std::max(40, cellHeight - (stripBottom ? stripSize : 0));
                 painter.save();
-                painter.translate(col * (panelWidth + gap),
-                                  row * (panelHeight + gap));
+                painter.translate(colOffsets.value(col, 0),
+                                  rowOffsets.value(row, 0));
                 if (!emptyPanel) {
                     painter.save();
                     if (stripLeft) painter.translate(stripSize, 0);
@@ -678,7 +735,7 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                         return false;
                     }
                 } else {
-                    painter.fillRect(QRectF(0, 0, panelWidth, panelHeight),
+                    painter.fillRect(QRectF(0, 0, cellWidth, cellHeight),
                                      dark ? QColor("#1e1e1e")
                                           : QColor("#ffffff"));
                 }
@@ -697,7 +754,7 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                             stripLabel, spec, dark, true);
                 } else if (emptyPanel) {
                     drawFacetStrip(painter,
-                                   QRectF(0, 0, panelWidth, stripSize),
+                                   QRectF(0, 0, cellWidth, stripSize),
                                    stripLabel, spec, dark, false);
                 }
                 painter.restore();
@@ -803,6 +860,54 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
             if (orderedKeys.isEmpty())
                 return fail(QStringLiteral("ggnative: facet_grid has no rows"));
 
+            const QString spaceMode =
+                facetSpec.value(QStringLiteral("space")).toString().toLower();
+            const bool freeSpaceX = spaceMode == QLatin1String("free") ||
+                                    spaceMode == QLatin1String("free_x");
+            const bool freeSpaceY = spaceMode == QLatin1String("free") ||
+                                    spaceMode == QLatin1String("free_y");
+            QJsonArray columnWeights, rowWeights;
+            if (freeSpaceX || freeSpaceY) {
+                const QJsonObject gridAes =
+                    spec.value(QStringLiteral("aes")).toObject();
+                const QJsonArray xValues = sourceValues(
+                    columnName(gridAes, "x"));
+                const QJsonArray yValues = sourceValues(
+                    columnName(gridAes, "y"));
+                for (const QString& colKey : colKeys) {
+                    double low = 0.0, high = 0.0;
+                    bool first = true;
+                    for (int i = 0; i < colOf.size() &&
+                                    i < xValues.size(); ++i) {
+                        if (colOf[i] != colKey) continue;
+                        double value = 0.0;
+                        if (!number(xValues.at(i), &value)) continue;
+                        if (first) { low = high = value; first = false; }
+                        else {
+                            low = std::min(low, value);
+                            high = std::max(high, value);
+                        }
+                    }
+                    columnWeights.append(first ? 1.0 : std::max(1.0, high - low));
+                }
+                for (const QString& rowKey : rowKeys) {
+                    double low = 0.0, high = 0.0;
+                    bool first = true;
+                    for (int i = 0; i < rowOf.size() &&
+                                    i < yValues.size(); ++i) {
+                        if (rowOf[i] != rowKey) continue;
+                        double value = 0.0;
+                        if (!number(yValues.at(i), &value)) continue;
+                        if (first) { low = high = value; first = false; }
+                        else {
+                            low = std::min(low, value);
+                            high = std::max(high, value);
+                        }
+                    }
+                    rowWeights.append(first ? 1.0 : std::max(1.0, high - low));
+                }
+            }
+
             QString keyColumn = QStringLiteral("facet");
             while (true) {
                 bool collision = false;
@@ -844,6 +949,10 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
                 if (facetSpec.contains(QString::fromLatin1(key)))
                     wrapFacet[QString::fromLatin1(key)] = facetSpec.value(
                         QString::fromLatin1(key));
+            if (freeSpaceX && columnWeights.size() == colKeys.size())
+                wrapFacet[QStringLiteral("panelWidths")] = columnWeights;
+            if (freeSpaceY && rowWeights.size() == rowKeys.size())
+                wrapFacet[QStringLiteral("panelHeights")] = rowWeights;
             if (!facetSpec.value(QStringLiteral("drop")).toBool(true)) {
                 QJsonArray explicitKeys;
                 for (const QString& label : orderedKeys)

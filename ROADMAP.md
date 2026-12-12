@@ -87,7 +87,7 @@ explicit owner/decision or moves to Out of scope.
 | Scales | **Partial** | M2 | Extension break/label and discrete order done; manual/binned size, alpha, linewidth and date breaks remain. |
 | Guides | **Partial** | M2 | axis/bins/coloursteps guides; legend box/direction/margins. |
 | Themes | **Partial** | M2 | Margins, inheritance, `rel`/`unit`, minor grid, strip placement. |
-| Facets | **Partial** | M2 | `drop`/`switch` done; `space`, `as.table`, `facet_null` remain. |
+| Facets | **Partial** | M2 | `drop`/`switch`/`space`/`facet_null` done; `as.table` and custom labellers remain. |
 | Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
 | Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes done; full scales/guides/themes missing. |
 | Output and quality | **Partial** | M2 | Determinism and performance gates are enforced; PDF metadata normalisation and large-data memory remain. |
@@ -201,7 +201,8 @@ Transform matrix:
 - [x] Panel spacing, strips
 - [x] `drop = false` and `switch = "x"/"y"` for wrap/grid
 - [x] `facet_null`
-- [ ] `space = "free"` and `as.table`
+- [x] `space = "free"/"free_x"/"free_y"` (range-proportional panel sizes)
+- [ ] `as.table` and custom labeller functions
 - [ ] Custom labeller functions
 - [ ] `facet_null`
 
