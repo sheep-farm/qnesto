@@ -835,7 +835,11 @@ shares draws a pie. `coord_radial(theta, start, end, direction,
 inner.radius)` is the radial variant: it adds concentric/radial grid lines,
 supports a partial sweep through `end` (degrees) and a donut hole through
 `inner.radius` (0–0.95). Lines, paths, steps and smooth curves are sampled
-along the arc instead of drawn as straight chords. `xlim(lo, hi)` and `ylim(lo, hi)` (or `xlim([lo, hi])`)
+along the arc instead of drawn as straight chords. `annotate("text" | "label" | "point" | "rect" | "segment" | "curve", ...)`
+draws fixed-coordinate annotations without adding data rows; it accepts the
+usual `x`/`y`/`xend`/`yend` or `xmin`/`xmax`/`ymin`/`ymax`, plus `label`,
+`size`, `color`, `fill`, `alpha`, `angle`, `hjust`/`vjust`, `arrow` and
+`curvature`. `xlim(lo, hi)` and `ylim(lo, hi)` (or `xlim([lo, hi])`)
 set the axis limits directly; they are shorthands for the corresponding
 `scale_*_continuous(limits = ...)` and drop rows outside the window. Bar and
 column charts keep their baseline at zero, resting on the x axis. `start` is in degrees and `direction = -1` reverses the
@@ -1142,6 +1146,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_guides.json` | `guides()` titles and hidden legends |
 | `ggnative_scale_semantics.json` | `oob = "squish"` with custom expansion |
 | `ggnative_manual_scales.json` | Manual shape/linetype and size-area scales |
+| `ggnative_annotate.json` | Fixed-coordinate text, rect, arrow and point |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |

@@ -1190,6 +1190,47 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             }
         }
     }
+    for (const QJsonValue& entry :
+         spec.value(QStringLiteral("annotations")).toArray()) {
+        const QJsonObject annotation = entry.toObject();
+        const QString type =
+            annotation.value(QStringLiteral("type")).toString();
+        auto forEachNumber = [](const QJsonValue& value, auto&& apply) {
+            if (value.isArray()) {
+                for (const QJsonValue& item : value.toArray())
+                    if (item.isDouble()) apply(item.toDouble());
+            } else if (value.isDouble()) {
+                apply(value.toDouble());
+            }
+        };
+        auto includeX = [&](const char* key) {
+            forEachNumber(annotation.value(QString::fromLatin1(key)),
+                          [&](double value) {
+                              if (!transDomain(value, xTransKind)) return;
+                              const double transformed = transform(value, xTransKind);
+                              xMin = std::min(xMin, transformed);
+                              xMax = std::max(xMax, transformed);
+                          });
+        };
+        auto includeY = [&](const char* key) {
+            forEachNumber(annotation.value(QString::fromLatin1(key)),
+                          [&](double value) {
+                              if (!transDomain(value, yTransKind)) return;
+                              const double transformed = transform(value, yTransKind);
+                              yMin = std::min(yMin, transformed);
+                              yMax = std::max(yMax, transformed);
+                          });
+        };
+        if (type == QLatin1String("rect")) {
+            for (const char* key : {"xmin", "xmax"}) includeX(key);
+            for (const char* key : {"ymin", "ymax"}) includeY(key);
+        } else {
+            includeX("x");
+            includeY("y");
+            includeX("xend");
+            includeY("yend");
+        }
+    }
     const QJsonArray layerArray = spec.value(QStringLiteral("layers")).toArray();
     for (int layerIndex = 0; layerIndex < layerArray.size(); ++layerIndex) {
         const QJsonObject layer = layerArray.at(layerIndex).toObject();

@@ -631,6 +631,34 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         }
         return;
     }
+    if (name == "annotate") {
+        QJsonObject annotation;
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (splitNamedGraphArg(arg, &key, &raw)) {
+                annotation[QString::fromStdString(key)] =
+                    parseGraphValue(raw, error);
+                continue;
+            }
+            if (!annotation.contains(QStringLiteral("type")))
+                annotation[QStringLiteral("type")] =
+                    parseGraphValue(arg, error);
+        }
+        const QString type =
+            annotation.value(QStringLiteral("type")).toString().toLower();
+        static const std::set<QString> types = {
+            QStringLiteral("text"), QStringLiteral("label"),
+            QStringLiteral("point"), QStringLiteral("rect"),
+            QStringLiteral("segment"), QStringLiteral("curve")};
+        if (!types.count(type)) {
+            *error = QStringLiteral(
+                         "line %1: annotate() supports text, label, point, rect, segment or curve")
+                         .arg(lineNumber);
+            return;
+        }
+        spec.annotations.append(annotation);
+        return;
+    }
     if (name == "theme_minimal" || name == "theme_classic" ||
         name == "theme_dark" || name == "theme_gray" ||
         name == "theme_grey" || name == "theme_light" ||
@@ -1728,6 +1756,7 @@ QJsonObject GraphSpec::toJson() const {
     out[QStringLiteral("yScale")] = yScale;
     out[QStringLiteral("scales")] = scales;
     if (!guides.isEmpty()) out[QStringLiteral("guides")] = guides;
+    if (!annotations.isEmpty()) out[QStringLiteral("annotations")] = annotations;
     out[QStringLiteral("facet")] = facet;
     if (!backend.isEmpty()) out[QStringLiteral("backend")] = backend;
     if (!xlim.isEmpty()) out[QStringLiteral("xlim")] = xlim;

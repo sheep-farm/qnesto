@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Annotate",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y\n1 2\n2 4\n3 3\n4 6\n5 5\n6 7\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y)\n  geom_point(size = 4, color = \"#4e79a7\")\n  annotate(\"rect\", xmin = 2, xmax = 4, ymin = 2, ymax = 4,\n           fill = \"#f28e2b\", alpha = 0.2, color = \"#f28e2b\")\n  annotate(\"text\", x = 3, y = 4.5, label = \"focus\",\n           size = 12, color = \"#e15759\")\n  annotate(\"segment\", x = 4, y = 3, xend = 5.5, yend = 5.5,\n           arrow = true, color = \"#59a14f\")\n  annotate(\"point\", x = 5.5, y = 5.5, size = 7, shape = \"diamond\",\n           color = \"#59a14f\")\n  labs(title = \"Annotations\",\n       subtitle = \"rect, text, arrow and point without data rows\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

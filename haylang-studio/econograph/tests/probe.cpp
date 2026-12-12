@@ -1977,6 +1977,51 @@ void runGraphSpecTest() {
               !layerAngleRejected.outGraphs[0].error.isEmpty(),
           "per-layer angle/radius aes() is rejected with a clear error");
 
+    Node annotateGraph;
+    annotateGraph.type = NodeType::Script;
+    annotateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y)\n"
+                           "  geom_point()\n"
+                           "  annotate(\"text\", x = 1, y = 2, label = \"note\")\n"
+                           "  annotate(\"rect\", xmin = 1, xmax = 2,\n"
+                           "           ymin = 1, ymax = 3, fill = \"#eeeeee\")\n"
+                           "  annotate(\"segment\", x = 1, y = 1, xend = 2,\n"
+                           "           yend = 3, arrow = true)\n"
+                           "  annotate(\"point\", x = 2, y = 2, size = 6)\n"
+                           "}\n";
+    graph.setupHayScriptNode(annotateGraph);
+    check(annotateGraph.outGraphs.size() == 1 &&
+              annotateGraph.outGraphs[0].error.isEmpty() &&
+              annotateGraph.outGraphs[0].annotations.size() == 4 &&
+              annotateGraph.outGraphs[0].annotations.at(0).toObject()
+                      .value("type").toString() == "text" &&
+              annotateGraph.outGraphs[0].annotations.at(1).toObject()
+                      .value("type").toString() == "rect",
+          "@GRAPH parses annotate() layers");
+
+    Node annotateBaseGraph;
+    annotateBaseGraph.type = NodeType::Script;
+    annotateBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x, y = y)\n"
+                               "  geom_point()\n"
+                               "}\n";
+    graph.setupHayScriptNode(annotateBaseGraph);
+
+    Node badAnnotateGraph;
+    badAnnotateGraph.type = NodeType::Script;
+    badAnnotateGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_point()\n"
+                              "  annotate(\"bogus\", x = 1, y = 2)\n"
+                              "}\n";
+    graph.setupHayScriptNode(badAnnotateGraph);
+    check(badAnnotateGraph.outGraphs.size() == 1 &&
+              !badAnnotateGraph.outGraphs[0].error.isEmpty(),
+          "@GRAPH rejects unknown annotate types");
+
     Node segmentGraph;
     segmentGraph.type = NodeType::Script;
     segmentGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4850,6 +4895,23 @@ void runGraphSpecTest() {
               binnedDecimalBasePlot.error().isEmpty() &&
               binnedDecimalImage != binnedDecimalBaseImage,
           "ggnative formats decimal-year axes as dates");
+
+    GrammarPlot annotatePlot;
+    annotatePlot.setBackend(plotBackend);
+    annotatePlot.resize(460, 340);
+    annotatePlot.setSpec(annotateGraph.outGraphs[0]);
+    annotatePlot.setFrame(gradientFacetFrame);
+    const QImage annotateImage = annotatePlot.grab().toImage();
+    GrammarPlot annotateBasePlot;
+    annotateBasePlot.setBackend(plotBackend);
+    annotateBasePlot.resize(460, 340);
+    annotateBasePlot.setSpec(annotateBaseGraph.outGraphs[0]);
+    annotateBasePlot.setFrame(gradientFacetFrame);
+    const QImage annotateBaseImage = annotateBasePlot.grab().toImage();
+    check(annotatePlot.error().isEmpty() && annotateBasePlot.error().isEmpty() &&
+              !annotateImage.isNull() && !annotateBaseImage.isNull() &&
+              annotateImage != annotateBaseImage,
+          "ggnative renders annotate() layers");
 
     GrammarPlot sqrtPlot;
     sqrtPlot.setBackend(plotBackend);

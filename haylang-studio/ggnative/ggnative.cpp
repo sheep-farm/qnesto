@@ -1306,6 +1306,154 @@ public:
         if (!paintLayers(layerState, error))
             return false;
 
+        const QJsonArray annotations =
+            spec.value(QStringLiteral("annotations")).toArray();
+        if (!annotations.isEmpty()) {
+            painter.save();
+            painter.setClipRect(plot);
+            for (const QJsonValue& entry : annotations) {
+                const QJsonObject annotation = entry.toObject();
+                const QString type =
+                    annotation.value(QStringLiteral("type")).toString();
+                auto numberAt = [&](const char* key, double fallback) {
+                    const QJsonValue value =
+                        annotation.value(QString::fromLatin1(key));
+                    if (value.isArray()) {
+                        const QJsonArray array = value.toArray();
+                        if (!array.isEmpty() && array.at(0).isDouble())
+                            return array.at(0).toDouble();
+                        return fallback;
+                    }
+                    return value.toDouble(fallback);
+                };
+                QColor color(annotation.value(QStringLiteral("color"))
+                                 .toString());
+                if (!color.isValid()) color = ink;
+                color.setAlphaF(std::clamp(
+                    annotation.value(QStringLiteral("alpha")).toDouble(1.0),
+                    0.02, 1.0));
+                QColor fill(annotation.value(QStringLiteral("fill"))
+                                .toString());
+                const double x = numberAt("x", 0.0);
+                const double y = numberAt("y", 0.0);
+                if (type == QLatin1String("text") ||
+                    type == QLatin1String("label")) {
+                    const QString label =
+                        annotation.value(QStringLiteral("label")).toString();
+                    QFont textFont = font;
+                    const int size =
+                        annotation.value(QStringLiteral("size")).toInt(0);
+                    if (size > 0) textFont.setPointSize(size);
+                    if (annotation.value(QStringLiteral("face")).toString() ==
+                        QLatin1String("bold"))
+                        textFont.setBold(true);
+                    const double angle = numberAt("angle", 0.0);
+                    if (angle != 0.0) {
+                        painter.save();
+                        painter.translate(at(x, y));
+                        painter.rotate(angle);
+                        painter.setFont(textFont);
+                        painter.setPen(color);
+                        const QFontMetrics fm(textFont);
+                        const double width = fm.horizontalAdvance(label);
+                        painter.drawText(
+                            QRectF(-width / 2.0, -fm.height() / 2.0,
+                                   width, fm.height()),
+                            Qt::AlignCenter, label);
+                        painter.restore();
+                    } else {
+                        painter.setFont(textFont);
+                        painter.setPen(color);
+                        const QFontMetrics fm(textFont);
+                        const double hjust = numberAt("hjust", 0.5);
+                        const double vjust = numberAt("vjust", 0.5);
+                        const double width = fm.horizontalAdvance(label) + 4;
+                        const double height = fm.height();
+                        const QPointF anchor = at(x, y);
+                        QRectF box(anchor.x() - width / 2.0,
+                                   anchor.y() - height / 2.0,
+                                   width, height);
+                        Qt::Alignment align = Qt::AlignCenter;
+                        if (hjust < 0.25) {
+                            box.moveRight(anchor.x());
+                            align = Qt::AlignLeft;
+                        } else if (hjust > 0.75) {
+                            box.moveLeft(anchor.x());
+                            align = Qt::AlignRight;
+                        }
+                        if (vjust < 0.25) {
+                            box.moveBottom(anchor.y());
+                            align |= Qt::AlignTop;
+                        } else if (vjust > 0.75) {
+                            box.moveTop(anchor.y());
+                            align |= Qt::AlignBottom;
+                        }
+                        if (type == QLatin1String("label")) {
+                            QColor boxFill = fill.isValid()
+                                ? fill : QColor(255, 255, 255, 230);
+                            boxFill.setAlphaF(std::clamp(
+                                annotation.value(QStringLiteral("alpha"))
+                                    .toDouble(0.85), 0.05, 1.0));
+                            painter.setPen(QPen(color, 0.8));
+                            painter.setBrush(boxFill);
+                            painter.drawRoundedRect(
+                                box.adjusted(-3, -1, 3, 1), 3, 3);
+                            painter.setPen(color);
+                        }
+                        painter.drawText(box, align, label);
+                    }
+                } else if (type == QLatin1String("point")) {
+                    const double size = numberAt("size", 4.0);
+                    drawPointMarker(painter, at(x, y),
+                                    parsePointShape(annotation), color,
+                                    size / 2.0);
+                } else if (type == QLatin1String("rect")) {
+                    QColor rectFill = fill.isValid() ? fill : QColor(0, 0, 0, 0);
+                    rectFill.setAlphaF(std::clamp(
+                        annotation.value(QStringLiteral("alpha"))
+                            .toDouble(0.35), 0.02, 1.0));
+                    painter.setPen(QPen(color,
+                        annotation.value(QStringLiteral("linewidth"))
+                            .toDouble(1.0)));
+                    painter.setBrush(rectFill);
+                    const QPointF a = at(numberAt("xmin", 0.0),
+                                         numberAt("ymin", 0.0));
+                    const QPointF b = at(numberAt("xmax", 0.0),
+                                         numberAt("ymax", 0.0));
+                    painter.drawRect(QRectF(a, b).normalized());
+                } else if (type == QLatin1String("segment") ||
+                           type == QLatin1String("curve")) {
+                    const QPointF start = at(x, y);
+                    const QPointF end = at(numberAt("xend", x),
+                                           numberAt("yend", y));
+                    painter.setPen(QPen(color,
+                        annotation.value(QStringLiteral("linewidth"))
+                            .toDouble(1.2),
+                        Qt::SolidLine, Qt::RoundCap));
+                    painter.setBrush(Qt::NoBrush);
+                    QPainterPath path;
+                    path.moveTo(start);
+                    if (type == QLatin1String("curve")) {
+                        const double curvature = numberAt("curvature", 0.5);
+                        const QPointF delta = end - start;
+                        const QPointF normal(-delta.y(), delta.x());
+                        const QPointF control =
+                            (start + end) / 2.0 + normal * curvature;
+                        path.quadTo(control, end);
+                    } else {
+                        path.lineTo(end);
+                    }
+                    painter.drawPath(path);
+                    if (annotation.value(QStringLiteral("arrow")).toBool())
+                        drawArrowHead(painter, end, start,
+                                      numberAt("arrow.size", 9.0), color);
+                }
+            }
+            painter.restore();
+            painter.setFont(font);
+            painter.setPen(ink);
+        }
+
         painter.setPen(ink);
         int headerX = 10;
         if (!tag.isEmpty()) {
