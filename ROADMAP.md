@@ -83,14 +83,14 @@ explicit owner/decision or moves to Out of scope.
 | Positions | **Done** | M1 | `position_nudge`; stack vjust applies to labels, not bar geometry. |
 | Tier A geoms | **Done** (39 geoms + `annotate`) | M1 | — |
 | Tier B geoms | **Partial** (4/7) | M2 | map, sf, text-repel. |
-| Stats | **Partial** | M2 | Full stat columns/`after_stat`/`stage`; function/contour/summary-2d/unique. |
-| Scales | **Partial** | M2 | Manual/binned size, alpha, linewidth; date breaks/labels; extension scales. |
+| Stats | **Partial** | M2 | Extension columns and `after_stat`/`stage` done; function/summary-2d/unique remain. |
+| Scales | **Partial** | M2 | Extension break/label and discrete order done; manual/binned size, alpha, linewidth and date breaks remain. |
 | Guides | **Partial** | M2 | axis/bins/coloursteps guides; legend box/direction/margins. |
 | Themes | **Partial** | M2 | Margins, inheritance, `rel`/`unit`, minor grid, strip placement. |
-| Facets | **Partial** | M2 | `space`, `drop`, `switch`, `as.table`, `facet_null`. |
+| Facets | **Partial** | M2 | `drop`/`switch` done; `space`, `as.table`, `facet_null` remain. |
 | Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
 | Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes done; full scales/guides/themes missing. |
-| Output and quality | **Partial** | M2 | PNG/SVG determinism is enforced; performance budgets and PDF metadata normalisation are pending. |
+| Output and quality | **Partial** | M2 | Determinism and performance gates are enforced; PDF metadata normalisation and large-data memory remain. |
 
 ## Feature matrices
 
@@ -251,13 +251,15 @@ Transform matrix:
 
 ## Objective budgets for M2
 
-These are targets, not current claims:
+The determinism and performance items are enforced by `tests/run.sh`; the
+memory item remains a target:
 
 1. **Determinism:** the same spec, data and size produces byte-identical PNG
    and SVG output across runs. PDF is content-deterministic apart from the
    standard creation timestamp.
-2. **Performance:** a 10k-point scatter and a 100k-row bin2d render without
-   regressing more than 2× the M1 baseline on the maintainer’s machine.
+2. **Performance:** a 10k-point scatter and a 100k-row bin2d render under the
+   headless time ceilings (15s/30s by default, overridable with
+   `QNESTO_PERF_SCATTER_MS` and `QNESTO_PERF_BIN2D_MS`).
 3. **Memory:** per-layer point copies stay bounded by the data size; no
    unbounded caches across renders.
 4. **Errors:** unsupported syntax names the construct, the layer and the
@@ -276,9 +278,9 @@ These are targets, not current claims:
 
 ## Immediate next work
 
-1. Full stat pipeline and `after_stat`/`stage()`.
-2. Scale/guide extension objects and `guide` per scale.
-3. Tier B geoms driven by demand (contour, text-repel, map, sf).
-4. Facet `space`/`drop`/`switch` and theme margins/minor grid.
-5. Performance gates in `tests/run.sh` (PNG/SVG determinism is already
-   enforced).
+1. Remaining stat functions: `stat_function`, `stat_summary_2d`,
+   `stat_summary_hex`, `stat_unique`.
+2. Full scale extension objects for every aesthetic and guide ownership.
+3. Tier B geoms driven by demand (text-repel, map, sf).
+4. Facet `space = "free"`, `as.table`, `facet_null`, custom labellers.
+5. PDF metadata normalisation and large-data memory ceilings.
