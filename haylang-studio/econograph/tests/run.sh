@@ -110,6 +110,26 @@ if [ -x "$daemon" ]; then
         done
         rm -rf "$rt"
         echo "[PASS] qnesto-daemon renders vector PDF/SVG and PNG"
+
+        det=$(mktemp -d)
+        det_project="$here/../examples/ggnative_theme_elements.json"
+        for ext in png svg; do
+            if ! "$daemon" run "$det_project" --quiet \
+                    --render "$det/a.$ext" --backend "$ggnative" >/dev/null ||
+               ! "$daemon" run "$det_project" --quiet \
+                    --render "$det/b.$ext" --backend "$ggnative" >/dev/null; then
+                rm -rf "$det"
+                echo "[FAIL] deterministic $ext render did not complete" >&2
+                exit 1
+            fi
+            if ! cmp -s "$det/a.$ext" "$det/b.$ext"; then
+                rm -rf "$det"
+                echo "[FAIL] $ext output is not deterministic" >&2
+                exit 1
+            fi
+        done
+        rm -rf "$det"
+        echo "[PASS] repeated PNG/SVG renders are byte-identical"
     fi
     if command -v python3 >/dev/null 2>&1; then
         python3 "$here/../../daemon/tests/serve.py" "$daemon" "$project" \

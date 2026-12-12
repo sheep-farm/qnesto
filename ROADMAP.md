@@ -90,7 +90,7 @@ explicit owner/decision or moves to Out of scope.
 | Facets | **Partial** | M2 | `space`, `drop`, `switch`, `as.table`, `facet_null`. |
 | Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
 | Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes done; full scales/guides/themes missing. |
-| Output and quality | **Partial** | M2 | Determinism and performance budgets are not yet enforced; vector/headless export is Done. |
+| Output and quality | **Partial** | M2 | PNG/SVG determinism is enforced; performance budgets and PDF metadata normalisation are pending. |
 
 ## Feature matrices
 
@@ -220,6 +220,15 @@ Transform matrix:
 - [ ] Theme/annotation extension points
 - [ ] Capability discovery for the UI
 
+### Output and quality gates
+
+- [x] Repeat the same PNG render and compare bytes.
+- [x] Repeat the same SVG render and compare bytes.
+- [ ] PDF content comparison excluding creation metadata.
+- [ ] 10k-point scatter performance budget.
+- [ ] 100k-row bin2d performance budget.
+- [ ] Large-data memory ceiling.
+
 ### Grammar and data semantics
 
 - [x] Per-layer `aes`, ranges and style mappings; `inherit.aes = false`
@@ -237,8 +246,9 @@ Transform matrix:
 
 These are targets, not current claims:
 
-1. **Determinism:** the same spec, data and size produces byte-identical PNG,
-   PDF and SVG output across runs.
+1. **Determinism:** the same spec, data and size produces byte-identical PNG
+   and SVG output across runs. PDF is content-deterministic apart from the
+   standard creation timestamp.
 2. **Performance:** a 10k-point scatter and a 100k-row bin2d render without
    regressing more than 2× the M1 baseline on the maintainer’s machine.
 3. **Memory:** per-layer point copies stay bounded by the data size; no
@@ -263,4 +273,5 @@ These are targets, not current claims:
 2. Scale/guide extension objects and `guide` per scale.
 3. Tier B geoms driven by demand (contour, text-repel, map, sf).
 4. Facet `space`/`drop`/`switch` and theme margins/minor grid.
-5. Determinism and performance gates in `tests/run.sh`.
+5. Performance gates in `tests/run.sh` (PNG/SVG determinism is already
+   enforced).
