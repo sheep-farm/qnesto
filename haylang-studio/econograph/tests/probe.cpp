@@ -2917,6 +2917,33 @@ void runGraphSpecTest() {
                       .toObject().value("max_size").toDouble() == 9.0,
           "@GRAPH parses manual shape/linetype and size-area scales");
 
+    Node scaleGuideGraph;
+    scaleGuideGraph.type = NodeType::Script;
+    scaleGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, color = region)\n"
+                             "  geom_point()\n"
+                             "  scale_color_discrete(guide = \"none\")\n"
+                             "  scale_x_continuous(guide = \"none\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(scaleGuideGraph);
+    check(scaleGuideGraph.outGraphs.size() == 1 &&
+              scaleGuideGraph.outGraphs[0].error.isEmpty() &&
+              scaleGuideGraph.outGraphs[0].scales.value("color")
+                      .toObject().value("guide").toString() == "none" &&
+              scaleGuideGraph.outGraphs[0].xScale.value("guide")
+                      .toString() == "none",
+          "@GRAPH parses guide per scale");
+
+    Node scaleGuideBaseGraph;
+    scaleGuideBaseGraph.type = NodeType::Script;
+    scaleGuideBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y, color = region)\n"
+                                 "  geom_point()\n"
+                                 "}\n";
+    graph.setupHayScriptNode(scaleGuideBaseGraph);
+
     Node extensionScalesGraph;
     extensionScalesGraph.type = NodeType::Script;
     extensionScalesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5276,6 +5303,25 @@ void runGraphSpecTest() {
     extensionScaleFrame.hasValue = true;
     extensionScaleFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 7},
                                            {"columns", extensionScaleColumns}};
+    GrammarPlot scaleGuidePlot;
+    scaleGuidePlot.setBackend(plotBackend);
+    scaleGuidePlot.resize(460, 340);
+    scaleGuidePlot.setSpec(scaleGuideGraph.outGraphs[0]);
+    scaleGuidePlot.setFrame(gradientFacetFrame);
+    const QImage scaleGuideImage = scaleGuidePlot.grab().toImage();
+    GrammarPlot scaleGuideBasePlot;
+    scaleGuideBasePlot.setBackend(plotBackend);
+    scaleGuideBasePlot.resize(460, 340);
+    scaleGuideBasePlot.setSpec(scaleGuideBaseGraph.outGraphs[0]);
+    scaleGuideBasePlot.setFrame(gradientFacetFrame);
+    const QImage scaleGuideBaseImage =
+        scaleGuideBasePlot.grab().toImage();
+    check(scaleGuidePlot.error().isEmpty() &&
+              scaleGuideBasePlot.error().isEmpty() &&
+              !scaleGuideImage.isNull() && !scaleGuideBaseImage.isNull() &&
+              scaleGuideImage != scaleGuideBaseImage,
+          "ggnative applies guide per scale");
+
     GrammarPlot extensionScalesPlot;
     extensionScalesPlot.setBackend(plotBackend);
     extensionScalesPlot.resize(460, 340);

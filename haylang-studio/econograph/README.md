@@ -820,6 +820,10 @@ gradients are present).
 draw a strip background with the facet key, and `legend.key.size` scales the
 colour/alpha keys.
 
+A scale may carry its own guide: `scale_color_discrete(guide = "none")`
+hides that legend and `scale_x_continuous(guide = "none")` hides the axis
+ticks/labels. An explicit `guides(...)` entry wins over the scale guide.
+
 `guides(...)` controls the legend for each mapped aesthetic:
 `guides(color = "none", size = "none")` hides it, while
 `guides(color = guide_legend(title = "Series", ncol = 2,
@@ -1166,6 +1170,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_legend_inside.json` | Legend positioned inside the panel |
 | `ggnative_extension_demo.json` | Plugin-provided `geom_range` and `stat_trend` |
 | `ggnative_scale_extension.json` | Plugin `asinh` transform and `ocean` palette |
+| `ggnative_scale_guide.json` | Per-scale `guide = "none"` for axis and legend |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |

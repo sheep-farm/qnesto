@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Scale guide",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y group\n1 2 1\n2 4 2\n3 3 1\n4 6 2\n5 5 1\n6 7 2\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = group)\n  geom_line(linewidth = 1.4)\n  geom_point(size = 3.5)\n  scale_color_discrete(guide = \"none\")\n  scale_x_continuous(guide = \"none\")\n  labs(title = \"Guide per scale\",\n       subtitle = \"color legend and x ticks hidden by scale guide\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

@@ -390,8 +390,19 @@ public:
         if (configuredGrid.isValid()) grid = configuredGrid;
         const double gridWidth = elementWidth(majorGrid, 1.0);
         if (!showGrid) grid.setAlpha(0);
-        const QColor tickInk = !showAxes ? QColor(0, 0, 0, 0)
+        const bool showXTicks = showAxes &&
+            xScaleSpec.value(QStringLiteral("guide")).toString().toLower() !=
+                QLatin1String("none");
+        const bool showYTicks = showAxes &&
+            yScaleSpec.value(QStringLiteral("guide")).toString().toLower() !=
+                QLatin1String("none");
+        const QColor baseTickInk = !showAxes ? QColor(0, 0, 0, 0)
             : (haveAxisTextColor ? axisTextColor : ink);
+        const QColor tickInk = baseTickInk;
+        const QColor xTickInk = showXTicks ? baseTickInk
+                                           : QColor(0, 0, 0, 0);
+        const QColor yTickInk = showYTicks ? baseTickInk
+                                           : QColor(0, 0, 0, 0);
         QFont font = painter.font();
         font.setPointSize(int(spec.value(QStringLiteral("baseSize")).toInt(11)));
         painter.setFont(font);
@@ -412,7 +423,19 @@ public:
             return value;
         };
         auto guideDisabled = [&](const QString& key) {
-            const QJsonValue value = guideValue(key);
+            QJsonValue value = guideValue(key);
+            if (value.isUndefined()) {
+                QJsonObject aestheticScale;
+                if (key == QLatin1String("color") ||
+                    key == QLatin1String("fill")) {
+                    aestheticScale = scale;
+                } else {
+                    aestheticScale =
+                        spec.value(QStringLiteral("scales")).toObject()
+                            .value(key).toObject();
+                }
+                value = aestheticScale.value(QStringLiteral("guide"));
+            }
             if (value.isBool()) return !value.toBool();
             if (value.isString())
                 return value.toString().compare(QLatin1String("none"),
@@ -1150,7 +1173,7 @@ public:
                 const double y = ay(tick);
                 painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-                painter.setPen(tickInk);
+                painter.setPen(yTickInk);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
                                         std::max(8.0, plot.left() - 8.0 -
@@ -1164,7 +1187,7 @@ public:
                 const double x = ax(tick);
                 painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-                painter.setPen(tickInk);
+                painter.setPen(xTickInk);
                 const int xAngle = axisTextAngle != 0
                     ? axisTextAngle : (rotateXLabels ? -45 : 0);
                 if (xAngle != 0) {
@@ -1190,7 +1213,7 @@ public:
                 const double y = fx(tick);
                 painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
-                painter.setPen(tickInk);
+                painter.setPen(xTickInk);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
                                         std::max(8.0, plot.left() - 8.0 -
@@ -1204,7 +1227,7 @@ public:
                 const double x = fy(tick);
                 painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
-                painter.setPen(tickInk);
+                painter.setPen(yTickInk);
                 painter.drawText(QRectF(x - 50, plot.bottom() + 4,
                                         100, metrics.height()),
                                  Qt::AlignHCenter | Qt::AlignTop,
@@ -1215,26 +1238,26 @@ public:
             painter.setPen(QPen(haveAxisTickColor ? axisTickColor : ink,
                                 axisTickWidth));
             if (!flip) {
-                for (double tick : xTicks) {
+                if (showXTicks) for (double tick : xTicks) {
                     if (tick < xMin || tick > xMax) continue;
                     const double x = ax(tick);
                     painter.drawLine(QPointF(x, plot.bottom()),
                                      QPointF(x, plot.bottom() + axisTickLength));
                 }
-                for (double tick : yTicks) {
+                if (showYTicks) for (double tick : yTicks) {
                     if (tick < yMin || tick > yMax) continue;
                     const double y = ay(tick);
                     painter.drawLine(QPointF(plot.left(), y),
                                      QPointF(plot.left() - axisTickLength, y));
                 }
             } else {
-                for (double tick : xTicks) {
+                if (showYTicks) for (double tick : xTicks) {
                     if (tick < xMin || tick > xMax) continue;
                     const double y = fx(tick);
                     painter.drawLine(QPointF(plot.left(), y),
                                      QPointF(plot.left() - axisTickLength, y));
                 }
-                for (double tick : yTicks) {
+                if (showXTicks) for (double tick : yTicks) {
                     if (tick < yMin || tick > yMax) continue;
                     const double x = fy(tick);
                     painter.drawLine(QPointF(x, plot.bottom()),
