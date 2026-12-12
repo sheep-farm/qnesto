@@ -439,6 +439,30 @@ QJsonValue parseThemeElement(const std::string& raw, QString* error) {
     return parseGraphValue(raw, error);
 }
 
+QJsonValue parseGuideSpec(const std::string& raw, QString* error) {
+    const std::string text = trimCopy(raw);
+    const size_t open = text.find('(');
+    if (open == std::string::npos || text.back() != ')')
+        return parseGraphValue(raw, error);
+    const std::string name = trimCopy(text.substr(0, open));
+    static const std::set<std::string> guides = {
+        "guide_legend", "guide_colorbar", "guide_colourbar",
+        "guide_axis", "guide_none"};
+    if (!guides.count(name)) return parseGraphValue(raw, error);
+    QJsonObject object{{QStringLiteral("type"),
+                        name == "guide_none" ? QStringLiteral("none")
+                                             : QString::fromStdString(name)}};
+    const std::string inner = text.substr(open + 1, text.size() - open - 2);
+    for (const std::string& arg : splitArguments(inner)) {
+        std::string key, value;
+        if (!splitNamedGraphArg(arg, &key, &value)) continue;
+        object[QString::fromStdString(key)] = parseGraphValue(value, error);
+    }
+    if (name == "guide_none") object[QStringLiteral("type")] =
+        QStringLiteral("none");
+    return object;
+}
+
 bool splitNamedGraphArg(const std::string& raw, std::string* key,
                         std::string* value) {
     const std::string text = trimCopy(raw);
@@ -573,6 +597,17 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             spec.labs[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        return;
+    }
+    if (name == "guides") {
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            QString aesthetic = QString::fromStdString(key).toLower();
+            if (aesthetic == QLatin1String("colour"))
+                aesthetic = QStringLiteral("color");
+            spec.guides[aesthetic] = parseGuideSpec(raw, error);
         }
         return;
     }
@@ -1509,6 +1544,7 @@ QJsonObject GraphSpec::toJson() const {
     out[QStringLiteral("xScale")] = xScale;
     out[QStringLiteral("yScale")] = yScale;
     out[QStringLiteral("scales")] = scales;
+    if (!guides.isEmpty()) out[QStringLiteral("guides")] = guides;
     out[QStringLiteral("facet")] = facet;
     if (!backend.isEmpty()) out[QStringLiteral("backend")] = backend;
     if (!xlim.isEmpty()) out[QStringLiteral("xlim")] = xlim;

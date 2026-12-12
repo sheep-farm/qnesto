@@ -339,6 +339,49 @@ public:
         const QFontMetrics metrics(font);
 
         const QJsonObject labs = spec.value(QStringLiteral("labs")).toObject();
+        const QJsonObject guides =
+            spec.value(QStringLiteral("guides")).toObject();
+        auto guideValue = [&](const QString& key) -> QJsonValue {
+            QJsonValue value = guides.value(key);
+            if (value.isUndefined() &&
+                (key == QLatin1String("color") ||
+                 key == QLatin1String("fill"))) {
+                const QString alias = key == QLatin1String("color")
+                    ? QStringLiteral("fill") : QStringLiteral("color");
+                value = guides.value(alias);
+            }
+            return value;
+        };
+        auto guideDisabled = [&](const QString& key) {
+            const QJsonValue value = guideValue(key);
+            if (value.isBool()) return !value.toBool();
+            if (value.isString())
+                return value.toString().compare(QLatin1String("none"),
+                                                Qt::CaseInsensitive) == 0;
+            if (value.isObject())
+                return value.toObject().value(QStringLiteral("type"))
+                           .toString() == QLatin1String("none");
+            return false;
+        };
+        auto guideTitle = [&](const QString& key,
+                              const QString& fallback) {
+            const QJsonValue value = guideValue(key);
+            if (value.isObject()) {
+                const QString title =
+                    value.toObject().value(QStringLiteral("title")).toString();
+                if (!title.isEmpty()) return title;
+            }
+            return fallback;
+        };
+        bool anyShowLegend = false;
+        for (const QJsonValue& entry :
+             spec.value(QStringLiteral("layers")).toArray()) {
+            const QJsonObject params =
+                entry.toObject().value(QStringLiteral("params")).toObject();
+            if (!params.contains(QStringLiteral("show.legend")) ||
+                params.value(QStringLiteral("show.legend")).toBool(true))
+                anyShowLegend = true;
+        }
         const QString title = labs.value(QStringLiteral("title")).toString();
         const QString subtitle = labs.value(QStringLiteral("subtitle")).toString();
         const QString caption = labs.value(QStringLiteral("caption")).toString();
@@ -387,6 +430,9 @@ public:
             showAxisLine = false;
             grid.setAlpha(0);
         }
+        const QString legendAesthetic =
+            aes.contains(QStringLiteral("color")) ? QStringLiteral("color")
+                                                  : QStringLiteral("fill");
         QString legendTitle = labs.value(QStringLiteral("color")).toString();
         if (legendTitle.isEmpty())
             legendTitle = labs.value(QStringLiteral("fill")).toString();
@@ -398,6 +444,7 @@ public:
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "fill");
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "group");
         if (legendTitle.isEmpty()) legendTitle = firstLayerLegend;
+        legendTitle = guideTitle(legendAesthetic, legendTitle);
         const int axisTextSize =
             labs.value(QStringLiteral("axisTextSize")).toInt(0);
         const int axisTextAngle =
@@ -428,21 +475,29 @@ public:
         }
         const QString legendPosition =
             labs.value(QStringLiteral("legendPosition")).toString();
-        const bool showLegend = legendPosition != QLatin1String("none");
-        const bool hasColorLegend =
-            continuousColor || legendGroups.size() > 1;
-        const bool hasSizeLegend =
-            showLegend && hasSizeScale && !sizeName.isEmpty();
-        const bool hasAlphaLegend =
-            showLegend && hasAlphaScale && !alphaName.isEmpty();
-        const bool hasShapeLegend =
-            showLegend && hasShapeScale && !shapeName.isEmpty();
-        const bool hasLineTypeLegend =
-            showLegend && hasLineTypeScale && !linetypeName.isEmpty();
-        const bool hasLineWidthLegend =
-            showLegend && hasLineWidthScale && !lineWidthName.isEmpty();
-        const bool hasCountLegend =
-            showLegend && hasBin2d && haveBinCount;
+        const bool showLegend = anyShowLegend &&
+            legendPosition != QLatin1String("none");
+        const bool hasColorLegend = showLegend &&
+            !guideDisabled(legendAesthetic) &&
+            (continuousColor || legendGroups.size() > 1);
+        const bool hasSizeLegend = showLegend &&
+            !guideDisabled(QStringLiteral("size")) &&
+            hasSizeScale && !sizeName.isEmpty();
+        const bool hasAlphaLegend = showLegend &&
+            !guideDisabled(QStringLiteral("alpha")) &&
+            hasAlphaScale && !alphaName.isEmpty();
+        const bool hasShapeLegend = showLegend &&
+            !guideDisabled(QStringLiteral("shape")) &&
+            hasShapeScale && !shapeName.isEmpty();
+        const bool hasLineTypeLegend = showLegend &&
+            !guideDisabled(QStringLiteral("linetype")) &&
+            hasLineTypeScale && !linetypeName.isEmpty();
+        const bool hasLineWidthLegend = showLegend &&
+            !guideDisabled(QStringLiteral("linewidth")) &&
+            hasLineWidthScale && !lineWidthName.isEmpty();
+        const bool hasCountLegend = showLegend &&
+            !guideDisabled(QStringLiteral("count")) &&
+            hasBin2d && haveBinCount;
         const bool hasLegendContent =
             showLegend && (hasColorLegend || hasSizeLegend ||
                            hasAlphaLegend || hasShapeLegend ||
@@ -518,15 +573,22 @@ public:
         }
         QString sizeLegendTitle = labs.value(QStringLiteral("size")).toString();
         if (sizeLegendTitle.isEmpty()) sizeLegendTitle = sizeName;
+        sizeLegendTitle = guideTitle(QStringLiteral("size"), sizeLegendTitle);
         QString alphaLegendTitle =
             labs.value(QStringLiteral("alpha")).toString();
         if (alphaLegendTitle.isEmpty()) alphaLegendTitle = alphaName;
+        alphaLegendTitle =
+            guideTitle(QStringLiteral("alpha"), alphaLegendTitle);
         QString shapeLegendTitle =
             labs.value(QStringLiteral("shape")).toString();
         if (shapeLegendTitle.isEmpty()) shapeLegendTitle = shapeName;
+        shapeLegendTitle =
+            guideTitle(QStringLiteral("shape"), shapeLegendTitle);
         QString lineTypeLegendTitle =
             labs.value(QStringLiteral("linetype")).toString();
         if (lineTypeLegendTitle.isEmpty()) lineTypeLegendTitle = linetypeName;
+        lineTypeLegendTitle =
+            guideTitle(QStringLiteral("linetype"), lineTypeLegendTitle);
         double lineWidthLegendMax = 0.0;
         for (const QJsonValue& entry :
              spec.value(QStringLiteral("layers")).toArray()) {
@@ -538,10 +600,14 @@ public:
         QString lineWidthLegendTitle =
             labs.value(QStringLiteral("linewidth")).toString();
         if (lineWidthLegendTitle.isEmpty()) lineWidthLegendTitle = lineWidthName;
+        lineWidthLegendTitle =
+            guideTitle(QStringLiteral("linewidth"), lineWidthLegendTitle);
         QString countLegendTitle =
             labs.value(QStringLiteral("count")).toString();
         if (countLegendTitle.isEmpty())
             countLegendTitle = QStringLiteral("Count");
+        countLegendTitle =
+            guideTitle(QStringLiteral("count"), countLegendTitle);
         int shapeColumns = 1;
         int shapeRows = 0;
         int shapeEntryWidth = 0;

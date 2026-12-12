@@ -2091,6 +2091,36 @@ void runGraphSpecTest() {
                       .value("labels").toArray().size() == 3,
           "@GRAPH parses continuous tick labels");
 
+    Node guidesGraph;
+    guidesGraph.type = NodeType::Script;
+    guidesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y, color = z, size = z)\n"
+                         "  geom_point()\n"
+                         "  guides(color = guide_legend(title = \"Series\",\n"
+                         "                              nrow = 2),\n"
+                         "         size = \"none\")\n"
+                         "}\n";
+    graph.setupHayScriptNode(guidesGraph);
+    check(guidesGraph.outGraphs.size() == 1 &&
+              guidesGraph.outGraphs[0].error.isEmpty() &&
+              guidesGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("type").toString() == "guide_legend" &&
+              guidesGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("title").toString() == "Series" &&
+              guidesGraph.outGraphs[0].guides.value("size").toString() ==
+                  "none",
+          "@GRAPH parses guides and guide_legend options");
+
+    Node guidesBaseGraph;
+    guidesBaseGraph.type = NodeType::Script;
+    guidesBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, color = z, size = z)\n"
+                             "  geom_point()\n"
+                             "}\n";
+    graph.setupHayScriptNode(guidesBaseGraph);
+
     Node panelOptionsGraph;
     panelOptionsGraph.type = NodeType::Script;
     panelOptionsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4760,6 +4790,24 @@ void runGraphSpecTest() {
               panelBasePlot.error().isEmpty() &&
               panelOptionsImage != panelBaseImage,
           "ggnative applies panel and axis options");
+
+    GrammarPlot guidesPlot;
+    guidesPlot.setBackend(plotBackend);
+    guidesPlot.resize(520, 360);
+    guidesPlot.setSpec(guidesGraph.outGraphs[0]);
+    guidesPlot.setFrame(gradientFacetFrame);
+    const QImage guidesImage = guidesPlot.grab().toImage();
+    GrammarPlot guidesBasePlot;
+    guidesBasePlot.setBackend(plotBackend);
+    guidesBasePlot.resize(520, 360);
+    guidesBasePlot.setSpec(guidesBaseGraph.outGraphs[0]);
+    guidesBasePlot.setFrame(gradientFacetFrame);
+    const QImage guidesBaseImage = guidesBasePlot.grab().toImage();
+    check(!guidesImage.isNull() && !guidesBaseImage.isNull() &&
+              guidesPlot.error().isEmpty() &&
+              guidesBasePlot.error().isEmpty() &&
+              guidesImage != guidesBaseImage,
+          "ggnative applies guide titles and hides guides");
 
     GrammarPlot themeElementsPlot;
     themeElementsPlot.setBackend(plotBackend);

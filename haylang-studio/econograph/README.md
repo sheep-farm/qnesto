@@ -779,6 +779,14 @@ gradients are present).
 draw a strip background with the facet key, and `legend.key.size` scales the
 colour/alpha keys.
 
+`guides(...)` controls the legend for each mapped aesthetic:
+`guides(color = "none", size = "none")` hides it, while
+`guides(color = guide_legend(title = "Series", nrow = 2))` or
+`guide_colorbar(title = "...")` renames and configures it. A layer with
+`show.legend = false` no longer prevents other layers from contributing a
+legend; when every layer opts out, the legend is hidden. `guides(count = "none")`
+also hides the binned-count legend.
+
 Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
 color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_fixed(ratio = 1)` keeps a fixed data aspect ratio (`ratio` is y units per
@@ -1087,6 +1095,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_transforms.json` | `scale_x_log2()` with `scale_y_ln()` |
 | `ggnative_time_scales.json` | `scale_x_time()` with timezone datetimes |
 | `ggnative_polar.json` | `coord_polar(theta = "y")` pie chart |
+| `ggnative_guides.json` | `guides()` titles and hidden legends |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |

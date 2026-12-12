@@ -111,6 +111,7 @@ struct GraphSpec {
     QJsonObject xScale;      // title, limits, trans
     QJsonObject yScale;
     QJsonObject scales;      // color/fill palette settings
+    QJsonObject guides;      // guide_legend/guide_colorbar per aesthetic
     QJsonObject facet;       // wrap/grid settings
     QString backend;         // optional plot backend id, e.g. "ggnative"
     QJsonArray xlim;         // coord_cartesian limits
