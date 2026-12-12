@@ -2538,6 +2538,30 @@ void runGraphSpecTest() {
                       .value("trans").toString() == "sqrt",
           "@GRAPH parses sqrt scales");
 
+    Node limitsGraph;
+    limitsGraph.type = NodeType::Script;
+    limitsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point()\n"
+                         "  xlim(0, 10)\n"
+                         "  ylim([2, 8])\n"
+                         "}\n";
+    graph.setupHayScriptNode(limitsGraph);
+    const QJsonArray xLimits =
+        limitsGraph.outGraphs.empty() ? QJsonArray()
+            : limitsGraph.outGraphs[0].xScale.value("limits").toArray();
+    const QJsonArray yLimits =
+        limitsGraph.outGraphs.empty() ? QJsonArray()
+            : limitsGraph.outGraphs[0].yScale.value("limits").toArray();
+    check(limitsGraph.outGraphs.size() == 1 &&
+              limitsGraph.outGraphs[0].error.isEmpty() &&
+              xLimits.size() == 2 && xLimits.at(0).toDouble() == 0.0 &&
+              xLimits.at(1).toDouble() == 10.0 &&
+              yLimits.size() == 2 && yLimits.at(0).toDouble() == 2.0 &&
+              yLimits.at(1).toDouble() == 8.0,
+          "@GRAPH parses xlim() and ylim() limits");
+
     Node moreTransformsGraph;
     moreTransformsGraph.type = NodeType::Script;
     moreTransformsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"

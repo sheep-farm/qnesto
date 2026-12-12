@@ -788,7 +788,10 @@ ylim = [...])` zooms without dropping rows, so geoms outside the window are
 clipped rather than removed. `coord_polar(theta = "x", start = 0,
 direction = 1)` maps x (or y) to the angle and the other axis to the radius;
 bars become wedges, so `theta = "y"` with a single categorical x and stacked
-shares draws a pie. `start` is in degrees and `direction = -1` reverses the
+shares draws a pie. `xlim(lo, hi)` and `ylim(lo, hi)` (or `xlim([lo, hi])`)
+set the axis limits directly; they are shorthands for the corresponding
+`scale_*_continuous(limits = ...)` and drop rows outside the window. Bar and
+column charts keep their baseline at zero, resting on the x axis. `start` is in degrees and `direction = -1` reverses the
 rotation; axes and grid lines are hidden in polar coordinates. On categorical axes, pass category names (for
 example `xlim = ["Low", "High"]`). Per-layer `x`/`y` mappings are still rejected.
 

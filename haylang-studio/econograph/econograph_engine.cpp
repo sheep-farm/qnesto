@@ -823,6 +823,27 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         }
         return;
     }
+    if (name == "xlim" || name == "ylim") {
+        QJsonArray limits;
+        for (const std::string& arg : args) {
+            const QJsonValue value = parseGraphValue(arg, error);
+            if (value.isArray()) {
+                for (const QJsonValue& entry : value.toArray())
+                    limits.append(entry);
+            } else if (!value.isNull() && !value.isUndefined()) {
+                limits.append(value);
+            }
+        }
+        if (limits.size() < 2 || limits.size() > 2) {
+            *error = QStringLiteral(
+                         "line %1: %2 needs exactly two limits")
+                         .arg(lineNumber).arg(QString::fromStdString(name));
+            return;
+        }
+        QJsonObject& scale = name == "xlim" ? spec.xScale : spec.yScale;
+        scale[QStringLiteral("limits")] = limits;
+        return;
+    }
     if (name == "scale_x_reverse" || name == "scale_y_reverse") {
         QJsonObject& scale =
             name == "scale_x_reverse" ? spec.xScale : spec.yScale;

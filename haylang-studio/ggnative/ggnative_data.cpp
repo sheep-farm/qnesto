@@ -1028,6 +1028,8 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             }
         }
     }
+    const double rawYMin = yMin;
+    const double rawYMax = yMax;
     if (hasBar && yTransKind == 0) {
         yMin = std::min(yMin, 0.0);
         yMax = std::max(yMax, 0.0);
@@ -1060,6 +1062,12 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         *lo -= span * 0.05; *hi += span * 0.05;
     };
     if (!categoricalX) pad(&xMin, &xMax, xLimited);
+    if (hasBar && yTransKind == 0 && !yLimited) {
+        // Bars start on the baseline: keep zero at the axis instead of the
+        // default 5% expansion below it.
+        if (rawYMin >= 0.0) yMin = 0.0;
+        else if (rawYMax <= 0.0) yMax = 0.0;
+    }
     if (hasHistogram) {
         yMin = std::min(yMin, 0.0);
         for (const QJsonValue& entry : layerArray) {
