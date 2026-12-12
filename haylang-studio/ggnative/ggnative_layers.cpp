@@ -59,6 +59,7 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     sizeScale = state.sizeScale;
     alphaScale = state.alphaScale;
     lineWidthScale = state.lineWidthScale;
+    hasLineWidthParam = params.contains(QStringLiteral("linewidth"));
     lineWidthMinimum = state.lineWidthMinimum;
     lineWidthMaximum = state.lineWidthMaximum;
     sizeMinimum = state.sizeMinimum;
@@ -226,10 +227,15 @@ double LayerPaintContext::lineWidthFor(int pointIndex,
     const QJsonArray range =
         lineWidthScale.value(QStringLiteral("range")).toArray();
     const bool haveRange = range.size() >= 2;
-    const double rangeLow =
-        haveRange ? std::max(0.0, range.at(0).toDouble()) : 0.8;
-    const double rangeHigh =
-        haveRange ? std::max(rangeLow, range.at(1).toDouble()) : 4.0;
+    double rangeLow = 0.8;
+    double rangeHigh = 4.0;
+    if (haveRange) {
+        rangeLow = std::max(0.0, range.at(0).toDouble());
+        rangeHigh = std::max(rangeLow, range.at(1).toDouble());
+    } else if (hasLineWidthParam && fallback > 0.0) {
+        rangeHigh = fallback;
+        rangeLow = std::max(0.4, fallback * 0.35);
+    }
     const QJsonArray limits =
         lineWidthScale.value(QStringLiteral("limits")).toArray();
     const bool haveLimits = limits.size() >= 2;

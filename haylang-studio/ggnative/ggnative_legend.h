@@ -89,6 +89,7 @@ struct LegendState {
     QJsonObject lineWidthScale;
     double lineWidthMinimum = 0.0;
     double lineWidthMaximum = 1.0;
+    double lineWidthLegendMax = 0.0;
     QVector<QColor> palette;
     std::function<double(double, double)> sizeRadius;
     std::function<double(double)> alphaLevel;

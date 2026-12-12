@@ -144,6 +144,7 @@ struct LayerPaintContext {
     QJsonObject sizeScale;
     QJsonObject alphaScale;
     QJsonObject lineWidthScale;
+    bool hasLineWidthParam = false;
     double lineWidthMinimum = 0.0;
     double lineWidthMaximum = 1.0;
     double sizeMinimum = 0.0;

@@ -84,6 +84,7 @@ void paintLegend(LegendState& state) {
     const QJsonObject lineWidthScale = state.lineWidthScale;
     const double lineWidthMinimum = state.lineWidthMinimum;
     const double lineWidthMaximum = state.lineWidthMaximum;
+    const double lineWidthLegendMax = state.lineWidthLegendMax;
     const QVector<QColor>& palette = state.palette;
     const auto& sizeRadius = state.sizeRadius;
     const auto& alphaLevel = state.alphaLevel;
@@ -578,10 +579,15 @@ void paintLegend(LegendState& state) {
             const QJsonArray range =
                 lineWidthScale.value(QStringLiteral("range")).toArray();
             const bool haveRange = range.size() >= 2;
-            const double rangeLow =
-                haveRange ? std::max(0.0, range.at(0).toDouble()) : 0.8;
-            const double rangeHigh =
-                haveRange ? std::max(rangeLow, range.at(1).toDouble()) : 4.0;
+            double rangeLow = 0.8;
+            double rangeHigh = 4.0;
+            if (haveRange) {
+                rangeLow = std::max(0.0, range.at(0).toDouble());
+                rangeHigh = std::max(rangeLow, range.at(1).toDouble());
+            } else if (lineWidthLegendMax > 0.0) {
+                rangeHigh = lineWidthLegendMax;
+                rangeLow = std::max(0.4, rangeHigh * 0.35);
+            }
             const QJsonArray limits =
                 lineWidthScale.value(QStringLiteral("limits")).toArray();
             const bool haveLimits = limits.size() >= 2;

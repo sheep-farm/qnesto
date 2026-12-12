@@ -406,6 +406,14 @@ public:
         QString lineTypeLegendTitle =
             labs.value(QStringLiteral("linetype")).toString();
         if (lineTypeLegendTitle.isEmpty()) lineTypeLegendTitle = linetypeName;
+        double lineWidthLegendMax = 0.0;
+        for (const QJsonValue& entry :
+             spec.value(QStringLiteral("layers")).toArray()) {
+            const double configured =
+                entry.toObject().value(QStringLiteral("params")).toObject()
+                    .value(QStringLiteral("linewidth")).toDouble(0.0);
+            lineWidthLegendMax = std::max(lineWidthLegendMax, configured);
+        }
         QString lineWidthLegendTitle =
             labs.value(QStringLiteral("linewidth")).toString();
         if (lineWidthLegendTitle.isEmpty()) lineWidthLegendTitle = lineWidthName;
@@ -1128,6 +1136,7 @@ public:
             legend.lineWidthScale = lineWidthScale;
             legend.lineWidthMinimum = lineWidthMinimum;
             legend.lineWidthMaximum = lineWidthMaximum;
+            legend.lineWidthLegendMax = lineWidthLegendMax;
             legend.palette = palette;
             legend.sizeRadius = [&](double value, double configured) {
                 return sizeRadius(value, configured);
