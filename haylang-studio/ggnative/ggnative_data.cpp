@@ -627,20 +627,11 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         la.inheritAes =
             layerParams.value(QStringLiteral("inherit.aes")).toBool(true);
         la.afterStat = la.inheritAes ? globalAfterStat : QJsonObject{};
-        la.hasOverride = !local.isEmpty() || !la.inheritAes;
+        la.hasOverride = !local.isEmpty() || !la.inheritAes ||
+                         layerParams.value(QStringLiteral("stat")).toString() ==
+                             QLatin1String("unique");
         if (!la.hasOverride) {
-            if (layerParams.value(QStringLiteral("stat")).toString() ==
-            QLatin1String("unique")) {
-            std::set<std::tuple<double, double, int, QString>> seen;
-            QVector<Point> uniquePoints;
-            for (const Point& point : la.points) {
-                const auto key = std::make_tuple(
-                    point.x, point.y, point.group, point.label);
-                if (seen.insert(key).second) uniquePoints << point;
-            }
-            la.points = uniquePoints;
-        }
-        layerAes << la;
+            layerAes << la;
             continue;
         }
         if (firstLayerLegend.isEmpty()) {
@@ -1000,6 +991,17 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             for (int i = 0; i < la.points.size(); ++i)
                 applyAfterStatValue(la.points[i], key, derived.at(i),
                                     xTransKind, yTransKind);
+        }
+        if (layerParams.value(QStringLiteral("stat")).toString() ==
+            QLatin1String("unique")) {
+            std::set<std::tuple<double, double, int, QString>> seen;
+            QVector<Point> uniquePoints;
+            for (const Point& point : la.points) {
+                const auto key = std::make_tuple(
+                    point.x, point.y, point.group, point.label);
+                if (seen.insert(key).second) uniquePoints << point;
+            }
+            la.points = uniquePoints;
         }
         layerAes << la;
     }

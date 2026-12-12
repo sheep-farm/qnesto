@@ -1149,7 +1149,8 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                     int((point.x - xMin) / wx), 0, nx - 1);
                 const int iy = std::clamp(
                     int((point.y - yMin) / wy), 0, ny - 1);
-                buckets[qint64(iy) * 100000 + ix] << point.zValue;
+                buckets[qint64(iy + 50000) * 100000 + (ix + 50000)]
+                    << point.zValue;
             }
         }
         double valueMin = 0.0, valueMax = 0.0;
