@@ -707,6 +707,9 @@ facet_wrap(~ region, labeller = "label_both")
 - `facet_grid` lays panels in a row/column matrix.
 - Panels share x/y ranges by default; `scales = "free_x"`, `"free_y"` or
   `"free"` gives each panel its own range (and its own ticks/labels).
+- Colour/fill legends are shared once for the whole facet layout instead of
+  being repeated inside every panel. Other legend aesthetics are suppressed in
+  facet plots for now.
 - Facet strips show the facet value (`label_value`, the default) or the
   variable and value (`label_both`); `label_parsed` and `label_wrap` are
   accepted as aliases of the value form. Multiple `+`-joined variables are

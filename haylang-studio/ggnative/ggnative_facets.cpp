@@ -6,6 +6,7 @@
 #include "ggnative_util.h"
 
 #include <QDate>
+#include <QFontMetrics>
 #include <QHash>
 #include <QJsonArray>
 #include <QSet>
@@ -42,6 +43,194 @@ QString facetLabel(const QStringList& vars, const QStringList& values,
             parts << values[i];
     }
     return parts.join(QStringLiteral(" / "));
+}
+
+QColor facetBackground(const QJsonValue& value) {
+    if (value.isString()) return QColor(value.toString());
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        QColor color(object.value(QStringLiteral("fill")).toString());
+        if (!color.isValid())
+            color = QColor(object.value(QStringLiteral("color")).toString());
+        return color;
+    }
+    return QColor();
+}
+
+bool facetGuideHidden(const QJsonObject& spec, const QString& key) {
+    const QJsonObject guides = spec.value(QStringLiteral("guides")).toObject();
+    QJsonValue value = guides.value(key);
+    if (value.isUndefined())
+        value = guides.value(key == QLatin1String("color")
+                                 ? QStringLiteral("fill")
+                                 : QStringLiteral("color"));
+    if (value.isBool()) return !value.toBool();
+    if (value.isString())
+        return value.toString().compare(QLatin1String("none"),
+                                        Qt::CaseInsensitive) == 0;
+    if (value.isObject())
+        return value.toObject().value(QStringLiteral("type")).toString() ==
+               QLatin1String("none");
+    const QJsonObject scales = spec.value(QStringLiteral("scales")).toObject();
+    const QJsonObject aestheticScale = scales.value(key).toObject();
+    const QJsonValue scaleGuide = aestheticScale.value(QStringLiteral("guide"));
+    if (scaleGuide.isBool()) return !scaleGuide.toBool();
+    return scaleGuide.toString().compare(QLatin1String("none"),
+                                         Qt::CaseInsensitive) == 0;
+}
+
+void paintSharedFacetLegend(QPainter& painter, const QJsonObject& spec,
+                            const QJsonArray& sourceColumns, int x, int y,
+                            int width) {
+    const QJsonObject aes = spec.value(QStringLiteral("aes")).toObject();
+    QString key = QStringLiteral("color");
+    QString column = columnName(aes, "color");
+    if (column.isEmpty()) {
+        key = QStringLiteral("fill");
+        column = columnName(aes, "fill");
+    }
+    if (column.isEmpty()) return;
+    QJsonArray values;
+    for (const QJsonValue& entry : sourceColumns) {
+        const QJsonObject columnObject = entry.toObject();
+        if (columnObject.value(QStringLiteral("name")).toString() == column) {
+            values = columnObject.value(QStringLiteral("values")).toArray();
+            break;
+        }
+    }
+    if (values.isEmpty()) return;
+    const QJsonObject scales = spec.value(QStringLiteral("scales")).toObject();
+    const QJsonObject scale = scales.value(key).toObject();
+    QString title = spec.value(QStringLiteral("labs")).toObject()
+                        .value(key).toString();
+    if (title.isEmpty()) title = scale.value(QStringLiteral("title")).toString();
+    if (title.isEmpty()) title = scale.value(QStringLiteral("name")).toString();
+    if (title.isEmpty()) title = column;
+
+    QFont font = painter.font();
+    const int baseSize = spec.value(QStringLiteral("baseSize")).toInt(11);
+    font.setPointSize(baseSize);
+    painter.setFont(font);
+    QFont titleFont = font;
+    titleFont.setBold(true);
+    const QColor ink = painter.pen().color();
+    const int lineHeight = QFontMetrics(font).height() + 3;
+    int cursorY = y;
+    const QColor background = facetBackground(
+        spec.value(QStringLiteral("labs")).toObject()
+            .value(QStringLiteral("legend.background")));
+    const bool gradient =
+        scale.value(QStringLiteral("type")).toString() ==
+        QLatin1String("gradient");
+    QSet<QString> uniqueValues;
+    for (const QJsonValue& value : values) {
+        const QString text = value.toVariant().toString();
+        if (!text.isEmpty()) uniqueValues.insert(text);
+    }
+    const int rows = gradient ? 1
+                              : std::max(1, std::min(8, int(uniqueValues.size())));
+    const int boxHeight = lineHeight * (rows + 1) + 8;
+    if (background.isValid()) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(background);
+        painter.drawRect(QRectF(x - 6, cursorY - 6,
+                                width + 12, boxHeight + 8));
+    }
+    if (!title.isEmpty()) {
+        painter.setFont(titleFont);
+        painter.setPen(ink);
+        painter.drawText(QRectF(x, cursorY, width, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QFontMetrics(titleFont).elidedText(
+                             title, Qt::ElideRight, width));
+        cursorY += lineHeight + 2;
+        painter.setFont(font);
+    }
+    if (gradient) {
+        double low = 0.0, high = 0.0;
+        bool first = true;
+        for (const QJsonValue& value : values) {
+            double parsed = 0.0;
+            if (!number(value, &parsed)) continue;
+            if (first) { low = high = parsed; first = false; }
+            else { low = std::min(low, parsed); high = std::max(high, parsed); }
+        }
+        const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+        if (limits.size() >= 2) {
+            low = std::min(limits.at(0).toDouble(), limits.at(1).toDouble());
+            high = std::max(limits.at(0).toDouble(), limits.at(1).toDouble());
+        }
+        const int barHeight = std::max(30, lineHeight * 4);
+        for (int i = 0; i < barHeight; ++i) {
+            const double t = 1.0 - double(i) / std::max(1, barHeight - 1);
+            painter.setPen(gradientColor(low + (high - low) * t, low, high,
+                                         scale));
+            painter.drawLine(QPointF(x, cursorY + i),
+                             QPointF(x + 12, cursorY + i));
+        }
+        painter.setPen(ink);
+        painter.drawText(
+            QRectF(x + 18, cursorY, width - 18, lineHeight),
+            Qt::AlignLeft | Qt::AlignTop,
+            format(high, high - low));
+        painter.drawText(
+            QRectF(x + 18, cursorY + barHeight - lineHeight, width - 18,
+                   lineHeight),
+            Qt::AlignLeft | Qt::AlignTop,
+            format(low, high - low));
+        return;
+    }
+    QStringList groups;
+    for (const QJsonValue& value : values) {
+        const QString text = value.toVariant().toString();
+        if (!text.isEmpty() && !groups.contains(text)) groups << text;
+    }
+    std::sort(groups.begin(), groups.end());
+    const QJsonArray limits = scale.value(QStringLiteral("limits")).toArray();
+    if (!limits.isEmpty()) {
+        QStringList ordered;
+        for (const QJsonValue& value : limits) {
+            const QString text = value.toVariant().toString();
+            if (!text.isEmpty() && !ordered.contains(text)) ordered << text;
+        }
+        for (const QString& group : groups)
+            if (!ordered.contains(group)) ordered << group;
+        groups = ordered;
+    }
+    QVector<QColor> palette = defaultPalette();
+    if (scale.value(QStringLiteral("type")).toString() ==
+        QLatin1String("manual")) {
+        QVector<QColor> manual;
+        for (const QJsonValue& value :
+             scale.value(QStringLiteral("values")).toArray()) {
+            const QColor color(value.toString());
+            if (color.isValid()) manual << color;
+        }
+        if (!manual.isEmpty()) palette = manual;
+    } else if (scale.value(QStringLiteral("type")).toString() ==
+               QLatin1String("brewer")) {
+        palette = namedPalette(scale.value(QStringLiteral("palette"))
+                                   .toString());
+    }
+    if (palette.isEmpty()) palette << QColor("#4e79a7");
+    QStringList labels = groups;
+    const QJsonArray configured = scale.value(QStringLiteral("labels")).toArray();
+    if (configured.size() == groups.size())
+        for (int i = 0; i < groups.size(); ++i)
+            labels[i] = configured.at(i).toString();
+    const int count = std::min(8, int(groups.size()));
+    for (int i = 0; i < count; ++i) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette[i % palette.size()]);
+        painter.drawEllipse(QPointF(x + 5, cursorY + lineHeight / 2.0),
+                            4, 4);
+        painter.setPen(ink);
+        painter.drawText(QRectF(x + 14, cursorY, width - 14, lineHeight),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QFontMetrics(font).elidedText(
+                             labels.value(i), Qt::ElideRight, width - 14));
+        cursorY += lineHeight;
+    }
 }
 
 auto failFn(QString* error) {
@@ -249,6 +438,27 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
             if (haveSharedX) sharedPad(&sharedXMin, &sharedXMax);
             if (haveSharedY) sharedPad(&sharedYMin, &sharedYMax);
 
+            const QJsonObject facetLegendAes =
+                spec.value(QStringLiteral("aes")).toObject();
+            QString sharedLegendKey = QStringLiteral("color");
+            QString sharedLegendColumn = columnName(facetLegendAes, "color");
+            if (sharedLegendColumn.isEmpty()) {
+                sharedLegendKey = QStringLiteral("fill");
+                sharedLegendColumn = columnName(facetLegendAes, "fill");
+            }
+            const QJsonObject sharedLabs =
+                spec.value(QStringLiteral("labs")).toObject();
+            QJsonValue legendPositionSetting =
+                sharedLabs.value(QStringLiteral("legendPosition"));
+            if (legendPositionSetting.isUndefined())
+                legendPositionSetting =
+                    sharedLabs.value(QStringLiteral("legend.position"));
+            const bool sharedLegend =
+                !sharedLegendColumn.isEmpty() &&
+                legendPositionSetting.toString() != QLatin1String("none") &&
+                !facetGuideHidden(spec, sharedLegendKey);
+            const int legendReserve = sharedLegend ? 150 : 0;
+            const int layoutWidth = size.width() - legendReserve;
             int ncol = facetSpec.value(QStringLiteral("ncol")).toInt(0);
             if (ncol <= 0)
                 ncol = qMax(1, int(std::ceil(std::sqrt(double(keys.size())))));
@@ -258,7 +468,8 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
             const int gap = std::clamp(
                 themeLabs.value(QStringLiteral("panel.spacing")).toInt(6),
                 0, 40);
-            const int panelWidth = (size.width() - gap * (ncol - 1)) / ncol;
+            const int panelWidth =
+                (layoutWidth - gap * (ncol - 1)) / ncol;
             const int panelHeight = (size.height() - gap * (nrow - 1)) / nrow;
             if (panelWidth < 80 || panelHeight < 60)
                 return fail(QStringLiteral("ggnative: facets need a larger panel"));
@@ -317,6 +528,9 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
                 labs[QStringLiteral("title")] = labels.value(key, key);
                 labs[QStringLiteral("facetStrip")] = true;
+                if (sharedLegend)
+                    labs[QStringLiteral("legendPosition")] =
+                        QStringLiteral("none");
                 labs.remove(QStringLiteral("subtitle"));
                 subSpec[QStringLiteral("labs")] = labs;
                 const int col = index % ncol;
@@ -334,6 +548,10 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                     return false;
                 }
             }
+            if (sharedLegend)
+                paintSharedFacetLegend(painter, spec, sourceColumns,
+                                       layoutWidth + 12, 34,
+                                       std::max(80, legendReserve - 24));
             return true;
     return true;
 }
