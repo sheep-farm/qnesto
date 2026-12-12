@@ -12,6 +12,8 @@
 // spec is GraphSpec::toJson() and data is portValueEnvelope(); the backend
 // returns a raster image, while the shell keeps ownership of the panel.
 
+#include "qnesto_plot_ext.h"
+
 #include <QByteArray>
 #include <QDataStream>
 #include <QFile>
@@ -175,6 +177,13 @@ public:
 
 class PlotBackendRegistry {
 public:
+    // The shell owns the registry and installs it here; backends that accept
+    // extensions receive the same pointer. Plugins are never called directly.
+    void setExtensions(PlotExtensionRegistry* extensions) {
+        extensions_ = extensions;
+        for (PlotBackendInterface* backend : backends_) inject(backend);
+    }
+
     // Replacing an existing id is intentional: a reloaded development plugin
     // should win over the stale instance without leaking a second entry.
     bool add(PlotBackendInterface* backend) {
@@ -182,10 +191,12 @@ public:
         for (PlotBackendInterface*& existing : backends_) {
             if (existing->id() == backend->id()) {
                 existing = backend;
+                inject(existing);
                 return true;
             }
         }
         backends_.append(backend);
+        inject(backend);
         return true;
     }
 
@@ -198,7 +209,14 @@ public:
     QList<PlotBackendInterface*> backends() const { return backends_; }
 
 private:
+    void inject(PlotBackendInterface* backend) {
+        if (!extensions_ || !backend) return;
+        if (auto* aware = dynamic_cast<PlotExtensionAware*>(backend))
+            aware->setPlotExtensions(extensions_);
+    }
+
     QList<PlotBackendInterface*> backends_;
+    PlotExtensionRegistry* extensions_ = nullptr;
 };
 
 } // namespace qnesto::sdk

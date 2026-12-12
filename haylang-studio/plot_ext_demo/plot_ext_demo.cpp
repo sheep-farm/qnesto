@@ -1,0 +1,185 @@
+// Copyright (C) 2026 Flavio de Vasconcellos Correa
+// SPDX-License-Identifier: LGPL-3.0-or-later
+
+// Demonstration plugin for the optional plot extension SDK.
+//
+// It contributes:
+//   geom_range  - a dumbbell/range geom using x/y and xend/yend
+//   stat_trend  - a per-group least-squares trend line
+
+#include "sdk/qnesto_contract.h"
+#include "sdk/qnesto_plugin.h"
+#include "sdk/qnesto_plot.h"
+#include "sdk/qnesto_plot_ext.h"
+
+#include <QColor>
+#include <QMap>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPen>
+#include <QPolygonF>
+#include <QVector>
+
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+namespace sdk = qnesto::sdk;
+
+class RangeGeom final : public sdk::GeomExtension {
+public:
+    QString id() const override { return QStringLiteral("range"); }
+    QStringList requiredAes() const override {
+        return {QStringLiteral("x"), QStringLiteral("y"),
+                QStringLiteral("xend"), QStringLiteral("yend")};
+    }
+
+    bool paint(sdk::PlotGeomContext& context, QString* error) override {
+        Q_UNUSED(error);
+        QPainter& painter = context.painter();
+        const QJsonObject& params = context.params();
+        const QList<sdk::PlotPoint>& points = context.points();
+        const double size = std::clamp(
+            params.value(QStringLiteral("size")).toDouble(4.0), 1.0, 20.0);
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(1.6),
+            0.5, 8.0);
+        const QColor fixed = context.fixedColor().isValid()
+            ? context.fixedColor() : context.fixedFill();
+        for (int i = 0; i < points.size(); ++i) {
+            const sdk::PlotPoint& point = points.at(i);
+            if (!point.hasEnd) continue;
+            QColor color = fixed.isValid() ? fixed : context.colorFor(i);
+            color.setAlphaF(std::clamp(context.alpha(), 0.05, 1.0));
+            painter.setPen(QPen(color,
+                                context.lineWidthFor(i, lineWidth),
+                                context.penStyleFor(i), Qt::RoundCap));
+            painter.drawLine(context.map(point.x, point.y),
+                             context.map(point.xend, point.yend));
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(color);
+            const double radius = size / 2.0;
+            painter.drawEllipse(context.map(point.x, point.y),
+                                radius, radius);
+            painter.drawEllipse(context.map(point.xend, point.yend),
+                                radius, radius);
+        }
+        return true;
+    }
+};
+
+class TrendStat final : public sdk::StatExtension {
+public:
+    QString id() const override { return QStringLiteral("trend"); }
+    QStringList requiredAes() const override {
+        return {QStringLiteral("x"), QStringLiteral("y")};
+    }
+
+    bool paint(sdk::PlotGeomContext& context, QString* error) override {
+        Q_UNUSED(error);
+        QPainter& painter = context.painter();
+        const QJsonObject& params = context.params();
+        const QList<sdk::PlotPoint>& points = context.points();
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(1.6),
+            0.5, 8.0);
+        const QColor fixed = context.fixedColor().isValid()
+            ? context.fixedColor() : context.fixedFill();
+
+        QMap<int, QVector<int>> groups;
+        for (int i = 0; i < points.size(); ++i)
+            groups[context.groupOf(i)] << i;
+
+        for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
+            const QVector<int>& indices = it.value();
+            if (indices.size() < 2) continue;
+            double meanX = 0.0, meanY = 0.0;
+            for (int index : indices) {
+                meanX += points.at(index).x;
+                meanY += points.at(index).y;
+            }
+            meanX /= indices.size();
+            meanY /= indices.size();
+            double sxx = 0.0, sxy = 0.0;
+            for (int index : indices) {
+                const double dx = points.at(index).x - meanX;
+                sxx += dx * dx;
+                sxy += dx * (points.at(index).y - meanY);
+            }
+            const double slope = sxx > 0.0 ? sxy / sxx : 0.0;
+            const double intercept = meanY - slope * meanX;
+            double lowX = points.at(indices.first()).x;
+            double highX = lowX;
+            for (int index : indices) {
+                lowX = std::min(lowX, points.at(index).x);
+                highX = std::max(highX, points.at(index).x);
+            }
+            QColor color = fixed.isValid()
+                ? fixed : context.colorFor(indices.first());
+            color.setAlphaF(std::clamp(context.alpha(), 0.05, 1.0));
+            painter.setPen(QPen(color,
+                                context.lineWidthFor(indices.first(),
+                                                     lineWidth),
+                                context.penStyleFor(indices.first()),
+                                Qt::RoundCap));
+            painter.setBrush(Qt::NoBrush);
+            const double lowY = intercept + slope * lowX;
+            const double highY = intercept + slope * highX;
+            if (context.polar()) {
+                QPainterPath path;
+                path.moveTo(context.mapPolar(lowX, lowY));
+                const int samples = 48;
+                for (int sample = 1; sample <= samples; ++sample) {
+                    const double x = lowX +
+                        (highX - lowX) * double(sample) / samples;
+                    path.lineTo(context.mapPolar(x, intercept + slope * x));
+                }
+                painter.drawPath(path);
+            } else {
+                painter.drawLine(context.map(lowX, lowY),
+                                 context.map(highX, highY));
+            }
+        }
+        return true;
+    }
+};
+
+} // namespace
+
+class PlotExtDemoPlugin : public QObject,
+                          public qnesto::sdk::PluginInterface,
+                          public qnesto::sdk::PlotExtensionInterface {
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0"
+                      FILE "plot_ext_demo.json")
+    Q_INTERFACES(qnesto::sdk::PluginInterface
+                     qnesto::sdk::PlotExtensionInterface)
+
+public:
+    void initialize(qnesto::sdk::HostContext*) override {}
+    QList<QObject*> extensions() override { return {}; }
+
+    QList<qnesto::sdk::GeomExtension*> geoms() const override {
+        QList<qnesto::sdk::GeomExtension*> result;
+        result << const_cast<RangeGeom*>(&range_);
+        return result;
+    }
+    QList<qnesto::sdk::StatExtension*> stats() const override {
+        QList<qnesto::sdk::StatExtension*> result;
+        result << const_cast<TrendStat*>(&trend_);
+        return result;
+    }
+
+private:
+    RangeGeom range_;
+    TrendStat trend_;
+};
+
+#if defined(QNESTO_STATIC_PLUGINS)
+qnesto::sdk::PluginInterface* qnesto_static_plugin_plot_ext_demo() {
+    return new PlotExtDemoPlugin;
+}
+#endif
+
+#include "plot_ext_demo.moc"

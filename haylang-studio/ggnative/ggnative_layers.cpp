@@ -397,10 +397,14 @@ bool paintLayers(LayerRenderState& state, QString* error) {
     for (int layerIndex = 0; layerIndex < state.layers.size(); ++layerIndex) {
         LayerPaintContext context(state, layerIndex);
         bool ok = true;
-        if (GeomExtension* extension =
-                geomRegistry().find(context.geom)) {
-            PlotGeomContext extensionContext(context);
+        if (qnesto::sdk::GeomExtension* extension =
+                findGeomExtension(context.geom)) {
+            NativePlotGeomContext extensionContext(context);
             ok = extension->paint(extensionContext, error);
+        } else if (qnesto::sdk::StatExtension* stat =
+                       findStatExtension(context.geom)) {
+            NativePlotGeomContext extensionContext(context);
+            ok = stat->paint(extensionContext, error);
         } else if (isBasicGeom(context.geom))
             ok = paintBasicLayer(context, error);
         else if (isStatsGeom(context.geom))

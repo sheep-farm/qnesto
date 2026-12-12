@@ -42,6 +42,7 @@ HEADERS += \
     src/sdk/qnesto_plugin.h \
     src/sdk/qnesto_menu.h \
     src/sdk/qnesto_plot.h \
+    src/sdk/qnesto_plot_ext.h \
 
 wasm {
     DEFINES += QNESTO_STATIC_PLUGINS
@@ -90,6 +91,7 @@ wasm {
         haylang-studio/ggnative/ggnative_layers_stats.cpp \
         haylang-studio/ggnative/ggnative_layers_annotations.cpp \
         haylang-studio/ggnative/ggnative_extensions.cpp \
+        haylang-studio/plot_ext_demo/plot_ext_demo.cpp \
         haylang-studio/ggnative/ggnative_legend.cpp
     HEADERS += \
         src/host/static_plugins.h \

@@ -3,88 +3,60 @@
 
 #pragma once
 
-// Internal geometry extension point.
-//
-// The first phase keeps this API inside the ggnative plugin: built-in geoms
-// can migrate to it one by one, and the same narrow context is the basis for
-// the public SDK interface in a later phase. Extensions never receive the
-// full LayerPaintContext; they get coordinates, prepared points, parameters
-// and the small set of style helpers a geom is expected to use.
+// Adapter between the renderer and the public plot extension SDK. The narrow
+// SDK context is implemented here, so geoms never see LayerPaintContext or
+// the internal Point type.
 
 #include "ggnative_layers.h"
 
-#include <QColor>
+#include "sdk/qnesto_plot_ext.h"
+
 #include <QJsonObject>
-#include <QPointF>
-#include <QRectF>
+#include <QList>
 #include <QString>
-#include <QStringList>
-#include <QVector>
 
 namespace ggnative {
 
-class LayerPaintContext;
-
-// Narrow view of one layer passed to a GeomExtension.
-class PlotGeomContext {
+class NativePlotGeomContext final : public qnesto::sdk::PlotGeomContext {
 public:
-    explicit PlotGeomContext(LayerPaintContext& context);
+    explicit NativePlotGeomContext(LayerPaintContext& context);
 
-    QPainter& painter() const;
-    QRectF panel() const;
-    const QVector<Point>& points() const;
-    const QJsonObject& params() const;
+    QPainter& painter() override;
+    QRectF panel() const override;
+    const QList<qnesto::sdk::PlotPoint>& points() const override;
+    const QJsonObject& params() const override;
 
-    QColor colorFor(int pointIndex) const;
-    QColor fixed() const;
-    QColor fixedColor() const;
-    QColor fixedFill() const;
-    double alpha() const;
-    bool flip() const;
-    bool polar() const;
-    bool categoricalX() const;
+    QColor colorFor(int pointIndex) const override;
+    QColor fixedColor() const override;
+    QColor fixedFill() const override;
+    double alpha() const override;
+    bool flip() const override;
+    bool polar() const override;
+    bool categoricalX() const override;
 
-    double xMin() const;
-    double xMax() const;
-    double yMin() const;
-    double yMax() const;
+    double xMin() const override;
+    double xMax() const override;
+    double yMin() const override;
+    double yMax() const override;
 
-    QPointF at(double x, double y) const;
-    QPointF polarPoint(double x, double y) const;
-    double axisStep(bool vertical) const;
-    double lineWidthFor(int pointIndex, double fallback) const;
-    Qt::PenStyle penStyleFor(int pointIndex) const;
-    int groupOf(int pointIndex) const;
-    int groupCount() const;
+    QPointF map(double x, double y) const override;
+    QPointF mapPolar(double x, double y) const override;
+    double axisStep(bool vertical) const override;
+    double lineWidthFor(int pointIndex, double fallback) const override;
+    Qt::PenStyle penStyleFor(int pointIndex) const override;
+    int groupOf(int pointIndex) const override;
+    int groupCount() const override;
 
 private:
     LayerPaintContext& context_;
+    QList<qnesto::sdk::PlotPoint> points_;
 };
 
-class GeomExtension {
-public:
-    virtual ~GeomExtension() = default;
-
-    // Identifier without the "geom_" prefix, for example "crossbar".
-    virtual QString id() const = 0;
-    virtual QStringList requiredAes() const { return {}; }
-    virtual QJsonObject defaultParams() const { return {}; }
-    virtual bool paint(PlotGeomContext& context, QString* error) = 0;
-};
-
-// Non-owning registry: built-ins are static, plugin extensions stay owned by
-// the plugin that created them. The shell will replace/augment the registry
-// in the public API phase.
-class GeomRegistry {
-public:
-    void add(GeomExtension* geometry);
-    GeomExtension* find(const QString& id) const;
-    QStringList ids() const;
-
-private:
-    QVector<GeomExtension*> geometries_;
-};
-
-GeomRegistry& geomRegistry();
+// Plugin extensions are injected by the shell; built-ins live in a static
+// registry so the renderer works even when no extension plugin is present.
+void setPlotExtensions(qnesto::sdk::PlotExtensionRegistry* registry);
+qnesto::sdk::PlotExtensionRegistry& builtinExtensions();
+qnesto::sdk::GeomExtension* findGeomExtension(const QString& id);
+qnesto::sdk::StatExtension* findStatExtension(const QString& id);
 
 } // namespace ggnative

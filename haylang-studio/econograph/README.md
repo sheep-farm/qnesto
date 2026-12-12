@@ -1164,6 +1164,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
 | `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |
 | `ggnative_legend_inside.json` | Legend positioned inside the panel |
+| `ggnative_extension_demo.json` | Plugin-provided `geom_range` and `stat_trend` |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
@@ -1237,10 +1238,17 @@ public:
 
 `PlotGeomContext` gives extensions prepared points, layer parameters,
 coordinate mapping, colour/size/linewidth helpers and panel bounds; the full
-`LayerPaintContext` stays private. `GeomRegistry` is non-owning and is checked
-before the built-in dispatch. `geom_crossbar` now runs through this path as
-the phase-1 proof of concept; the public `PlotExtensionInterface` /
-`PlotExtensionAware` wrapper is the next phase.
+`LayerPaintContext` stays private. `geom_crossbar` now runs through this path
+as the built-in proof of concept.
+
+A plugin root can also implement `qnesto::sdk::PlotExtensionInterface` to
+contribute `GeomExtension`/`StatExtension` objects. The shell owns a
+`PlotExtensionRegistry` and injects it into every backend implementing
+`PlotExtensionAware`; backends never call extension plugins directly. The
+grammar accepts unknown `geom_<id>`/`stat_<id>` names and the renderer reports
+the required aesthetics when the id is missing. `plot_ext_demo` is the
+reference plugin: `geom_range` (x/y/xend/yend) and `stat_trend` (least-squares
+line per group).
 
 and registers it during `PluginInterface::initialize`:
 

@@ -65,6 +65,37 @@ void loadPlotBackend(HostContext* host) {
         plotBackendLoader = nullptr;
         return;
     }
+    if (auto* aware = dynamic_cast<qnesto::sdk::PlotExtensionAware*>(plotBackend)) {
+        static QList<QPluginLoader*> extensionLoaders;
+        if (extensionLoaders.isEmpty()) {
+            qnesto::sdk::PlotExtensionRegistry& extensions =
+                host && host->shell()
+                    ? host->shell()->plotExtensions()
+                    : *new qnesto::sdk::PlotExtensionRegistry;
+            const QDir dir = QFileInfo(path).absoluteDir();
+            for (const QFileInfo& info : dir.entryInfoList(QDir::Files)) {
+                const QString name = info.fileName();
+                if (!name.startsWith(QStringLiteral("libplot_ext_")))
+                    continue;
+                auto* loader = new QPluginLoader(info.absoluteFilePath());
+                QObject* object = loader->instance();
+                auto* extension =
+                    dynamic_cast<qnesto::sdk::PlotExtensionInterface*>(object);
+                if (!extension) {
+                    delete loader;
+                    continue;
+                }
+                for (qnesto::sdk::GeomExtension* geometry : extension->geoms())
+                    extensions.addGeom(geometry);
+                for (qnesto::sdk::StatExtension* stat : extension->stats())
+                    extensions.addStat(stat);
+                extensionLoaders << loader;
+            }
+        }
+        aware->setPlotExtensions(host && host->shell()
+                                     ? &host->shell()->plotExtensions()
+                                     : nullptr);
+    }
     if (host && host->shell())
         host->shell()->plotBackends().add(plotBackend);
 }
@@ -1623,6 +1654,32 @@ void runGraphSpecTest() {
               summaryBinGraph.outGraphs[0].layers[0].params.value("bins")
                   .toInt() == 5,
           "@GRAPH parses stat_summary_bin");
+
+    Node extensionGraph;
+    extensionGraph.type = NodeType::Script;
+    extensionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, xend = xend, yend = yend,\n"
+                            "      color = group)\n"
+                            "  geom_range(size = 5, linewidth = 2)\n"
+                            "  stat_trend(linewidth = 1.8)\n"
+                            "}\n";
+    graph.setupHayScriptNode(extensionGraph);
+    check(extensionGraph.outGraphs.size() == 1 &&
+              extensionGraph.outGraphs[0].error.isEmpty() &&
+              extensionGraph.outGraphs[0].layers.size() == 2 &&
+              extensionGraph.outGraphs[0].layers[0].geom == "range" &&
+              extensionGraph.outGraphs[0].layers[1].geom == "trend",
+          "@GRAPH accepts plugin geom_/stat_ ids");
+
+    Node extensionBaseGraph;
+    extensionBaseGraph.type = NodeType::Script;
+    extensionBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y, color = group)\n"
+                                "  geom_point()\n"
+                                "}\n";
+    graph.setupHayScriptNode(extensionBaseGraph);
 
     Node quantileGraph;
     quantileGraph.type = NodeType::Script;
@@ -4460,6 +4517,40 @@ void runGraphSpecTest() {
     stackFrame.hasValue = true;
     stackFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
                                   {"columns", stackColumns}};
+    QJsonArray extensionColumns;
+    extensionColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                        {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    extensionColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                        {"values", QJsonArray{2, 4, 3, 5, 4, 6}}});
+    extensionColumns.append(QJsonObject{{"name", "xend"}, {"type", "float"},
+                                        {"values", QJsonArray{3, 4, 5, 6, 7, 8}}});
+    extensionColumns.append(QJsonObject{{"name", "yend"}, {"type", "float"},
+                                        {"values", QJsonArray{5, 6, 7, 8, 8, 9}}});
+    extensionColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                        {"values", QJsonArray{"A", "A", "A",
+                                                              "B", "B", "B"}}});
+    PortValue extensionFrame;
+    extensionFrame.kind = PortKind::DataFrame;
+    extensionFrame.hasValue = true;
+    extensionFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                      {"columns", extensionColumns}};
+    GrammarPlot extensionPlot;
+    extensionPlot.setBackend(plotBackend);
+    extensionPlot.resize(460, 340);
+    extensionPlot.setSpec(extensionGraph.outGraphs[0]);
+    extensionPlot.setFrame(extensionFrame);
+    const QImage extensionImage = extensionPlot.grab().toImage();
+    GrammarPlot extensionBasePlot;
+    extensionBasePlot.setBackend(plotBackend);
+    extensionBasePlot.resize(460, 340);
+    extensionBasePlot.setSpec(extensionBaseGraph.outGraphs[0]);
+    extensionBasePlot.setFrame(extensionFrame);
+    const QImage extensionBaseImage = extensionBasePlot.grab().toImage();
+    check(extensionPlot.error().isEmpty() && extensionBasePlot.error().isEmpty() &&
+              !extensionImage.isNull() && !extensionBaseImage.isNull() &&
+              extensionImage != extensionBaseImage,
+          "ggnative renders plugin geoms and stats");
+
     GrammarPlot quantilePlot;
     quantilePlot.setBackend(plotBackend);
     quantilePlot.resize(420, 320);

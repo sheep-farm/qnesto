@@ -124,6 +124,7 @@ public:
     void add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget);
     sdk::MenuRegistry& menuRegistry() override { return menuRegistry_; }
     sdk::PlotBackendRegistry& plotBackends() override { return plotBackends_; }
+    sdk::PlotExtensionRegistry& plotExtensions() override { return plotExtensions_; }
     sdk::DaemonRegistry& daemonRegistry() override { return daemonRegistry_; }
     QObject* themeObject() override { return themeObject_; }
     void setTheme(bool dark) override { if (themeObject_) themeObject_->setDark(dark); }
@@ -176,6 +177,7 @@ private:
     sdk::MenuRegistry menuRegistry_;
     sdk::DaemonRegistry daemonRegistry_;
     sdk::PlotBackendRegistry plotBackends_;
+    sdk::PlotExtensionRegistry plotExtensions_;
     ThemeObject* themeObject_ = nullptr;
 };
 }

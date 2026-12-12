@@ -108,6 +108,7 @@ int PluginManager::scan_dirs(const std::vector<std::string>& wanted) {
             libs_.push_back({loaded.loader, loaded.plugin, path});
             const PluginLib& lib = libs_.back();
             const size_t lib_index = libs_.size() - 1;
+            register_plot_extensions(lib.plugin);
 
             // Identity lives in the JSON metadata file — read off the
             // loader, no plugin code runs for it.
@@ -148,6 +149,7 @@ int PluginManager::add_static_plugin(sdk::PluginInterface* plugin,
     libs_.push_back({nullptr, plugin, name});
     const PluginLib& lib = libs_.back();
     const size_t lib_index = libs_.size() - 1;
+    register_plot_extensions(lib.plugin);
     int accepted = 0;
     for (QObject* child : plugin->extensions()) {
         PluginExtension ext;
@@ -159,6 +161,17 @@ int PluginManager::add_static_plugin(sdk::PluginInterface* plugin,
         ++accepted;
     }
     return accepted;
+}
+
+void PluginManager::register_plot_extensions(sdk::PluginInterface* plugin) {
+    if (!plugin || !ctx_.shell()) return;
+    auto* extensions = dynamic_cast<sdk::PlotExtensionInterface*>(plugin);
+    if (!extensions) return;
+    sdk::PlotExtensionRegistry& registry = ctx_.shell()->plotExtensions();
+    for (sdk::GeomExtension* geometry : extensions->geoms())
+        registry.addGeom(geometry);
+    for (sdk::StatExtension* stat : extensions->stats())
+        registry.addStat(stat);
 }
 
 void PluginManager::validate_extension(const PluginLib& lib, size_t lib_index,

@@ -126,6 +126,7 @@ private:
     void add_problem(const std::string& file, const std::string& message);
     void validate_extension(const PluginLib& lib, size_t lib_index,
                             const PluginExtension& ext);
+    void register_plot_extensions(sdk::PluginInterface* plugin);
 
     sdk::HostContext& ctx_;
     std::vector<PluginLib> libs_;

@@ -1392,7 +1392,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         {"stat_binhex", "hex"}, {"stat_bin_hex", "hex"},
         {"stat_ellipse", "ellipse"}};
     const bool isStat = statGeoms.count(name) > 0;
-    if (geoms.count(name) || isStat) {
+    const bool isExtension =
+        (name.rfind("geom_", 0) == 0 || name.rfind("stat_", 0) == 0) &&
+        !geoms.count(name) && !isStat;
+    if (geoms.count(name) || isStat || isExtension) {
         GraphLayer layer;
         layer.geom = isStat ? statGeoms.at(name) : name.substr(5);
         for (const std::string& arg : args) {

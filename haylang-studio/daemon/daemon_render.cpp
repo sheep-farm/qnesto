@@ -16,6 +16,8 @@
 #include <QSvgGenerator>
 
 #include <algorithm>
+#include <memory>
+#include <vector>
 
 #include "daemon_project.h"
 #include "sdk/qnesto_plot.h"
@@ -122,6 +124,31 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
                          .arg(backendPath, loader.errorString());
         return false;
     }
+    qnesto::sdk::PlotExtensionRegistry extensions;
+    std::vector<std::unique_ptr<QPluginLoader>> extensionLoaders;
+    const QDir pluginDir = QFileInfo(backendPath).absoluteDir();
+    for (const QFileInfo& info : pluginDir.entryInfoList(QDir::Files)) {
+        const QString path = info.absoluteFilePath();
+        if (path == backendPath) continue;
+        const QString name = info.fileName();
+        if (!name.contains(QLatin1String(".so")) &&
+            !name.contains(QLatin1String(".dll")) &&
+            !name.contains(QLatin1String(".dylib")))
+            continue;
+        auto loader = std::make_unique<QPluginLoader>(path);
+        QObject* instance = loader->instance();
+        auto* extension =
+            dynamic_cast<qnesto::sdk::PlotExtensionInterface*>(instance);
+        if (!extension) continue;
+        for (qnesto::sdk::GeomExtension* geometry : extension->geoms())
+            extensions.addGeom(geometry);
+        for (qnesto::sdk::StatExtension* stat : extension->stats())
+            extensions.addStat(stat);
+        extensionLoaders.push_back(std::move(loader));
+    }
+    if (auto* aware = dynamic_cast<qnesto::sdk::PlotExtensionAware*>(backend))
+        aware->setPlotExtensions(&extensions);
+
     const QSize size(std::max(80, options.width),
                      std::max(60, options.height));
     const bool darkSurface = options.dark || spec.theme == QLatin1String("dark");

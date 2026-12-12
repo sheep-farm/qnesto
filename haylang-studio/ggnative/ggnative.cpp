@@ -29,6 +29,7 @@
 
 #include "ggnative_types.h"
 #include "ggnative_data.h"
+#include "ggnative_extensions.h"
 #include "ggnative_facets.h"
 #include "ggnative_layers.h"
 #include "ggnative_legend.h"
@@ -50,7 +51,8 @@ using namespace ggnative;
 
 class GgNativePlugin : public QObject, public PluginInterface,
                        public PlotBackendInterface,
-                       public VectorPlotBackendInterface {
+                       public VectorPlotBackendInterface,
+                       public qnesto::sdk::PlotExtensionAware {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "ggnative.json")
     Q_INTERFACES(qnesto::sdk::PluginInterface qnesto::sdk::PlotBackendInterface
@@ -61,6 +63,11 @@ public:
         if (host_ && host_->shell()) host_->shell()->plotBackends().add(this);
     }
     QList<QObject*> extensions() override { return {}; }
+
+    void setPlotExtensions(
+        qnesto::sdk::PlotExtensionRegistry* registry) override {
+        ggnative::setPlotExtensions(registry);
+    }
 
     QString id() const override { return QStringLiteral("ggnative"); }
     QString title() const override { return QStringLiteral("ggnative"); }

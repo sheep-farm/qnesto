@@ -77,6 +77,8 @@ public:
     virtual void splitCenterRight() = 0;
     // Appended for plot backend plugins (native, ggplot2-style, ...).
     virtual PlotBackendRegistry& plotBackends() = 0;
+    // Appended for plugin-provided geoms/stats/scales.
+    virtual PlotExtensionRegistry& plotExtensions() = 0;
 };
 
 class HostContext {

@@ -379,6 +379,7 @@ void CenterTabBar::dropEvent(QDropEvent* event) {
 MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("QNesto");
     resize(1200, 800);
+    plotBackends_.setExtensions(&plotExtensions_);
 
     auto* central = new QWidget(this);
     auto* vSplit = new QSplitter(Qt::Vertical, central);
