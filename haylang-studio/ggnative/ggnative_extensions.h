@@ -54,6 +54,8 @@ private:
 
 // Plugin extensions are injected by the shell; built-ins live in a static
 // registry so the renderer works even when no extension plugin is present.
+QList<qnesto::sdk::PlotPoint> toPlotPoints(const QVector<Point>& points);
+
 void setPlotExtensions(qnesto::sdk::PlotExtensionRegistry* registry);
 qnesto::sdk::PlotExtensionRegistry& builtinExtensions();
 qnesto::sdk::GeomExtension* findGeomExtension(const QString& id);

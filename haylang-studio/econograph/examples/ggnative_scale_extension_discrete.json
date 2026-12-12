@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Discrete scale extension",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y group\n1 2 1\n2 4 2\n3 3 3\n4 6 1\n5 5 2\n6 7 3\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = group)\n  geom_line(linewidth = 1.5)\n  geom_point(size = 4)\n  scale_color_brewer(palette = \"ocean\", extension = \"ocean_order\")\n  labs(title = \"Discrete scale extension\",\n       subtitle = \"order and labels from the plugin\",\n       x = \"x\", y = \"y\", color = \"Group\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

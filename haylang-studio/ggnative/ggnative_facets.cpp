@@ -13,6 +13,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <functional>
 #include <cmath>
 
 namespace ggnative {
@@ -55,6 +56,56 @@ QColor facetBackground(const QJsonValue& value) {
         return color;
     }
     return QColor();
+}
+
+QColor facetFill(const QJsonValue& value) {
+    if (value.isString()) return QColor(value.toString());
+    if (value.isObject()) {
+        const QJsonObject object = value.toObject();
+        QColor color(object.value(QStringLiteral("fill")).toString());
+        if (!color.isValid())
+            color = QColor(object.value(QStringLiteral("color")).toString());
+        return color;
+    }
+    return QColor();
+}
+
+void drawFacetStrip(QPainter& painter, const QRectF& rect,
+                    const QString& label, const QJsonObject& spec,
+                    bool dark, bool vertical) {
+    const QJsonObject labs = spec.value(QStringLiteral("labs")).toObject();
+    QColor background = facetFill(
+        labs.value(QStringLiteral("strip.background")));
+    if (!background.isValid())
+        background = dark ? QColor("#3a3a3a") : QColor("#d9d9d9");
+    QColor text = facetFill(labs.value(QStringLiteral("strip.text")));
+    if (!text.isValid()) text = dark ? QColor("#d4d4d4") : QColor("#222222");
+    painter.fillRect(rect, background);
+    QFont font = painter.font();
+    font.setBold(true);
+    const int baseSize = spec.value(QStringLiteral("baseSize")).toInt(11);
+    font.setPointSize(baseSize + 1);
+    painter.setFont(font);
+    painter.setPen(text);
+    const QFontMetrics metrics(font);
+    if (vertical) {
+        painter.save();
+        painter.translate(rect.center());
+        painter.rotate(-90);
+        painter.drawText(
+            QRectF(-rect.height() / 2.0, -rect.width() / 2.0,
+                   rect.height(), rect.width()),
+            Qt::AlignCenter,
+            metrics.elidedText(label, Qt::ElideRight,
+                               std::max(10, int(rect.height()) - 8)));
+        painter.restore();
+    } else {
+        painter.drawText(
+            rect.adjusted(6, 0, -6, 0),
+            Qt::AlignLeft | Qt::AlignVCenter,
+            metrics.elidedText(label, Qt::ElideRight,
+                               std::max(10, int(rect.width()) - 12)));
+    }
 }
 
 bool facetGuideHidden(const QJsonObject& spec, const QString& key) {
@@ -272,9 +323,54 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                                     .arg(by));
                 byValues << values;
             }
+            const bool dropFacets =
+                facetSpec.value(QStringLiteral("drop")).toBool(true);
             QStringList keys;
             QHash<QString, QString> labels;
             QHash<QString, QVector<int>> selections;
+            const QJsonArray providedKeys =
+                facetSpec.value(QStringLiteral("keys")).toArray();
+            if (!providedKeys.isEmpty()) {
+                for (const QJsonValue& value : providedKeys) {
+                    const QString key = value.toString();
+                    if (!key.isEmpty() && !keys.contains(key)) {
+                        keys << key;
+                        labels[key] = key;
+                        selections[key] = {};
+                    }
+                }
+            } else if (!dropFacets && byVars.size() > 1) {
+                QVector<QStringList> levels;
+                for (const QJsonArray& array : byValues) {
+                    QSet<QString> seen;
+                    QStringList level;
+                    for (const QJsonValue& value : array) {
+                        const QString text = value.toVariant().toString();
+                        if (text.isEmpty() || seen.contains(text)) continue;
+                        seen.insert(text);
+                        level << text;
+                    }
+                    std::sort(level.begin(), level.end());
+                    levels << level;
+                }
+                QStringList current;
+                std::function<void(int)> build = [&](int depth) {
+                    if (depth == levels.size()) {
+                        const QString key =
+                            current.join(QStringLiteral("\x1f"));
+                        keys << key;
+                        labels[key] = facetLabel(byVars, current, labeller);
+                        selections[key] = {};
+                        return;
+                    }
+                    for (const QString& value : levels[depth]) {
+                        current << value;
+                        build(depth + 1);
+                        current.removeLast();
+                    }
+                };
+                build(0);
+            }
             const int facetRows = byValues.isEmpty()
                 ? 0 : byValues.first().size();
             for (int i = 0; i < facetRows; ++i) {
@@ -283,8 +379,19 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                     values << (i < array.size()
                                    ? array.at(i).toVariant().toString()
                                    : QString());
-                const QString key =
-                    values.join(QStringLiteral("\x1f"));
+                const QString key = providedKeys.isEmpty()
+                    ? values.join(QStringLiteral("\x1f"))
+                    : values.join(QStringLiteral("\x1f"));
+                QString displayKey = key;
+                if (!providedKeys.isEmpty()) {
+                    // The grid wrapper provides a single display column whose
+                    // value is already the facet label.
+                    displayKey = values.isEmpty() ? key : values.first();
+                    if (!selections.contains(displayKey)) keys << displayKey;
+                    labels[displayKey] = displayKey;
+                    selections[displayKey] << i;
+                    continue;
+                }
                 if (!selections.contains(key)) keys << key;
                 labels[key] = facetLabel(byVars, values, labeller);
                 selections[key] << i;
@@ -473,9 +580,19 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
             const int panelHeight = (size.height() - gap * (nrow - 1)) / nrow;
             if (panelWidth < 80 || panelHeight < 60)
                 return fail(QStringLiteral("ggnative: facets need a larger panel"));
+            const QString switchMode =
+                facetSpec.value(QStringLiteral("switch")).toString().toLower();
+            const bool stripBottom = switchMode == QLatin1String("x") ||
+                                     switchMode == QLatin1String("both");
+            const bool stripLeft = switchMode == QLatin1String("y") ||
+                                   switchMode == QLatin1String("both");
+            QFont stripFont = painter.font();
+            stripFont.setPointSize(spec.value(QStringLiteral("baseSize")).toInt(11));
+            const int stripSize = QFontMetrics(stripFont).height() + 8;
             for (int index = 0; index < keys.size(); ++index) {
                 const QString& key = keys[index];
                 const QVector<int>& selected = selections[key];
+                const bool emptyPanel = selected.isEmpty();
                 QJsonArray columns;
                 for (const QJsonValue& entry : sourceColumns) {
                     const QJsonObject source = entry.toObject();
@@ -526,8 +643,13 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                     subSpec[QStringLiteral("xCategories")] =
                         QJsonArray::fromStringList(sharedCategories);
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
-                labs[QStringLiteral("title")] = labels.value(key, key);
-                labs[QStringLiteral("facetStrip")] = true;
+                if (stripBottom || stripLeft) {
+                    labs.remove(QStringLiteral("title"));
+                    labs.remove(QStringLiteral("facetStrip"));
+                } else {
+                    labs[QStringLiteral("title")] = labels.value(key, key);
+                    labs[QStringLiteral("facetStrip")] = true;
+                }
                 if (sharedLegend)
                     labs[QStringLiteral("legendPosition")] =
                         QStringLiteral("none");
@@ -535,18 +657,50 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                 subSpec[QStringLiteral("labs")] = labs;
                 const int col = index % ncol;
                 const int row = index / ncol;
+                const int contentWidth =
+                    std::max(40, panelWidth - (stripLeft ? stripSize : 0));
+                const int contentHeight =
+                    std::max(40, panelHeight - (stripBottom ? stripSize : 0));
                 painter.save();
                 painter.translate(col * (panelWidth + gap),
                                   row * (panelHeight + gap));
-                QString panelError;
-                const bool panelOk = paint(painter, subSpec, subData,
-                                               QSize(panelWidth, panelHeight),
-                                               dark, &panelError);
-                painter.restore();
-                if (!panelOk) {
-                    if (error) *error = panelError;
-                    return false;
+                if (!emptyPanel) {
+                    painter.save();
+                    if (stripLeft) painter.translate(stripSize, 0);
+                    QString panelError;
+                    const bool panelOk = paint(
+                        painter, subSpec, subData,
+                        QSize(contentWidth, contentHeight), dark, &panelError);
+                    painter.restore();
+                    if (!panelOk) {
+                        painter.restore();
+                        if (error) *error = panelError;
+                        return false;
+                    }
+                } else {
+                    painter.fillRect(QRectF(0, 0, panelWidth, panelHeight),
+                                     dark ? QColor("#1e1e1e")
+                                          : QColor("#ffffff"));
                 }
+                const QString stripLabel = labels.value(key, key);
+                if (stripBottom || stripLeft) {
+                    if (stripBottom)
+                        drawFacetStrip(
+                            painter,
+                            QRectF(stripLeft ? stripSize : 0, contentHeight,
+                                   contentWidth, stripSize),
+                            stripLabel, spec, dark, false);
+                    if (stripLeft)
+                        drawFacetStrip(
+                            painter,
+                            QRectF(0, 0, stripSize, contentHeight),
+                            stripLabel, spec, dark, true);
+                } else if (emptyPanel) {
+                    drawFacetStrip(painter,
+                                   QRectF(0, 0, panelWidth, stripSize),
+                                   stripLabel, spec, dark, false);
+                }
+                painter.restore();
             }
             if (sharedLegend)
                 paintSharedFacetLegend(painter, spec, sourceColumns,
@@ -639,7 +793,9 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
                         if (!colVars.isEmpty() && colOf[i] != colKey) continue;
                         selected << i;
                     }
-                    if (selected.isEmpty()) continue;
+                    const bool dropFacets =
+                        facetSpec.value(QStringLiteral("drop")).toBool(true);
+                    if (selected.isEmpty() && dropFacets) continue;
                     orderedKeys << label;
                     selections[label] = selected;
                 }
@@ -684,6 +840,18 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
                 {QStringLiteral("type"), QStringLiteral("wrap")},
                 {QStringLiteral("by"), keyColumn},
                 {QStringLiteral("ncol"), colVars.isEmpty() ? 1 : colKeys.size()}};
+            for (const char* key : {"drop", "switch", "space"})
+                if (facetSpec.contains(QString::fromLatin1(key)))
+                    wrapFacet[QString::fromLatin1(key)] = facetSpec.value(
+                        QString::fromLatin1(key));
+            if (!facetSpec.value(QStringLiteral("drop")).toBool(true)) {
+                QJsonArray explicitKeys;
+                for (const QString& label : orderedKeys)
+                    explicitKeys.append(label);
+                wrapFacet[QStringLiteral("keys")] = explicitKeys;
+                wrapFacet[QStringLiteral("labeller")] =
+                    QStringLiteral("label_value");
+            }
             if (facetSpec.contains(QStringLiteral("scales")))
                 wrapFacet[QStringLiteral("scales")] =
                     facetSpec.value(QStringLiteral("scales"));

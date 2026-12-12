@@ -2981,6 +2981,62 @@ void runGraphSpecTest() {
                       .value("extension").toString() == "percent",
           "@GRAPH parses extension scale breaks");
 
+    Node statPipelineGraph;
+    statPipelineGraph.type = NodeType::Script;
+    statPipelineGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit) {\n"
+                               "  aes(x = x, y = y, color = group)\n"
+                               "  geom_point()\n"
+                               "  stat_trend(geom = \"line\",\n"
+                               "             aes(y = after_stat(trend)))\n"
+                               "}\n";
+    graph.setupHayScriptNode(statPipelineGraph);
+    check(statPipelineGraph.outGraphs.size() == 1 &&
+              statPipelineGraph.outGraphs[0].error.isEmpty() &&
+              statPipelineGraph.outGraphs[0].layers.size() == 2 &&
+              statPipelineGraph.outGraphs[0].layers[1].geom == "line" &&
+              statPipelineGraph.outGraphs[0].layers[1].params
+                      .value("stat").toString() == "trend" &&
+              statPipelineGraph.outGraphs[0].layers[1].aes.y ==
+                  "__after_stat__trend",
+          "@GRAPH wires extension stats into after_stat");
+
+    Node statPipelineBaseGraph;
+    statPipelineBaseGraph.type = NodeType::Script;
+    statPipelineBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                   "@GRAPH(fit) {\n"
+                                   "  aes(x = x, y = y, color = group)\n"
+                                   "  geom_point()\n"
+                                   "  geom_line()\n"
+                                   "}\n";
+    graph.setupHayScriptNode(statPipelineBaseGraph);
+
+    Node discreteScaleExtensionGraph;
+    discreteScaleExtensionGraph.type = NodeType::Script;
+    discreteScaleExtensionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                         "@GRAPH(fit) {\n"
+                                         "  aes(x = x, y = y, color = group)\n"
+                                         "  geom_point()\n"
+                                         "  scale_color_brewer(palette = \"ocean\",\n"
+                                         "                     extension = \"ocean_order\")\n"
+                                         "}\n";
+    graph.setupHayScriptNode(discreteScaleExtensionGraph);
+    check(discreteScaleExtensionGraph.outGraphs.size() == 1 &&
+              discreteScaleExtensionGraph.outGraphs[0].error.isEmpty() &&
+              discreteScaleExtensionGraph.outGraphs[0].scales.value("color")
+                      .toObject().value("extension").toString() ==
+                  "ocean_order",
+          "@GRAPH parses discrete scale extensions");
+
+    Node discreteScaleBaseGraph;
+    discreteScaleBaseGraph.type = NodeType::Script;
+    discreteScaleBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                    "@GRAPH(fit) {\n"
+                                    "  aes(x = x, y = y, color = group)\n"
+                                    "  geom_point()\n"
+                                    "}\n";
+    graph.setupHayScriptNode(discreteScaleBaseGraph);
+
     Node scaleGuideGraph;
     scaleGuideGraph.type = NodeType::Script;
     scaleGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3979,6 +4035,34 @@ void runGraphSpecTest() {
               multiGrid.outGraphs[0].facet.value("labeller").toString() ==
                   "label_value",
           "@GRAPH parses multi-variable facet_grid");
+
+    Node switchFacet;
+    switchFacet.type = NodeType::Script;
+    switchFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point()\n"
+                         "  facet_wrap(~ region, switch = \"x\")\n"
+                         "}\n";
+    graph.setupHayScriptNode(switchFacet);
+    check(switchFacet.outGraphs.size() == 1 &&
+              switchFacet.outGraphs[0].error.isEmpty() &&
+              switchFacet.outGraphs[0].facet.value("switch").toString() == "x",
+          "@GRAPH parses facet switch");
+
+    Node dropFacet;
+    dropFacet.type = NodeType::Script;
+    dropFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y)\n"
+                       "  geom_point()\n"
+                       "  facet_grid(region ~ year, drop = false)\n"
+                       "}\n";
+    graph.setupHayScriptNode(dropFacet);
+    check(dropFacet.outGraphs.size() == 1 &&
+              dropFacet.outGraphs[0].error.isEmpty() &&
+              dropFacet.outGraphs[0].facet.value("drop").toBool() == false,
+          "@GRAPH parses facet drop");
 
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;
@@ -5196,13 +5280,13 @@ void runGraphSpecTest() {
               closedLeftImage != closedRightImage,
           "ggnative shifts counts for right-closed bins");
 
-    GrammarPlot discreteScalePlot;
-    discreteScalePlot.setBackend(plotBackend);
-    discreteScalePlot.resize(420, 320);
-    discreteScalePlot.setSpec(discreteScaleGraph.outGraphs[0]);
-    discreteScalePlot.setFrame(dodgeFrame);
-    discreteScalePlot.grab();
-    check(discreteScalePlot.error().isEmpty(),
+    GrammarPlot discreteXPlot;
+    discreteXPlot.setBackend(plotBackend);
+    discreteXPlot.resize(420, 320);
+    discreteXPlot.setSpec(discreteScaleGraph.outGraphs[0]);
+    discreteXPlot.setFrame(dodgeFrame);
+    discreteXPlot.grab();
+    check(discreteXPlot.error().isEmpty(),
           "ggnative applies discrete x limits and labels");
 
     GrammarPlot colorScalePlot;
@@ -5427,6 +5511,70 @@ void runGraphSpecTest() {
     percentFrame.hasValue = true;
     percentFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
                                     {"columns", percentColumns}};
+    QJsonArray statPipelineColumns;
+    statPipelineColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                           {"values", QJsonArray{1, 2, 3, 4, 1, 2, 3, 4}}});
+    statPipelineColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                           {"values", QJsonArray{2, 4, 3, 7, 4, 5, 7, 9}}});
+    statPipelineColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                           {"values", QJsonArray{"A", "A", "A", "A",
+                                                                 "B", "B", "B", "B"}}});
+    PortValue statPipelineFrame;
+    statPipelineFrame.kind = PortKind::DataFrame;
+    statPipelineFrame.hasValue = true;
+    statPipelineFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
+                                         {"columns", statPipelineColumns}};
+    GrammarPlot statPipelinePlot;
+    statPipelinePlot.setBackend(plotBackend);
+    statPipelinePlot.resize(460, 340);
+    statPipelinePlot.setSpec(statPipelineGraph.outGraphs[0]);
+    statPipelinePlot.setFrame(statPipelineFrame);
+    const QImage statPipelineImage = statPipelinePlot.grab().toImage();
+    GrammarPlot statPipelineBasePlot;
+    statPipelineBasePlot.setBackend(plotBackend);
+    statPipelineBasePlot.resize(460, 340);
+    statPipelineBasePlot.setSpec(statPipelineBaseGraph.outGraphs[0]);
+    statPipelineBasePlot.setFrame(statPipelineFrame);
+    const QImage statPipelineBaseImage =
+        statPipelineBasePlot.grab().toImage();
+    check(statPipelinePlot.error().isEmpty() &&
+              statPipelineBasePlot.error().isEmpty() &&
+              !statPipelineImage.isNull() && !statPipelineBaseImage.isNull() &&
+              statPipelineImage != statPipelineBaseImage,
+          "ggnative renders extension stat columns through after_stat");
+
+    QJsonArray discreteScaleColumns;
+    discreteScaleColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    discreteScaleColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                            {"values", QJsonArray{2, 4, 3, 5, 4, 6}}});
+    discreteScaleColumns.append(QJsonObject{{"name", "group"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 2, 3, 1, 2, 3}}});
+    PortValue discreteScaleFrame;
+    discreteScaleFrame.kind = PortKind::DataFrame;
+    discreteScaleFrame.hasValue = true;
+    discreteScaleFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                          {"columns", discreteScaleColumns}};
+    GrammarPlot extScaleDiscPlot;
+    extScaleDiscPlot.setBackend(plotBackend);
+    extScaleDiscPlot.resize(460, 340);
+    extScaleDiscPlot.setSpec(discreteScaleExtensionGraph.outGraphs[0]);
+    extScaleDiscPlot.setFrame(discreteScaleFrame);
+    const QImage extScaleDiscImage = extScaleDiscPlot.grab().toImage();
+    GrammarPlot extScaleDiscBasePlot;
+    extScaleDiscBasePlot.setBackend(plotBackend);
+    extScaleDiscBasePlot.resize(460, 340);
+    extScaleDiscBasePlot.setSpec(discreteScaleBaseGraph.outGraphs[0]);
+    extScaleDiscBasePlot.setFrame(discreteScaleFrame);
+    const QImage extScaleDiscBaseImage =
+        extScaleDiscBasePlot.grab().toImage();
+    check(extScaleDiscPlot.error().isEmpty() &&
+              extScaleDiscBasePlot.error().isEmpty() &&
+              !extScaleDiscImage.isNull() &&
+              !extScaleDiscBaseImage.isNull() &&
+              extScaleDiscImage != extScaleDiscBaseImage,
+          "ggnative renders discrete scale extensions");
+
     GrammarPlot scaleExtensionBreaksPlot;
     scaleExtensionBreaksPlot.setBackend(plotBackend);
     scaleExtensionBreaksPlot.resize(460, 340);
@@ -6097,6 +6245,24 @@ void runGraphSpecTest() {
     const QImage gridImage = gridPlot.grab().toImage();
     check(!gridImage.isNull() && gridPlot.error().isEmpty(),
           "facet_grid renders rows and columns");
+
+    GrammarPlot switchFacetPlot;
+    switchFacetPlot.setBackend(plotBackend);
+    switchFacetPlot.resize(520, 360);
+    switchFacetPlot.setSpec(switchFacet.outGraphs[0]);
+    switchFacetPlot.setFrame(advancedFrame);
+    check(switchFacetPlot.error().isEmpty() &&
+              !switchFacetPlot.grab().toImage().isNull(),
+          "ggnative renders bottom facet strips");
+
+    GrammarPlot dropFacetPlot;
+    dropFacetPlot.setBackend(plotBackend);
+    dropFacetPlot.resize(520, 360);
+    dropFacetPlot.setSpec(dropFacet.outGraphs[0]);
+    dropFacetPlot.setFrame(advancedFrame);
+    check(dropFacetPlot.error().isEmpty() &&
+              !dropFacetPlot.grab().toImage().isNull(),
+          "ggnative keeps empty facet combinations with drop = false");
 
     GrammarPlot multiFacetPlot;
     multiFacetPlot.setBackend(plotBackend);

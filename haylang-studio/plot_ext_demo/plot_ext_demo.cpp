@@ -76,6 +76,42 @@ public:
         return {QStringLiteral("x"), QStringLiteral("y")};
     }
 
+    QStringList columns() const override {
+        return {QStringLiteral("trend")};
+    }
+
+    QList<double> column(const QString& name,
+                         const QList<sdk::PlotPoint>& points,
+                         const QJsonObject&) const override {
+        QList<double> result;
+        if (name != QLatin1String("trend")) return result;
+        QMap<int, QVector<int>> groups;
+        for (int i = 0; i < points.size(); ++i)
+            groups[points.at(i).group] << i;
+        result.resize(points.size());
+        for (auto it = groups.constBegin(); it != groups.constEnd(); ++it) {
+            const QVector<int>& indices = it.value();
+            double meanX = 0.0, meanY = 0.0;
+            for (int index : indices) {
+                meanX += points.at(index).x;
+                meanY += points.at(index).y;
+            }
+            meanX /= std::max(1, int(indices.size()));
+            meanY /= std::max(1, int(indices.size()));
+            double sxx = 0.0, sxy = 0.0;
+            for (int index : indices) {
+                const double dx = points.at(index).x - meanX;
+                sxx += dx * dx;
+                sxy += dx * (points.at(index).y - meanY);
+            }
+            const double slope = sxx > 0.0 ? sxy / sxx : 0.0;
+            const double intercept = meanY - slope * meanX;
+            for (int index : indices)
+                result[index] = intercept + slope * points.at(index).x;
+        }
+        return result;
+    }
+
     bool paint(sdk::PlotGeomContext& context, QString* error) override {
         Q_UNUSED(error);
         QPainter& painter = context.painter();
@@ -175,6 +211,20 @@ public:
     }
 };
 
+class OceanOrderScale final : public sdk::ScaleExtension {
+public:
+    QString id() const override { return QStringLiteral("ocean_order"); }
+    QString aesthetic() const override { return QStringLiteral("color"); }
+    bool discrete() const override { return true; }
+    QJsonArray limits() const override {
+        return QJsonArray{2, 1, 3};
+    }
+    QStringList discreteLabels() const override {
+        return {QStringLiteral("Beta"), QStringLiteral("Alpha"),
+                QStringLiteral("Gamma")};
+    }
+};
+
 class OceanPalette final : public sdk::PaletteExtension {
 public:
     QString id() const override { return QStringLiteral("ocean"); }
@@ -222,6 +272,7 @@ public:
     QList<qnesto::sdk::ScaleExtension*> scales() const override {
         QList<qnesto::sdk::ScaleExtension*> result;
         result << const_cast<PercentScale*>(&percent_);
+        result << const_cast<OceanOrderScale*>(&oceanOrder_);
         return result;
     }
 
@@ -231,6 +282,7 @@ private:
     AsinhTransform asinh_;
     OceanPalette ocean_;
     PercentScale percent_;
+    OceanOrderScale oceanOrder_;
 };
 
 #if defined(QNESTO_STATIC_PLUGINS)

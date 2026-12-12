@@ -133,7 +133,8 @@ demand-driven.
 - [x] `stat_boxplot`, `stat_ydensity`, `stat_ellipse`, `stat_quantile`
 - [x] `stat_bin2d`, `stat_binhex`
 - [x] `stage()` and computed `after_stat` terms for count/density/prop/ecdf
-- [ ] Arbitrary stat output columns and `after_stat(name)` for custom stats
+- [x] Arbitrary stat output columns via `StatExtension::column()` and
+      `after_stat(name)` (x/y/color/size/alpha/linewidth/label)
 - [ ] `stat_unique`
 - [ ] `stat_function`
 - [ ] `stat_contour`
@@ -162,6 +163,7 @@ Transform matrix:
 - [x] `oob = keep/censor/squish`, `expand`
 - [x] Plugin transforms (example: `asinh`)
 - [x] Plugin continuous axis breaks/labels (example: `percent`)
+- [x] Plugin discrete order/labels (example: `ocean_order`)
 - [ ] Full scale extension objects for every aesthetic, including guides
 - [ ] `date_breaks` / `date_labels`
 - [ ] `guide` per scale
@@ -197,7 +199,8 @@ Transform matrix:
 - [x] `label_value`, `label_both`, `label_parsed`, `label_wrap`
 - [x] `scales = fixed/free/free_x/free_y`, `ncol`/`nrow`
 - [x] Panel spacing, strips
-- [ ] `space = "free"`, `drop`, `switch`, `as.table`
+- [x] `drop = false` and `switch = "x"/"y"` for wrap/grid
+- [ ] `space = "free"` and `as.table`
 - [ ] Custom labeller functions
 - [ ] `facet_null`
 
@@ -228,8 +231,8 @@ Transform matrix:
 - [x] Repeat the same PNG render and compare bytes.
 - [x] Repeat the same SVG render and compare bytes.
 - [ ] PDF content comparison excluding creation metadata.
-- [ ] 10k-point scatter performance budget.
-- [ ] 100k-row bin2d performance budget.
+- [x] 10k-point scatter performance budget.
+- [x] 100k-row bin2d performance budget.
 - [ ] Large-data memory ceiling.
 
 ### Grammar and data semantics
@@ -240,8 +243,8 @@ Transform matrix:
 - [x] `stat_*` and `position_*` as first-class calls
 - [x] `na.rm` accepted; missing/non-finite rows are dropped
 - [x] `oob` and `expand`
-- [ ] Full stat output columns and `after_stat` for arbitrary stats
-- [ ] `stage()`
+- [ ] Additional stat output aesthetics (shape/linetype/fill semantics)
+- [x] `stage()`
 - [ ] Quasiquotation, `vars()` and expression aesthetics (Out of scope for the
       Haystack DSL)
 - [ ] Tidy-evaluation compatibility (Out of scope)

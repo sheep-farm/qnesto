@@ -521,16 +521,21 @@ std::string graphAesText(const std::string& raw) {
             text = trimCopy(text.substr(1, text.size() - 2));
         return true;
     };
-    unwrap("after_stat(") || unwrap("stat(") || unwrap("stage(") ||
-        unwrap("factor(") || unwrap("as.factor(") ||
+    bool statWrapped = unwrap("after_stat(") || unwrap("stat(") ||
+                       unwrap("stage(");
+    if (!statWrapped) {
+        unwrap("factor(");
+        unwrap("as.factor(");
         unwrap("as_factor(");
+    }
     if (text.size() > 4 && text.rfind("..", 0) == 0 &&
         text.compare(text.size() - 2, 2, "..") == 0)
         text = text.substr(2, text.size() - 4);
     static const std::set<std::string> computed = {
         "count", "n", "density", "prop", "sum", "mean", "median",
         "ecdf", "q1", "q3", "sd", "se", "min", "max"};
-    if (computed.count(text)) return "__after_stat__" + text;
+    if (statWrapped || computed.count(text))
+        return "__after_stat__" + text;
     return text;
 }
 
@@ -818,6 +823,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "breaks")
                 scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
             else if (key == "labels")
@@ -839,6 +846,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "labels")
                 scale[QStringLiteral("labels")] = parseGraphValue(raw, error);
         }
@@ -856,6 +865,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 value[QStringLiteral("labels")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 value[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                value[QStringLiteral("extension")] = parseGraphValue(raw, error);
         }
         spec.scales[name == "scale_fill_discrete" ? QStringLiteral("fill")
                                                   : QStringLiteral("color")] = value;
@@ -868,7 +879,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "range" || key == "limits" || key == "breaks" ||
                 key == "labels" || key == "title" || key == "name" ||
-                key == "guide")
+                key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("alpha")] = value;
@@ -881,7 +892,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "range" || key == "limits" || key == "breaks" ||
                 key == "labels" || key == "title" || key == "name" ||
-                key == "guide")
+                key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("linewidth")] = value;
@@ -893,7 +904,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "limits" || key == "labels" || key == "title" ||
-                key == "name" || key == "guide")
+                key == "name" || key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("linetype")] = value;
@@ -905,7 +916,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "limits" || key == "labels" || key == "title" ||
-                key == "name" || key == "guide")
+                key == "name" || key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("shape")] = value;
@@ -917,7 +928,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "values" || key == "limits" || key == "labels" ||
-                key == "title" || key == "name" || key == "guide")
+                key == "title" || key == "name" || key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("linetype")] = value;
@@ -929,7 +940,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "values" || key == "limits" || key == "labels" ||
-                key == "title" || key == "name" || key == "guide")
+                key == "title" || key == "name" || key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("shape")] = value;
@@ -943,7 +954,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "max_size" || key == "range" || key == "limits" ||
                 key == "breaks" || key == "labels" || key == "title" ||
-                key == "name" || key == "guide")
+                key == "name" || key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("size")] = value;
@@ -956,7 +967,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "range" || key == "limits" || key == "breaks" ||
                 key == "labels" || key == "title" || key == "name" ||
-                key == "guide")
+                key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[QStringLiteral("size")] = value;
@@ -1014,6 +1025,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "breaks")
                 scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
             else if (key == "labels")
@@ -1053,7 +1066,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (key == "palette")
                 value[QStringLiteral("palette")] = parseGraphValue(raw, error);
             else if (key == "limits" || key == "labels" || key == "title" ||
-                     key == "name")
+                     key == "name" || key == "guide" ||
+                     key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         const QString key = name == "scale_fill_brewer" ? QStringLiteral("fill")
@@ -1073,6 +1087,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "oob" || key == "na.rm" || key == "expand")
                 scale[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
@@ -1090,6 +1106,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "oob" || key == "na.rm" || key == "expand")
                 scale[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
@@ -1117,6 +1135,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "oob" || key == "na.rm" || key == "expand")
                 scale[QString::fromStdString(key)] = parseGraphValue(raw, error);
             else if (key == "breaks")
@@ -1138,6 +1158,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "breaks")
                 scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
             else if (key == "labels")
@@ -1158,6 +1180,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("limits")] = parseGraphValue(raw, error);
             else if (key == "guide")
                 scale[QStringLiteral("guide")] = parseGraphValue(raw, error);
+            else if (key == "extension")
+                scale[QStringLiteral("extension")] = parseGraphValue(raw, error);
             else if (key == "breaks")
                 scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
             else if (key == "labels")
@@ -1177,7 +1201,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
-            if (key == "guide" || key == "title" || key == "name")
+            if (key == "guide" || key == "extension" || key == "title" || key == "name")
                 value[QString::fromStdString(key)] =
                     parseGraphValue(raw, error);
         }
@@ -1273,7 +1297,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "values" || key == "limits" || key == "labels" ||
-                key == "title" || key == "name" || key == "guide")
+                key == "title" || key == "name" || key == "guide" || key == "extension")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
         spec.scales[name == "scale_fill_manual" ? QStringLiteral("fill")
@@ -1312,7 +1336,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     if (!value.isUndefined() && !value.isNull())
                         facet[QString::fromStdString(key)] = value;
                 } else if (key == "ncol" || key == "nrow" ||
-                           key == "scales" || key == "labeller") {
+                           key == "scales" || key == "labeller" ||
+                           key == "drop" || key == "switch" ||
+                           key == "space") {
                     QJsonValue value = parseGraphValue(raw, error);
                     if (key == "labeller") {
                         QString labeller = value.toString().toLower();
@@ -1364,6 +1390,31 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 labeller != QLatin1String("label_wrap")) {
                 *error = QStringLiteral(
                              "line %1: facet labeller must be label_value, label_both, label_parsed or label_wrap")
+                             .arg(lineNumber);
+                return;
+            }
+        }
+        if (facet.contains(QStringLiteral("switch"))) {
+            const QString mode =
+                facet.value(QStringLiteral("switch")).toString().toLower();
+            if (mode != QLatin1String("x") && mode != QLatin1String("y") &&
+                mode != QLatin1String("both") &&
+                mode != QLatin1String("none")) {
+                *error = QStringLiteral(
+                             "line %1: facet switch must be x, y, both or none")
+                             .arg(lineNumber);
+                return;
+            }
+        }
+        if (facet.contains(QStringLiteral("space"))) {
+            const QString space =
+                facet.value(QStringLiteral("space")).toString().toLower();
+            if (space != QLatin1String("fixed") &&
+                space != QLatin1String("free") &&
+                space != QLatin1String("free_x") &&
+                space != QLatin1String("free_y")) {
+                *error = QStringLiteral(
+                             "line %1: facet space must be fixed, free, free_x or free_y")
                              .arg(lineNumber);
                 return;
             }
@@ -1540,6 +1591,17 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 } else {
                     layer.geom = target;
                 }
+            }
+        }
+        if (isExtension && name.rfind("stat_", 0) == 0) {
+            const QString id = QString::fromStdString(name.substr(5));
+            layer.params[QStringLiteral("stat")] = id;
+            QString geomName =
+                layer.params.value(QStringLiteral("geom")).toString();
+            if (!geomName.isEmpty()) {
+                if (geomName.startsWith(QLatin1String("geom_")))
+                    geomName = geomName.mid(5);
+                layer.geom = geomName.toStdString();
             }
         }
         if (layer.geom == "smooth") {

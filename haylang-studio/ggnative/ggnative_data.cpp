@@ -4,6 +4,7 @@
 #include "ggnative_data.h"
 
 #include "ggnative_data_bins.h"
+#include "ggnative_extensions.h"
 #include "ggnative_stats.h"
 #include "ggnative_util.h"
 
@@ -18,6 +19,61 @@
 #include <set>
 
 namespace ggnative {
+namespace {
+
+void applyAfterStatValue(Point& point, const QString& key, double value,
+                         int xTransKind, int yTransKind) {
+    if (key == QLatin1String("x")) {
+        if (transDomain(value, xTransKind))
+            point.x = transform(value, xTransKind);
+    } else if (key == QLatin1String("y")) {
+        if (transDomain(value, yTransKind))
+            point.y = transform(value, yTransKind);
+    } else if (key == QLatin1String("xend")) {
+        if (transDomain(value, xTransKind)) {
+            point.xend = transform(value, xTransKind);
+            point.hasEnd = true;
+        }
+    } else if (key == QLatin1String("yend")) {
+        if (transDomain(value, yTransKind)) {
+            point.yend = transform(value, yTransKind);
+            point.hasEnd = true;
+        }
+    } else if (key == QLatin1String("color") ||
+               key == QLatin1String("fill")) {
+        point.colorValue = value;
+        point.hasColor = true;
+    } else if (key == QLatin1String("size")) {
+        point.sizeValue = value;
+        point.hasSize = true;
+    } else if (key == QLatin1String("alpha")) {
+        point.alphaValue = value;
+        point.hasAlpha = true;
+    } else if (key == QLatin1String("linewidth")) {
+        point.lineWidthValue = value;
+        point.hasLineWidth = true;
+    } else if (key == QLatin1String("label")) {
+        point.label = QString::number(value, 'g', 6);
+    }
+}
+
+void mergeScaleExtension(QJsonObject& scale) {
+    const QString id = scale.value(QStringLiteral("extension")).toString();
+    if (id.isEmpty()) return;
+    const qnesto::sdk::ScaleExtension* extension = findScaleExtension(id);
+    if (!extension) return;
+    if (!scale.contains(QStringLiteral("limits"))) {
+        const QJsonArray limits = extension->limits();
+        if (!limits.isEmpty()) scale[QStringLiteral("limits")] = limits;
+    }
+    if (!scale.contains(QStringLiteral("labels"))) {
+        const QStringList labels = extension->discreteLabels();
+        if (!labels.isEmpty())
+            scale[QStringLiteral("labels")] = QJsonArray::fromStringList(labels);
+    }
+}
+
+} // namespace
 
 DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                      QString* error) {
@@ -85,8 +141,10 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QJsonArray xendValues = values.value(aesName("xend"));
     const QJsonArray yendValues = values.value(aesName("yend"));
     const QJsonArray labelValues = values.value(columnName(aes, "label"));
-    const QJsonObject xScaleSpec = spec.value(QStringLiteral("xScale")).toObject();
-    const QJsonObject yScaleSpec = spec.value(QStringLiteral("yScale")).toObject();
+    QJsonObject xScaleSpec = spec.value(QStringLiteral("xScale")).toObject();
+    QJsonObject yScaleSpec = spec.value(QStringLiteral("yScale")).toObject();
+    mergeScaleExtension(xScaleSpec);
+    mergeScaleExtension(yScaleSpec);
     QString xType;
     QString yType;
     for (const QJsonValue& entry : columns) {
@@ -284,6 +342,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     if (scale.isEmpty())
         scale = spec.value(QStringLiteral("scales")).toObject()
                     .value(QStringLiteral("fill")).toObject();
+    mergeScaleExtension(scale);
     const bool continuousColor =
         scale.value(QStringLiteral("type")).toString() == QLatin1String("gradient");
     const bool identityColor =
@@ -867,6 +926,51 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 point.lineType = styles[index];
             }
         }
+        const QString statId =
+            layerParams.value(QStringLiteral("stat")).toString();
+        qnesto::sdk::StatExtension* statExtension =
+            statId.isEmpty() ? nullptr : findStatExtension(statId);
+        const QList<qnesto::sdk::PlotPoint> statPoints =
+            toPlotPoints(la.points);
+        static const QSet<QString> builtinTerms = {
+            QStringLiteral("count"), QStringLiteral("n"),
+            QStringLiteral("density"), QStringLiteral("prop"),
+            QStringLiteral("sum"), QStringLiteral("mean"),
+            QStringLiteral("median"), QStringLiteral("ecdf"),
+            QStringLiteral("q1"), QStringLiteral("q3"),
+            QStringLiteral("sd"), QStringLiteral("se"),
+            QStringLiteral("min"), QStringLiteral("max")};
+        for (auto it = la.afterStat.constBegin();
+             it != la.afterStat.constEnd(); ++it) {
+            const QString key = it.key();
+            const QString term = it.value().toString();
+            if (builtinTerms.contains(term)) continue;
+            QVector<double> derived;
+            if (statExtension) {
+                const QList<double> column =
+                    statExtension->column(term, statPoints, layerParams);
+                if (column.size() == la.points.size())
+                    for (double value : column) derived << value;
+            }
+            if (derived.isEmpty()) {
+                const QJsonArray source = values.value(term);
+                if (source.size() == la.points.size()) {
+                    for (const Point& point : la.points) {
+                        double value = 0.0;
+                        if (point.sourceRow >= 0 &&
+                            point.sourceRow < source.size() &&
+                            number(source.at(point.sourceRow), &value))
+                            derived << value;
+                        else
+                            derived << 0.0;
+                    }
+                }
+            }
+            if (derived.size() != la.points.size()) continue;
+            for (int i = 0; i < la.points.size(); ++i)
+                applyAfterStatValue(la.points[i], key, derived.at(i),
+                                    xTransKind, yTransKind);
+        }
         layerAes << la;
     }
     double sizeMinimum = 0.0, sizeMaximum = 1.0;
@@ -920,6 +1024,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         shapeScale =
             spec.value(QStringLiteral("scales")).toObject()
                 .value(QStringLiteral("shape")).toObject();
+        mergeScaleExtension(shapeScale);
         const QJsonArray limits =
             shapeScale.value(QStringLiteral("limits")).toArray();
         if (!limits.isEmpty()) {
@@ -1010,9 +1115,10 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 lineTypeKeys << point.lineTypeValue;
     if (!lineTypeKeys.isEmpty()) {
         std::sort(lineTypeKeys.begin(), lineTypeKeys.end());
-        const QJsonObject lineTypeScale =
+        QJsonObject lineTypeScale =
             spec.value(QStringLiteral("scales")).toObject()
                 .value(QStringLiteral("linetype")).toObject();
+        mergeScaleExtension(lineTypeScale);
         const QJsonArray limits =
             lineTypeScale.value(QStringLiteral("limits")).toArray();
         if (!limits.isEmpty()) {
@@ -1740,15 +1846,18 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const double binCountMaximum = bins.countMaximum;
     const QJsonObject binColorScale = bins.colorScale;
     DataPrep result;
-    const QJsonObject sizeScale =
+    QJsonObject sizeScale =
         spec.value(QStringLiteral("scales")).toObject()
             .value(QStringLiteral("size")).toObject();
-    const QJsonObject alphaScale =
+    QJsonObject alphaScale =
         spec.value(QStringLiteral("scales")).toObject()
             .value(QStringLiteral("alpha")).toObject();
-    const QJsonObject lineWidthScale =
+    QJsonObject lineWidthScale =
         spec.value(QStringLiteral("scales")).toObject()
             .value(QStringLiteral("linewidth")).toObject();
+    mergeScaleExtension(sizeScale);
+    mergeScaleExtension(alphaScale);
+    mergeScaleExtension(lineWidthScale);
     result.ok = true;
     result.aes = aes;
     result.xName = xName;

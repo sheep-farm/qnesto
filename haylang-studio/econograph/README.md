@@ -476,6 +476,12 @@ or `after_stat(prop)` resolve to the values computed by the layer; `stage(...)`,
 histogram heights (`count`, `density`, `prop`), bar heights (`count`, `prop`,
 `density`), ECDF heights (`count`) and the existing count labels.
 
+Extension stats can expose per-row columns through
+`StatExtension::columns()/column()`. `after_stat(name)` then consumes those
+values, for example
+`stat_trend(geom = "line", aes(y = after_stat(trend)))`; a DataFrame column
+with the same name works as a fallback.
+
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
 `error`, `fun.min`, `fun.max`, `position`, `stat`, `shape`, `span`, `coef`,
@@ -702,12 +708,17 @@ facet_grid(region + year ~ .)      // multiple row variables
 facet_grid(region ~ year)          // formula form
 facet_grid(. ~ year)               // columns only
 facet_wrap(~ region, labeller = "label_both")
+facet_wrap(~ region, switch = "x")  // strips below
+facet_grid(region ~ year, drop = false)
 ```
 
 - `facet_wrap` lays panels out left-to-right, top-to-bottom.
 - `facet_grid` lays panels in a row/column matrix.
 - Panels share x/y ranges by default; `scales = "free_x"`, `"free_y"` or
   `"free"` gives each panel its own range (and its own ticks/labels).
+- `switch = "x"` moves strips below the panels and `switch = "y"` to the
+  left; `drop = false` keeps empty row/column combinations. `space = "free"`
+  is accepted but panel sizing remains fixed.
 - Colour/fill legends are shared once for the whole facet layout instead of
   being repeated inside every panel. Other legend aesthetics are suppressed in
   facet plots for now.
@@ -1169,6 +1180,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_manual_scales.json` | Manual shape/linetype and size-area scales |
 | `ggnative_annotate.json` | Fixed-coordinate text, rect, arrow and point |
 | `ggnative_facet_labellers.json` | Multi-variable facets with `label_both` |
+| `ggnative_facet_switch.json` | Bottom facet strips via `switch = "x"` |
+| `ggnative_facet_drop.json` | Empty combinations kept with `drop = false` |
 | `ggnative_summary_bin.json` | Binned mean/se through `stat_summary_bin` |
 | `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
 | `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |
@@ -1176,6 +1189,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_extension_demo.json` | Plugin-provided `geom_range` and `stat_trend` |
 | `ggnative_scale_extension.json` | Plugin `asinh` transform and `ocean` palette |
 | `ggnative_scale_extension_breaks.json` | Plugin `percent` axis breaks and labels |
+| `ggnative_scale_extension_discrete.json` | Plugin discrete order/labels |
+| `ggnative_stat_pipeline.json` | Extension stat column via `after_stat(trend)` |
 | `ggnative_scale_guide.json` | Per-scale `guide = "none"` for axis and legend |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
@@ -1265,7 +1280,9 @@ reference plugin: `geom_range` (x/y/xend/yend), `stat_trend` (least-squares
 line per group), the `asinh` transform and the `ocean` palette. Extension
 transforms are selected like built-ins (`scale_x_continuous(trans = "asinh")`),
 palettes through `scale_color_brewer(palette = "ocean")`, and continuous axis
-breaks/labels through `scale_y_continuous(extension = "percent")`.
+breaks/labels through `scale_y_continuous(extension = "percent")`, and
+discrete order/labels through
+`scale_color_brewer(palette = "ocean", extension = "ocean_order")`.
 
 and registers it during `PluginInterface::initialize`:
 

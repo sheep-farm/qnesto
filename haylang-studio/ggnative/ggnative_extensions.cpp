@@ -62,10 +62,10 @@ CrossbarGeom& crossbarGeom() {
 
 } // namespace
 
-NativePlotGeomContext::NativePlotGeomContext(LayerPaintContext& context)
-    : context_(context) {
-    points_.reserve(context_.points.size());
-    for (const Point& point : context_.points) {
+QList<sdk::PlotPoint> toPlotPoints(const QVector<Point>& points) {
+    QList<sdk::PlotPoint> result;
+    result.reserve(points.size());
+    for (const Point& point : points) {
         sdk::PlotPoint prepared;
         prepared.x = point.x;
         prepared.y = point.y;
@@ -90,9 +90,13 @@ NativePlotGeomContext::NativePlotGeomContext(LayerPaintContext& context)
         prepared.group = point.group;
         prepared.index = point.index;
         prepared.label = point.label;
-        points_ << prepared;
+        result << prepared;
     }
+    return result;
 }
+
+NativePlotGeomContext::NativePlotGeomContext(LayerPaintContext& context)
+    : context_(context), points_(toPlotPoints(context_.points)) {}
 
 QPainter& NativePlotGeomContext::painter() { return context_.painter; }
 QRectF NativePlotGeomContext::panel() const { return context_.plot; }

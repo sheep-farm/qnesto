@@ -130,6 +130,57 @@ if [ -x "$daemon" ]; then
         done
         rm -rf "$det"
         echo "[PASS] repeated PNG/SVG renders are byte-identical"
+
+        if command -v python3 >/dev/null 2>&1; then
+            perf=$(mktemp -d)
+            python3 - "$perf" <<'PY'
+import json, sys
+out = sys.argv[1]
+def project(path, rows, geom, extra=""):
+    lines = ["input df", "x y"]
+    for i in range(rows):
+        x = (i * 37) % 1000 / 100.0
+        y = (i * 91) % 1000 / 100.0
+        lines.append(f"{x} {y}")
+    lines += ["end", "", "@OUT[df,1,DataFrame] = df", "", "@GRAPH(df) {",
+              "  aes(x = x, y = y)", f"  {geom}", extra,
+              '  labs(title = "Perf", x = "x", y = "y")', "  theme_minimal()", "}", ""]
+    spec = {"edges": [], "maxIterations": 64, "nextId": 2,
+            "nodes": [{"id": 1, "x": 60, "y": 80, "type": 1,
+                       "title": "Perf", "pluginType": "", "nIn": 0, "nOut": 1,
+                       "inDefaults": [], "inLabels": [], "outLabels": ["df"],
+                       "outTypes": ["DataFrame"], "script": "\n".join(lines)}],
+            "tolerance": 1e-06}
+    with open(path, "w") as handle:
+        json.dump(spec, handle)
+project(out + "/scatter.json", 10000, "geom_point(size = 2)")
+project(out + "/bin2d.json", 100000, "geom_bin2d(bins = 40)")
+PY
+            measure() {
+                local project=$1 threshold=$2 label=$3
+                local start end ms
+                start=$(date +%s%N)
+                if ! "$daemon" run "$project" --quiet \
+                        --render "$perf/out.png" --backend "$ggnative" >/dev/null; then
+                    rm -rf "$perf"
+                    echo "[FAIL] $label render failed" >&2
+                    exit 1
+                fi
+                end=$(date +%s%N)
+                ms=$(( (end - start) / 1000000 ))
+                if [ "$ms" -gt "$threshold" ]; then
+                    rm -rf "$perf"
+                    echo "[FAIL] $label took ${ms}ms (limit ${threshold}ms)" >&2
+                    exit 1
+                fi
+                echo "[PASS] $label ${ms}ms (limit ${threshold}ms)"
+            }
+            measure "$perf/scatter.json" \
+                "${QNESTO_PERF_SCATTER_MS:-15000}" "10k scatter performance"
+            measure "$perf/bin2d.json" \
+                "${QNESTO_PERF_BIN2D_MS:-30000}" "100k bin2d performance"
+            rm -rf "$perf"
+        fi
     fi
     if command -v python3 >/dev/null 2>&1; then
         python3 "$here/../../daemon/tests/serve.py" "$daemon" "$project" \

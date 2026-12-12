@@ -11,6 +11,7 @@
 // talk to extension plugins directly.
 
 #include <QColor>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QPainter>
@@ -102,6 +103,13 @@ public:
     virtual QStringList requiredAes() const { return {}; }
     virtual QJsonObject defaultParams() const { return {}; }
     virtual bool paint(PlotGeomContext& context, QString* error) = 0;
+    // Optional per-row derived columns consumed by after_stat(name).
+    virtual QStringList columns() const { return {}; }
+    virtual QList<double> column(const QString& /*name*/,
+                                 const QList<PlotPoint>& /*points*/,
+                                 const QJsonObject& /*params*/) const {
+        return {};
+    }
 };
 
 class TransformExtension {
@@ -128,9 +136,13 @@ class ScaleExtension {
 public:
     virtual ~ScaleExtension() = default;
     virtual QString id() const = 0;
-    virtual QString aesthetic() const = 0; // "x", "y", ...
-    virtual QList<double> breaks(double low, double high) const = 0;
-    virtual QStringList labels(const QList<double>& values) const = 0;
+    virtual QString aesthetic() const = 0; // "x", "y", "color", ...
+    virtual bool discrete() const { return false; }
+    virtual QList<double> breaks(double, double) const { return {}; }
+    virtual QStringList labels(const QList<double>&) const { return {}; }
+    // Discrete order/labels and continuous limits, when supplied.
+    virtual QJsonArray limits() const { return {}; }
+    virtual QStringList discreteLabels() const { return {}; }
 };
 
 class PlotExtensionRegistry {
