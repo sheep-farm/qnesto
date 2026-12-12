@@ -301,6 +301,45 @@ public:
         const QColor axisTickColor = elementColor(
             themeLabs.value(QStringLiteral("axis.ticks")),
             &haveAxisTickColor);
+        int marginTop = 0, marginRight = 0, marginBottom = 0, marginLeft = 0;
+        const QJsonValue marginValue =
+            themeLabs.value(QStringLiteral("plot.margin"));
+        if (marginValue.isDouble()) {
+            marginTop = marginRight = marginBottom = marginLeft =
+                std::max(0, int(marginValue.toDouble()));
+        } else if (marginValue.isArray()) {
+            const QJsonArray values = marginValue.toArray();
+            if (values.size() >= 4) {
+                marginTop = std::max(0, int(values.at(0).toDouble()));
+                marginRight = std::max(0, int(values.at(1).toDouble()));
+                marginBottom = std::max(0, int(values.at(2).toDouble()));
+                marginLeft = std::max(0, int(values.at(3).toDouble()));
+            } else if (!values.isEmpty()) {
+                marginTop = marginRight = marginBottom = marginLeft =
+                    std::max(0, int(values.at(0).toDouble()));
+            }
+        }
+        const QJsonValue minorGridValue =
+            themeLabs.value(QStringLiteral("panel.grid.minor"));
+        bool showMinorGrid = false;
+        QColor minorGrid;
+        if (minorGridValue.isBool()) {
+            showMinorGrid = minorGridValue.toBool();
+        } else if (minorGridValue.isString() ||
+                   minorGridValue.isObject()) {
+            bool found = false;
+            const QColor color = elementColor(minorGridValue, &found);
+            if (found) {
+                minorGrid = color;
+                showMinorGrid = true;
+            } else if (minorGridValue.isString()) {
+                const QString text = minorGridValue.toString().toLower();
+                showMinorGrid = text != QLatin1String("none") &&
+                                text != QLatin1String("blank") &&
+                                text != QLatin1String("false");
+            }
+        }
+        const double minorGridWidth = elementWidth(minorGridValue, 1.0) * 0.7;
         bool showGrid = themeName != QLatin1String("classic") && !voidTheme;
         bool gridVisible = false;
         QColor configuredGrid;
@@ -561,7 +600,7 @@ public:
             plotTitleSize =
                 plotTitleStyle.value(QStringLiteral("size")).toInt();
         const bool hasHeaderLine = !title.isEmpty() || !tag.isEmpty();
-        const int topBase = 10 +
+        const int topBase = marginTop + 10 +
                             (hasHeaderLine ? metrics.height() + 7 : 0) +
                             (subtitle.isEmpty() ? 0 : metrics.height() + 2) +
                             (tag.isEmpty() ? 0 : 4);
@@ -677,6 +716,8 @@ public:
                 right = legendPanel;
             if (legendLeft) left += legendPanel;
         }
+        left += marginLeft;
+        right += marginRight;
         const bool hasSecondaryY =
             yScaleSpec.contains(QStringLiteral("secAxis")) &&
             yScaleSpec.value(QStringLiteral("secAxis")).toDouble() != 0.0;
@@ -892,6 +933,7 @@ public:
         }
         if (legendBottom) bottom += legendHeight + 4;
         if (!caption.isEmpty()) bottom += metrics.height() + 4;
+        bottom += marginBottom;
         int top = topBase;
         if (legendTop) top += legendHeight + 4;
         if (secondaryTop) top += secondaryTopSpace;
@@ -1161,6 +1203,33 @@ public:
                                  yMax - yMin);
             return axisText(tick, yTransKind, yMax - yMin);
         };
+        if (showMinorGrid && !polar) {
+            painter.setPen(QPen(minorGrid.isValid() ? minorGrid : grid,
+                                minorGridWidth, Qt::DotLine));
+            if (!flip) {
+                for (int i = 1; i < xTicks.size(); ++i) {
+                    const double x = ax((xTicks[i - 1] + xTicks[i]) / 2.0);
+                    painter.drawLine(QPointF(x, plot.top()),
+                                     QPointF(x, plot.bottom()));
+                }
+                for (int i = 1; i < yTicks.size(); ++i) {
+                    const double y = ay((yTicks[i - 1] + yTicks[i]) / 2.0);
+                    painter.drawLine(QPointF(plot.left(), y),
+                                     QPointF(plot.right(), y));
+                }
+            } else {
+                for (int i = 1; i < xTicks.size(); ++i) {
+                    const double y = fx((xTicks[i - 1] + xTicks[i]) / 2.0);
+                    painter.drawLine(QPointF(plot.left(), y),
+                                     QPointF(plot.right(), y));
+                }
+                for (int i = 1; i < yTicks.size(); ++i) {
+                    const double x = fy((yTicks[i - 1] + yTicks[i]) / 2.0);
+                    painter.drawLine(QPointF(x, plot.top()),
+                                     QPointF(x, plot.bottom()));
+                }
+            }
+        }
         QFont tickFont = font;
         if (axisTextSize > 0) tickFont.setPointSize(axisTextSize);
         if (axisTextStyle.value(QStringLiteral("face")).toString() ==
