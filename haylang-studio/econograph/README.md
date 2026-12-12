@@ -799,8 +799,12 @@ colour/alpha keys.
 
 `guides(...)` controls the legend for each mapped aesthetic:
 `guides(color = "none", size = "none")` hides it, while
-`guides(color = guide_legend(title = "Series", nrow = 2))` or
-`guide_colorbar(title = "...")` renames and configures it. A layer with
+`guides(color = guide_legend(title = "Series", ncol = 2,
+reverse = true, key_glyph = "rect",
+override.aes = list(size = 9)))` or `guide_colorbar(title = "...")`
+renames and configures it. `ncol`/`nrow` lay entries out in a grid,
+`reverse` flips the entry order, `key_glyph` draws `point`, `rect` or `line`
+keys, and `override.aes` overrides key size/colour. A layer with
 `show.legend = false` no longer prevents other layers from contributing a
 legend; when every layer opts out, the legend is hidden. `guides(count = "none")`
 also hides the binned-count legend.

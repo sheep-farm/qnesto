@@ -2170,7 +2170,9 @@ void runGraphSpecTest() {
                          "  aes(x = x, y = y, color = z, size = z)\n"
                          "  geom_point()\n"
                          "  guides(color = guide_legend(title = \"Series\",\n"
-                         "                              nrow = 2),\n"
+                         "                              ncol = 2, reverse = true,\n"
+                         "                              key_glyph = \"rect\",\n"
+                         "                              override.aes = list(size = 9)),\n"
                          "         size = \"none\")\n"
                          "}\n";
     graph.setupHayScriptNode(guidesGraph);
@@ -2180,6 +2182,15 @@ void runGraphSpecTest() {
                       .value("type").toString() == "guide_legend" &&
               guidesGraph.outGraphs[0].guides.value("color").toObject()
                       .value("title").toString() == "Series" &&
+              guidesGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("ncol").toInt() == 2 &&
+              guidesGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("reverse").toBool() == true &&
+              guidesGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("key_glyph").toString() == "rect" &&
+              guidesGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("override.aes").toObject()
+                      .value("size").toInt() == 9 &&
               guidesGraph.outGraphs[0].guides.value("size").toString() ==
                   "none",
           "@GRAPH parses guides and guide_legend options");

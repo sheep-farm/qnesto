@@ -19,6 +19,35 @@ void paintLegend(LegendState& state) {
     const QColor& ink = state.ink;
     const QColor background = state.background;
     const double keyScale = state.keyScale > 0.0 ? state.keyScale : 1.0;
+    const bool reverse = state.reverse;
+    const QString keyGlyph = state.keyGlyph.toLower();
+    const QJsonObject overrideAes = state.overrideAes;
+    QColor keyOverride;
+    for (const char* key : {"color", "colour", "fill"}) {
+        const QColor candidate(
+            overrideAes.value(QString::fromLatin1(key)).toString());
+        if (candidate.isValid()) { keyOverride = candidate; break; }
+    }
+    const double keySizeOverride =
+        overrideAes.value(QStringLiteral("size")).toDouble(0.0);
+    auto drawLegendKey = [&](const QPointF& center, double radius,
+                             const QColor& color) {
+        painter.setBrush(keyOverride.isValid() ? keyOverride : color);
+        painter.setPen(Qt::NoPen);
+        if (keyGlyph == QLatin1String("rect") ||
+            keyGlyph == QLatin1String("tile") ||
+            keyGlyph == QLatin1String("square")) {
+            painter.drawRect(QRectF(center.x() - radius, center.y() - radius,
+                                    radius * 2.0, radius * 2.0));
+        } else if (keyGlyph == QLatin1String("line")) {
+            painter.setPen(QPen(keyOverride.isValid() ? keyOverride : color,
+                                std::max(1.0, radius / 2.0)));
+            painter.drawLine(QPointF(center.x() - radius, center.y()),
+                             QPointF(center.x() + radius, center.y()));
+        } else {
+            painter.drawEllipse(center, radius, radius);
+        }
+    };
     const QFontMetrics metrics(font);
     const bool horizontalLegend = state.horizontalLegend;
     const bool legendLeft = state.legendLeft;
@@ -240,8 +269,8 @@ void paintLegend(LegendState& state) {
                     const int barWidth = qMax(1, int(plot.width()));
                     const int barHeight = 10;
                     for (int i = 0; i < barWidth; ++i) {
-                        const double t =
-                            double(i) / qMax(1, barWidth - 1);
+                        double t = double(i) / qMax(1, barWidth - 1);
+                        if (reverse) t = 1.0 - t;
                         painter.setPen(gradientColor(
                             colorMinimum +
                                 (colorMaximum - colorMinimum) * t,
@@ -255,37 +284,39 @@ void paintLegend(LegendState& state) {
                         QRectF(legendX, legendY + barHeight + 2, 80,
                                metrics.height()),
                         Qt::AlignLeft | Qt::AlignTop,
-                        format(colorMinimum,
+                        format(reverse ? colorMaximum : colorMinimum,
                                colorMaximum - colorMinimum));
                     painter.drawText(
                         QRectF(legendX + barWidth - 80,
                                legendY + barHeight + 2, 80,
                                metrics.height()),
                         Qt::AlignRight | Qt::AlignTop,
-                        format(colorMaximum,
+                        format(reverse ? colorMinimum : colorMaximum,
                                colorMaximum - colorMinimum));
                 } else {
                     const int count = std::min(8, int(legendGroups.size()));
                     for (int i = 0; i < count; ++i) {
+                        const int index = reverse ? count - 1 - i : i;
                         const int col = i % legendColumns;
                         const int row = i / legendColumns;
                         const int ex =
                             int(plot.left()) + col * legendEntryWidth;
                         const int ey =
                             legendY + row * (metrics.height() + 3);
-                        painter.setBrush(palette[i % palette.size()]);
-                        painter.setPen(Qt::NoPen);
-                        painter.drawEllipse(
+                        drawLegendKey(
                             QPointF(ex + 5,
                                     ey + metrics.height() / 2.0),
-                            4 * keyScale, 4 * keyScale);
+                            keySizeOverride > 0.0
+                                ? keySizeOverride * keyScale / 2.0
+                                : 4 * keyScale,
+                            palette[index % palette.size()]);
                         painter.setPen(ink);
                         painter.drawText(
                             QRectF(ex + 14, ey, legendEntryWidth - 16,
                                    metrics.height()),
                             Qt::AlignLeft | Qt::AlignVCenter,
                             metrics.elidedText(
-                                legendGroups[i], Qt::ElideRight,
+                                legendGroups[index], Qt::ElideRight,
                                 qMax(8, legendEntryWidth - 18)));
                     }
                 }
@@ -313,38 +344,45 @@ void paintLegend(LegendState& state) {
                     QRectF(legendX + 16, legendY, labelWidth,
                            metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
-                    format(colorMaximum,
+                    format(reverse ? colorMinimum : colorMaximum,
                            colorMaximum - colorMinimum));
                 painter.drawText(
                     QRectF(legendX + 16,
                            legendY + barHeight - metrics.height(),
                            labelWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
-                    format(colorMinimum,
+                    format(reverse ? colorMaximum : colorMinimum,
                            colorMaximum - colorMinimum));
                 colorEndY = legendY + barHeight + 6;
             } else {
-                const int entryWidth =
-                    legendLeft ? legendPanel - 20 : legendRight - 18;
-                for (int i = 0;
-                     i < qMin(8, int(legendGroups.size())); ++i) {
-                    painter.setBrush(palette[i % palette.size()]);
-                    painter.setPen(Qt::NoPen);
-                    painter.drawEllipse(
-                        QPointF(legendX + 5,
-                                legendY + metrics.height() / 2.0),
-                        4 * keyScale, 4 * keyScale);
+                const int count = qMin(8, int(legendGroups.size()));
+                const int cols = std::max(1, legendColumns);
+                const int rows = std::max(1, legendRows);
+                const int entryWidth = std::max(
+                    30, (legendLeft ? legendPanel - 20
+                                    : legendRight - 18) / cols);
+                for (int i = 0; i < count; ++i) {
+                    const int index = reverse ? count - 1 - i : i;
+                    const int col = i % cols;
+                    const int row = i / cols;
+                    const int ex = legendX + col * entryWidth;
+                    const int ey = legendY + row * (metrics.height() + 3);
+                    drawLegendKey(
+                        QPointF(ex + 5, ey + metrics.height() / 2.0),
+                        keySizeOverride > 0.0
+                            ? keySizeOverride * keyScale / 2.0
+                            : 4 * keyScale,
+                        palette[index % palette.size()]);
                     painter.setPen(ink);
                     painter.drawText(
-                        QRectF(legendX + 14, legendY, entryWidth,
+                        QRectF(ex + 14, ey, entryWidth - 2,
                                metrics.height()),
                         Qt::AlignLeft | Qt::AlignVCenter,
                         metrics.elidedText(
-                            legendGroups[i], Qt::ElideRight,
-                            qMax(8, entryWidth - 2)));
-                    legendY += metrics.height() + 3;
+                            legendGroups[index], Qt::ElideRight,
+                            qMax(8, entryWidth - 16)));
                 }
-                colorEndY = legendY;
+                colorEndY = legendY + rows * (metrics.height() + 3);
             }
         }
         sizeEndY = colorEndY;
@@ -373,8 +411,9 @@ void paintLegend(LegendState& state) {
                 const int entryWidth =
                     qMax(80, int(plot.width()) / 3);
                 for (int i = 0; i < 3; ++i) {
+                    const double value = values[reverse ? 2 - i : i];
                     const double radius =
-                        sizeRadius(values[i], sizeLegendMax);
+                        sizeRadius(value, sizeLegendMax);
                     const double centerX =
                         legendX + i * entryWidth + radius + 4;
                     const double centerY =
@@ -390,13 +429,14 @@ void paintLegend(LegendState& state) {
                         QRectF(centerX + radius + 4, sizeY, 60,
                                metrics.height()),
                         Qt::AlignLeft | Qt::AlignVCenter,
-                        format(values[i],
+                        format(value,
                                sizeMaximum - sizeMinimum));
                 }
             } else {
                 for (int i = 0; i < 3; ++i) {
+                    const double value = values[reverse ? 2 - i : i];
                     const double radius =
-                        sizeRadius(values[i], sizeLegendMax);
+                        sizeRadius(value, sizeLegendMax);
                     const double rowY =
                         sizeY + i * (metrics.height() + 3);
                     const double centerX = legendX + 4 + radius;
@@ -500,6 +540,7 @@ void paintLegend(LegendState& state) {
             }
             const int count = std::min(8, int(shapeLabels.size()));
             for (int i = 0; i < count; ++i) {
+                const int index = reverse ? count - 1 - i : i;
                 const int col = horizontalLegend ? i % shapeColumns : 0;
                 const int row = horizontalLegend ? i / shapeColumns : i;
                 const int ex = horizontalLegend
@@ -509,7 +550,10 @@ void paintLegend(LegendState& state) {
                     shapeY + row * (metrics.height() + 3);
                 drawPointMarker(
                     painter, QPointF(ex + 8, ey + metrics.height() / 2.0),
-                    kLegendShapes[i % kLegendShapeCount], ink, 4.5);
+                    kLegendShapes[index % kLegendShapeCount],
+                    keyOverride.isValid() ? keyOverride : ink,
+                    keySizeOverride > 0.0 ? keySizeOverride * keyScale / 2.0
+                                          : 4.5);
                 painter.setPen(ink);
                 const int labelWidth = horizontalLegend
                     ? shapeEntryWidth - 20 : titleWidth - 18;
@@ -517,7 +561,7 @@ void paintLegend(LegendState& state) {
                     QRectF(ex + 18, ey, labelWidth,
                            metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
-                    metrics.elidedText(shapeLabels[i], Qt::ElideRight,
+                    metrics.elidedText(shapeLabels[index], Qt::ElideRight,
                                        qMax(8, labelWidth - 2)));
             }
             shapeEndY = shapeY +
@@ -547,6 +591,7 @@ void paintLegend(LegendState& state) {
             }
             const int count = std::min(8, int(lineTypeLabels.size()));
             for (int i = 0; i < count; ++i) {
+                const int index = reverse ? count - 1 - i : i;
                 const int col = horizontalLegend ? i % lineTypeColumns : 0;
                 const int row = horizontalLegend ? i / lineTypeColumns : i;
                 const int ex = horizontalLegend
@@ -564,7 +609,7 @@ void paintLegend(LegendState& state) {
                 painter.drawText(
                     QRectF(ex + 30, ey, labelWidth, metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
-                    metrics.elidedText(lineTypeLabels[i], Qt::ElideRight,
+                    metrics.elidedText(lineTypeLabels[index], Qt::ElideRight,
                                        qMax(8, labelWidth - 2)));
             }
             painter.setFont(font);
@@ -619,13 +664,16 @@ void paintLegend(LegendState& state) {
                 lineWidthMaximum};
             const int entryWidth = qMax(80, int(plot.width()) / 3);
             for (int i = 0; i < 3; ++i) {
+                const double value = values[reverse ? 2 - i : i];
                 const int ex = horizontalLegend
                     ? legendX + i * entryWidth : legendX;
                 const int ey = horizontalLegend
                     ? widthY
                     : widthY + i * (metrics.height() + 3);
                 const double middle = ey + metrics.height() / 2.0;
-                painter.setPen(QPen(ink, mappedWidth(values[i]),
+                painter.setPen(QPen(keyOverride.isValid() ? keyOverride : ink,
+                                    keySizeOverride > 0.0 ? keySizeOverride
+                                                          : mappedWidth(value),
                                     Qt::SolidLine, Qt::RoundCap));
                 painter.drawLine(QPointF(ex + 4, middle),
                                  QPointF(ex + 34, middle));
@@ -636,7 +684,7 @@ void paintLegend(LegendState& state) {
                                             : titleWidth - 38,
                            metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
-                    format(values[i], lineWidthMaximum - lineWidthMinimum));
+                    format(value, lineWidthMaximum - lineWidthMinimum));
             }
             painter.setFont(font);
         }

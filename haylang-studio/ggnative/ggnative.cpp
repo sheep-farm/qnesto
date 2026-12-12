@@ -445,6 +445,14 @@ public:
         if (legendTitle.isEmpty()) legendTitle = columnName(aes, "group");
         if (legendTitle.isEmpty()) legendTitle = firstLayerLegend;
         legendTitle = guideTitle(legendAesthetic, legendTitle);
+        const QJsonObject colorGuide =
+            guideValue(legendAesthetic).toObject();
+        const bool legendReverse =
+            colorGuide.value(QStringLiteral("reverse")).toBool(false);
+        const QString legendKeyGlyph =
+            colorGuide.value(QStringLiteral("key_glyph")).toString();
+        const QJsonObject legendOverride =
+            colorGuide.value(QStringLiteral("override.aes")).toObject();
         const int axisTextSize =
             labs.value(QStringLiteral("axisTextSize")).toInt(0);
         const int axisTextAngle =
@@ -526,11 +534,23 @@ public:
                 legendEntryWidth = std::max(
                     legendEntryWidth,
                     metrics.horizontalAdvance(legendGroups[i]) + 18);
+            legendRows = count;
             if (horizontalLegend) {
                 const int available = size.width() - left - right;
                 legendColumns =
                     std::max(1, available / std::max(1, legendEntryWidth));
                 legendRows = (count + legendColumns - 1) / legendColumns;
+            }
+            const int forcedColumns =
+                colorGuide.value(QStringLiteral("ncol")).toInt(0);
+            const int forcedRows =
+                colorGuide.value(QStringLiteral("nrow")).toInt(0);
+            if (forcedColumns > 0) {
+                legendColumns = std::max(1, forcedColumns);
+                legendRows = (count + legendColumns - 1) / legendColumns;
+            } else if (forcedRows > 0) {
+                legendRows = std::max(1, forcedRows);
+                legendColumns = (count + legendRows - 1) / legendRows;
             }
         }
         if (hasLegendContent) {
@@ -1319,6 +1339,9 @@ public:
                     .toDouble(0.0);
             legend.keyScale = keySize > 0.0
                 ? std::clamp(keySize / 16.0, 0.5, 3.0) : 1.0;
+            legend.reverse = legendReverse;
+            legend.keyGlyph = legendKeyGlyph;
+            legend.overrideAes = legendOverride;
             legend.horizontalLegend = horizontalLegend;
             legend.legendLeft = legendLeft;
             legend.legendBottom = legendBottom;

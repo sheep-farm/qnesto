@@ -20,7 +20,7 @@
       "outTypes": [
         "DataFrame"
       ],
-      "script": "input df\nx y series magnitude\n1 2 1 10\n2 4 2 20\n3 3 1 15\n4 6 2 25\n5 5 1 18\n6 7 2 30\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = series, size = magnitude)\n  geom_point()\n  scale_color_discrete()\n  guides(color = guide_legend(title = \"Series label\", nrow = 2),\n         size = \"none\")\n  labs(title = \"Programmable guides\",\n       subtitle = \"color legend titled, size legend hidden\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+      "script": "input df\nx y series magnitude\n1 2 1 10\n2 4 2 20\n3 3 1 15\n4 6 2 25\n5 5 1 18\n6 7 2 30\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = series, size = magnitude)\n  geom_point()\n  scale_color_discrete()\n  guides(color = guide_legend(title = \"Series label\",\n                              ncol = 2, reverse = true,\n                              key_glyph = \"rect\",\n                              override.aes = list(size = 9)),\n         size = \"none\")\n  labs(title = \"Programmable guides\",\n       subtitle = \"ncol, reverse, key_glyph and override.aes\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
     }
   ],
   "tolerance": 1e-06

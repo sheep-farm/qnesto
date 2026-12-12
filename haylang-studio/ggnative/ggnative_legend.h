@@ -24,6 +24,9 @@ struct LegendState {
     QColor ink;
     QColor background;
     double keyScale = 1.0;
+    bool reverse = false;
+    QString keyGlyph;
+    QJsonObject overrideAes;
     bool horizontalLegend = false;
     bool legendLeft = false;
     bool legendBottom = false;

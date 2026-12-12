@@ -456,6 +456,26 @@ QJsonValue parseGuideSpec(const std::string& raw, QString* error) {
     for (const std::string& arg : splitArguments(inner)) {
         std::string key, value;
         if (!splitNamedGraphArg(arg, &key, &value)) continue;
+        if (key == "override.aes") {
+            const std::string overrideText = trimCopy(value);
+            if (overrideText.rfind("list(", 0) == 0 &&
+                overrideText.back() == ')') {
+                QJsonObject overrides;
+                const std::string overrideInner = overrideText.substr(
+                    5, overrideText.size() - 6);
+                for (const std::string& overrideArg :
+                     splitArguments(overrideInner)) {
+                    std::string overrideKey, overrideValue;
+                    if (!splitNamedGraphArg(overrideArg, &overrideKey,
+                                            &overrideValue))
+                        continue;
+                    overrides[QString::fromStdString(overrideKey)] =
+                        parseGraphValue(overrideValue, error);
+                }
+                object[QString::fromStdString(key)] = overrides;
+                continue;
+            }
+        }
         object[QString::fromStdString(key)] = parseGraphValue(value, error);
     }
     if (name == "guide_none") object[QStringLiteral("type")] =
