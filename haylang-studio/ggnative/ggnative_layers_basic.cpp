@@ -450,6 +450,23 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             width = std::clamp(width, (xMax - xMin) / 200.0,
                                (xMax - xMin) / 3.0);
         }
+        if (countBars) {
+            const QString yStat =
+                c.la.afterStat.value(QStringLiteral("y")).toString();
+            double totalWeight = 0.0;
+            for (const Point& point : countedPoints)
+                totalWeight += point.y;
+            if ((yStat == QLatin1String("prop") ||
+                 yStat == QLatin1String("density")) &&
+                totalWeight > 0.0) {
+                const double divisor = width > 0.0
+                    ? totalWeight * width : totalWeight;
+                for (Point& point : countedPoints)
+                    point.y = yStat == QLatin1String("prop")
+                        ? point.y / totalWeight
+                        : point.y / divisor;
+            }
+        }
         QString position = params.value(QStringLiteral("position")).toString();
         if (position.isEmpty())
             position = layerGroupCount > 1 ? QStringLiteral("stack")

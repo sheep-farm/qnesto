@@ -22,6 +22,7 @@ namespace ggnative {
 struct LayerAes {
     bool hasOverride = false;
     bool inheritAes = true;
+    QJsonObject afterStat;
     QVector<Point> points;
     QVector<int> groupOf;
     QStringList names;

@@ -470,10 +470,11 @@ to its natural geom (`stat_count` → bar, `stat_bin` → histogram,
 `stat_quantile` → quantile,
 `stat_bin2d` → bin2d, `stat_binhex` → hex) and accepts the same parameters.
 `geom =` selects an equivalent rendering, including `"point"` for
-`stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics
-written as `after_stat(count)`, `after_stat(density)` or `after_stat(prop)`
-resolve to the values computed by the layer; `stat(...)` and `..count..` are
-accepted aliases.
+`stat_summary` and `"text"`/`"label"` for `stat_count`. Statistical aesthetics written as `after_stat(count)`, `after_stat(density)`
+or `after_stat(prop)` resolve to the values computed by the layer; `stage(...)`,
+`stat(...)` and `..count..` are accepted aliases. The computed terms now drive
+histogram heights (`count`, `density`, `prop`), bar heights (`count`, `prop`,
+`density`), ECDF heights (`count`) and the existing count labels.
 
 Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 `linetype`, `width`, `se`, `method`, `label`, `notch`, `varwidth`, `fun`,
@@ -1175,6 +1176,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_extension_demo.json` | Plugin-provided `geom_range` and `stat_trend` |
 | `ggnative_scale_extension.json` | Plugin `asinh` transform and `ocean` palette |
 | `ggnative_scale_guide.json` | Per-scale `guide = "none"` for axis and legend |
+| `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
+| `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |

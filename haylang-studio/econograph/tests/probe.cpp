@@ -1645,6 +1645,43 @@ void runGraphSpecTest() {
               statGraph.outGraphs[0].layers[2].geom == "smooth",
           "@GRAPH parses independent stat_* layers");
 
+    Node afterStatTermsGraph;
+    afterStatTermsGraph.type = NodeType::Script;
+    afterStatTermsGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x)\n"
+                                 "  geom_histogram(aes(y = stage(density)), bins = 8)\n"
+                                 "}\n";
+    graph.setupHayScriptNode(afterStatTermsGraph);
+    check(afterStatTermsGraph.outGraphs.size() == 1 &&
+              afterStatTermsGraph.outGraphs[0].error.isEmpty() &&
+              afterStatTermsGraph.outGraphs[0].layers[0].aes.y ==
+                  "__after_stat__density",
+          "@GRAPH marks stage()/after_stat() terms");
+
+    Node afterStatPropGraph;
+    afterStatPropGraph.type = NodeType::Script;
+    afterStatPropGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = category, y = after_stat(prop), fill = group)\n"
+                                "  geom_bar(position = \"dodge\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(afterStatPropGraph);
+    check(afterStatPropGraph.outGraphs.size() == 1 &&
+              afterStatPropGraph.outGraphs[0].error.isEmpty() &&
+              afterStatPropGraph.outGraphs[0].aes.y ==
+                  "__after_stat__prop",
+          "@GRAPH marks after_stat(prop) on bars");
+
+    Node afterStatCountGraph;
+    afterStatCountGraph.type = NodeType::Script;
+    afterStatCountGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x)\n"
+                                 "  geom_histogram(bins = 8)\n"
+                                 "}\n";
+    graph.setupHayScriptNode(afterStatCountGraph);
+
     Node summaryBinGraph;
     summaryBinGraph.type = NodeType::Script;
     summaryBinGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -1769,8 +1806,10 @@ void runGraphSpecTest() {
     graph.setupHayScriptNode(afterStatGraph);
     check(afterStatGraph.outGraphs.size() == 1 &&
               afterStatGraph.outGraphs[0].error.isEmpty() &&
-              afterStatGraph.outGraphs[0].aes.y.empty() &&
-              afterStatGraph.outGraphs[0].aes.label.empty() &&
+              afterStatGraph.outGraphs[0].aes.y ==
+                  "__after_stat__count" &&
+              afterStatGraph.outGraphs[0].layers[1].aes.label ==
+                  "__after_stat__count" &&
               afterStatGraph.outGraphs[0].layers.size() == 2 &&
               afterStatGraph.outGraphs[0].layers[0].geom == "bar" &&
               afterStatGraph.outGraphs[0].layers[1].geom == "text",
@@ -4552,6 +4591,56 @@ void runGraphSpecTest() {
     const QImage statImage = statPlot.grab().toImage();
     check(statPlot.error().isEmpty() && !statImage.isNull(),
           "ggnative renders independent stat layers");
+
+    QJsonArray afterStatColumns;
+    afterStatColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                        {"values", QJsonArray{1, 1.2, 1.4, 1.8, 2,
+                                                              2.1, 2.3, 2.6, 2.9, 3,
+                                                              3.2, 3.5, 3.8, 4,
+                                                              4.2, 4.5, 4.8, 5}}});
+    PortValue afterStatFrame;
+    afterStatFrame.kind = PortKind::DataFrame;
+    afterStatFrame.hasValue = true;
+    afterStatFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 18},
+                                      {"columns", afterStatColumns}};
+    GrammarPlot afterStatTermsPlot;
+    afterStatTermsPlot.setBackend(plotBackend);
+    afterStatTermsPlot.resize(420, 320);
+    afterStatTermsPlot.setSpec(afterStatTermsGraph.outGraphs[0]);
+    afterStatTermsPlot.setFrame(afterStatFrame);
+    const QImage afterStatTermsImage = afterStatTermsPlot.grab().toImage();
+    GrammarPlot afterStatCountPlot;
+    afterStatCountPlot.setBackend(plotBackend);
+    afterStatCountPlot.resize(420, 320);
+    afterStatCountPlot.setSpec(afterStatCountGraph.outGraphs[0]);
+    afterStatCountPlot.setFrame(afterStatFrame);
+    const QImage afterStatCountImage = afterStatCountPlot.grab().toImage();
+    check(afterStatTermsPlot.error().isEmpty() &&
+              afterStatCountPlot.error().isEmpty() &&
+              !afterStatTermsImage.isNull() && !afterStatCountImage.isNull() &&
+              afterStatTermsImage != afterStatCountImage,
+          "ggnative renders histogram after_stat(density)");
+
+    QJsonArray afterStatPropColumns;
+    afterStatPropColumns.append(QJsonObject{{"name", "category"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 1, 1, 1, 1,
+                                                                  2, 2, 2, 2, 2}}});
+    afterStatPropColumns.append(QJsonObject{{"name", "group"}, {"type", "string"},
+                                            {"values", QJsonArray{"A", "A", "B", "B", "B",
+                                                                  "A", "A", "A", "B", "B"}}});
+    PortValue afterStatPropFrame;
+    afterStatPropFrame.kind = PortKind::DataFrame;
+    afterStatPropFrame.hasValue = true;
+    afterStatPropFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 10},
+                                          {"columns", afterStatPropColumns}};
+    GrammarPlot afterStatPropPlot;
+    afterStatPropPlot.setBackend(plotBackend);
+    afterStatPropPlot.resize(420, 320);
+    afterStatPropPlot.setSpec(afterStatPropGraph.outGraphs[0]);
+    afterStatPropPlot.setFrame(afterStatPropFrame);
+    check(afterStatPropPlot.error().isEmpty() &&
+              !afterStatPropPlot.grab().toImage().isNull(),
+          "ggnative renders bar after_stat(prop)");
 
     GrammarPlot summaryBinPlot;
     summaryBinPlot.setBackend(plotBackend);

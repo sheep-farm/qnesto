@@ -132,6 +132,8 @@ demand-driven.
 - [x] `stat_ecdf`, `stat_density`, `stat_density_2d`, `stat_density_2d_filled`
 - [x] `stat_boxplot`, `stat_ydensity`, `stat_ellipse`, `stat_quantile`
 - [x] `stat_bin2d`, `stat_binhex`
+- [x] `stage()` and computed `after_stat` terms for count/density/prop/ecdf
+- [ ] Arbitrary stat output columns and `after_stat(name)` for custom stats
 - [ ] `stat_unique`
 - [ ] `stat_function`
 - [ ] `stat_contour`
@@ -232,7 +234,8 @@ Transform matrix:
 ### Grammar and data semantics
 
 - [x] Per-layer `aes`, ranges and style mappings; `inherit.aes = false`
-- [x] `after_stat(count/density/prop)` defaults; `stat()`/`..name..` aliases
+- [x] `after_stat(count/density/prop/ecdf)` and `stage()` for built-in stats
+- [x] `stat()`/`..name..` aliases
 - [x] `stat_*` and `position_*` as first-class calls
 - [x] `na.rm` accepted; missing/non-finite rows are dropped
 - [x] `oob` and `expand`

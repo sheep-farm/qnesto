@@ -26,18 +26,28 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         return DataPrep{};
     };
     const QJsonObject aes = spec.value(QStringLiteral("aes")).toObject();
-    const QString xName = columnName(aes, "x");
-    const QString yName = columnName(aes, "y");
-    const QString colorName = columnName(aes, "color").isEmpty()
-        ? columnName(aes, "fill") : columnName(aes, "color");
-    const QString groupName = columnName(aes, "group");
-    const QString sizeName = columnName(aes, "size");
-    const QString alphaName = columnName(aes, "alpha");
-    const QString shapeName = columnName(aes, "shape");
-    const QString linetypeName = columnName(aes, "linetype");
-    const QString lineWidthName = columnName(aes, "linewidth");
-    const QString angleName = columnName(aes, "angle");
-    const QString radiusName = columnName(aes, "radius");
+    const QString marker = QStringLiteral("__after_stat__");
+    QJsonObject globalAfterStat;
+    auto aesName = [&](const char* key) {
+        QString text = columnName(aes, key);
+        if (text.startsWith(marker)) {
+            globalAfterStat[QString::fromLatin1(key)] = text.mid(marker.size());
+            return QString();
+        }
+        return text;
+    };
+    const QString xName = aesName("x");
+    const QString yName = aesName("y");
+    const QString colorName = aesName("color").isEmpty()
+        ? aesName("fill") : aesName("color");
+    const QString groupName = aesName("group");
+    const QString sizeName = aesName("size");
+    const QString alphaName = aesName("alpha");
+    const QString shapeName = aesName("shape");
+    const QString linetypeName = aesName("linetype");
+    const QString lineWidthName = aesName("linewidth");
+    const QString angleName = aesName("angle");
+    const QString radiusName = aesName("radius");
     const QJsonArray columns = data.value(QStringLiteral("columns")).toArray();
     QHash<QString, QJsonArray> values;
     for (const QJsonValue& entry : columns) {
@@ -45,10 +55,10 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         values.insert(column.value(QStringLiteral("name")).toString(),
                       column.value(QStringLiteral("values")).toArray());
     }
-    const QJsonArray yminValues = values.value(columnName(aes, "ymin"));
-    const QJsonArray ymaxValues = values.value(columnName(aes, "ymax"));
-    const QJsonArray xminValues = values.value(columnName(aes, "xmin"));
-    const QJsonArray xmaxValues = values.value(columnName(aes, "xmax"));
+    const QJsonArray yminValues = values.value(aesName("ymin"));
+    const QJsonArray ymaxValues = values.value(aesName("ymax"));
+    const QJsonArray xminValues = values.value(aesName("xmin"));
+    const QJsonArray xmaxValues = values.value(aesName("xmax"));
 
     if ((!xName.isEmpty() && !values.contains(xName)) ||
         (!yName.isEmpty() && !values.contains(yName)))
@@ -69,11 +79,11 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QJsonArray angleValues = values.value(angleName);
     const QJsonArray radiusValues = values.value(radiusName);
     const QJsonArray groupValues = values.value(groupName);
-    const QString labelName = columnName(aes, "label");
-    const QString weightName = columnName(aes, "weight");
+    const QString labelName = aesName("label");
+    const QString weightName = aesName("weight");
     const QJsonArray weightValues = values.value(weightName);
-    const QJsonArray xendValues = values.value(columnName(aes, "xend"));
-    const QJsonArray yendValues = values.value(columnName(aes, "yend"));
+    const QJsonArray xendValues = values.value(aesName("xend"));
+    const QJsonArray yendValues = values.value(aesName("yend"));
     const QJsonArray labelValues = values.value(columnName(aes, "label"));
     const QJsonObject xScaleSpec = spec.value(QStringLiteral("xScale")).toObject();
     const QJsonObject yScaleSpec = spec.value(QStringLiteral("yScale")).toObject();
@@ -547,6 +557,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             layer.value(QStringLiteral("params")).toObject();
         la.inheritAes =
             layerParams.value(QStringLiteral("inherit.aes")).toBool(true);
+        la.afterStat = la.inheritAes ? globalAfterStat : QJsonObject{};
         la.hasOverride = !local.isEmpty() || !la.inheritAes;
         if (!la.hasOverride) {
             layerAes << la;
@@ -641,8 +652,27 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         auto effectiveName = [&](const char* key,
                                  const QString& fallback) {
             const QString name = columnName(local, key);
-            if (!name.isEmpty()) return name;
-            return la.inheritAes ? fallback : QString();
+            if (!name.isEmpty()) {
+                if (name.startsWith(marker)) {
+                    la.afterStat[QString::fromLatin1(key)] =
+                        name.mid(marker.size());
+                    return QString();
+                }
+                la.afterStat.remove(QString::fromLatin1(key));
+                return name;
+            }
+            if (!la.inheritAes) {
+                la.afterStat.remove(QString::fromLatin1(key));
+                return QString();
+            }
+            if (la.afterStat.contains(QString::fromLatin1(key)))
+                return QString();
+            if (fallback.startsWith(marker)) {
+                la.afterStat[QString::fromLatin1(key)] =
+                    fallback.mid(marker.size());
+                return QString();
+            }
+            return fallback;
         };
         const QString exName = effectiveName("x", xName);
         const QString eyName = effectiveName("y", yName);
@@ -1298,17 +1328,40 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 position = groups.size() > 1 ? QStringLiteral("stack")
                                              : QStringLiteral("identity");
             yMin = std::min(yMin, 0.0);
+            const QString yStat =
+                la.afterStat.value(QStringLiteral("y")).toString();
+            double totalWeight = 0.0;
+            double maxCount = 0.0;
+            QHash<double, double> totals;
+            for (const auto& count : counts) {
+                totalWeight += count.second;
+                maxCount = std::max(maxCount, count.second);
+                totals[count.first.first] += count.second;
+            }
+            double maxTotal = 0.0;
+            for (double total : totals) maxTotal = std::max(maxTotal, total);
+            const double barWidth = scanParams
+                .value(QStringLiteral("binwidth")).toDouble(0.0) > 0.0
+                ? scanParams.value(QStringLiteral("binwidth")).toDouble()
+                : (xMax - xMin) /
+                      std::max(1.0, double(scanParams
+                          .value(QStringLiteral("bins")).toInt(30)));
             if (position == QLatin1String("fill")) {
                 yMax = std::max(yMax, 1.0);
+            } else if (yStat == QLatin1String("prop") &&
+                       totalWeight > 0.0) {
+                yMax = std::max(yMax, (position == QLatin1String("stack")
+                                           ? maxTotal : maxCount) /
+                                          totalWeight);
+            } else if (yStat == QLatin1String("density") &&
+                       totalWeight > 0.0 && barWidth > 0.0) {
+                yMax = std::max(yMax, (position == QLatin1String("stack")
+                                           ? maxTotal : maxCount) /
+                                          (totalWeight * barWidth));
+            } else if (position == QLatin1String("stack")) {
+                yMax = std::max(yMax, maxTotal);
             } else {
-                QHash<double, double> totals;
-                for (const auto& count : counts) {
-                    yMax = std::max(yMax, count.second);
-                    totals[count.first.first] += count.second;
-                }
-                if (position == QLatin1String("stack"))
-                    for (double total : totals)
-                        yMax = std::max(yMax, total);
+                yMax = std::max(yMax, maxCount);
             }
         }
         if (geom == QLatin1String("histogram") ||
@@ -1317,7 +1370,19 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         if (geom == QLatin1String("density")) hasDensity = true;
         if (geom == QLatin1String("ecdf")) {
             yMin = std::min(yMin, 0.0);
-            yMax = std::max(yMax, 1.0);
+            const QString yStat = layerAes.value(layerScan)
+                .afterStat.value(QStringLiteral("y")).toString();
+            if (yStat == QLatin1String("count")) {
+                std::map<int, int> sizes;
+                for (int pointIndex = 0; pointIndex < points.size();
+                     ++pointIndex)
+                    ++sizes[points[pointIndex].group < 0
+                                ? 0 : points[pointIndex].group];
+                for (const auto& size : sizes)
+                    yMax = std::max(yMax, double(size.second));
+            } else {
+                yMax = std::max(yMax, 1.0);
+            }
         }
         if (geom == QLatin1String("tile")) hasTile = true;
         if (geom == QLatin1String("area")) {
@@ -1516,7 +1581,9 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     if (!categoricalX) pad(&xMin, &xMax, xLimited, xScaleSpec);
     if (hasHistogram) {
         yMin = std::min(yMin, 0.0);
+        int layerIndex = -1;
         for (const QJsonValue& entry : layerArray) {
+            ++layerIndex;
             const QJsonObject layer = entry.toObject();
             const QString geomName =
                 layer.value(QStringLiteral("geom")).toString();
@@ -1535,20 +1602,41 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             for (int group = 0; group < groupedPoints.size(); ++group)
                 histogramFor(groupedPoints[group], params, dataXMin, dataXMax, &edges,
                               &countsByGroup[group]);
+            const QString yStat = layerAes.value(layerIndex)
+                .afterStat.value(QStringLiteral("y")).toString();
+            double totalCount = 0.0;
+            for (const QVector<double>& counts : countsByGroup)
+                for (double count : counts) totalCount += count;
+            auto includeValue = [&](double count, double binWidth,
+                                    bool stacked) {
+                double value = count;
+                if (stacked) {
+                    // For stacked bars the caller passes the bin total.
+                    value = count;
+                }
+                if (yStat == QLatin1String("prop") && totalCount > 0.0)
+                    value = count / totalCount;
+                else if (yStat == QLatin1String("density") &&
+                         totalCount > 0.0 && binWidth > 0.0)
+                    value = count / (totalCount * binWidth);
+                yMax = std::max(yMax, value);
+            };
             if (position == QLatin1String("stack") &&
                 groups.size() > 1) {
                 for (int bin = 0; bin < edges.size() - 1; ++bin) {
                     double total = 0.0;
                     for (const QVector<double>& counts : countsByGroup)
                         total += counts.value(bin, 0.0);
-                    yMax = std::max(yMax, total);
+                    includeValue(total, edges[bin + 1] - edges[bin], true);
                 }
             } else if (position == QLatin1String("fill")) {
                 yMax = std::max(yMax, 1.0);
             } else {
                 for (const QVector<double>& counts : countsByGroup)
-                    for (double count : counts)
-                        yMax = std::max(yMax, count);
+                    for (int bin = 0; bin < counts.size(); ++bin)
+                        includeValue(counts.at(bin),
+                                     edges.value(bin + 1) - edges.value(bin),
+                                     false);
             }
         }
     }

@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "After stat prop",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\ncategory group\n1 1\n1 1\n1 2\n1 2\n1 2\n2 1\n2 1\n2 1\n2 2\n2 2\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = category, y = after_stat(prop), fill = group)\n  geom_bar(position = \"dodge\", alpha = 0.85)\n  scale_x_discrete(labels = [\"A\", \"B\"])\n  labs(title = \"after_stat(prop)\",\n       subtitle = \"bar heights are group proportions\",\n       x = \"Category\", y = \"Proportion\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

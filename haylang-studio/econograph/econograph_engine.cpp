@@ -528,8 +528,9 @@ std::string graphAesText(const std::string& raw) {
         text.compare(text.size() - 2, 2, "..") == 0)
         text = text.substr(2, text.size() - 4);
     static const std::set<std::string> computed = {
-        "count", "n", "density", "prop", "sum", "mean", "median"};
-    if (computed.count(text)) return std::string();
+        "count", "n", "density", "prop", "sum", "mean", "median",
+        "ecdf", "q1", "q3", "sd", "se", "min", "max"};
+    if (computed.count(text)) return "__after_stat__" + text;
     return text;
 }
 

@@ -102,6 +102,19 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         for (int group = 0; group < groupedLayer.size(); ++group)
             histogramFor(groupedLayer[group], params, dataXMin, dataXMax, &edges,
                           &countsByGroup[group]);
+        const QString yStat =
+            c.la.afterStat.value(QStringLiteral("y")).toString();
+        double totalCount = 0.0;
+        for (const QVector<double>& counts : countsByGroup)
+            for (double count : counts) totalCount += count;
+        auto statValue = [&](double count, double binWidth) {
+            if (yStat == QLatin1String("prop") && totalCount > 0.0)
+                return count / totalCount;
+            if (yStat == QLatin1String("density") && totalCount > 0.0 &&
+                binWidth > 0.0)
+                return count / (totalCount * binWidth);
+            return count;
+        };
         QVector<double> base(edges.size() - 1, 0.0);
         for (int group = 0; group < countsByGroup.size(); ++group) {
             const QVector<double>& counts = countsByGroup[group];
@@ -118,8 +131,9 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                 groupStyle(group), Qt::RoundCap));
             QPainterPath path;
             for (int bin = 0; bin < counts.size(); ++bin) {
-                const double value =
-                    stack ? base[bin] + counts[bin] : counts[bin];
+                const double stat = statValue(
+                    counts[bin], edges[bin + 1] - edges[bin]);
+                const double value = stack ? base[bin] + stat : stat;
                 if (stack) base[bin] = value;
                 const QPointF screen =
                     at((edges[bin] + edges[bin + 1]) / 2.0, value);
@@ -149,6 +163,19 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         for (int group = 0; group < groupedLayer.size(); ++group)
             histogramFor(groupedLayer[group], params, dataXMin, dataXMax, &edges,
                           &countsByGroup[group]);
+        const QString yStat =
+            c.la.afterStat.value(QStringLiteral("y")).toString();
+        double totalCount = 0.0;
+        for (const QVector<double>& counts : countsByGroup)
+            for (double count : counts) totalCount += count;
+        auto statValue = [&](double count, double binWidth) {
+            if (yStat == QLatin1String("prop") && totalCount > 0.0)
+                return count / totalCount;
+            if (yStat == QLatin1String("density") && totalCount > 0.0 &&
+                binWidth > 0.0)
+                return count / (totalCount * binWidth);
+            return count;
+        };
         auto baseColor = [&](int group) {
             return fixedFill.isValid()
                 ? fixedFill
@@ -210,11 +237,13 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                 double accumulator = 0.0;
                 for (int group = 0; group < countsByGroup.size(); ++group) {
                     const double count = countsByGroup[group].value(bin, 0.0);
-                    if (count <= 0.0) continue;
+                    const double value = statValue(
+                        count, edges[bin + 1] - edges[bin]);
+                    if (value <= 0.0) continue;
                     drawHistogramBar(edges[bin], edges[bin + 1],
-                                     accumulator, accumulator + count,
+                                     accumulator, accumulator + value,
                                      fillColor(group), outlineColor(group));
-                    accumulator += count;
+                    accumulator += value;
                 }
             } else if (dodge) {
                 const int ng = std::max(1, int(countsByGroup.size()));
@@ -222,17 +251,21 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                     (edges[bin + 1] - edges[bin]) / ng;
                 for (int group = 0; group < countsByGroup.size(); ++group) {
                     const double count = countsByGroup[group].value(bin, 0.0);
-                    if (count <= 0.0) continue;
+                    const double value = statValue(
+                        count, edges[bin + 1] - edges[bin]);
+                    if (value <= 0.0) continue;
                     const double left = edges[bin] + slot * group;
-                    drawHistogramBar(left, left + slot, 0.0, count,
+                    drawHistogramBar(left, left + slot, 0.0, value,
                                      fillColor(group), outlineColor(group));
                 }
             } else {
                 for (int group = 0; group < countsByGroup.size(); ++group) {
                     const double count = countsByGroup[group].value(bin, 0.0);
-                    if (count <= 0.0) continue;
+                    const double value = statValue(
+                        count, edges[bin + 1] - edges[bin]);
+                    if (value <= 0.0) continue;
                     drawHistogramBar(edges[bin], edges[bin + 1], 0.0,
-                                     count, fillColor(group),
+                                     value, fillColor(group),
                                      outlineColor(group));
                 }
             }
@@ -476,11 +509,15 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                 penStyle(groupedLayer[group].first().index),
                                 Qt::RoundCap));
             painter.setBrush(Qt::NoBrush);
+            const QString yStat =
+                c.la.afterStat.value(QStringLiteral("y")).toString();
+            const double scaleY = yStat == QLatin1String("count")
+                ? double(values.size()) : 1.0;
             QPainterPath path;
             path.moveTo(at(values.first(), 0.0));
             for (int i = 0; i < values.size(); ++i) {
                 const double fraction =
-                    double(i + 1) / double(values.size());
+                    double(i + 1) / double(values.size()) * scaleY;
                 path.lineTo(at(values[i], fraction));
                 if (i + 1 < values.size())
                     path.lineTo(at(values[i + 1], fraction));
