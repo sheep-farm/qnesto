@@ -410,6 +410,13 @@ public:
         const double polarStart =
             labs.value(QStringLiteral("polarStart")).toDouble(0.0) *
             M_PI / 180.0;
+        const double polarEnd =
+            labs.value(QStringLiteral("polarEnd")).toDouble(360.0);
+        const double polarInnerRadius =
+            std::clamp(labs.value(QStringLiteral("polarInnerRadius"))
+                           .toDouble(0.0), 0.0, 0.95);
+        const bool polarGrid =
+            labs.value(QStringLiteral("polarGrid")).toBool(false);
         const double polarDirection =
             labs.value(QStringLiteral("polarDirection")).toDouble(1.0) < 0.0
                 ? -1.0 : 1.0;
@@ -428,7 +435,7 @@ public:
             if (thetaIsY && xMin >= 0.0 && xMax > 0.0) xMin = 0.0;
             showAxes = false;
             showAxisLine = false;
-            grid.setAlpha(0);
+            if (!polarGrid) grid.setAlpha(0);
         }
         const QString legendAesthetic =
             aes.contains(QStringLiteral("color")) ? QStringLiteral("color")
@@ -835,6 +842,31 @@ public:
         auto at = [&](double x, double y) {
             return flip ? QPointF(fy(y), fx(x)) : QPointF(ax(x), ay(y));
         };
+        auto polarAngleAt = [&](double theta) {
+            const bool thetaIsY = polarTheta == QLatin1String("y");
+            const double lo = thetaIsY ? yMin : xMin;
+            const double hi = thetaIsY ? yMax : xMax;
+            const double span = hi - lo;
+            const double t = span == 0.0 ? 0.0 : (theta - lo) / span;
+            return polarStart +
+                   polarDirection * t * polarEnd * M_PI / 180.0;
+        };
+        auto polarRadiusAt = [&](double value) {
+            const bool thetaIsY = polarTheta == QLatin1String("y");
+            const double lo = thetaIsY ? xMin : yMin;
+            const double hi = thetaIsY ? xMax : yMax;
+            const double span = hi - lo;
+            double t = span == 0.0 ? 0.0 : (value - lo) / span;
+            t = polarInnerRadius + (1.0 - polarInnerRadius) * t;
+            return t * std::min(plot.width(), plot.height()) / 2.0;
+        };
+        auto polarAt = [&](double x, double y) {
+            const bool thetaIsY = polarTheta == QLatin1String("y");
+            const double angle = polarAngleAt(thetaIsY ? y : x);
+            const double radiusValue = polarRadiusAt(thetaIsY ? x : y);
+            return QPointF(plot.center().x() + radiusValue * std::sin(angle),
+                           plot.center().y() - radiusValue * std::cos(angle));
+        };
         const QJsonArray sizeRange =
             sizeScale.value(QStringLiteral("range")).toArray();
         const bool haveSizeRange =
@@ -1093,6 +1125,31 @@ public:
             painter.drawLine(plot.topLeft(), plot.bottomLeft());
         }
 
+        if (polar && polarGrid) {
+            const QPointF center = plot.center();
+            const bool thetaIsY = polarTheta == QLatin1String("y");
+            const QVector<double>& radialTicks = thetaIsY ? xTicks : yTicks;
+            const QVector<double>& angularTicks = thetaIsY ? yTicks : xTicks;
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
+            for (double tick : radialTicks) {
+                const double radius = polarRadiusAt(tick);
+                if (radius <= 0.0) continue;
+                painter.drawEllipse(center, radius, radius);
+            }
+            for (double tick : angularTicks) {
+                const double angle = polarAngleAt(tick);
+                const double inner = polarInnerRadius *
+                    std::min(plot.width(), plot.height()) / 2.0;
+                const double outer =
+                    std::min(plot.width(), plot.height()) / 2.0;
+                painter.drawLine(
+                    QPointF(center.x() + inner * std::sin(angle),
+                            center.y() - inner * std::cos(angle)),
+                    QPointF(center.x() + outer * std::sin(angle),
+                            center.y() - outer * std::cos(angle)));
+            }
+        }
         LayerRenderState layerState;
         layerState.painter = &painter;
         layerState.plot = plot;
@@ -1113,6 +1170,8 @@ public:
         layerState.polar = polar;
         layerState.polarTheta = polarTheta;
         layerState.polarStart = polarStart;
+        layerState.polarEnd = polarEnd;
+        layerState.polarInnerRadius = polarInnerRadius;
         layerState.polarDirection = polarDirection;
         layerState.categoricalX = categoricalX;
         layerState.categoricalY = categoricalY;

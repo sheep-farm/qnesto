@@ -1478,6 +1478,36 @@ void runGraphSpecTest() {
               polarGraph.outGraphs[0].labs.value("polarDirection").toDouble() == -1.0,
           "@GRAPH parses coord_polar");
 
+    Node radialGraph;
+    radialGraph.type = NodeType::Script;
+    radialGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_line()\n"
+                         "  coord_radial(theta = \"x\", start = 0, end = 300,\n"
+                         "               direction = 1, inner.radius = 0.2)\n"
+                         "}\n";
+    graph.setupHayScriptNode(radialGraph);
+    check(radialGraph.outGraphs.size() == 1 &&
+              radialGraph.outGraphs[0].error.isEmpty() &&
+              radialGraph.outGraphs[0].coord == "polar" &&
+              radialGraph.outGraphs[0].labs.value("polarEnd").toDouble() ==
+                  300.0 &&
+              radialGraph.outGraphs[0].labs.value("polarInnerRadius")
+                      .toDouble() == 0.2 &&
+              radialGraph.outGraphs[0].labs.value("polarGrid").toBool(),
+          "@GRAPH parses coord_radial end and inner radius");
+
+    Node radialPolarGraph;
+    radialPolarGraph.type = NodeType::Script;
+    radialPolarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_line()\n"
+                              "  coord_polar(theta = \"x\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(radialPolarGraph);
+
     Node polarCartesianGraph;
     polarCartesianGraph.type = NodeType::Script;
     polarCartesianGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4094,6 +4124,23 @@ void runGraphSpecTest() {
               !polarImage.isNull() && !polarCartesianImage.isNull() &&
               polarImage != polarCartesianImage,
           "ggnative renders polar wedges");
+
+    GrammarPlot radialPlot;
+    radialPlot.setBackend(plotBackend);
+    radialPlot.resize(420, 320);
+    radialPlot.setSpec(radialGraph.outGraphs[0]);
+    radialPlot.setFrame(gradientFacetFrame);
+    const QImage radialImage = radialPlot.grab().toImage();
+    GrammarPlot radialPolarPlot;
+    radialPolarPlot.setBackend(plotBackend);
+    radialPolarPlot.resize(420, 320);
+    radialPolarPlot.setSpec(radialPolarGraph.outGraphs[0]);
+    radialPolarPlot.setFrame(gradientFacetFrame);
+    const QImage radialPolarImage = radialPolarPlot.grab().toImage();
+    check(radialPlot.error().isEmpty() && radialPolarPlot.error().isEmpty() &&
+              !radialImage.isNull() && !radialPolarImage.isNull() &&
+              radialImage != radialPolarImage,
+          "ggnative renders radial grids, end angles and inner radius");
 
     GrammarPlot positionCallPlot;
     positionCallPlot.setBackend(plotBackend);

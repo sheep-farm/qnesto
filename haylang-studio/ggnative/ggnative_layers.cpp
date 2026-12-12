@@ -44,6 +44,8 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     polar = state.polar;
     polarTheta = state.polarTheta;
     polarStart = state.polarStart;
+    polarEnd = state.polarEnd;
+    polarInnerRadius = state.polarInnerRadius;
     polarDirection = state.polarDirection;
     categoricalX = state.categoricalX;
     categoricalY = state.categoricalY;
@@ -168,7 +170,7 @@ double LayerPaintContext::polarAngle(double theta) const {
     const double hi = thetaIsY ? yMax : xMax;
     const double span = hi - lo;
     const double t = span == 0.0 ? 0.0 : (theta - lo) / span;
-    return polarStart + polarDirection * t * 2.0 * M_PI;
+    return polarStart + polarDirection * t * polarEnd * M_PI / 180.0;
 }
 
 double LayerPaintContext::polarRadius(double radius) const {
@@ -176,7 +178,8 @@ double LayerPaintContext::polarRadius(double radius) const {
     const double lo = thetaIsY ? xMin : yMin;
     const double hi = thetaIsY ? xMax : yMax;
     const double span = hi - lo;
-    const double t = span == 0.0 ? 0.0 : (radius - lo) / span;
+    double t = span == 0.0 ? 0.0 : (radius - lo) / span;
+    t = polarInnerRadius + (1.0 - polarInnerRadius) * t;
     return t * std::min(plot.width(), plot.height()) / 2.0;
 }
 

@@ -694,7 +694,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.coord = QStringLiteral("polar");
         QString theta = QStringLiteral("x");
         double start = 0.0;
+        double end = 360.0;
         double direction = 1.0;
+        double innerRadius = 0.0;
+        bool radialGrid = name == "coord_radial";
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
@@ -710,6 +713,11 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 }
             } else if (key == "start") {
                 if (value.isDouble()) start = value.toDouble();
+            } else if (key == "end") {
+                if (value.isDouble()) end = value.toDouble();
+            } else if (key == "inner.radius" || key == "inner_radius") {
+                if (value.isDouble())
+                    innerRadius = std::clamp(value.toDouble(), 0.0, 0.95);
             } else if (key == "direction") {
                 const QString text = value.toVariant().toString().toLower();
                 if (value.isDouble()) direction = value.toDouble() < 0 ? -1.0 : 1.0;
@@ -721,7 +729,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         }
         spec.labs[QStringLiteral("polarTheta")] = theta;
         spec.labs[QStringLiteral("polarStart")] = start;
+        spec.labs[QStringLiteral("polarEnd")] = end;
         spec.labs[QStringLiteral("polarDirection")] = direction;
+        spec.labs[QStringLiteral("polarInnerRadius")] = innerRadius;
+        spec.labs[QStringLiteral("polarGrid")] = radialGrid;
         return;
     }
     if (name == "coord_fixed" || name == "coord_equal") {

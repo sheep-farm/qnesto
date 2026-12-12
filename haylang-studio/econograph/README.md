@@ -820,7 +820,11 @@ ylim = [...])` zooms without dropping rows, so geoms outside the window are
 clipped rather than removed. `coord_polar(theta = "x", start = 0,
 direction = 1)` maps x (or y) to the angle and the other axis to the radius;
 bars become wedges, so `theta = "y"` with a single categorical x and stacked
-shares draws a pie. `xlim(lo, hi)` and `ylim(lo, hi)` (or `xlim([lo, hi])`)
+shares draws a pie. `coord_radial(theta, start, end, direction,
+inner.radius)` is the radial variant: it adds concentric/radial grid lines,
+supports a partial sweep through `end` (degrees) and a donut hole through
+`inner.radius` (0–0.95). Lines, paths, steps and smooth curves are sampled
+along the arc instead of drawn as straight chords. `xlim(lo, hi)` and `ylim(lo, hi)` (or `xlim([lo, hi])`)
 set the axis limits directly; they are shorthands for the corresponding
 `scale_*_continuous(limits = ...)` and drop rows outside the window. Bar and
 column charts keep their baseline at zero, resting on the x axis. `start` is in degrees and `direction = -1` reverses the
@@ -1120,6 +1124,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_transforms.json` | `scale_x_log2()` with `scale_y_ln()` |
 | `ggnative_time_scales.json` | `scale_x_time()` with timezone datetimes |
 | `ggnative_polar.json` | `coord_polar(theta = "y")` pie chart |
+| `ggnative_radial.json` | `coord_radial` arcs, grid and donut hole |
 | `ggnative_guides.json` | `guides()` titles and hidden legends |
 | `ggnative_scale_semantics.json` | `oob = "squish"` with custom expansion |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |

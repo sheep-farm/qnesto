@@ -82,6 +82,19 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
     auto lineWidthFor = [&](int pointIndex, double fallback) {
         return c.lineWidthFor(pointIndex, fallback);
     };
+    auto appendSegment = [&](QPainterPath& path, double x0, double y0,
+                             double x1, double y1) {
+        if (!c.polar) {
+            path.lineTo(at(x1, y1));
+            return;
+        }
+        const int steps = 16;
+        for (int step = 1; step <= steps; ++step) {
+            const double t = double(step) / steps;
+            path.lineTo(c.polarPoint(x0 + (x1 - x0) * t,
+                                     y0 + (y1 - y0) * t));
+        }
+    };
 
     if (geom == QLatin1String("point") || geom == QLatin1String("jitter")) {
 
@@ -176,17 +189,22 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             for (int i = 1; i < line.size(); ++i) {
                 if (geom == QLatin1String("step")) {
                     if (direction == QLatin1String("vh")) {
-                        path.lineTo(at(line[i - 1].x, line[i].y));
+                        appendSegment(path, line[i - 1].x, line[i - 1].y,
+                                      line[i - 1].x, line[i].y);
                     } else if (direction == QLatin1String("mid")) {
                         const double middle =
                             (line[i - 1].x + line[i].x) / 2.0;
-                        path.lineTo(at(middle, line[i - 1].y));
-                        path.lineTo(at(middle, line[i].y));
+                        appendSegment(path, line[i - 1].x, line[i - 1].y,
+                                      middle, line[i - 1].y);
+                        appendSegment(path, middle, line[i - 1].y,
+                                      middle, line[i].y);
                     } else {
-                        path.lineTo(at(line[i].x, line[i - 1].y));
+                        appendSegment(path, line[i - 1].x, line[i - 1].y,
+                                      line[i].x, line[i - 1].y);
                     }
                 }
-                path.lineTo(at(line[i].x, line[i].y));
+                appendSegment(path, line[i - 1].x, line[i - 1].y,
+                              line[i].x, line[i].y);
             }
             painter.drawPath(path);
         }
@@ -362,7 +380,21 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                 QPainterPath path;
                 path.moveTo(at(curveX.first(), curveY.first()));
                 for (int i = 1; i < curveX.size(); ++i)
-                    path.lineTo(at(curveX[i], curveY[i]));
+                    appendSegment(path, curveX[i - 1], curveY[i - 1],
+                                  curveX[i], curveY[i]);
+                painter.drawPath(path);
+            } else if (c.polar) {
+                QPainterPath path;
+                path.moveTo(at(curveX.first(), curveY.first()));
+                const int samples = 64;
+                for (int i = 1; i <= samples; ++i) {
+                    const double t = double(i) / samples;
+                    const double x = curveX.first() +
+                        (curveX.last() - curveX.first()) * t;
+                    const double y = curveY.first() +
+                        (curveY.last() - curveY.first()) * t;
+                    path.lineTo(c.polarPoint(x, y));
+                }
                 painter.drawPath(path);
             } else {
                 painter.drawLine(at(curveX.first(), curveY.first()),

@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Radial",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nangle radius\n0 10\n40 22\n80 14\n120 26\n160 18\n200 24\n240 12\n280 20\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = angle, y = radius)\n  geom_line(color = \"#4e79a7\", linewidth = 1.8)\n  geom_point(size = 4, color = \"#e15759\")\n  coord_radial(theta = \"x\", start = 0, end = 300,\n               direction = 1, inner.radius = 0.2)\n  labs(title = \"Radial coordinates\",\n       subtitle = \"curved line arcs with a donut hole\",\n       x = \"Angle\", y = \"Radius\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

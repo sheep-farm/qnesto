@@ -61,6 +61,8 @@ struct LayerRenderState {
     bool polar = false;
     QString polarTheta = QStringLiteral("x");
     double polarStart = 0.0;
+    double polarEnd = 360.0;
+    double polarInnerRadius = 0.0;
     double polarDirection = 1.0;
     bool categoricalX = false;
     bool categoricalY = false;
@@ -134,6 +136,8 @@ struct LayerPaintContext {
     bool polar = false;
     QString polarTheta = QStringLiteral("x");
     double polarStart = 0.0;
+    double polarEnd = 360.0;
+    double polarInnerRadius = 0.0;
     double polarDirection = 1.0;
     bool categoricalX = false;
     bool categoricalY = false;
