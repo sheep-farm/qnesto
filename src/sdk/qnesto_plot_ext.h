@@ -49,6 +49,8 @@ struct PlotPoint {
     bool hasLineWidth = false;
     int group = -1;
     int index = -1;
+    double zValue = 0.0;
+    bool hasZ = false;
     QString label;
 };
 

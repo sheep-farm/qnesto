@@ -1726,6 +1726,28 @@ void runGraphSpecTest() {
                                 "}\n";
     graph.setupHayScriptNode(extensionBaseGraph);
 
+    Node contourGraph;
+    contourGraph.type = NodeType::Script;
+    contourGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x, y = y, z = z)\n"
+                          "  geom_contour(bins = 12, levels = 4)\n"
+                          "}\n";
+    graph.setupHayScriptNode(contourGraph);
+    check(contourGraph.outGraphs.size() == 1 &&
+              contourGraph.outGraphs[0].error.isEmpty() &&
+              contourGraph.outGraphs[0].layers[0].geom == "contour",
+          "@GRAPH parses geom_contour");
+
+    Node contourBaseGraph;
+    contourBaseGraph.type = NodeType::Script;
+    contourBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_point()\n"
+                              "}\n";
+    graph.setupHayScriptNode(contourBaseGraph);
+
     Node quantileGraph;
     quantileGraph.type = NodeType::Script;
     quantileGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4799,6 +4821,43 @@ void runGraphSpecTest() {
               !extensionImage.isNull() && !extensionBaseImage.isNull() &&
               extensionImage != extensionBaseImage,
           "ggnative renders plugin geoms and stats");
+
+    QJsonArray contourColumns;
+    QJsonArray contourX, contourY, contourZ;
+    for (int y = 1; y <= 6; ++y) {
+        for (int x = 1; x <= 6; ++x) {
+            contourX.append(x);
+            contourY.append(y);
+            contourZ.append((x - 3.5) * (x - 3.5) + (y - 3.5) * (y - 3.5));
+        }
+    }
+    contourColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                      {"values", contourX}});
+    contourColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                      {"values", contourY}});
+    contourColumns.append(QJsonObject{{"name", "z"}, {"type", "float"},
+                                      {"values", contourZ}});
+    PortValue contourFrame;
+    contourFrame.kind = PortKind::DataFrame;
+    contourFrame.hasValue = true;
+    contourFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 36},
+                                    {"columns", contourColumns}};
+    GrammarPlot contourPlot;
+    contourPlot.setBackend(plotBackend);
+    contourPlot.resize(460, 340);
+    contourPlot.setSpec(contourGraph.outGraphs[0]);
+    contourPlot.setFrame(contourFrame);
+    const QImage contourImage = contourPlot.grab().toImage();
+    GrammarPlot contourBasePlot;
+    contourBasePlot.setBackend(plotBackend);
+    contourBasePlot.resize(460, 340);
+    contourBasePlot.setSpec(contourBaseGraph.outGraphs[0]);
+    contourBasePlot.setFrame(contourFrame);
+    const QImage contourBaseImage = contourBasePlot.grab().toImage();
+    check(contourPlot.error().isEmpty() && contourBasePlot.error().isEmpty() &&
+              !contourImage.isNull() && !contourBaseImage.isNull() &&
+              contourImage != contourBaseImage,
+          "ggnative renders contour lines");
 
     GrammarPlot quantilePlot;
     quantilePlot.setBackend(plotBackend);

@@ -82,7 +82,7 @@ explicit owner/decision or moves to Out of scope.
 | Per-layer aesthetics | **Done** | M1 | `angle`/`radius` remain global-only. |
 | Positions | **Done** | M1 | `position_nudge`; stack vjust applies to labels, not bar geometry. |
 | Tier A geoms | **Done** (39 geoms + `annotate`) | M1 | — |
-| Tier B geoms | **Partial** (3/7) | M2 | contour, map, sf, text-repel. |
+| Tier B geoms | **Partial** (4/7) | M2 | map, sf, text-repel. |
 | Stats | **Partial** | M2 | Full stat columns/`after_stat`/`stage`; function/contour/summary-2d/unique. |
 | Scales | **Partial** | M2 | Manual/binned size, alpha, linewidth; date breaks/labels; extension scales. |
 | Guides | **Partial** | M2 | axis/bins/coloursteps guides; legend box/direction/margins. |
@@ -114,7 +114,7 @@ Tier A — required for M1:
 
 Tier B — planned for M2:
 
-- [ ] `geom_contour` / `stat_contour`
+- [x] `geom_contour` / `stat_contour`
 - [ ] `geom_map`
 - [ ] `geom_sf`
 - [ ] `geom_text_repel`
@@ -137,7 +137,7 @@ demand-driven.
       `after_stat(name)` (x/y/color/size/alpha/linewidth/label)
 - [ ] `stat_unique`
 - [ ] `stat_function`
-- [ ] `stat_contour`
+- [x] `stat_contour`
 - [ ] `stat_summary_2d`, `stat_summary_hex`
 - [ ] Full computed-column pipeline and `stage()`; current `after_stat`
       resolves count/density/prop to the layer’s default computation.

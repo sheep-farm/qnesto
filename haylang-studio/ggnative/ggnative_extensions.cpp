@@ -90,6 +90,8 @@ QList<sdk::PlotPoint> toPlotPoints(const QVector<Point>& points) {
         prepared.group = point.group;
         prepared.index = point.index;
         prepared.label = point.label;
+        prepared.zValue = point.zValue;
+        prepared.hasZ = point.hasZ;
         result << prepared;
     }
     return result;

@@ -1084,6 +1084,129 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("contour")) {
+
+        double zMin = 0.0, zMax = 0.0;
+        bool haveZ = false;
+        for (const Point& point : points) {
+            if (!point.hasZ) continue;
+            if (!haveZ) { zMin = zMax = point.zValue; haveZ = true; }
+            else {
+                zMin = std::min(zMin, point.zValue);
+                zMax = std::max(zMax, point.zValue);
+            }
+        }
+        if (!haveZ) {
+            if (error)
+                *error = QStringLiteral(
+                    "ggnative: geom_contour needs aes(z = ...)");
+            return false;
+        }
+        const int grid = std::clamp(
+            params.value(QStringLiteral("bins")).toInt(40), 8, 120);
+        const double dx = (xMax - xMin) / grid;
+        const double dy = (yMax - yMin) / grid;
+        if (!(dx > 0.0) || !(dy > 0.0)) return true;
+        QVector<double> sums((grid + 1) * (grid + 1), 0.0);
+        QVector<int> counts((grid + 1) * (grid + 1), 0);
+        for (const Point& point : points) {
+            if (!point.hasZ) continue;
+            const int ix = std::clamp(
+                int(std::floor((point.x - xMin) / dx)), 0, grid);
+            const int iy = std::clamp(
+                int(std::floor((point.y - yMin) / dy)), 0, grid);
+            const int index = iy * (grid + 1) + ix;
+            sums[index] += point.zValue;
+            ++counts[index];
+        }
+        auto zAt = [&](int ix, int iy, double* value) {
+            const int index = iy * (grid + 1) + ix;
+            if (counts[index] == 0) return false;
+            *value = sums[index] / counts[index];
+            return true;
+        };
+        QVector<double> levels;
+        const QJsonArray configured =
+            params.value(QStringLiteral("breaks")).toArray();
+        if (configured.size() >= 2) {
+            for (const QJsonValue& value : configured) {
+                const double level = value.toDouble();
+                if (level > zMin && level < zMax) levels << level;
+            }
+        }
+        if (levels.isEmpty()) {
+            const int count = std::clamp(
+                params.value(QStringLiteral("levels")).toInt(8), 1, 40);
+            for (int i = 1; i <= count; ++i)
+                levels << zMin + (zMax - zMin) * double(i) /
+                              double(count + 1);
+        }
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(1.1),
+            0.5, 6.0);
+        const double contourAlpha = std::clamp(alpha, 0.05, 1.0);
+        for (int iy = 0; iy < grid; ++iy) {
+            for (int ix = 0; ix < grid; ++ix) {
+                double z00 = 0.0, z10 = 0.0, z11 = 0.0, z01 = 0.0;
+                if (!zAt(ix, iy, &z00) || !zAt(ix + 1, iy, &z10) ||
+                    !zAt(ix, iy + 1, &z01) || !zAt(ix + 1, iy + 1, &z11))
+                    continue;
+                const double x0 = xMin + ix * dx;
+                const double y0 = yMin + iy * dy;
+                const double x1 = x0 + dx;
+                const double y1 = y0 + dy;
+                for (double level : levels) {
+                    const int code = (z00 > level ? 1 : 0) |
+                                     (z10 > level ? 2 : 0) |
+                                     (z11 > level ? 4 : 0) |
+                                     (z01 > level ? 8 : 0);
+                    if (code == 0 || code == 15) continue;
+                    auto cross = [](double a, double b, double za, double zb,
+                                    double xa, double ya, double xb, double yb) {
+                        const double denominator = zb - za;
+                        const double t = std::abs(denominator) < 1e-12
+                            ? 0.5 : (a - za) / denominator;
+                        return QPointF(xa + (xb - xa) * t,
+                                       ya + (yb - ya) * t);
+                    };
+                    const QPointF bottom = cross(level, 0, z00, z10,
+                                                 x0, y0, x1, y0);
+                    const QPointF right = cross(level, 0, z10, z11,
+                                                x1, y0, x1, y1);
+                    const QPointF top = cross(level, 0, z01, z11,
+                                              x0, y1, x1, y1);
+                    const QPointF left = cross(level, 0, z00, z01,
+                                               x0, y0, x0, y1);
+                    QColor color = fixedColor.isValid()
+                        ? fixedColor
+                        : (continuousColor
+                               ? gradientColor(level, zMin, zMax, scale)
+                               : palette[0]);
+                    color.setAlphaF(contourAlpha);
+                    painter.setPen(QPen(color,
+                                        lineWidthFor(points.first().index,
+                                                     lineWidth),
+                                        penStyle(points.first().index),
+                                        Qt::RoundCap));
+                    auto line = [&](const QPointF& a, const QPointF& b) {
+                        painter.drawLine(at(a.x(), a.y()), at(b.x(), b.y()));
+                    };
+                    switch (code) {
+                    case 1: case 14: line(left, bottom); break;
+                    case 2: case 13: line(bottom, right); break;
+                    case 3: case 12: line(left, right); break;
+                    case 4: case 11: line(right, top); break;
+                    case 6: case 9: line(bottom, top); break;
+                    case 7: case 8: line(left, top); break;
+                    case 5: line(left, top); line(bottom, right); break;
+                    case 10: line(left, bottom); line(right, top); break;
+                    default: break;
+                    }
+                }
+            }
+        }
+
+    }
     else if (geom == QLatin1String("quantile")) {
 
         QVector<double> quantiles;

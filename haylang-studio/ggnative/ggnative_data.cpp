@@ -104,6 +104,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QString lineWidthName = aesName("linewidth");
     const QString angleName = aesName("angle");
     const QString radiusName = aesName("radius");
+    const QString zName = aesName("z");
     const QJsonArray columns = data.value(QStringLiteral("columns")).toArray();
     QHash<QString, QJsonArray> values;
     for (const QJsonValue& entry : columns) {
@@ -134,6 +135,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QJsonArray lineWidthValues = values.value(lineWidthName);
     const QJsonArray angleValues = values.value(angleName);
     const QJsonArray radiusValues = values.value(radiusName);
+    const QJsonArray zValues = values.value(zName);
     const QJsonArray groupValues = values.value(groupName);
     const QString labelName = aesName("label");
     const QString weightName = aesName("weight");
@@ -568,6 +570,13 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         }
         if (!labelValues.isEmpty())
             point.label = labelValues.at(i).toVariant().toString();
+        if (!zName.isEmpty() && i < zValues.size()) {
+            double z = 0.0;
+            if (number(zValues.at(i), &z)) {
+                point.zValue = z;
+                point.hasZ = true;
+            }
+        }
         points << point;
     }
     if (points.isEmpty())
@@ -747,6 +756,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         const QString eLineType = effectiveName("linetype", linetypeName);
         const QString eLineWidth = effectiveName("linewidth", lineWidthName);
         const QString eWeight = effectiveName("weight", weightName);
+        const QString eZ = effectiveName("z", zName);
         const QString eLabel = effectiveName("label", labelName);
         const QJsonArray exValues = values.value(exName);
         const QJsonArray eyValues = values.value(eyName);
@@ -762,6 +772,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         const QJsonArray eLineTypeValues = values.value(eLineType);
         const QJsonArray eLineWidthValues = values.value(eLineWidth);
         const QJsonArray eWeightValues = values.value(eWeight);
+        const QJsonArray eZValues = values.value(eZ);
         const QJsonArray eLabelValues = values.value(eLabel);
         auto layerX = [&](const QJsonValue& value, double* out) {
             if (xDate) return dateDays(value, out);
@@ -897,6 +908,13 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             }
             if (!eLabel.isEmpty() && row < eLabelValues.size())
                 point.label = eLabelValues.at(row).toVariant().toString();
+            if (!eZ.isEmpty() && row < eZValues.size()) {
+                double z = 0.0;
+                if (number(eZValues.at(row), &z)) {
+                    point.zValue = z;
+                    point.hasZ = true;
+                }
+            }
         }
         if (!layerShapeKeys.isEmpty()) {
             std::sort(layerShapeKeys.begin(), layerShapeKeys.end());

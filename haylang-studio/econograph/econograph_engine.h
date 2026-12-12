@@ -94,6 +94,7 @@ struct GraphAes {
     std::string xend;
     std::string yend;
     std::string weight;
+    std::string z;
 };
 
 struct GraphLayer {

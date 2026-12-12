@@ -29,6 +29,8 @@ struct Point {
     int sourceRow = -1;
     int index = -1;
     double weight = 1.0;
+    double zValue = 0.0;
+    bool hasZ = false;
     double sizeValue = 0.0;
     bool hasSize = false;
     double alphaValue = 0.0;
