@@ -196,6 +196,10 @@ private:
 `sdk/qnesto_version.h` defines `QNESTO_VERSION_*` and `QNESTO_PLUGIN_IID`.
 Bump the IID suffix on any breaking change to the plugin vtables.
 
+## Roadmap
+
+The graphics/ggplot2-style milestone criteria live in [ROADMAP.md](ROADMAP.md).
+
 ## License
 
 QNesto and the plugins in this repository are distributed under the GNU Lesser
