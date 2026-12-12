@@ -1475,6 +1475,26 @@ void runGraphSpecTest() {
                   "dodge",
           "@GRAPH parses dodged positions");
 
+    Node positionGraph;
+    positionGraph.type = NodeType::Script;
+    positionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = group, y = value, fill = series)\n"
+                           "  geom_col(position = \"dodge2\", padding = 0.15)\n"
+                           "  geom_point(position = \"jitterdodge\",\n"
+                           "             width = 0.12, size = 2.5,\n"
+                           "             aes(color = series))\n"
+                           "}\n";
+    graph.setupHayScriptNode(positionGraph);
+    check(positionGraph.outGraphs.size() == 1 &&
+              positionGraph.outGraphs[0].error.isEmpty() &&
+              positionGraph.outGraphs[0].layers.size() == 2 &&
+              positionGraph.outGraphs[0].layers[0].params.value("position")
+                      .toString() == "dodge2" &&
+              positionGraph.outGraphs[0].layers[1].params.value("position")
+                      .toString() == "jitterdodge",
+          "@GRAPH parses dodge2 and jitterdodge positions");
+
     Node stackBarGraph;
     stackBarGraph.type = NodeType::Script;
     stackBarGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3693,6 +3713,16 @@ void runGraphSpecTest() {
     dodgePlot.grab();
     check(dodgePlot.error().isEmpty(),
           "ggnative renders dodged bars");
+
+    GrammarPlot positionPlot;
+    positionPlot.setBackend(plotBackend);
+    positionPlot.resize(420, 320);
+    positionPlot.setSpec(positionGraph.outGraphs[0]);
+    positionPlot.setFrame(dodgeFrame);
+    const QImage positionImage = positionPlot.grab().toImage();
+    check(positionPlot.error().isEmpty() && !positionImage.isNull() &&
+              positionImage != dodgePlot.grab().toImage(),
+          "ggnative renders dodge2 bars with jitterdodge points");
 
     GrammarPlot stackPlot;
     stackPlot.setBackend(plotBackend);

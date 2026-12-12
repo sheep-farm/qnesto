@@ -90,9 +90,20 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
         const double radius = configuredSize / 2.0;
         const int layerShape = parsePointShape(params);
         const bool jitter = geom == QLatin1String("jitter");
+        const QString position =
+            params.value(QStringLiteral("position")).toString().toLower();
+        const bool jitterDodge =
+            position == QLatin1String("jitterdodge") && layerGroupCount > 1;
+        const bool dodgePoints =
+            layerGroupCount > 1 &&
+            (position == QLatin1String("dodge") || jitterDodge);
+        std::map<double, std::set<int>> dodgeGroups;
+        if (dodgePoints)
+            for (const Point& point : points)
+                dodgeGroups[point.x].insert(groupOf(point.index));
         double width = 0.0;
         double height = 0.0;
-        if (jitter) {
+        if (jitter || jitterDodge) {
             width = params.contains(QStringLiteral("width"))
                 ? params.value(QStringLiteral("width")).toDouble(0.4)
                 : axisStepFor(false) * 0.4;
@@ -100,6 +111,9 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                 ? params.value(QStringLiteral("height")).toDouble(0.4)
                 : axisStepFor(true) * 0.4;
         }
+        const double dodgeWidth = params.contains(QStringLiteral("dodge_width"))
+            ? params.value(QStringLiteral("dodge_width")).toDouble(0.75)
+            : (categoricalX ? 0.75 : axisStepFor(false) * 0.75);
         const int maxPoints =
             params.value(QStringLiteral("max_points")).toInt(0);
         int stride = 1;
@@ -114,7 +128,14 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                                        std::clamp(alpha, 0.05, 1.0)));
             double x = point.x;
             double y = point.y;
-            if (jitter) {
+            if (dodgePoints) {
+                const std::set<int>& set = dodgeGroups[x];
+                const int count = int(set.size());
+                const int position = int(std::distance(
+                    set.begin(), set.find(groupOf(point.index))));
+                x += (position - (count - 1) / 2.0) * dodgeWidth;
+            }
+            if (jitter || jitterDodge) {
                 x += jitterUnit(point.index, 1.0) * width / 2.0;
                 y += jitterUnit(point.index, 78.233) * height / 2.0;
             }
@@ -399,7 +420,9 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
         if (position.isEmpty())
             position = layerGroupCount > 1 ? QStringLiteral("stack")
                                            : QStringLiteral("identity");
-        const bool dodge = position == QLatin1String("dodge") &&
+        const bool dodge2 = position == QLatin1String("dodge2") &&
+                            layerGroupCount > 1;
+        const bool dodge = (position == QLatin1String("dodge") || dodge2) &&
                            layerGroupCount > 1;
         const bool stack = yTransKind == 0 && layerGroupCount > 1 &&
                            (position == QLatin1String("stack") ||
@@ -483,6 +506,13 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                     slot = width / std::max(1, count);
                     center = point.x +
                              (positionIndex - (count - 1) / 2.0) * slot;
+                    if (dodge2) {
+                        const double padding = std::clamp(
+                            params.value(QStringLiteral("padding"))
+                                .toDouble(0.1),
+                            0.0, 0.9);
+                        slot *= 1.0 - padding;
+                    }
                 }
                 drawBar(point.index, baseline, point.y, center, slot);
             }

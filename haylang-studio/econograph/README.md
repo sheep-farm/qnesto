@@ -470,6 +470,11 @@ Common layer parameters: `color`, `fill`, `alpha`, `size`, `linewidth`,
 (default 40% of the axis resolution) and accepts the same `shape`, `size`,
 `color` and `alpha` parameters as `geom_point`.
 
+Grouped bars, boxes and points accept `position = "dodge2"` or
+`"jitterdodge"`. `dodge2` reserves centred slots per x value and shrinks each
+slot by `padding` (0–0.9, default 0.1); `jitterdodge` combines that dodge
+offset with deterministic jitter (`width`, `height`, `dodge_width`).
+
 `geom_point` / `geom_jitter` accept `max_points = N` to cap large scatters:
 when the data has more rows, every k-th point is drawn (axes, ranges and
 legends still use the full data). This keeps dense plots responsive without
@@ -1041,6 +1046,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_linetype.json` | Colour + line type wage ECDFs |
 | `ggnative_linewidth.json` | Colour + line thickness wage ECDFs |
 | `ggnative_errorbarh.json` | Horizontal xmin–xmax intervals |
+| `ggnative_positions.json` | `dodge2` bars with `jitterdodge` points |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
 | `ggnative_binned_dates.json` | Binned ISO date axis without `scale_x_date` |

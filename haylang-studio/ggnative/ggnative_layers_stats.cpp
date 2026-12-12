@@ -775,6 +775,12 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         const bool dodge = layerGroupCount > 1 &&
             params.value(QStringLiteral("position")).toString() !=
                 QLatin1String("identity");
+        const bool dodge2 =
+            params.value(QStringLiteral("position")).toString() ==
+            QLatin1String("dodge2");
+        const double dodgePadding = std::clamp(
+            params.value(QStringLiteral("padding")).toDouble(0.1),
+            0.0, 0.9);
         const bool notch = params.value(QStringLiteral("notch")).toBool(false);
         const bool varwidth =
             params.value(QStringLiteral("varwidth")).toBool(false);
@@ -809,6 +815,8 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                                                        set.find(group)));
                 slot = baseWidth / std::max(1, count);
                 center = x + (position - (count - 1) / 2.0) * slot;
+                if (dodge2)
+                    slot *= 1.0 - dodgePadding;
             }
             if (!violin && varwidth && maxSqrt > 0.0)
                 slot *= std::sqrt(double(values.size())) / maxSqrt;
