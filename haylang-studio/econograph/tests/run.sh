@@ -113,7 +113,7 @@ if [ -x "$daemon" ]; then
 
         det=$(mktemp -d)
         det_project="$here/../examples/ggnative_theme_elements.json"
-        for ext in png svg; do
+        for ext in png svg pdf; do
             if ! "$daemon" run "$det_project" --quiet \
                     --render "$det/a.$ext" --backend "$ggnative" >/dev/null ||
                ! "$daemon" run "$det_project" --quiet \
@@ -129,7 +129,7 @@ if [ -x "$daemon" ]; then
             fi
         done
         rm -rf "$det"
-        echo "[PASS] repeated PNG/SVG renders are byte-identical"
+        echo "[PASS] repeated PNG/SVG/PDF renders are byte-identical"
 
         if command -v python3 >/dev/null 2>&1; then
             perf=$(mktemp -d)
@@ -158,12 +158,15 @@ project(out + "/bin2d.json", 100000, "geom_bin2d(bins = 40)")
 PY
             measure() {
                 local project=$1 threshold=$2 label=$3
-                local start end ms
+                local start end ms rss limit_kb
+                local rss_log="$perf/rss.log"
                 start=$(date +%s%N)
-                if ! "$daemon" run "$project" --quiet \
-                        --render "$perf/out.png" --backend "$ggnative" >/dev/null; then
+                if ! QNESTO_REPORT_RSS=1 "$daemon" run "$project" --quiet \
+                        --render "$perf/out.png" --backend "$ggnative" \
+                        >/dev/null 2>"$rss_log"; then
                     rm -rf "$perf"
                     echo "[FAIL] $label render failed" >&2
+                    cat "$rss_log" >&2
                     exit 1
                 fi
                 end=$(date +%s%N)
@@ -173,7 +176,18 @@ PY
                     echo "[FAIL] $label took ${ms}ms (limit ${threshold}ms)" >&2
                     exit 1
                 fi
-                echo "[PASS] $label ${ms}ms (limit ${threshold}ms)"
+                rss=$(awk -F= '/maxrss_kb=/{print $2}' "$rss_log" | tail -1)
+                limit_kb=$(( ${QNESTO_PERF_RSS_MB:-1024} * 1024 ))
+                if [ -n "$rss" ] && [ "$rss" -gt "$limit_kb" ]; then
+                    rm -rf "$perf"
+                    echo "[FAIL] $label used ${rss}KB RSS (limit ${limit_kb}KB)" >&2
+                    exit 1
+                fi
+                if [ -n "$rss" ]; then
+                    echo "[PASS] $label ${ms}ms, ${rss}KB RSS (limits ${threshold}ms, ${limit_kb}KB)"
+                else
+                    echo "[PASS] $label ${ms}ms (limit ${threshold}ms)"
+                fi
             }
             measure "$perf/scatter.json" \
                 "${QNESTO_PERF_SCATTER_MS:-15000}" "10k scatter performance"

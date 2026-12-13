@@ -90,7 +90,7 @@ explicit owner/decision or moves to Out of scope.
 | Facets | **Partial** | M2 | `drop`/`switch`/`space`/`as.table`/`facet_null` done; custom labellers remain. |
 | Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
 | Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes/scales (breaks+labels) done; custom guides/themes missing. |
-| Output and quality | **Partial** | M2 | PNG/SVG determinism and performance gates are enforced; PDF metadata is normalised but font fallback can still vary. Large-data memory remains. |
+| Output and quality | **Done** | M2 | PNG/SVG/PDF byte determinism, performance ceilings and RSS ceilings are enforced. |
 
 ## Feature matrices
 
@@ -235,10 +235,10 @@ Transform matrix:
 
 - [x] Repeat the same PNG render and compare bytes.
 - [x] Repeat the same SVG render and compare bytes.
-- [ ] PDF content comparison excluding creation metadata.
+- [x] Repeat the same PDF render and compare bytes.
 - [x] 10k-point scatter performance budget.
 - [x] 100k-row bin2d performance budget.
-- [ ] Large-data memory ceiling.
+- [x] RSS ceiling for both workloads.
 
 ### Grammar and data semantics
 
@@ -259,14 +259,14 @@ Transform matrix:
 The determinism and performance items are enforced by `tests/run.sh`; the
 memory item remains a target:
 
-1. **Determinism:** the same spec, data and size produces byte-identical PNG
-   and SVG output across runs. PDF creation/modification dates and document
-   IDs are normalised, but font fallback may still vary by environment.
+1. **Determinism:** the same spec, data and size produces byte-identical
+   PNG, SVG and PDF output across runs. PDF uses a stable font family and
+   normalised metadata.
 2. **Performance:** a 10k-point scatter and a 100k-row bin2d render under the
    headless time ceilings (15s/30s by default, overridable with
    `QNESTO_PERF_SCATTER_MS` and `QNESTO_PERF_BIN2D_MS`).
-3. **Memory:** per-layer point copies stay bounded by the data size; no
-   unbounded caches across renders.
+3. **Memory:** the same runs stay under the RSS ceiling (1GB by default,
+   overridable with `QNESTO_PERF_RSS_MB`).
 4. **Errors:** unsupported syntax names the construct, the layer and the
    accepted alternatives; no silent ignore except documented theme keys.
 5. **Documentation:** every Done item appears in the README reference and has
@@ -286,4 +286,4 @@ memory item remains a target:
 1. `as.table` and custom labeller functions.
 2. Custom guide drawing/ownership in scale extensions.
 3. Tier B geoms driven by demand (map, sf).
-4. PDF font-fallback determinism and large-data memory ceilings.
+4. Tier B map/sf and any demand-driven additions.

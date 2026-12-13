@@ -23,6 +23,9 @@
 #include <QTimer>
 
 #include <algorithm>
+#if defined(__linux__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
 #include <cstdio>
 
 #include "daemon_project.h"
@@ -344,5 +347,18 @@ int main(int argc, char* argv[]) {
             std::fprintf(stderr, "qnesto-daemon: cannot write results.json\n");
         }
     }
+#if defined(__linux__) || defined(__APPLE__)
+    if (qEnvironmentVariableIsSet("QNESTO_REPORT_RSS")) {
+        struct rusage usage{};
+        if (getrusage(RUSAGE_SELF, &usage) == 0) {
+#if defined(__APPLE__)
+            const long rssKb = usage.ru_maxrss / 1024;
+#else
+            const long rssKb = usage.ru_maxrss;
+#endif
+            std::fprintf(stderr, "maxrss_kb=%ld\n", rssKb);
+        }
+    }
+#endif
     return failed ? 1 : 0;
 }

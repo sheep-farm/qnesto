@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
 #include <QImage>
 #include <QJsonObject>
 #include <QPageSize>
@@ -27,6 +29,16 @@ using qnesto::sdk::VectorPlotBackendInterface;
 
 namespace econograph {
 namespace {
+
+QString stablePdfFamily() {
+    const QStringList families = QFontDatabase::families();
+    for (const char* candidate : {"DejaVu Sans", "Noto Sans",
+                                  "Liberation Sans", "FreeSans"}) {
+        const QString name = QString::fromLatin1(candidate);
+        if (families.contains(name, Qt::CaseInsensitive)) return name;
+    }
+    return {};
+}
 
 void normalizePdfMetadata(const QString& path) {
     QFile file(path);
@@ -251,6 +263,12 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
             if (!painter.begin(&writer)) {
                 if (error) *error = QStringLiteral("could not open the PDF");
                 return false;
+            }
+            const QString family = stablePdfFamily();
+            if (!family.isEmpty()) {
+                QFont stable = painter.font();
+                stable.setFamily(family);
+                painter.setFont(stable);
             }
             const bool ok =
                 vector->renderTo(&painter, spec.toJson(), data, size,
