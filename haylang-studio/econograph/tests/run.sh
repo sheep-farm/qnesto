@@ -113,7 +113,7 @@ if [ -x "$daemon" ]; then
 
         det=$(mktemp -d)
         det_project="$here/../examples/ggnative_theme_elements.json"
-        for ext in png svg; do
+        for ext in png svg pdf; do
             if ! "$daemon" run "$det_project" --quiet \
                     --render "$det/a.$ext" --backend "$ggnative" >/dev/null ||
                ! "$daemon" run "$det_project" --quiet \
@@ -129,7 +129,7 @@ if [ -x "$daemon" ]; then
             fi
         done
         rm -rf "$det"
-        echo "[PASS] repeated PNG/SVG renders are byte-identical"
+        echo "[PASS] repeated PNG/SVG/PDF renders are byte-identical"
 
         if command -v python3 >/dev/null 2>&1; then
             perf=$(mktemp -d)

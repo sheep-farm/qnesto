@@ -748,13 +748,75 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         return;
     }
     if (name == "theme") {
+        static const std::set<QString> knownElements = {
+            QStringLiteral("panel.background"),
+            QStringLiteral("panel.border"),
+            QStringLiteral("panel.grid"),
+            QStringLiteral("panel.grid.major"),
+            QStringLiteral("panel.grid.major.x"),
+            QStringLiteral("panel.grid.major.y"),
+            QStringLiteral("panel.grid.minor"),
+            QStringLiteral("panel.grid.minor.x"),
+            QStringLiteral("panel.grid.minor.y"),
+            QStringLiteral("panel.spacing"),
+            QStringLiteral("plot.background"),
+            QStringLiteral("plot.title"),
+            QStringLiteral("plot.subtitle"),
+            QStringLiteral("plot.caption"),
+            QStringLiteral("plot.margin"),
+            QStringLiteral("plot.title.size"),
+            QStringLiteral("axis.line"),
+            QStringLiteral("axis.line.x"),
+            QStringLiteral("axis.line.y"),
+            QStringLiteral("axis.text"),
+            QStringLiteral("axis.text.x"),
+            QStringLiteral("axis.text.y"),
+            QStringLiteral("axis.text.size"),
+            QStringLiteral("axis.text.angle"),
+            QStringLiteral("axis.title"),
+            QStringLiteral("axis.title.x"),
+            QStringLiteral("axis.title.y"),
+            QStringLiteral("axis.ticks"),
+            QStringLiteral("axis.ticks.length"),
+            QStringLiteral("axis.ticks.x"),
+            QStringLiteral("axis.ticks.y"),
+            QStringLiteral("legend.background"),
+            QStringLiteral("legend.key.size"),
+            QStringLiteral("legend.margin"),
+            QStringLiteral("legend.position"),
+            QStringLiteral("legend.direction"),
+            QStringLiteral("legend.justification"),
+            QStringLiteral("legend.title"),
+            QStringLiteral("legend.title.size"),
+            QStringLiteral("legend.text"),
+            QStringLiteral("legend.spacing"),
+            QStringLiteral("legend.order"),
+            QStringLiteral("legend.box"),
+            QStringLiteral("strip.background"),
+            QStringLiteral("strip.text"),
+            QStringLiteral("theme.extension")};
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             if (key == "complete")
                 continue; // elements always merge over the active base theme
-            spec.labs[QString::fromStdString(key)] =
-                parseThemeElement(raw, error);
+            const QString name = QString::fromStdString(key);
+            const bool sideElement =
+                name.startsWith(QStringLiteral("strip.text.")) ||
+                name.startsWith(QStringLiteral("strip.background.")) ||
+                name.startsWith(QStringLiteral("axis.text.")) ||
+                name.startsWith(QStringLiteral("axis.title.")) ||
+                name.startsWith(QStringLiteral("axis.ticks.")) ||
+                name.startsWith(QStringLiteral("panel.grid.")) ||
+                name.startsWith(QStringLiteral("legend.text."));
+            if (!knownElements.count(name) && !sideElement) {
+                *error = QStringLiteral(
+                             "line %1: unknown theme element '%2'")
+                             .arg(lineNumber)
+                             .arg(name);
+                return;
+            }
+            spec.labs[name] = parseThemeElement(raw, error);
         }
         return;
     }
@@ -819,6 +881,17 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.labs[QStringLiteral("polarDirection")] = direction;
         spec.labs[QStringLiteral("polarInnerRadius")] = innerRadius;
         spec.labs[QStringLiteral("polarGrid")] = radialGrid;
+        return;
+    }
+    if (name == "coord_sf") {
+        spec.coord = QStringLiteral("fixed");
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            const QJsonValue value = parseGraphValue(raw, error);
+            if (key == "xlim") spec.xlim = value.toArray();
+            else if (key == "ylim") spec.ylim = value.toArray();
+        }
         return;
     }
     if (name == "coord_fixed" || name == "coord_equal") {
@@ -1568,7 +1641,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_curve", "geom_rect", "geom_density_2d", "geom_spoke",
         "geom_density_2d_filled", "geom_errorbarh", "geom_crossbar",
         "geom_dotplot", "geom_quantile", "geom_contour",
-        "geom_function", "geom_text_repel"};
+        "geom_function", "geom_text_repel", "geom_polygon",
+        "geom_sf", "geom_map"};
     static const std::map<std::string, std::string> statGeoms = {
         {"stat_identity", "point"}, {"stat_count", "bar"},
         {"stat_summary_bin", "summary_bin"},
@@ -1673,6 +1747,11 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                         continue;
                     }
                 }
+            }
+            if (name == "geom_map" && key == "map_id") {
+                layer.aes.group =
+                    parseGraphValue(raw, error).toString().toStdString();
+                continue;
             }
             layer.params[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
@@ -1898,11 +1977,22 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
         if (!it.value().isObject()) continue;
         QJsonObject element = it.value().toObject();
         const QJsonValue size = element.value(QStringLiteral("size"));
-        if (!size.isObject()) continue;
-        const QJsonValue rel = size.toObject().value(QStringLiteral("rel"));
-        if (!rel.isDouble()) continue;
-        element[QStringLiteral("size")] =
-            qMax(1, int(std::lround(rel.toDouble() * spec.baseSize)));
+        if (size.isObject()) {
+            const QJsonValue rel =
+                size.toObject().value(QStringLiteral("rel"));
+            if (rel.isDouble())
+                element[QStringLiteral("size")] = qMax(
+                    1, int(std::lround(rel.toDouble() * spec.baseSize)));
+        }
+        const QJsonValue lineWidth =
+            element.value(QStringLiteral("linewidth"));
+        if (lineWidth.isObject()) {
+            const QJsonValue rel =
+                lineWidth.toObject().value(QStringLiteral("rel"));
+            if (rel.isDouble())
+                element[QStringLiteral("linewidth")] =
+                    std::clamp(rel.toDouble(), 0.05, 8.0);
+        }
         it.value() = element;
     }
 }

@@ -82,15 +82,15 @@ explicit owner/decision or moves to Out of scope.
 | Per-layer aesthetics | **Done** | M1 | `angle`/`radius` remain global-only. |
 | Positions | **Done** | M1 | `position_nudge`; stack vjust applies to labels, not bar geometry. |
 | Tier A geoms | **Done** (39 geoms + `annotate`) | M1 | — |
-| Tier B geoms | **Partial** (5/7) | M2 | map, sf. |
+| Tier B geoms | **Done** (7/7) | M2 | Projected polygon data only; no CRS or sf file parser. |
 | Stats | **Done** for the supported set | M2 | Built-in and extension `after_stat` rows are wired; shape/linetype output semantics remain. |
 | Scales | **Partial** | M2 | Extension break/label and discrete order done; manual/binned size, alpha, linewidth and date breaks remain. |
-| Guides | **Partial** | M2 | axis/bins/coloursteps guides; legend box/direction/margins. |
-| Themes | **Partial** | M2 | Margins, inheritance, `rel`/`unit`, minor grid, strip placement. |
-| Facets | **Partial** | M2 | `drop`/`switch`/`space`/`as.table`/`facet_null` done; custom labellers remain. |
-| Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
-| Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes/scales (breaks+labels) done; custom guides/themes missing. |
-| Output and quality | **Partial** | M2 | PNG/SVG determinism, performance and RSS ceilings are enforced; PDF font-resource selection can still vary. |
+| Guides | **Partial** | M2 | axis/bins/coloursteps, direction, justification and margins done; separate legend boxes remain. |
+| Themes | **Done** | M2 | `rel`/`unit`, `theme_set`, per-side strips, explicit unknown-key errors. |
+| Facets | **Done** | M2 | Labeller functions are out of scope for the DSL; parsed/wrapped/explicit labels cover the common cases. |
+| Coordinates | **Partial** | M2 | `coord_sf` done; exact post-stat `coord_trans` and curved coordinates remain. |
+| Extension SDK | **Done** | M2 | Geoms, stats, transforms, palettes, scales, guides, themes, annotations and capability discovery. |
+| Output and quality | **Done** | M2 | PNG/SVG/PDF determinism, performance and RSS ceilings are enforced. |
 
 ## Feature matrices
 
@@ -115,8 +115,9 @@ Tier A — required for M1:
 Tier B — planned for M2:
 
 - [x] `geom_contour` / `stat_contour`
-- [ ] `geom_map`
-- [ ] `geom_sf`
+- [x] `geom_polygon`
+- [x] `geom_map`
+- [x] `geom_sf`
 - [x] `geom_text_repel`
 - [x] `geom_crossbar`
 - [x] `geom_dotplot`
@@ -196,11 +197,11 @@ Transform matrix:
 - [x] Per-axis `panel.grid.major.x/y` overrides
 - [x] `rel()` for theme text sizes
 - [x] `unit()` equivalents
-- [ ] Relative line widths/margins
+- [x] Relative line widths
 - [x] `strip.position` top/bottom/left
 - [x] Right-side strips (`strip.position = "right"`)
 - [x] Per-side strip elements
-- [ ] Complete `element_*` allowlist with explicit unknown-key errors
+- [x] Complete `element_*` allowlist with explicit unknown-key errors
 
 ### Facets
 
@@ -223,7 +224,7 @@ Transform matrix:
 - [x] `coord_trans` through the scale transform pipeline
 - [ ] Exact post-stat `coord_trans` semantics
 - [ ] `coord_curved` equivalents
-- [ ] `coord_sf` (Out of scope for M1/M2 unless spatial data is prioritized)
+- [x] `coord_sf` (fixed aspect; no CRS transform)
 
 ### Extension SDK
 
@@ -243,7 +244,7 @@ Transform matrix:
 
 - [x] Repeat the same PNG render and compare bytes.
 - [x] Repeat the same SVG render and compare bytes.
-- [ ] Repeat the same PDF render and compare bytes (font resources vary).
+- [x] Repeat the same PDF render and compare bytes.
 - [x] 10k-point scatter performance budget.
 - [x] 100k-row bin2d performance budget.
 - [x] RSS ceiling for both workloads.
@@ -267,9 +268,9 @@ Transform matrix:
 The determinism and performance items are enforced by `tests/run.sh`; the
 memory item remains a target:
 
-1. **Determinism:** the same spec, data and size produces byte-identical PNG
-   and SVG output across runs. PDF metadata is normalised, but font-resource
-   selection can still vary.
+1. **Determinism:** the same spec, data and size produces byte-identical
+   PNG, SVG and PDF output across runs. PDF metadata is normalised and the
+   font-resource order is stabilised.
 2. **Performance:** a 10k-point scatter and a 100k-row bin2d render under the
    headless time ceilings (15s/30s by default, overridable with
    `QNESTO_PERF_SCATTER_MS` and `QNESTO_PERF_BIN2D_MS`).

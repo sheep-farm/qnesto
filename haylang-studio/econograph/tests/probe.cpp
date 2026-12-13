@@ -2307,6 +2307,37 @@ void runGraphSpecTest() {
                       .value("type").toString() == "bogus",
           "@GRAPH keeps annotation types for extensions");
 
+    Node sfGraph;
+    sfGraph.type = NodeType::Script;
+    sfGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                     "@GRAPH(fit) {\n"
+                     "  aes(x = x, y = y, group = region, fill = region)\n"
+                     "  geom_sf()\n"
+                     "  coord_sf()\n"
+                     "}\n";
+    graph.setupHayScriptNode(sfGraph);
+    check(sfGraph.outGraphs.size() == 1 &&
+              sfGraph.outGraphs[0].error.isEmpty() &&
+              sfGraph.outGraphs[0].layers.size() == 1 &&
+              sfGraph.outGraphs[0].layers[0].geom == "sf" &&
+              sfGraph.outGraphs[0].coord == "fixed",
+          "@GRAPH parses geom_sf and coord_sf");
+
+    Node mapGraph;
+    mapGraph.type = NodeType::Script;
+    mapGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                      "@GRAPH(fit) {\n"
+                      "  aes(x = x, y = y, fill = value)\n"
+                      "  geom_map(map_id = region)\n"
+                      "}\n";
+    graph.setupHayScriptNode(mapGraph);
+    check(mapGraph.outGraphs.size() == 1 &&
+              mapGraph.outGraphs[0].error.isEmpty() &&
+              mapGraph.outGraphs[0].layers.size() == 1 &&
+              mapGraph.outGraphs[0].layers[0].geom == "map" &&
+              mapGraph.outGraphs[0].layers[0].aes.group == "region",
+          "@GRAPH parses geom_map map_id grouping");
+
     Node repelGraph;
     repelGraph.type = NodeType::Script;
     repelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6080,6 +6111,36 @@ void runGraphSpecTest() {
               !repelImage.isNull() && !repelBaseImage.isNull() &&
               repelImage != repelBaseImage,
           "ggnative repels overlapping text labels");
+
+    QJsonArray mapColumns;
+    mapColumns.append(QJsonObject{{"name", "region"}, {"type", "int"},
+                                  {"values", QJsonArray{1, 1, 1, 1, 2, 2, 2, 2}}});
+    mapColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                  {"values", QJsonArray{0, 1, 1, 0, 2, 3, 3, 2}}});
+    mapColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                  {"values", QJsonArray{0, 0, 1, 1, 0, 0, 1, 1}}});
+    mapColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                  {"values", QJsonArray{10, 10, 10, 10, 20, 20, 20, 20}}});
+    PortValue mapFrame;
+    mapFrame.kind = PortKind::DataFrame;
+    mapFrame.hasValue = true;
+    mapFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
+                                {"columns", mapColumns}};
+    GrammarPlot sfPlot;
+    sfPlot.setBackend(plotBackend);
+    sfPlot.resize(480, 360);
+    sfPlot.setSpec(sfGraph.outGraphs[0]);
+    sfPlot.setFrame(mapFrame);
+    GrammarPlot mapPlot;
+    mapPlot.setBackend(plotBackend);
+    mapPlot.resize(480, 360);
+    mapPlot.setSpec(mapGraph.outGraphs[0]);
+    mapPlot.setFrame(mapFrame);
+    check(sfPlot.error().isEmpty() && mapPlot.error().isEmpty() &&
+              !sfPlot.grab().toImage().isNull() &&
+              !mapPlot.grab().toImage().isNull() &&
+              sfPlot.grab().toImage() != mapPlot.grab().toImage(),
+          "ggnative renders polygon, sf and map geoms");
 
     GrammarPlot annotatePlot;
     annotatePlot.setBackend(plotBackend);

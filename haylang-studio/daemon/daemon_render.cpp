@@ -274,6 +274,20 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
                 QFont stable = painter.font();
                 stable.setFamily(family);
                 painter.setFont(stable);
+                // Register both faces in a fixed order before any plot text.
+                // Qt's PDF engine assigns font resources on first use, and
+                // without this the regular/bold order varies between runs.
+                painter.save();
+                QFont probe = stable;
+                probe.setBold(false);
+                painter.setFont(probe);
+                painter.drawText(QPointF(-1000, -1000),
+                                 QStringLiteral("A"));
+                probe.setBold(true);
+                painter.setFont(probe);
+                painter.drawText(QPointF(-1000, -1000),
+                                 QStringLiteral("A"));
+                painter.restore();
             }
             const bool ok =
                 vector->renderTo(&painter, spec.toJson(), data, size,

@@ -858,7 +858,9 @@ number or `c(top, right, bottom, left)`). Values use `element_rect(fill, color, 
 `element_line(color, linewidth)`, `element_text(color, size)` or
 `element_blank()`; booleans and colour strings are accepted too. A text
 `size = rel(factor)` is resolved against `base_size` after parsing, so
-`element_text(size = rel(1.25))` scales with the base font. `unit(value,
+`element_text(size = rel(1.25))` scales with the base font; `linewidth =
+rel(factor)` scales stroke widths. Unknown element names are rejected with
+the line number instead of being ignored silently. `unit(value,
 "pt"|"mm"|"cm"|"in"|"px")` converts physical lengths to points for margins
 and tick lengths, `complete = true` is accepted (elements always merge over
 the active base theme), and `theme_set(theme_dark(base_size = 13))` applies a
@@ -1252,6 +1254,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_legend_justification.json` | Inside legend justification |
 | `ggnative_custom_guide.json` | Custom guide painted by a plugin |
 | `ggnative_extension_theme.json` | Plugin theme and annotation |
+| `ggnative_geom_sf.json` | Polygon features with `geom_sf`/`coord_sf` |
+| `ggnative_geom_map.json` | `geom_map` with `map_id` grouping |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_fill_stat.json` | Histogram bars filled by `after_stat(count)` |
@@ -1344,6 +1348,9 @@ palettes through `scale_color_brewer(palette = "ocean")`, and continuous axis
 breaks/labels through `scale_y_continuous(extension = "percent")`, and
 discrete order/labels through
 `scale_color_brewer(palette = "ocean", extension = "ocean_order")`.
+`geom_polygon`, `geom_sf` and `geom_map` draw grouped polygons from
+`x`/`y`/`group` rows (already projected; `geom_map(map_id = region)` groups by
+that column) and `coord_sf()` keeps a fixed aspect ratio.
 `ScaleExtension::paintsGuide()/paintGuide()` let a scale draw its own legend
 block (`scale_color_gradient(extension = "guide_demo")`), `ThemeExtension`
 supplies a named element set (`theme(theme.extension = "mono_dark")`),

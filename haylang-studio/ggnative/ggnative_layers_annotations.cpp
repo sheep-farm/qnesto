@@ -93,7 +93,34 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
         return LayerPaintContext::readableAngle(degrees);
     };
 
-    if (geom == QLatin1String("rect")) {
+    if (geom == QLatin1String("polygon") || geom == QLatin1String("sf") ||
+        geom == QLatin1String("map")) {
+        const double lineWidth = std::clamp(
+            params.value(QStringLiteral("linewidth")).toDouble(0.6),
+            0.0, 4.0);
+        for (int group = 0; group < groupedLayer.size(); ++group) {
+            const QVector<Point>& set = groupedLayer.at(group);
+            if (set.size() < 3) continue;
+            QPolygonF polygon;
+            for (const Point& point : set)
+                polygon << at(point.x, point.y);
+            const Point& first = set.first();
+            QColor fill = fixedFill.isValid()
+                ? fixedFill
+                : (continuousColor
+                       ? gradientColor(first.colorValue, colorMinimum,
+                                       colorMaximum, scale)
+                       : palette[(group < 0 ? 0 : group) %
+                                 std::max(1, int(palette.size()))]);
+            fill.setAlphaF(std::clamp(alpha, 0.02, 1.0));
+            const QColor outline = fixedColor.isValid()
+                ? fixedColor : fill.darker(120);
+            painter.setPen(QPen(outline, lineWidth));
+            painter.setBrush(fill);
+            painter.drawPolygon(polygon);
+        }
+    }
+    else if (geom == QLatin1String("rect")) {
 
         const double lineWidth = std::clamp(
             params.value(QStringLiteral("linewidth")).toDouble(0.8),

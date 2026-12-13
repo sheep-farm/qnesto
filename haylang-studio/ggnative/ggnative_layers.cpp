@@ -395,7 +395,9 @@ bool isAnnotationGeom(const QString& geom) {
         QStringLiteral("abline"), QStringLiteral("errorbarh"),
         QStringLiteral("hline"),
         QStringLiteral("vline"), QStringLiteral("text"),
-        QStringLiteral("label"), QStringLiteral("text_repel")};
+        QStringLiteral("label"), QStringLiteral("text_repel"),
+        QStringLiteral("polygon"), QStringLiteral("sf"),
+        QStringLiteral("map")};
     return names.contains(geom);
 }
 } // namespace

@@ -23,8 +23,10 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <vector>
 #if defined(__linux__) || defined(__APPLE__)
 #include <sys/resource.h>
+#include <unistd.h>
 #endif
 #include <cstdio>
 
@@ -101,6 +103,28 @@ QString safeName(const QString& text) {
 int main(int argc, char* argv[]) {
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
+    // Deterministic PDF object order: Qt's PDF engine walks a QHash of font
+    // resources, whose iteration order depends on the per-process seed. The
+    // seed is read during Qt initialisation, so re-exec once with the
+    // variable present instead of setting it after static initialisers ran.
+    if (qEnvironmentVariableIsEmpty("QT_HASH_SEED") &&
+        qEnvironmentVariableIsEmpty("QNESTO_HASH_SEED_READY")) {
+        qputenv("QT_HASH_SEED", "0");
+        qputenv("QNESTO_HASH_SEED_READY", "1");
+#if defined(Q_OS_LINUX)
+        std::vector<char*> args;
+        args.reserve(argc + 1);
+        for (int i = 0; i < argc; ++i) args.push_back(argv[i]);
+        args.push_back(nullptr);
+        execv("/proc/self/exe", args.data());
+#elif defined(Q_OS_MACOS)
+        std::vector<char*> args;
+        args.reserve(argc + 1);
+        for (int i = 0; i < argc; ++i) args.push_back(argv[i]);
+        args.push_back(nullptr);
+        execv(argv[0], args.data());
+#endif
+    }
     QGuiApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("qnesto-daemon"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0"));
