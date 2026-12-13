@@ -172,19 +172,7 @@ void GrammarPlot::clearSelection() {
 
 void GrammarPlot::setExternalSelection(const QList<int>& rows) {
     selectedRows_ = rows;
-    selectedScreen_.clear();
-    if (hitBackend_ && value_.hasValue &&
-        value_.kind == PortKind::DataFrame) {
-        const QJsonArray points = hitBackend_->screenForRows(
-            effectiveSpec().toJson(), portValueEnvelope(value_), size(),
-            rows);
-        for (const QJsonValue& entry : points) {
-            const QJsonObject object = entry.toObject();
-            selectedScreen_ << QPointF(
-                object.value(QStringLiteral("screenX")).toDouble(),
-                object.value(QStringLiteral("screenY")).toDouble());
-        }
-    }
+    refreshSelectionScreen();
     if (focusSelection_) backendImageValid_ = false;
     update();
 }
@@ -208,6 +196,22 @@ void GrammarPlot::drawSelectionOverlay(QPainter& painter) const {
         painter.setBrush(QColor(240, 163, 94, 40));
         painter.setPen(QPen(QColor("#f0a35e"), 1.0, Qt::DashLine));
         painter.drawRect(brushRect_);
+    }
+}
+
+void GrammarPlot::refreshSelectionScreen() {
+    selectedScreen_.clear();
+    if (selectedRows_.isEmpty() || !hitBackend_ || !value_.hasValue ||
+        value_.kind != PortKind::DataFrame)
+        return;
+    const QJsonArray points = hitBackend_->screenForRows(
+        effectiveSpec().toJson(), portValueEnvelope(value_), size(),
+        selectedRows_);
+    for (const QJsonValue& entry : points) {
+        const QJsonObject object = entry.toObject();
+        selectedScreen_ << QPointF(
+            object.value(QStringLiteral("screenX")).toDouble(),
+            object.value(QStringLiteral("screenY")).toDouble());
     }
 }
 
@@ -666,6 +670,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         backendImageDark_ = dark;
         backendImageValid_ = true;
         backendError_.clear();
+        refreshSelectionScreen();
         painter.drawImage(rect(), image);
         drawSelectionOverlay(painter);
         return;

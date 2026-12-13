@@ -77,6 +77,7 @@ private:
     bool viewRanges(QJsonObject* ranges) const;
     void drawSelectionOverlay(QPainter& painter) const;
     void updateSelectionFromRect();
+    void refreshSelectionScreen();
 
 private:
     GraphSpec spec_;
