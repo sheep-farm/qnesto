@@ -7334,6 +7334,50 @@ void runGraphSpecTest() {
           "a full run keeps the selection output alive");
     delete selectionCanvas;
 
+    const QString demoPath =
+        plotBackendLoader
+            ? QFileInfo(plotBackendLoader->fileName()).absolutePath() +
+                  QStringLiteral("/econograph/examples/selection_demo.json")
+            : QString();
+    QFile demoFile(demoPath);
+    if (demoFile.open(QIODevice::ReadOnly)) {
+        Graph* demoGraph = new Graph;
+        if (demoGraph->fromJson(
+                QJsonDocument::fromJson(demoFile.readAll()).object())) {
+            auto* demoCanvas = new GraphCanvas(demoGraph);
+            QEventLoop firstRun;
+            QObject::connect(demoCanvas, &GraphCanvas::debugFinished,
+                             &firstRun, &QEventLoop::quit);
+            QTimer::singleShot(10000, &firstRun, &QEventLoop::quit);
+            demoCanvas->startRun();
+            firstRun.exec();
+            Node* scriptConsumer = demoGraph->find(2);
+            const bool initialOk =
+                scriptConsumer && scriptConsumer->scriptError.empty() &&
+                !scriptConsumer->outputs.empty() &&
+                scriptConsumer->outputs[0].hasValue &&
+                scriptConsumer->outputs[0].kind == PortKind::DataFrame;
+            QEventLoop selectionRun;
+            QObject::connect(demoCanvas, &GraphCanvas::debugFinished,
+                             &selectionRun, &QEventLoop::quit);
+            QTimer::singleShot(10000, &selectionRun, &QEventLoop::quit);
+            demoCanvas->setSelection(1, 0, QList<int>{0, 2});
+            selectionRun.exec();
+            Node* selectedConsumer = demoGraph->find(2);
+            check(initialOk && selectedConsumer &&
+                      !selectedConsumer->scriptError.empty() == false &&
+                      !selectedConsumer->outputs.empty() &&
+                      selectedConsumer->outputs[0].hasValue &&
+                      selectedConsumer->outputs[0].kind ==
+                          PortKind::DataFrame &&
+                      selectedConsumer->outputs[0].rich.value("n").toInt() == 2,
+                  "the selection demo updates a script consumer");
+            delete demoCanvas;
+        } else {
+            delete demoGraph;
+        }
+    }
+
     const QRectF brushRect(viewPanel.value("x").toDouble() + 1.0,
                            viewPanel.value("y").toDouble() + 1.0,
                            viewPanel.value("width").toDouble() - 2.0,

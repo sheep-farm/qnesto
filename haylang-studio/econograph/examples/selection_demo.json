@@ -35,9 +35,7 @@
     },
     {
       "id": 2,
-      "inDefaults": [
-        0
-      ],
+      "inDefaults": [],
       "inLabels": [
         "selection"
       ],

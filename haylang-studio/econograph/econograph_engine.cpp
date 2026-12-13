@@ -2553,6 +2553,20 @@ void Graph::collectInputs(Node& node, const OutputSnapshot* previous) {
                 continue;
             PortValue value = (*outputs)[e.fromPort];
             value.delayed = e.feedback;
+            if (!value.hasValue) {
+                const Node* source = find(e.from);
+                const PortType declared =
+                    source && e.fromPort < int(source->outTypes.size())
+                        ? source->outTypes[e.fromPort] : PortType{};
+                if (declared.kind == PortTypeKind::DataFrame) {
+                    value.kind = PortKind::DataFrame;
+                    value.hasValue = true;
+                    value.rich = QJsonObject{
+                        {QStringLiteral("kind"), QStringLiteral("dataframe")},
+                        {QStringLiteral("n"), 0},
+                        {QStringLiteral("columns"), QJsonArray()}};
+                }
+            }
             // An upstream port without a value must not shadow a default.
             if (value.hasValue) values.push_back(value);
         }
@@ -2656,6 +2670,10 @@ bool Graph::validateInputTypes(Node& node, QString* error) const {
 
 bool Graph::validateOutputTypes(const Node& node, QString* error) const {
     for (int i = 0; i < node.nOut; ++i) {
+        // The selection port is populated by the canvas after the node runs.
+        if (i < int(node.outLabels.size()) &&
+            node.outLabels[i] == "selection")
+            continue;
         const PortType declared = i < (int)node.outTypes.size()
             ? node.outTypes[i] : PortType{};
         if (declared.kind == PortTypeKind::Any) continue;
@@ -3193,7 +3211,14 @@ void Graph::setupHayScriptNode(Node& node) {
         }
     }
 
-    // Ports are declared, not inferred: no directive means no port.
+    // Ports are declared by directives, but the synthetic "selection" port
+    // is declared by the project/canvas rather than the script and must
+    // survive a reload or a script edit.
+    int preservedSelection = -1;
+    for (int i = 0; i < int(node.outLabels.size()); ++i)
+        if (node.outLabels[i] == "selection") preservedSelection = i;
+    if (preservedSelection >= 0)
+        maxOut = std::max(maxOut, preservedSelection + 1);
     node.nIn = std::max(0, std::min(maxIn, kMaxPorts));
     node.nOut = std::max(0, std::min(maxOut, kMaxPorts));
     node.inLabels.resize(node.nIn);
@@ -3203,6 +3228,8 @@ void Graph::setupHayScriptNode(Node& node) {
     node.inTypes.resize(node.nIn);
     node.outTypes = outTypes;
     node.outTypes.resize(node.nOut);
+    if (preservedSelection >= 0 && preservedSelection < node.nOut)
+        node.outTypes[preservedSelection] = PortType{PortTypeKind::DataFrame};
     node.inListPorts = inList;
     node.inListPorts.resize(node.nIn, false);
     node.inputs.resize(node.nIn);
