@@ -253,6 +253,23 @@ public:
         return result;
     }
 
+    QJsonArray screenForRows(const QJsonObject&, const QJsonObject&,
+                             const QSize& size,
+                             const QList<int>& rows) override {
+        QJsonArray result;
+        if (lastPanelSize_ != size || lastPolar_) return result;
+        QSet<int> wanted;
+        for (int row : rows) wanted.insert(row);
+        for (const HitPoint& point : lastHitPoints_) {
+            if (!wanted.contains(point.row)) continue;
+            result.append(QJsonObject{
+                {QStringLiteral("row"), point.row},
+                {QStringLiteral("screenX"), point.screen.x()},
+                {QStringLiteral("screenY"), point.screen.y()}});
+        }
+        return result;
+    }
+
     QString id() const override { return QStringLiteral("ggnative"); }
     QString title() const override { return QStringLiteral("ggnative"); }
     // The shell writes the DataFrame once per frame version; renderFile()
@@ -1814,6 +1831,12 @@ public:
         layerState.viewScale = std::clamp(
             labs.value(QStringLiteral("viewScale")).toDouble(1.0),
             0.2, 12.0);
+        layerState.selectionActive =
+            labs.value(QStringLiteral("selectionActive")).toBool(false);
+        layerState.selectionRows.clear();
+        for (const QJsonValue& row :
+             labs.value(QStringLiteral("selectionRows")).toArray())
+            layerState.selectionRows.insert(row.toInt());
         layerState.xMin = xMin;
         layerState.xMax = xMax;
         layerState.yMin = yMin;

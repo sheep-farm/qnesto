@@ -1578,9 +1578,10 @@ work.
   transform or sf file parser.
 - `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
   `coord_sf` and post-stat `coord_trans` cover the core.
-- Interaction covers zoom, pan, reset, hover, rectangle brushing and
-  copy/export of the selected rows; linked table filtering and synchronized
-  facet views are not implemented yet.
+- Interaction covers zoom, pan, reset, hover, rectangle brushing, a selection
+  table, copy/export, a selection output port and sync across views of the
+  same output. Cross-dataset key-based selection and facet-panel hit testing
+  are not implemented yet.
 
 ---
 
@@ -1602,6 +1603,19 @@ optional view/hit-test interfaces:
 Point marker sizes scale with the zoom factor (clamped to 0.25–8x), so a
 zoomed scatter keeps its visual weight; legends and annotations stay at
 screen size.
+
+### Selection table and outputs
+
+- A brushed selection fills the table under the plot; selecting rows in the
+  table highlights the matching points, and the **Focus** checkbox dims
+  everything outside the selection.
+- The table can copy rows, export CSV and clear through the plot context menu.
+- Right-click a node and choose **Add Selection Output** to expose a
+  `selection` DataFrame port. It carries the selected rows and can be wired
+  to any downstream node.
+- Live views of the same node/output share one selection model, so brushing
+  one view updates the others; faceted plots inherit the dimming but do not
+  yet hit-test inside individual facet panels.
 
 The view is applied as `coord_cartesian` limits, so export (PNG/SVG/PDF) uses
 the current zoom window. Zoom is disabled for date, categorical and polar

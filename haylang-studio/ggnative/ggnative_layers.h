@@ -14,6 +14,7 @@
 #include <QPointF>
 #include <QRectF>
 #include <QString>
+#include <QSet>
 #include <QStringList>
 #include <QVector>
 
@@ -76,6 +77,8 @@ struct LayerRenderState {
     int coordXKind = 0;
     int coordYKind = 0;
     double viewScale = 1.0;
+    bool selectionActive = false;
+    QSet<int> selectionRows;
     double xMin = 0.0;
     double xMax = 1.0;
     double yMin = 0.0;
@@ -155,6 +158,8 @@ struct LayerPaintContext {
     int coordXKind = 0;
     int coordYKind = 0;
     double viewScale = 1.0;
+    bool selectionActive = false;
+    QSet<int> selectionRows;
     bool xReverse = false;
     bool yReverse = false;
     double xMin = 0.0;

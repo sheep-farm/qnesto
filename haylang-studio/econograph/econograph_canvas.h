@@ -7,6 +7,7 @@
 #include "econograph_daemonclient.h"
 
 #include <QGraphicsView>
+#include <QHash>
 #include <map>
 #include <memory>
 #include "sdk/qnesto_contract.h"
@@ -155,6 +156,10 @@ public:
     // outputs between runs.
     void markNodeDirty(int nodeId);
     void markAllDirty();
+    // Shared selection model: rows refer to the DataFrame of (nodeId, port).
+    void setSelection(int nodeId, int port, const QList<int>& rows);
+    QList<int> selectionFor(int nodeId, int port) const;
+    void addSelectionOutput(int nodeId);
     bool hasDirtyNodes() const;
 signals:
     void stepped();
@@ -173,6 +178,7 @@ signals:
     void debugFinished();
     void debugStopped();
     void nodeTitleChanged(int nodeId, const QString& title);
+    void selectionChanged(int nodeId, int port, const QList<int>& rows);
 protected:
     void wheelEvent(QWheelEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -182,6 +188,9 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void drawBackground(QPainter* painter, const QRectF& rect) override;
 private:
+    void applySelectionOutput(int nodeId, int port, const QList<int>& rows);
+    void reapplySelections();
+    int selectionPortFor(int nodeId) const;
     enum class DaemonOp { None, Run, Debug, DirtyRun, Step, Stop, Reset };
     void dispatchLocal(DaemonOp op);
     void startDaemonOrLocal(DaemonOp op);
@@ -207,6 +216,8 @@ private:
     WireItem* pendingWire_ = nullptr;
     bool panning_ = false;
     QPoint lastPanPos_;
+    QHash<quint64, QList<int>> selections_;
+    bool applyingSelection_ = false;
     bool running_ = false;
     QUndoStack undoStack_;
     qnesto::sdk::HostContext* host_ = nullptr;

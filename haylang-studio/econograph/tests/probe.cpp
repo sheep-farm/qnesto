@@ -7260,6 +7260,43 @@ void runGraphSpecTest() {
               baseViewImage != scaledViewImage,
           "ggnative scales point markers with the zoom factor");
 
+    GraphSpec focusSpec = viewGraph.outGraphs[0];
+    focusSpec.labs[QStringLiteral("selectionActive")] = true;
+    focusSpec.labs[QStringLiteral("selectionRows")] = QJsonArray{1};
+    GrammarPlot focusPlot;
+    focusPlot.setBackend(plotBackend);
+    focusPlot.resize(400, 300);
+    focusPlot.setSpec(focusSpec);
+    focusPlot.setFrame(viewFrame);
+    const QImage focusImage = focusPlot.grab().toImage();
+    check(!focusImage.isNull() && focusImage != baseViewImage,
+          "ggnative dims points outside the selection");
+
+    auto* selectionGraph = new Graph;
+    const int selectionNode =
+        selectionGraph->addNode(0, 0, NodeType::Dedicated);
+    Node* selection = selectionGraph->find(selectionNode);
+    selection->title = "selection source";
+    selection->nOut = 1;
+    selection->outLabels = {"df"};
+    selection->outTypes = {PortType{PortTypeKind::DataFrame}};
+    selection->outputs.assign(1, viewFrame);
+    selection->outGraphs.assign(1, GraphSpec{});
+    auto* selectionCanvas = new GraphCanvas(selectionGraph);
+    selectionCanvas->addSelectionOutput(selectionNode);
+    selectionCanvas->setSelection(selectionNode, 0, QList<int>{0, 2});
+    const Node* selected =
+        selectionCanvas->graph()->find(selectionNode);
+    const PortValue selectionValue =
+        selected && selected->outputs.size() > 1
+            ? selected->outputs[1] : PortValue{};
+    check(selectionValue.hasValue &&
+              selectionValue.kind == PortKind::DataFrame &&
+              selectionValue.rich.value("n").toInt() == 2 &&
+              selectionValue.rich.value("columns").toArray().size() == 2,
+          "a selection output carries the selected rows");
+    delete selectionCanvas;
+
     const QRectF brushRect(viewPanel.value("x").toDouble() + 1.0,
                            viewPanel.value("y").toDouble() + 1.0,
                            viewPanel.value("width").toDouble() - 2.0,

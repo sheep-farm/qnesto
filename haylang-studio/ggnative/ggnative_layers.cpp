@@ -58,6 +58,8 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     coordXKind = state.coordXKind;
     coordYKind = state.coordYKind;
     viewScale = state.viewScale;
+    selectionActive = state.selectionActive;
+    selectionRows = state.selectionRows;
     xMin = state.xMin;
     xMax = state.xMax;
     yMin = state.yMin;

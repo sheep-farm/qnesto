@@ -19,9 +19,11 @@
 
 #include <functional>
 
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QTableWidget;
 class QTimer;
 
 namespace qnesto::sdk {
@@ -54,6 +56,9 @@ public:
     QString error() const;
     void setSelectionCallback(std::function<void(const QList<int>&)> callback);
     void clearSelection();
+    void setExternalSelection(const QList<int>& rows);
+    void setFocusSelection(bool focus);
+    QList<int> selectedRows() const { return selectedRows_; }
     double viewScale() const;
 
 protected:
@@ -100,6 +105,7 @@ private:
     QRectF brushRect_;
     QList<int> selectedRows_;
     QVector<QPointF> selectedScreen_;
+    bool focusSelection_ = false;
     std::function<void(const QList<int>&)> selectionCallback_;
     QString hoverKey_;
     QImage backendImage_;
@@ -123,6 +129,8 @@ public:
 private:
     void applyFrame();
     void updateStatus();
+    void updateSelectionTable(const QList<int>& rows);
+    void applyExternalSelection(const QList<int>& rows);
     void exportGraph();
     void exportViaDaemon();
     void exportAllPanelsViaDaemon();
@@ -149,6 +157,7 @@ private:
     bool manualPending_ = false;
     QString backendId_;
     QString backendOverride_;
+    PortValue frame_;
     bool backendMissing_ = false;
 
     QLabel* heading_ = nullptr;
@@ -157,6 +166,10 @@ private:
     QComboBox* intervalBox_ = nullptr;
     QPushButton* refreshButton_ = nullptr;
     GrammarPlot* plot_ = nullptr;
+    QLabel* selectionLabel_ = nullptr;
+    QCheckBox* focusSelection_ = nullptr;
+    QTableWidget* selectionTable_ = nullptr;
+    bool updatingSelectionTable_ = false;
 };
 
 } // namespace econograph

@@ -204,6 +204,14 @@ public:
                                    const QRectF& /*rect*/) {
         return {};
     }
+    // Screen positions for explicit source rows (used when a table drives the
+    // plot selection).
+    virtual QJsonArray screenForRows(const QJsonObject& /*spec*/,
+                                     const QJsonObject& /*data*/,
+                                     const QSize& /*size*/,
+                                     const QList<int>& /*rows*/) {
+        return {};
+    }
 };
 
 class PlotBackendRegistry {

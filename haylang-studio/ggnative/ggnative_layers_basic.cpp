@@ -41,6 +41,8 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
     const bool categoricalY = c.categoricalY;
     const bool surfaceDark = c.surfaceDark;
     const double viewScale = c.viewScale;
+    const bool selectionActive = c.selectionActive;
+    const QSet<int>& selectionRows = c.selectionRows;
     const int xTransKind = c.xTransKind;
     const int yTransKind = c.yTransKind;
     const bool xReverse = c.xReverse;
@@ -143,8 +145,11 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             if (stride > 1 && pointIndex % stride != 0) continue;
             const Point& point = points[pointIndex];
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
-            color.setAlphaF(pointAlpha(point,
-                                       std::clamp(alpha, 0.05, 1.0)));
+            double pointAlphaValue =
+                pointAlpha(point, std::clamp(alpha, 0.05, 1.0));
+            if (selectionActive && !selectionRows.contains(point.sourceRow))
+                pointAlphaValue *= 0.15;
+            color.setAlphaF(std::clamp(pointAlphaValue, 0.02, 1.0));
             double x = point.x;
             double y = point.y;
             if (dodgePoints) {

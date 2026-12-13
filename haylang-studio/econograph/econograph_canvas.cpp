@@ -548,6 +548,8 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
     connect(runner_, &GraphRunner::executionStateChanged, this,
             &GraphCanvas::refreshExecutionHighlight);
     connect(runner_, &GraphRunner::graphReset, this, &GraphCanvas::rebuildFromGraph);
+    connect(liveRuntime(), &ModelRuntime::published, this,
+            [this](quint64) { reapplySelections(); });
 }
 
 GraphCanvas::~GraphCanvas() {
@@ -669,6 +671,115 @@ void GraphCanvas::markNodeDirty(int nodeId) {
     daemonGraphStale_ = true;
 #endif
     if (runner_) runner_->markNodeDirty(nodeId);
+}
+
+static quint64 selectionHash(int nodeId, int port) {
+    return (quint64(quint32(nodeId)) << 32) | quint32(port);
+}
+
+int GraphCanvas::selectionPortFor(int nodeId) const {
+    if (!graph_) return -1;
+    const Node* node = graph_->find(nodeId);
+    if (!node) return -1;
+    for (int i = 0; i < int(node->outLabels.size()); ++i)
+        if (QString::fromStdString(node->outLabels[i]) ==
+            QLatin1String("selection"))
+            return i;
+    return -1;
+}
+
+void GraphCanvas::setSelection(int nodeId, int port,
+                               const QList<int>& rows) {
+    const quint64 key = selectionHash(nodeId, port);
+    if (selections_.value(key) == rows) return;
+    selections_.insert(key, rows);
+    emit selectionChanged(nodeId, port, rows);
+    if (selectionPortFor(nodeId) >= 0)
+        applySelectionOutput(nodeId, port, rows);
+}
+
+QList<int> GraphCanvas::selectionFor(int nodeId, int port) const {
+    return selections_.value(selectionHash(nodeId, port));
+}
+
+void GraphCanvas::addSelectionOutput(int nodeId) {
+    if (!graph_) return;
+    Node* node = graph_->find(nodeId);
+    if (!node || selectionPortFor(nodeId) >= 0) return;
+    node->outLabels.push_back("selection");
+    node->outTypes.push_back(PortType{PortTypeKind::DataFrame});
+    ++node->nOut;
+    node->outputs.resize(node->nOut);
+    node->initialOutputs.resize(node->nOut);
+    node->outGraphs.resize(node->nOut);
+    rebuildFromGraph();
+    const quint64 key = selectionHash(nodeId, 0);
+    for (auto it = selections_.constBegin();
+         it != selections_.constEnd(); ++it) {
+        if (int(it.key() >> 32) != nodeId) continue;
+        applySelectionOutput(nodeId, int(it.key()), it.value());
+        Q_UNUSED(key);
+        break;
+    }
+}
+
+void GraphCanvas::applySelectionOutput(int nodeId, int port,
+                                       const QList<int>& rows) {
+    if (!graph_) return;
+    Node* node = graph_->find(nodeId);
+    if (!node) return;
+    const int selectionPort = selectionPortFor(nodeId);
+    if (selectionPort < 0 || port < 0 || port >= int(node->outputs.size()))
+        return;
+    const PortValue& source = node->outputs[port];
+    if (!source.hasValue || source.kind != PortKind::DataFrame) return;
+    QList<int> ordered = rows;
+    std::sort(ordered.begin(), ordered.end());
+    ordered.erase(std::unique(ordered.begin(), ordered.end()),
+                  ordered.end());
+    const QJsonArray sourceColumns =
+        source.rich.value(QStringLiteral("columns")).toArray();
+    QJsonArray columns;
+    int count = 0;
+    for (const QJsonValue& entry : sourceColumns) {
+        const QJsonObject column = entry.toObject();
+        const QJsonArray values =
+            column.value(QStringLiteral("values")).toArray();
+        QJsonArray projected;
+        for (int row : ordered) {
+            if (row < 0 || row >= values.size()) continue;
+            projected.append(values.at(row));
+        }
+        QJsonObject copy = column;
+        copy[QStringLiteral("values")] = projected;
+        columns.append(copy);
+        count = projected.size();
+    }
+    PortValue subset;
+    subset.kind = PortKind::DataFrame;
+    subset.hasValue = true;
+    subset.rich = QJsonObject{{QStringLiteral("kind"),
+                               QStringLiteral("dataframe")},
+                              {QStringLiteral("n"), count},
+                              {QStringLiteral("columns"), columns}};
+    node->outputs[selectionPort] = subset;
+    if (applyingSelection_) return;
+    bool downstream = false;
+    for (const Edge& edge : graph_->edges) {
+        if (edge.from != nodeId || edge.fromPort != selectionPort) continue;
+        markNodeDirty(edge.to);
+        downstream = true;
+    }
+    if (downstream) liveRuntime()->refreshNow();
+}
+
+void GraphCanvas::reapplySelections() {
+    if (!graph_ || selections_.isEmpty()) return;
+    applyingSelection_ = true;
+    for (auto it = selections_.constBegin();
+         it != selections_.constEnd(); ++it)
+        applySelectionOutput(int(it.key() >> 32), int(it.key()), it.value());
+    applyingSelection_ = false;
 }
 
 void GraphCanvas::markAllDirty() {
@@ -1142,8 +1253,11 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
             deleteWire = menu.addAction("Delete Connection");
         QAction* renameNode = nullptr;
         QAction* breakpointNode = nullptr;
+        QAction* selectionOutput = nullptr;
         if (nodeItem && nodeItem->node()) {
             renameNode = menu.addAction("Rename");
+            if (selectionPortFor(nodeItem->nodeId()) < 0)
+                selectionOutput = menu.addAction("Add Selection Output");
             menu.addSeparator();
             breakpointNode = menu.addAction(nodeItem->node()->breakpoint
                                                 ? "Remove Breakpoint"
@@ -1172,6 +1286,9 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
         }
         if (chosen == breakpointNode && nodeItem) {
             toggleBreakpoint(nodeItem->nodeId());
+        }
+        if (chosen == selectionOutput && nodeItem) {
+            addSelectionOutput(nodeItem->nodeId());
         }
         if (chosen == renameNode && nodeItem) {
             Node* n = nodeItem->node();
