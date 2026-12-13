@@ -533,7 +533,11 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
     connect(runner_, &GraphRunner::stepped, this, &GraphCanvas::stepped);
     connect(runner_, &GraphRunner::logMessage, this, &GraphCanvas::logMessage);
     connect(runner_, &GraphRunner::runStateChanged, this, &GraphCanvas::runStateChanged);
-    connect(runner_, &GraphRunner::stepExecuted, this, &GraphCanvas::stepExecuted);
+    connect(runner_, &GraphRunner::stepExecuted, this,
+            [this](int nodeId, int iteration, int step, const QString& title) {
+                refreshSelectionAfterNode(nodeId);
+                emit stepExecuted(nodeId, iteration, step, title);
+            });
     connect(runner_, &GraphRunner::debugPaused, this, &GraphCanvas::debugPaused);
     connect(runner_, &GraphRunner::debugPausedAfter, this, &GraphCanvas::debugPausedAfter);
     connect(runner_, &GraphRunner::debugStoppedByMacro, this,
@@ -800,7 +804,21 @@ void GraphCanvas::refreshSelectionOutputs(bool allowRefresh) {
                 break;
             }
         }
-        if (sourcePort < 0) continue;
+        if (sourcePort < 0) {
+            Node* mutableNode = graph_->find(node.id);
+            if (mutableNode && selectionPort < int(mutableNode->outputs.size()) &&
+                !mutableNode->outputs[selectionPort].hasValue) {
+                PortValue empty;
+                empty.kind = PortKind::DataFrame;
+                empty.hasValue = true;
+                empty.rich = QJsonObject{
+                    {QStringLiteral("kind"), QStringLiteral("dataframe")},
+                    {QStringLiteral("n"), 0},
+                    {QStringLiteral("columns"), QJsonArray()}};
+                mutableNode->outputs[selectionPort] = empty;
+            }
+            continue;
+        }
         QList<int> rows;
         for (auto it = selections_.constBegin();
              it != selections_.constEnd(); ++it)
@@ -810,6 +828,35 @@ void GraphCanvas::refreshSelectionOutputs(bool allowRefresh) {
             }
         applySelectionOutput(node.id, sourcePort, rows);
     }
+    applyingSelection_ = false;
+}
+
+void GraphCanvas::refreshSelectionAfterNode(int nodeId) {
+    if (applyingSelection_ || !graph_) return;
+    const int selectionPort = selectionPortFor(nodeId);
+    if (selectionPort < 0) return;
+    const Node* node = graph_->find(nodeId);
+    if (!node) return;
+    int sourcePort = -1;
+    for (int i = 0; i < node->nOut; ++i) {
+        if (i == selectionPort) continue;
+        if (i < int(node->outputs.size()) &&
+            node->outputs[i].hasValue &&
+            node->outputs[i].kind == PortKind::DataFrame) {
+            sourcePort = i;
+            break;
+        }
+    }
+    if (sourcePort < 0) return;
+    QList<int> rows;
+    for (auto it = selections_.constBegin();
+         it != selections_.constEnd(); ++it)
+        if (int(it.key() >> 32) == nodeId) {
+            rows = it.value();
+            break;
+        }
+    applyingSelection_ = true;
+    applySelectionOutput(nodeId, sourcePort, rows);
     applyingSelection_ = false;
 }
 

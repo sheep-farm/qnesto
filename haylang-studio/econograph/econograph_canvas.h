@@ -190,6 +190,7 @@ protected:
 private:
     void applySelectionOutput(int nodeId, int port, const QList<int>& rows);
     void refreshSelectionOutputs(bool allowRefresh);
+    void refreshSelectionAfterNode(int nodeId);
     int selectionPortFor(int nodeId) const;
     enum class DaemonOp { None, Run, Debug, DirtyRun, Step, Stop, Reset };
     void dispatchLocal(DaemonOp op);

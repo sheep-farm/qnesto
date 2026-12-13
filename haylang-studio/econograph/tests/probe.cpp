@@ -7324,6 +7324,14 @@ void runGraphSpecTest() {
               consumerValue.kind == PortKind::DataFrame &&
               consumerValue.rich.value("n").toInt() == 2,
           "a selection output carries the selected rows downstream");
+    selectionCanvas->startRun();
+    const Node* rerunConsumer =
+        selectionCanvas->graph()->find(consumerId);
+    check(rerunConsumer && !rerunConsumer->outputs.empty() &&
+              rerunConsumer->outputs[0].hasValue &&
+              rerunConsumer->outputs[0].kind == PortKind::DataFrame &&
+              rerunConsumer->outputs[0].rich.value("n").toInt() == 2,
+          "a full run keeps the selection output alive");
     delete selectionCanvas;
 
     const QRectF brushRect(viewPanel.value("x").toDouble() + 1.0,
