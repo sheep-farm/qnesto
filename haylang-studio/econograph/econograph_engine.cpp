@@ -1120,6 +1120,49 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.scales[QStringLiteral("size")] = value;
         return;
     }
+    if (name == "scale_size_manual" || name == "scale_alpha_manual" ||
+        name == "scale_linewidth_manual") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("manual")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "values" || key == "labels" || key == "limits" ||
+                key == "breaks" || key == "title" || key == "name" ||
+                key == "guide")
+                value[QString::fromStdString(key)] =
+                    parseGraphValue(raw, error);
+        }
+        const QString aesthetic =
+            name.find("size") != std::string::npos
+                ? QStringLiteral("size")
+                : name.find("alpha") != std::string::npos
+                      ? QStringLiteral("alpha")
+                      : QStringLiteral("linewidth");
+        spec.scales[aesthetic] = value;
+        return;
+    }
+    if (name == "scale_size_binned" || name == "scale_alpha_binned" ||
+        name == "scale_linewidth_binned") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("binned")},
+                          {QStringLiteral("bins"), 4}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "bins" || key == "range" || key == "limits" ||
+                key == "breaks" || key == "labels" || key == "title" ||
+                key == "name" || key == "guide")
+                value[QString::fromStdString(key)] =
+                    parseGraphValue(raw, error);
+        }
+        const QString aesthetic =
+            name.find("size") != std::string::npos
+                ? QStringLiteral("size")
+                : name.find("alpha") != std::string::npos
+                      ? QStringLiteral("alpha")
+                      : QStringLiteral("linewidth");
+        spec.scales[aesthetic] = value;
+        return;
+    }
     if (name == "scale_x_binned" || name == "scale_y_binned") {
         QJsonObject& scale =
             name == "scale_x_binned" ? spec.xScale : spec.yScale;

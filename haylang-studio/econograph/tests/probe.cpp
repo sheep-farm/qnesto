@@ -2956,6 +2956,43 @@ void runGraphSpecTest() {
                       .value("type").toString() == "star",
           "@GRAPH accepts extension themes and annotations");
 
+    Node manualNumericScaleGraph;
+    manualNumericScaleGraph.type = NodeType::Script;
+    manualNumericScaleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                     "@GRAPH(fit) {\n"
+                                     "  aes(x = x, y = y, size = g, alpha = g)\n"
+                                     "  geom_point()\n"
+                                     "  scale_size_manual(values = [3, 6, 10])\n"
+                                     "  scale_alpha_manual(values = [0.35, 0.65, 1])\n"
+                                     "}\n";
+    graph.setupHayScriptNode(manualNumericScaleGraph);
+    check(manualNumericScaleGraph.outGraphs.size() == 1 &&
+              manualNumericScaleGraph.outGraphs[0].error.isEmpty() &&
+              manualNumericScaleGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("type").toString() == "manual" &&
+              manualNumericScaleGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("values").toArray().size() == 3 &&
+              manualNumericScaleGraph.outGraphs[0].scales.value("alpha")
+                      .toObject().value("values").toArray().size() == 3,
+          "@GRAPH parses manual size and alpha scales");
+
+    Node binnedScaleGraph;
+    binnedScaleGraph.type = NodeType::Script;
+    binnedScaleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y, size = z)\n"
+                              "  geom_point()\n"
+                              "  scale_size_binned(bins = 3, range = [3, 11])\n"
+                              "}\n";
+    graph.setupHayScriptNode(binnedScaleGraph);
+    check(binnedScaleGraph.outGraphs.size() == 1 &&
+              binnedScaleGraph.outGraphs[0].error.isEmpty() &&
+              binnedScaleGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("type").toString() == "binned" &&
+              binnedScaleGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("bins").toInt() == 3,
+          "@GRAPH parses binned size scales");
+
     Node themeElementsBaseGraph;
     themeElementsBaseGraph.type = NodeType::Script;
     themeElementsBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6887,6 +6924,37 @@ void runGraphSpecTest() {
               customGuidePlot.grab().toImage() !=
                   plainGradientPlot.grab().toImage(),
           "ggnative renders custom guide extensions");
+
+    QJsonArray scaleStepColumns;
+    scaleStepColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                        {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    scaleStepColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                        {"values", QJsonArray{2, 4, 3, 6, 5, 7}}});
+    scaleStepColumns.append(QJsonObject{{"name", "g"}, {"type", "int"},
+                                        {"values", QJsonArray{1, 2, 3, 1, 2, 3}}});
+    scaleStepColumns.append(QJsonObject{{"name", "z"}, {"type", "float"},
+                                        {"values", QJsonArray{1, 3, 5, 7, 9, 10}}});
+    PortValue scaleStepFrame;
+    scaleStepFrame.kind = PortKind::DataFrame;
+    scaleStepFrame.hasValue = true;
+    scaleStepFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                      {"columns", scaleStepColumns}};
+    GrammarPlot manualNumericScalePlot;
+    manualNumericScalePlot.setBackend(plotBackend);
+    manualNumericScalePlot.resize(520, 360);
+    manualNumericScalePlot.setSpec(manualNumericScaleGraph.outGraphs[0]);
+    manualNumericScalePlot.setFrame(scaleStepFrame);
+    GrammarPlot binnedNumericScalePlot;
+    binnedNumericScalePlot.setBackend(plotBackend);
+    binnedNumericScalePlot.resize(520, 360);
+    binnedNumericScalePlot.setSpec(binnedScaleGraph.outGraphs[0]);
+    binnedNumericScalePlot.setFrame(scaleStepFrame);
+    check(manualNumericScalePlot.error().isEmpty() &&
+              binnedNumericScalePlot.error().isEmpty() &&
+              !manualNumericScalePlot.grab().toImage().isNull() &&
+              manualNumericScalePlot.grab().toImage() !=
+                  binnedNumericScalePlot.grab().toImage(),
+          "ggnative renders manual and binned size scales");
 
     GrammarPlot themeElementsBasePlot;
     themeElementsBasePlot.setBackend(plotBackend);

@@ -84,7 +84,7 @@ explicit owner/decision or moves to Out of scope.
 | Tier A geoms | **Done** (39 geoms + `annotate`) | M1 | — |
 | Tier B geoms | **Done** (7/7) | M2 | Projected polygon data only; no CRS or sf file parser. |
 | Stats | **Done** for the supported set | M2 | Built-in and extension `after_stat` rows are wired; shape/linetype output semantics remain. |
-| Scales | **Partial** | M2 | Extension break/label, discrete order, dates and identity done; manual/binned size, alpha and linewidth remain. |
+| Scales | **Done** | M2 | Extension breaks/labels, discrete order, dates, identity and manual/binned size/alpha/linewidth; manual numeric legends are omitted. |
 | Guides | **Done** | M2 | axis/bins/coloursteps, direction, justification, margins and custom guides; separate legend boxes are out of scope. |
 | Themes | **Done** | M2 | `rel`/`unit`, `theme_set`, per-side strips, explicit unknown-key errors. |
 | Facets | **Done** | M2 | Labeller functions are out of scope for the DSL; parsed/wrapped/explicit labels cover the common cases. |

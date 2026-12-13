@@ -704,6 +704,10 @@ scale_shape_discrete(labels = ["Control", "Treated"])
 scale_linetype_discrete(labels = ["Control", "Treated"])
 scale_linewidth_continuous(range = [1, 4])
 scale_alpha_continuous(range = [0.15, 0.9])
+scale_size_manual(values = [3, 6, 10])
+scale_alpha_manual(values = [0.35, 0.65, 1])
+scale_linewidth_binned(bins = 3, range = [1, 4])
+scale_size_binned(bins = 4, range = [2, 12])
 ```
 
 ### Facets
@@ -819,6 +823,10 @@ reordering the data; they accept the usual `limits`, `breaks` and `labels`.
 `scale_color_manual` and `scale_color_brewer` accept `values`/`palette` plus
 `limits`, `labels` and `title` (or `name`). `scale_shape_manual` and
 `scale_linetype_manual` take `values` in the same order as the categories;
+`scale_size_manual(values = [...])`, `scale_alpha_manual(...)` and
+`scale_linewidth_manual(...)` use discrete values in data order; the
+`*_binned` variants quantise a continuous aesthetic into `bins` steps.
+Manual numeric scales render their keys without drawing a legend.
 `scale_size_area(max_size = ...)` maps area to marker size. A scale `title` also becomes the
 axis title when `labs(x=...)` / `labs(y=...)` are absent.
 
@@ -1634,6 +1642,8 @@ Examples:
 | `ggnative_diverging.json` | `scale_color_gradient2(midpoint = 0)` |
 | `ggnative_count_bars.json` | `geom_bar(stat = "count")` on raw data |
 | `ggnative_size.json` | `aes(size = exper)` plus `scale_size_continuous` |
+| `ggnative_scale_manual.json` | Manual size and alpha values |
+| `ggnative_scale_binned.json` | Binned continuous size |
 | `ggnative_alpha.json` | `aes(alpha = exper)` plus `scale_alpha_continuous` |
 | `ggnative_shape_map.json` | `aes(shape = female)` with a shape legend |
 | `ggnative_label_position.json` | `geom_text` with nudge/angle/justification |

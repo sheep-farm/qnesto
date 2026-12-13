@@ -241,8 +241,10 @@ double LayerPaintContext::axisStepFor(bool vertical) const {
 }
 
 double LayerPaintContext::sizeRadius(double value, double configured) const {
-    if (sizeScale.value(QStringLiteral("type")).toString() ==
-        QLatin1String("identity"))
+    const QString sizeType =
+        sizeScale.value(QStringLiteral("type")).toString();
+    if (sizeType == QLatin1String("identity") ||
+        sizeType == QLatin1String("manual"))
         return std::max(0.5, value) / 2.0;
     const bool area =
         sizeScale.value(QStringLiteral("type")).toString() ==
@@ -271,6 +273,12 @@ double LayerPaintContext::sizeRadius(double value, double configured) const {
         : sizeMaximum;
     double t = high > low ? (value - low) / (high - low) : 0.5;
     t = std::clamp(t, 0.0, 1.0);
+    if (sizeType == QLatin1String("binned")) {
+        const int bins = std::clamp(
+            sizeScale.value(QStringLiteral("bins")).toInt(4), 1, 20);
+        t = bins <= 1 ? 0.0 : std::floor(t * bins) / double(bins - 1);
+        t = std::clamp(t, 0.0, 1.0);
+    }
     if (area) return maximumDiameter * std::sqrt(t) / 2.0;
     return (minimumDiameter +
             (maximumDiameter - minimumDiameter) * std::sqrt(t)) / 2.0;
@@ -279,8 +287,10 @@ double LayerPaintContext::sizeRadius(double value, double configured) const {
 double LayerPaintContext::pointAlpha(const Point& point,
                                      double layerAlpha) const {
     if (!point.hasAlpha) return layerAlpha;
-    if (alphaScale.value(QStringLiteral("type")).toString() ==
-        QLatin1String("identity"))
+    const QString alphaType =
+        alphaScale.value(QStringLiteral("type")).toString();
+    if (alphaType == QLatin1String("identity") ||
+        alphaType == QLatin1String("manual"))
         return std::clamp(point.alphaValue, 0.0, 1.0);
     const QJsonArray range =
         alphaScale.value(QStringLiteral("range")).toArray();
@@ -300,6 +310,12 @@ double LayerPaintContext::pointAlpha(const Point& point,
         : alphaMaximum;
     double t = high > low ? (point.alphaValue - low) / (high - low) : 0.5;
     t = std::clamp(t, 0.0, 1.0);
+    if (alphaType == QLatin1String("binned")) {
+        const int bins = std::clamp(
+            alphaScale.value(QStringLiteral("bins")).toInt(4), 1, 20);
+        t = bins <= 1 ? 0.0 : std::floor(t * bins) / double(bins - 1);
+        t = std::clamp(t, 0.0, 1.0);
+    }
     return std::clamp(layerAlpha * (rangeLow + (rangeHigh - rangeLow) * t),
                       0.02, 1.0);
 }
@@ -307,8 +323,11 @@ double LayerPaintContext::pointAlpha(const Point& point,
 double LayerPaintContext::lineWidthFor(int pointIndex,
                                        double fallback) const {
     const Point point = points.value(pointIndex);
-    if (lineWidthScale.value(QStringLiteral("type")).toString() ==
-        QLatin1String("identity") && point.hasLineWidth)
+    const QString lineWidthType =
+        lineWidthScale.value(QStringLiteral("type")).toString();
+    if ((lineWidthType == QLatin1String("identity") ||
+         lineWidthType == QLatin1String("manual")) &&
+        point.hasLineWidth)
         return std::clamp(point.lineWidthValue, 0.1, 12.0);
     if (!point.hasLineWidth) return fallback;
     const QJsonArray range =
@@ -334,6 +353,12 @@ double LayerPaintContext::lineWidthFor(int pointIndex,
         : lineWidthMaximum;
     double t = high > low ? (point.lineWidthValue - low) / (high - low) : 0.5;
     t = std::clamp(t, 0.0, 1.0);
+    if (lineWidthType == QLatin1String("binned")) {
+        const int bins = std::clamp(
+            lineWidthScale.value(QStringLiteral("bins")).toInt(4), 1, 20);
+        t = bins <= 1 ? 0.0 : std::floor(t * bins) / double(bins - 1);
+        t = std::clamp(t, 0.0, 1.0);
+    }
     return rangeLow + (rangeHigh - rangeLow) * t;
 }
 

@@ -1926,6 +1926,64 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     mergeScaleExtension(sizeScale);
     mergeScaleExtension(alphaScale);
     mergeScaleExtension(lineWidthScale);
+    auto manualMapping = [](const QJsonObject& scale,
+                            const QJsonArray& raw) {
+        QHash<QString, double> mapping;
+        const QJsonArray values =
+            scale.value(QStringLiteral("values")).toArray();
+        if (scale.value(QStringLiteral("type")).toString() !=
+                QLatin1String("manual") ||
+            values.isEmpty())
+            return mapping;
+        QStringList keys;
+        for (const QJsonValue& entry : raw) {
+            const QString key = entry.toVariant().toString();
+            if (!keys.contains(key)) keys << key;
+        }
+        for (int i = 0; i < keys.size(); ++i)
+            mapping.insert(keys.at(i),
+                           values.at(i % values.size()).toDouble());
+        return mapping;
+    };
+    const QHash<QString, double> manualSize =
+        manualMapping(sizeScale, sizeValues);
+    const QHash<QString, double> manualAlpha =
+        manualMapping(alphaScale, alphaValues);
+    const QHash<QString, double> manualLineWidth =
+        manualMapping(lineWidthScale, lineWidthValues);
+    if (!manualSize.isEmpty() || !manualAlpha.isEmpty() ||
+        !manualLineWidth.isEmpty()) {
+        for (Point& point : points) {
+            if (point.sourceRow < 0) continue;
+            if (!manualSize.isEmpty() &&
+                point.sourceRow < sizeValues.size()) {
+                const QString key =
+                    sizeValues.at(point.sourceRow).toVariant().toString();
+                if (manualSize.contains(key)) {
+                    point.sizeValue = manualSize.value(key);
+                    point.hasSize = true;
+                }
+            }
+            if (!manualAlpha.isEmpty() &&
+                point.sourceRow < alphaValues.size()) {
+                const QString key =
+                    alphaValues.at(point.sourceRow).toVariant().toString();
+                if (manualAlpha.contains(key)) {
+                    point.alphaValue = manualAlpha.value(key);
+                    point.hasAlpha = true;
+                }
+            }
+            if (!manualLineWidth.isEmpty() &&
+                point.sourceRow < lineWidthValues.size()) {
+                const QString key =
+                    lineWidthValues.at(point.sourceRow).toVariant().toString();
+                if (manualLineWidth.contains(key)) {
+                    point.lineWidthValue = manualLineWidth.value(key);
+                    point.hasLineWidth = true;
+                }
+            }
+        }
+    }
     result.ok = true;
     result.aes = aes;
     result.xName = xName;
