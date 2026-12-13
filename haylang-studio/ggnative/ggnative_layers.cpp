@@ -406,7 +406,9 @@ namespace {
 bool isBasicGeom(const QString& geom) {
     static const QStringList names{
         QStringLiteral("point"), QStringLiteral("jitter"),
+        QStringLiteral("count"), QStringLiteral("qq"),
         QStringLiteral("line"), QStringLiteral("path"),
+        QStringLiteral("qq_line"),
         QStringLiteral("step"), QStringLiteral("area"),
         QStringLiteral("ribbon"), QStringLiteral("smooth"),
         QStringLiteral("bar"), QStringLiteral("col"),
@@ -426,7 +428,7 @@ bool isStatsGeom(const QString& geom) {
         QStringLiteral("violin"), QStringLiteral("ellipse"),
         QStringLiteral("quantile"), QStringLiteral("contour"),
         QStringLiteral("summary_2d"), QStringLiteral("summary_hex"),
-        QStringLiteral("function")};
+        QStringLiteral("function"), QStringLiteral("contour_filled")};
     return names.contains(geom);
 }
 
@@ -440,7 +442,8 @@ bool isAnnotationGeom(const QString& geom) {
         QStringLiteral("vline"), QStringLiteral("text"),
         QStringLiteral("label"), QStringLiteral("text_repel"),
         QStringLiteral("polygon"), QStringLiteral("sf"),
-        QStringLiteral("map")};
+        QStringLiteral("map"), QStringLiteral("blank"),
+        QStringLiteral("raster"), QStringLiteral("label_repel")};
     return names.contains(geom);
 }
 } // namespace

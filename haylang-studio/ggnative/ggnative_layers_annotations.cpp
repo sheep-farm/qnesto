@@ -93,7 +93,10 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
         return LayerPaintContext::readableAngle(degrees);
     };
 
-    if (geom == QLatin1String("polygon") || geom == QLatin1String("sf") ||
+    if (geom == QLatin1String("blank")) {
+        return true;
+    }
+    else if (geom == QLatin1String("polygon") || geom == QLatin1String("sf") ||
         geom == QLatin1String("map")) {
         const double lineWidth = std::clamp(
             params.value(QStringLiteral("linewidth")).toDouble(0.6),
@@ -277,7 +280,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
-    else if (geom == QLatin1String("tile")) {
+    else if (geom == QLatin1String("tile") ||
+             geom == QLatin1String("raster")) {
 
         double tileW = params.value(QStringLiteral("width")).toDouble(0.0);
         double tileH = params.value(QStringLiteral("height")).toDouble(0.0);
@@ -497,7 +501,9 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
-    else if (geom == QLatin1String("text_repel")) {
+    else if (geom == QLatin1String("text_repel") ||
+             geom == QLatin1String("label_repel")) {
+        const bool labelBox = geom == QLatin1String("label_repel");
 
         struct RepelLabel {
             QPointF anchor;
@@ -604,8 +610,24 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             }
         }
         for (const RepelLabel& label : labels) {
+            if (labelBox) {
+                QColor boxFill(params.value(QStringLiteral("fill")).toString());
+                if (!boxFill.isValid()) boxFill = QColor("#ffffff");
+                QColor boxOutline(params.value(QStringLiteral("label.color"))
+                                      .toString());
+                if (!boxOutline.isValid()) boxOutline = QColor("#333333");
+                const QRectF rect(
+                    label.position.x() - label.size.width() / 2.0,
+                    label.position.y() - label.size.height() / 2.0,
+                    label.size.width(), label.size.height());
+                painter.setPen(QPen(boxOutline, 1.0));
+                painter.setBrush(boxFill);
+                painter.drawRoundedRect(rect, 4, 4);
+                painter.setPen(QColor("#222222"));
+            } else {
+                painter.setPen(label.color);
+            }
             painter.setFont(label.font);
-            painter.setPen(label.color);
             painter.drawText(
                 QRectF(label.position.x() - label.size.width() / 2.0,
                        label.position.y() - label.size.height() / 2.0,

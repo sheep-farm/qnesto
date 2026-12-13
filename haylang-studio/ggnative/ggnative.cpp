@@ -1712,6 +1712,83 @@ public:
                 const QJsonObject annotation = entry.toObject();
                 const QString type =
                     annotation.value(QStringLiteral("type")).toString();
+                if (type == QLatin1String("logticks")) {
+                    const QString sides =
+                        annotation.value(QStringLiteral("sides"))
+                            .toString(QStringLiteral("bl"));
+                    QColor tickColor(
+                        annotation.value(QStringLiteral("color")).toString());
+                    if (!tickColor.isValid()) tickColor = ink;
+                    const double tickWidth = std::max(
+                        0.2, annotation.value(QStringLiteral("linewidth"))
+                                 .toDouble(0.8));
+                    const double longLen =
+                        annotation.value(QStringLiteral("long")).toDouble(6.0);
+                    const double midLen =
+                        annotation.value(QStringLiteral("mid")).toDouble(4.0);
+                    const double shortLen =
+                        annotation.value(QStringLiteral("short")).toDouble(2.0);
+                    painter.setPen(QPen(tickColor, tickWidth));
+                    auto drawLogTicks = [&](int kind, bool horizontal,
+                                            bool lowSide, bool highSide) {
+                        if (kind != 1 && kind != 3 && kind != 4) return;
+                        const double lo = horizontal ? mapXMin : mapYMin;
+                        const double hi = horizontal ? mapXMax : mapYMax;
+                        const double loRaw = untransform(lo, kind);
+                        const double hiRaw = untransform(hi, kind);
+                        if (!(loRaw > 0.0) || !(hiRaw > 0.0)) return;
+                        int startExponent =
+                            int(std::floor(std::log10(loRaw)));
+                        const int endExponent =
+                            int(std::ceil(std::log10(hiRaw)));
+                        for (int exponent = startExponent;
+                             exponent <= endExponent; ++exponent) {
+                            const double base = std::pow(10.0, exponent);
+                            for (int multiplier = 1; multiplier < 10;
+                                 ++multiplier) {
+                                const double raw = base * multiplier;
+                                if (raw < loRaw || raw > hiRaw) continue;
+                                const double value = transform(raw, kind);
+                                const double position =
+                                    horizontal ? ax(value) : ay(value);
+                                const double length = multiplier == 1
+                                    ? longLen : (multiplier == 5
+                                                     ? midLen : shortLen);
+                                if (horizontal) {
+                                    if (lowSide)
+                                        painter.drawLine(
+                                            QPointF(position, plot.bottom()),
+                                            QPointF(position,
+                                                    plot.bottom() + length));
+                                    if (highSide)
+                                        painter.drawLine(
+                                            QPointF(position, plot.top()),
+                                            QPointF(position,
+                                                    plot.top() - length));
+                                } else {
+                                    if (lowSide)
+                                        painter.drawLine(
+                                            QPointF(plot.left(), position),
+                                            QPointF(plot.left() - length,
+                                                    position));
+                                    if (highSide)
+                                        painter.drawLine(
+                                            QPointF(plot.right(), position),
+                                            QPointF(plot.right() + length,
+                                                    position));
+                                }
+                            }
+                        }
+                    };
+                    const QString sideText = sides.toLower();
+                    drawLogTicks(coordXKind != 0 ? coordXKind : xAxisKind,
+                                 true, sideText.contains(QLatin1Char('b')),
+                                 sideText.contains(QLatin1Char('t')));
+                    drawLogTicks(coordYKind != 0 ? coordYKind : yAxisKind,
+                                 false, sideText.contains(QLatin1Char('l')),
+                                 sideText.contains(QLatin1Char('r')));
+                    continue;
+                }
                 if (auto* annotationExtension =
                         findAnnotationExtension(type)) {
                     QString annotationError;

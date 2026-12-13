@@ -96,7 +96,9 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
         }
     };
 
-    if (geom == QLatin1String("point") || geom == QLatin1String("jitter")) {
+    if (geom == QLatin1String("point") ||
+        geom == QLatin1String("jitter") ||
+        geom == QLatin1String("count")) {
 
         const double configuredSize =
             params.value(QStringLiteral("size")).toDouble(4.0);

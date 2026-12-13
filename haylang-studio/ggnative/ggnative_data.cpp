@@ -63,6 +63,46 @@ void applyAfterStatValue(Point& point, const QString& key, double value,
     }
 }
 
+double normalQuantile(double p) {
+    // Acklam's inverse normal CDF approximation.
+    p = std::clamp(p, 1e-12, 1.0 - 1e-12);
+    static const double a[] = {
+        -3.969683028665376e+01, 2.209460984245205e+02,
+        -2.759285104469687e+02, 1.383577518672690e+02,
+        -3.066479806614716e+01, 2.506628277459239e+00};
+    static const double b[] = {
+        -5.447609879822406e+01, 1.615858368580409e+02,
+        -1.556989798598866e+02, 6.680131188771972e+01,
+        -1.328068155288572e+01};
+    static const double c[] = {
+        -7.784894002430293e-03, -3.223964580411365e-01,
+        -2.400758277161838e+00, -2.549732539343734e+00,
+        4.374664141464968e+00, 2.938163982698783e+00};
+    static const double d[] = {
+        7.784695709041462e-03, 3.224671290700398e-01,
+        2.445134137142996e+00, 3.754408661907416e+00};
+    const double low = 0.02425;
+    if (p < low) {
+        const double q = std::sqrt(-2.0 * std::log(p));
+        return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) *
+                    q + c[5]) /
+               ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
+    }
+    if (p > 1.0 - low) {
+        const double q = std::sqrt(-2.0 * std::log(1.0 - p));
+        return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) *
+                     q + c[5]) /
+               ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0);
+    }
+    const double q = p - 0.5;
+    const double r = q * q;
+    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) *
+                r + a[5]) *
+           q /
+           (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) *
+                r + 1.0);
+}
+
 void mergeScaleExtension(QJsonObject& scale) {
     const QString id = scale.value(QStringLiteral("extension")).toString();
     if (id.isEmpty()) return;
@@ -108,6 +148,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QString shapeName = aesName("shape");
     const QString linetypeName = aesName("linetype");
     const QString lineWidthName = aesName("linewidth");
+    const QString sampleName = aesName("sample");
     const QString angleName = aesName("angle");
     const QString radiusName = aesName("radius");
     const QString zName = aesName("z");
@@ -139,6 +180,7 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     const QJsonArray shapeValues = values.value(shapeName);
     const QJsonArray lineTypeValues = values.value(linetypeName);
     const QJsonArray lineWidthValues = values.value(lineWidthName);
+    const QJsonArray sampleValues = values.value(sampleName);
     const QJsonArray angleValues = values.value(angleName);
     const QJsonArray radiusValues = values.value(radiusName);
     const QJsonArray zValues = values.value(zName);
@@ -410,6 +452,18 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     QStringList groups;
     QHash<QString, int> groupIndex;
     QVector<Point> points;
+    if (xValues.isEmpty() && !sampleValues.isEmpty()) {
+        for (int i = 0; i < sampleValues.size(); ++i) {
+            double value = 0.0;
+            if (!number(sampleValues.at(i), &value)) continue;
+            Point point;
+            point.x = 0.0;
+            point.y = value;
+            point.sourceRow = i;
+            point.group = 0;
+            points << point;
+        }
+    }
     for (int i = 0; i < xValues.size(); ++i) {
         if (!yValues.isEmpty() && i >= yValues.size()) continue;
         double x = 0.0, y = 0.0;
@@ -646,7 +700,15 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         la.afterStat = la.inheritAes ? globalAfterStat : QJsonObject{};
         la.hasOverride = !local.isEmpty() || !la.inheritAes ||
                          layerParams.value(QStringLiteral("stat")).toString() ==
-                             QLatin1String("unique");
+                             QLatin1String("unique") ||
+                         layer.value(QStringLiteral("geom")).toString() ==
+                             QLatin1String("count") ||
+                         layer.value(QStringLiteral("geom")).toString() ==
+                             QLatin1String("qq") ||
+                         layer.value(QStringLiteral("geom")).toString() ==
+                             QLatin1String("qq_line") ||
+                         layerParams.value(QStringLiteral("stat")).toString() ==
+                             QLatin1String("sum");
         if (!la.hasOverride) {
             layerAes << la;
             continue;
@@ -1009,6 +1071,29 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 applyAfterStatValue(la.points[i], key, derived.at(i),
                                     xTransKind, yTransKind);
         }
+        if (layer.value(QStringLiteral("geom")).toString() ==
+                QLatin1String("count") ||
+            layerParams.value(QStringLiteral("stat")).toString() ==
+                QLatin1String("sum")) {
+            QHash<QString, int> seen;
+            QVector<Point> aggregated;
+            for (const Point& point : la.points) {
+                const QString key =
+                    QString::number(point.x, 'g', 17) + QLatin1Char('|') +
+                    QString::number(point.y, 'g', 17) + QLatin1Char('|') +
+                    QString::number(point.group);
+                const auto it = seen.constFind(key);
+                if (it == seen.constEnd()) {
+                    seen.insert(key, aggregated.size());
+                    aggregated << point;
+                    aggregated.last().sizeValue = 1.0;
+                    aggregated.last().hasSize = true;
+                } else {
+                    aggregated[it.value()].sizeValue += 1.0;
+                }
+            }
+            la.points = aggregated;
+        }
         if (layerParams.value(QStringLiteral("stat")).toString() ==
             QLatin1String("unique")) {
             std::set<std::tuple<double, double, int, QString>> seen;
@@ -1019,6 +1104,62 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
                 if (seen.insert(key).second) uniquePoints << point;
             }
             la.points = uniquePoints;
+        }
+        const QString geomKind =
+            layer.value(QStringLiteral("geom")).toString();
+        if (geomKind == QLatin1String("qq") ||
+            geomKind == QLatin1String("qq_line")) {
+            QHash<int, QVector<Point>> byGroup;
+            for (const Point& point : la.points)
+                byGroup[point.group] << point;
+            QVector<Point> result;
+            for (auto it = byGroup.constBegin(); it != byGroup.constEnd();
+                 ++it) {
+                QVector<Point> set = it.value();
+                auto valueOf = [&](const Point& point) {
+                    double value = point.y;
+                    if (!sampleValues.isEmpty() && point.sourceRow >= 0 &&
+                        point.sourceRow < sampleValues.size()) {
+                        double sampled = 0.0;
+                        if (number(sampleValues.at(point.sourceRow),
+                                   &sampled))
+                            value = sampled;
+                    }
+                    return value;
+                };
+                std::sort(set.begin(), set.end(),
+                          [&](const Point& a, const Point& b) {
+                              return valueOf(a) < valueOf(b);
+                          });
+                const int n = set.size();
+                if (n == 0) continue;
+                if (geomKind == QLatin1String("qq")) {
+                    for (int i = 0; i < n; ++i) {
+                        Point point = set[i];
+                        point.x = normalQuantile((i + 0.5) / n);
+                        point.y = valueOf(set[i]);
+                        result << point;
+                    }
+                } else {
+                    auto quantile = [&](double p) {
+                        const double index = p * (n - 1);
+                        const int lower = std::clamp(int(std::floor(index)),
+                                                     0, n - 1);
+                        const int upper = std::clamp(lower + 1, 0, n - 1);
+                        const double f = index - lower;
+                        return valueOf(set[lower]) * (1.0 - f) +
+                               valueOf(set[upper]) * f;
+                    };
+                    Point first = set.first();
+                    first.x = normalQuantile(0.25);
+                    first.y = quantile(0.25);
+                    Point last = set.last();
+                    last.x = normalQuantile(0.75);
+                    last.y = quantile(0.75);
+                    result << first << last;
+                }
+            }
+            la.points = result;
         }
         layerAes << la;
     }
@@ -1336,10 +1477,26 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         return step;
     };
 
-    double xMin = points.first().x, xMax = xMin;
-    double yMin = points.first().y, yMax = yMin;
+    bool qqRanges = false;
+    for (const LayerAes& layer : layerAes) {
+        Q_UNUSED(layer);
+    }
+    for (const QJsonValue& entry :
+         spec.value(QStringLiteral("layers")).toArray()) {
+        const QString geomKind =
+            entry.toObject().value(QStringLiteral("geom")).toString();
+        if (geomKind == QLatin1String("qq") ||
+            geomKind == QLatin1String("qq_line"))
+            qqRanges = true;
+    }
+    const QVector<Point>& rangeSeed =
+        qqRanges && !layerAes.isEmpty() && !layerAes.first().points.isEmpty()
+            ? layerAes.first().points
+            : points;
+    double xMin = rangeSeed.first().x, xMax = xMin;
+    double yMin = rangeSeed.first().y, yMax = yMin;
     bool hasBar = false;
-    for (const Point& point : points) {
+    for (const Point& point : (qqRanges ? QVector<Point>() : points)) {
         xMin = std::min(xMin, point.x); xMax = std::max(xMax, point.x);
         yMin = std::min(yMin, point.y); yMax = std::max(yMax, point.y);
         if (point.hasLo) yMin = std::min(yMin, point.lo);

@@ -2324,6 +2324,108 @@ void runGraphSpecTest() {
                       .value("trans").toString().isEmpty(),
           "@GRAPH parses post-stat coord_trans");
 
+    Node qqGraph;
+    qqGraph.type = NodeType::Script;
+    qqGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                     "@GRAPH(fit) {\n"
+                     "  aes(sample = value)\n"
+                     "  geom_qq()\n"
+                     "  geom_qq_line()\n"
+                     "}\n";
+    graph.setupHayScriptNode(qqGraph);
+    check(qqGraph.outGraphs.size() == 1 &&
+              qqGraph.outGraphs[0].error.isEmpty() &&
+              qqGraph.outGraphs[0].layers.size() == 2 &&
+              qqGraph.outGraphs[0].layers[0].geom == "qq" &&
+              qqGraph.outGraphs[0].layers[1].geom == "qq_line" &&
+              qqGraph.outGraphs[0].aes.sample == "value",
+          "@GRAPH parses geom_qq with the sample aesthetic");
+
+    Node rasterGraph;
+    rasterGraph.type = NodeType::Script;
+    rasterGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y, fill = z)\n"
+                         "  geom_raster()\n"
+                         "}\n";
+    graph.setupHayScriptNode(rasterGraph);
+    check(rasterGraph.outGraphs.size() == 1 &&
+              rasterGraph.outGraphs[0].error.isEmpty() &&
+              rasterGraph.outGraphs[0].layers[0].geom == "raster",
+          "@GRAPH parses geom_raster");
+
+    Node countGraph;
+    countGraph.type = NodeType::Script;
+    countGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y)\n"
+                        "  geom_count()\n"
+                        "}\n";
+    graph.setupHayScriptNode(countGraph);
+    check(countGraph.outGraphs.size() == 1 &&
+              countGraph.outGraphs[0].error.isEmpty() &&
+              countGraph.outGraphs[0].layers[0].geom == "count",
+          "@GRAPH parses geom_count");
+
+    Node labelRepelGraph;
+    labelRepelGraph.type = NodeType::Script;
+    labelRepelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, label = lab)\n"
+                             "  geom_label_repel()\n"
+                             "}\n";
+    graph.setupHayScriptNode(labelRepelGraph);
+    check(labelRepelGraph.outGraphs.size() == 1 &&
+              labelRepelGraph.outGraphs[0].error.isEmpty() &&
+              labelRepelGraph.outGraphs[0].layers[0].geom ==
+                  "label_repel",
+          "@GRAPH parses geom_label_repel");
+
+    Node contourFilledGraph;
+    contourFilledGraph.type = NodeType::Script;
+    contourFilledGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y, z = z)\n"
+                                "  geom_contour_filled()\n"
+                                "}\n";
+    graph.setupHayScriptNode(contourFilledGraph);
+    check(contourFilledGraph.outGraphs.size() == 1 &&
+              contourFilledGraph.outGraphs[0].error.isEmpty() &&
+              contourFilledGraph.outGraphs[0].layers[0].geom ==
+                  "contour_filled",
+          "@GRAPH parses geom_contour_filled");
+
+    Node blankGraph;
+    blankGraph.type = NodeType::Script;
+    blankGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y)\n"
+                        "  geom_blank()\n"
+                        "  geom_point()\n"
+                        "}\n";
+    graph.setupHayScriptNode(blankGraph);
+    check(blankGraph.outGraphs.size() == 1 &&
+              blankGraph.outGraphs[0].error.isEmpty() &&
+              blankGraph.outGraphs[0].layers[0].geom == "blank",
+          "@GRAPH parses geom_blank");
+
+    Node logTicksGraph;
+    logTicksGraph.type = NodeType::Script;
+    logTicksGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y)\n"
+                           "  geom_point()\n"
+                           "  scale_y_log10()\n"
+                           "  annotation_logticks(sides = \"bl\")\n"
+                           "}\n";
+    graph.setupHayScriptNode(logTicksGraph);
+    check(logTicksGraph.outGraphs.size() == 1 &&
+              logTicksGraph.outGraphs[0].error.isEmpty() &&
+              logTicksGraph.outGraphs[0].annotations.size() == 1 &&
+              logTicksGraph.outGraphs[0].annotations.at(0).toObject()
+                      .value("type").toString() == "logticks",
+          "@GRAPH parses annotation_logticks");
+
     Node sfGraph;
     sfGraph.type = NodeType::Script;
     sfGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6214,6 +6316,97 @@ void runGraphSpecTest() {
               !mapPlot.grab().toImage().isNull() &&
               sfPlot.grab().toImage() != mapPlot.grab().toImage(),
           "ggnative renders polygon, sf and map geoms");
+
+    QJsonArray qqColumns;
+    qqColumns.append(QJsonObject{{"name", "value"}, {"type", "float"},
+                                 {"values", QJsonArray{-1.2, -0.7, -0.3, 0.0,
+                                                       0.2, 0.6, 1.0, 1.6}}});
+    PortValue qqFrame;
+    qqFrame.kind = PortKind::DataFrame;
+    qqFrame.hasValue = true;
+    qqFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
+                               {"columns", qqColumns}};
+    GrammarPlot qqPlot;
+    qqPlot.setBackend(plotBackend);
+    qqPlot.resize(460, 340);
+    qqPlot.setSpec(qqGraph.outGraphs[0]);
+    qqPlot.setFrame(qqFrame);
+    check(qqPlot.error().isEmpty() && !qqPlot.grab().toImage().isNull(),
+          "ggnative renders quantum-quantile layers");
+
+    QJsonArray gridColumns;
+    gridColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                   {"values", QJsonArray{0, 1, 2, 0, 1, 2, 0, 1, 2}}});
+    gridColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                   {"values", QJsonArray{0, 0, 0, 1, 1, 1, 2, 2, 2}}});
+    gridColumns.append(QJsonObject{{"name", "z"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 2, 3, 2, 4, 2, 3, 2, 1}}});
+    gridColumns.append(QJsonObject{{"name", "lab"}, {"type", "int"},
+                                   {"values", QJsonArray{1, 2, 3, 4, 5, 6, 7, 8, 9}}});
+    PortValue gridFrame;
+    gridFrame.kind = PortKind::DataFrame;
+    gridFrame.hasValue = true;
+    gridFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 9},
+                                 {"columns", gridColumns}};
+    GrammarPlot rasterPlot;
+    rasterPlot.setBackend(plotBackend);
+    rasterPlot.resize(460, 340);
+    rasterPlot.setSpec(rasterGraph.outGraphs[0]);
+    rasterPlot.setFrame(gridFrame);
+    GrammarPlot contourFilledPlot;
+    contourFilledPlot.setBackend(plotBackend);
+    contourFilledPlot.resize(460, 340);
+    contourFilledPlot.setSpec(contourFilledGraph.outGraphs[0]);
+    contourFilledPlot.setFrame(gridFrame);
+    check(rasterPlot.error().isEmpty() &&
+              contourFilledPlot.error().isEmpty() &&
+              !rasterPlot.grab().toImage().isNull() &&
+              !contourFilledPlot.grab().toImage().isNull() &&
+              rasterPlot.grab().toImage() !=
+                  contourFilledPlot.grab().toImage(),
+          "ggnative renders raster and filled contours");
+
+    QJsonArray countColumns;
+    countColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 1, 1, 2, 2, 3}}});
+    countColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 1, 1, 2, 2, 3}}});
+    countColumns.append(QJsonObject{{"name", "lab"}, {"type", "int"},
+                                    {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    PortValue countFrame;
+    countFrame.kind = PortKind::DataFrame;
+    countFrame.hasValue = true;
+    countFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                  {"columns", countColumns}};
+    GrammarPlot countPlot;
+    countPlot.setBackend(plotBackend);
+    countPlot.resize(460, 340);
+    countPlot.setSpec(countGraph.outGraphs[0]);
+    countPlot.setFrame(countFrame);
+    GrammarPlot labelRepelPlot;
+    labelRepelPlot.setBackend(plotBackend);
+    labelRepelPlot.resize(460, 340);
+    labelRepelPlot.setSpec(labelRepelGraph.outGraphs[0]);
+    labelRepelPlot.setFrame(countFrame);
+    GrammarPlot blankPlot;
+    blankPlot.setBackend(plotBackend);
+    blankPlot.resize(460, 340);
+    blankPlot.setSpec(blankGraph.outGraphs[0]);
+    blankPlot.setFrame(countFrame);
+    GrammarPlot logTicksPlot;
+    logTicksPlot.setBackend(plotBackend);
+    logTicksPlot.resize(460, 340);
+    logTicksPlot.setSpec(logTicksGraph.outGraphs[0]);
+    logTicksPlot.setFrame(countFrame);
+    check(countPlot.error().isEmpty() &&
+              labelRepelPlot.error().isEmpty() &&
+              blankPlot.error().isEmpty() &&
+              logTicksPlot.error().isEmpty() &&
+              !countPlot.grab().toImage().isNull() &&
+              !labelRepelPlot.grab().toImage().isNull() &&
+              !blankPlot.grab().toImage().isNull() &&
+              !logTicksPlot.grab().toImage().isNull(),
+          "ggnative renders count, label repel, blank and log ticks");
 
     GrammarPlot annotatePlot;
     annotatePlot.setBackend(plotBackend);

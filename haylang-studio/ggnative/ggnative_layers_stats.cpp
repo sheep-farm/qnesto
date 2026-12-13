@@ -1483,6 +1483,133 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("contour_filled")) {
+        double zMin = 0.0, zMax = 0.0;
+        bool haveZ = false;
+        for (const Point& point : points) {
+            if (!point.hasZ) continue;
+            if (!haveZ) { zMin = zMax = point.zValue; haveZ = true; }
+            else {
+                zMin = std::min(zMin, point.zValue);
+                zMax = std::max(zMax, point.zValue);
+            }
+        }
+        if (!haveZ) {
+            if (error)
+                *error = QStringLiteral(
+                    "ggnative: geom_contour_filled needs aes(z = ...)");
+            return false;
+        }
+        int grid = std::clamp(
+            params.value(QStringLiteral("bins")).toInt(40), 8, 120);
+        std::set<double> uniqueX, uniqueY;
+        for (const Point& point : points) {
+            if (!point.hasZ) continue;
+            uniqueX.insert(point.x);
+            uniqueY.insert(point.y);
+        }
+        if (uniqueX.size() > 1)
+            grid = std::min(grid, std::max(4, int(uniqueX.size()) - 1));
+        if (uniqueY.size() > 1)
+            grid = std::min(grid, std::max(4, int(uniqueY.size()) - 1));
+        grid = std::clamp(grid, 4, 120);
+        const double dx = (xMax - xMin) / grid;
+        const double dy = (yMax - yMin) / grid;
+        if (!(dx > 0.0) || !(dy > 0.0)) return true;
+        QVector<double> sums((grid + 1) * (grid + 1), 0.0);
+        QVector<int> counts((grid + 1) * (grid + 1), 0);
+        for (const Point& point : points) {
+            if (!point.hasZ) continue;
+            const int ix = std::clamp(
+                int(std::floor((point.x - xMin) / dx)), 0, grid);
+            const int iy = std::clamp(
+                int(std::floor((point.y - yMin) / dy)), 0, grid);
+            const int index = iy * (grid + 1) + ix;
+            sums[index] += point.zValue;
+            ++counts[index];
+        }
+        QVector<char> filled(counts.size(), 0);
+        for (int i = 0; i < counts.size(); ++i)
+            if (counts[i] > 0) {
+                sums[i] /= counts[i];
+                filled[i] = 1;
+            }
+        for (int pass = 0; pass < 12; ++pass) {
+            bool changed = false;
+            for (int iy = 0; iy <= grid; ++iy) {
+                for (int ix = 0; ix <= grid; ++ix) {
+                    const int index = iy * (grid + 1) + ix;
+                    if (filled[index]) continue;
+                    double total = 0.0;
+                    int neighbours = 0;
+                    for (int oy = -1; oy <= 1; ++oy) {
+                        for (int ox = -1; ox <= 1; ++ox) {
+                            if (ox == 0 && oy == 0) continue;
+                            const int nx = ix + ox;
+                            const int ny = iy + oy;
+                            if (nx < 0 || ny < 0 || nx > grid || ny > grid)
+                                continue;
+                            const int neighbour = ny * (grid + 1) + nx;
+                            if (!filled[neighbour]) continue;
+                            total += sums[neighbour];
+                            ++neighbours;
+                        }
+                    }
+                    if (neighbours > 0) {
+                        sums[index] = total / neighbours;
+                        filled[index] = 1;
+                        changed = true;
+                    }
+                }
+            }
+            if (!changed) break;
+        }
+        const int bands = std::clamp(
+            params.value(QStringLiteral("levels")).toInt(8), 2, 40);
+        QJsonObject bandScale = scale;
+        if (bandScale.value(QStringLiteral("type")).toString() !=
+            QLatin1String("gradient"))
+            bandScale = QJsonObject{{QStringLiteral("type"),
+                                     QStringLiteral("gradient")}};
+        const double fillAlpha = std::clamp(
+            params.value(QStringLiteral("alpha")).toDouble(0.85),
+            0.05, 1.0);
+        painter.setPen(Qt::NoPen);
+        for (int iy = 0; iy < grid; ++iy) {
+            for (int ix = 0; ix < grid; ++ix) {
+                const int i00 = iy * (grid + 1) + ix;
+                const int i10 = iy * (grid + 1) + ix + 1;
+                const int i01 = (iy + 1) * (grid + 1) + ix;
+                const int i11 = (iy + 1) * (grid + 1) + ix + 1;
+                if (!filled[i00] || !filled[i10] || !filled[i01] ||
+                    !filled[i11])
+                    continue;
+                const double z =
+                    (sums[i00] + sums[i10] + sums[i01] + sums[i11]) / 4.0;
+                const double span = zMax - zMin;
+                int band = span > 0.0
+                    ? int(std::floor((z - zMin) / span * bands))
+                    : 0;
+                band = std::clamp(band, 0, bands - 1);
+                const double center =
+                    zMin + span * (band + 0.5) / bands;
+                QColor color = fixedFill.isValid()
+                    ? fixedFill
+                    : gradientColor(center, zMin, zMax, bandScale);
+                color.setAlphaF(fillAlpha);
+                painter.setBrush(color);
+                const double x0 = xMin + ix * dx;
+                const double y0 = yMin + iy * dy;
+                const QPointF a = at(x0, y0);
+                const QPointF b = at(x0 + dx, y0 + dy);
+                painter.drawRect(
+                    QRectF(QPointF(std::min(a.x(), b.x()),
+                                   std::min(a.y(), b.y())),
+                           QPointF(std::max(a.x(), b.x()),
+                                   std::max(a.y(), b.y()))));
+            }
+        }
+    }
     else if (geom == QLatin1String("quantile")) {
 
         QVector<double> quantiles;

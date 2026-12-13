@@ -122,6 +122,13 @@ Tier B — planned for M2:
 - [x] `geom_crossbar`
 - [x] `geom_dotplot`
 - [x] `geom_quantile`
+- [x] `geom_raster`
+- [x] `geom_count`
+- [x] `geom_blank`
+- [x] `geom_qq` / `geom_qq_line`
+- [x] `geom_label_repel`
+- [x] `geom_contour_filled`
+- [x] `annotation_logticks`
 
 Tier C — extension geoms are Done through the plot SDK; additional geoms are
 demand-driven.
@@ -140,6 +147,8 @@ demand-driven.
 - [x] `stat_contour`
 - [x] `stat_summary_2d`, `stat_summary_hex`
 - [x] `stat_unique`
+- [x] `stat_qq` / `stat_qq_line`
+- [x] `stat_sum` as overplot counts
 - [x] Computed-column pipeline for built-in stats and extension columns
 - [x] Numeric `after_stat` mapping for shape and linetype
 

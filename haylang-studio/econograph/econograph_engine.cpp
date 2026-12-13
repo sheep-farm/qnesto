@@ -610,6 +610,7 @@ bool parseGraphAes(const std::string& content, GraphAes& aes, QString* error) {
         else if (name == "yend") aes.yend = text.toStdString();
         else if (name == "weight") aes.weight = text.toStdString();
         else if (name == "z") aes.z = text.toStdString();
+        else if (name == "sample") aes.sample = text.toStdString();
         else {
             *error = QStringLiteral("unsupported aesthetic '%1'").arg(QString::fromStdString(name));
             return false;
@@ -673,6 +674,18 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 aesthetic = QStringLiteral("color");
             spec.guides[aesthetic] = parseGuideSpec(raw, error);
         }
+        return;
+    }
+    if (name == "annotation_logticks") {
+        QJsonObject annotation{
+            {QStringLiteral("type"), QStringLiteral("logticks")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            annotation[QString::fromStdString(key)] =
+                parseGraphValue(raw, error);
+        }
+        spec.annotations.append(annotation);
         return;
     }
     if (name == "annotate") {
@@ -1689,12 +1702,17 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         "geom_density_2d_filled", "geom_errorbarh", "geom_crossbar",
         "geom_dotplot", "geom_quantile", "geom_contour",
         "geom_function", "geom_text_repel", "geom_polygon",
-        "geom_sf", "geom_map"};
+        "geom_sf", "geom_map", "geom_blank", "geom_raster",
+        "geom_label_repel", "geom_contour_filled", "geom_count",
+        "geom_qq", "geom_qq_line"};
     static const std::map<std::string, std::string> statGeoms = {
         {"stat_identity", "point"}, {"stat_count", "bar"},
         {"stat_summary_bin", "summary_bin"},
         {"stat_quantile", "quantile"},
         {"stat_contour", "contour"},
+        {"stat_contour_filled", "contour_filled"},
+        {"stat_sum", "count"},
+        {"stat_qq", "qq"}, {"stat_qq_line", "qq_line"},
         {"stat_unique", "point"},
         {"stat_summary_2d", "summary_2d"},
         {"stat_summary_hex", "summary_hex"},
@@ -1993,6 +2011,14 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
     bool needsX = false;
     bool needsY = false;
     for (const GraphLayer& layer : spec.layers) {
+        if (layer.geom == "qq" || layer.geom == "qq_line") {
+            if (spec.aes.sample.empty() && spec.aes.y.empty()) {
+                spec.error = QStringLiteral(
+                    "@GRAPH needs aes(sample = ...) for geom_qq");
+                return;
+            }
+            continue;
+        }
         if (layer.geom == "rect")
             continue;
         if (layer.geom == "histogram" || layer.geom == "density" ||
@@ -2140,6 +2166,8 @@ QJsonObject graphAesJson(const GraphAes& aes) {
     if (!aes.yend.empty()) out[QStringLiteral("yend")] = QString::fromStdString(aes.yend);
     if (!aes.weight.empty()) out[QStringLiteral("weight")] = QString::fromStdString(aes.weight);
     if (!aes.z.empty()) out[QStringLiteral("z")] = QString::fromStdString(aes.z);
+    if (!aes.sample.empty())
+        out[QStringLiteral("sample")] = QString::fromStdString(aes.sample);
     return out;
 }
 

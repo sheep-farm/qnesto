@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Geom raster",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y z\n0 0 1.0000\n1 0 1.7833\n2 0 1.9738\n3 0 1.4274\n4 0 0.5575\n5 0 0.0225\n0 1 0.7648\n1 1 1.5482\n2 1 1.7387\n3 1 1.1922\n4 1 0.3223\n5 1 -0.2127\n0 2 0.1700\n1 2 0.9533\n2 2 1.1438\n3 2 0.5973\n4 2 -0.2726\n5 2 -0.8076\n0 3 -0.5048\n1 3 0.2785\n2 3 0.4690\n3 3 -0.0775\n4 3 -0.9474\n5 3 -1.4824\n0 4 -0.9422\n1 4 -0.1589\n2 4 0.0316\n3 4 -0.5148\n4 4 -1.3847\n5 4 -1.9198\n0 5 -0.9365\n1 5 -0.1531\n2 5 0.0374\n3 5 -0.5091\n4 5 -1.3790\n5 5 -1.9140\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, fill = z)\n  geom_raster()\n  labs(title = \"Raster heatmap\", subtitle = \"geom_raster on a regular grid\", x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}
