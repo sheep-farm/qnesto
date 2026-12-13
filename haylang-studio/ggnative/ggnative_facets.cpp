@@ -33,15 +33,174 @@ QStringList facetVars(const QJsonValue& value) {
     return vars;
 }
 
+QString plotMathText(const QString& input) {
+    static const QHash<QString, QString> symbols = {
+        {QStringLiteral("alpha"), QStringLiteral("\u03b1")},
+        {QStringLiteral("beta"), QStringLiteral("\u03b2")},
+        {QStringLiteral("gamma"), QStringLiteral("\u03b3")},
+        {QStringLiteral("delta"), QStringLiteral("\u03b4")},
+        {QStringLiteral("epsilon"), QStringLiteral("\u03b5")},
+        {QStringLiteral("zeta"), QStringLiteral("\u03b6")},
+        {QStringLiteral("eta"), QStringLiteral("\u03b7")},
+        {QStringLiteral("theta"), QStringLiteral("\u03b8")},
+        {QStringLiteral("iota"), QStringLiteral("\u03b9")},
+        {QStringLiteral("kappa"), QStringLiteral("\u03ba")},
+        {QStringLiteral("lambda"), QStringLiteral("\u03bb")},
+        {QStringLiteral("mu"), QStringLiteral("\u03bc")},
+        {QStringLiteral("nu"), QStringLiteral("\u03bd")},
+        {QStringLiteral("xi"), QStringLiteral("\u03be")},
+        {QStringLiteral("pi"), QStringLiteral("\u03c0")},
+        {QStringLiteral("rho"), QStringLiteral("\u03c1")},
+        {QStringLiteral("sigma"), QStringLiteral("\u03c3")},
+        {QStringLiteral("tau"), QStringLiteral("\u03c4")},
+        {QStringLiteral("phi"), QStringLiteral("\u03c6")},
+        {QStringLiteral("chi"), QStringLiteral("\u03c7")},
+        {QStringLiteral("psi"), QStringLiteral("\u03c8")},
+        {QStringLiteral("omega"), QStringLiteral("\u03c9")},
+        {QStringLiteral("Gamma"), QStringLiteral("\u0393")},
+        {QStringLiteral("Delta"), QStringLiteral("\u0394")},
+        {QStringLiteral("Theta"), QStringLiteral("\u0398")},
+        {QStringLiteral("Lambda"), QStringLiteral("\u039b")},
+        {QStringLiteral("Pi"), QStringLiteral("\u03a0")},
+        {QStringLiteral("Sigma"), QStringLiteral("\u03a3")},
+        {QStringLiteral("Phi"), QStringLiteral("\u03a6")},
+        {QStringLiteral("Psi"), QStringLiteral("\u03a8")},
+        {QStringLiteral("Omega"), QStringLiteral("\u03a9")},
+        {QStringLiteral("infinity"), QStringLiteral("\u221e")},
+        {QStringLiteral("inf"), QStringLiteral("\u221e")}};
+    static const QString superscripts =
+        QStringLiteral("\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076"
+                       "\u2077\u2078\u2079\u207a\u207b\u207c\u207d"
+                       "\u207e");
+    static const QString subscripts =
+        QStringLiteral("\u2080\u2081\u2082\u2083\u2084\u2085\u2086"
+                       "\u2087\u2088\u2089\u208a\u208b\u208c\u208d"
+                       "\u208e");
+    static const QString supLetters = QStringLiteral("aehijklmnoprstuvx");
+    static const QString supGlyphs =
+        QStringLiteral("\u1d43\u1d49\u02b0\u2071\u02b2\u1d4f\u02e1"
+                       "\u1d50\u207f\u1d52\u1d56\u02b3\u02e2\u1d57"
+                       "\u1d58\u1d5b\u02e3");
+    static const QString subLetters = QStringLiteral("aehijklmnoprstuvx");
+    static const QString subGlyphs =
+        QStringLiteral("\u2090\u2091\u2095\u1d62\u2c7c\u2096\u2097"
+                       "\u2098\u2099\u2092\u209a\u1d63\u209b\u209c"
+                       "\u1d64\u1d65\u2093");
+    auto convertSpan = [&](const QString& span, bool superscript) {
+        const QString digits =
+            superscript ? QStringLiteral("0123456789+-=()")
+                        : QStringLiteral("0123456789+-=()");
+        const QString table = superscript ? superscripts : subscripts;
+        QString converted;
+        for (const QChar c : span) {
+            const int digit = digits.indexOf(c);
+            if (digit >= 0) {
+                converted += table.at(digit);
+                continue;
+            }
+            const QString letters =
+                superscript ? supLetters : subLetters;
+            const int letter = letters.indexOf(c.toLower());
+            if (letter >= 0) {
+                const QString glyphs =
+                    superscript ? supGlyphs : subGlyphs;
+                converted += glyphs.at(letter);
+                continue;
+            }
+            converted += c;
+        }
+        return converted;
+    };
+    QString text = input.trimmed();
+    if (text.size() >= 2 && text.startsWith(QLatin1Char('"')) &&
+        text.endsWith(QLatin1Char('"')))
+        text = text.mid(1, text.size() - 2);
+    text.replace(QStringLiteral("=="), QStringLiteral("="));
+    text.replace(QStringLiteral("<="), QStringLiteral("\u2264"));
+    text.replace(QStringLiteral(">="), QStringLiteral("\u2265"));
+    text.replace(QStringLiteral("!="), QStringLiteral("\u2260"));
+    text.replace(QStringLiteral("->"), QStringLiteral("\u2192"));
+    text.remove(QLatin1Char('*'));
+    text.remove(QLatin1Char('~'));
+    text.replace(QStringLiteral(".(x)"), QStringLiteral("x"));
+    text.replace(QStringLiteral(".("), QString());
+    text.replace(QLatin1Char(')'), QLatin1Char(')'));
+    QString output;
+    for (int i = 0; i < text.size();) {
+        const QChar c = text.at(i);
+        if (c == QLatin1Char('^') || c == QLatin1Char('[')) {
+            const bool superscript = c == QLatin1Char('^');
+            const QChar closing = superscript ? QChar()
+                                              : QLatin1Char(']');
+            if (superscript && (i + 1 >= text.size() ||
+                                text.at(i + 1) != QLatin1Char('{'))) {
+                if (i + 1 < text.size()) {
+                    output += convertSpan(text.mid(i + 1, 1), true);
+                    i += 2;
+                    continue;
+                }
+            }
+            const int start = i + 1 +
+                (superscript && i + 1 < text.size() &&
+                         text.at(i + 1) == QLatin1Char('{') ? 1 : 0);
+            int end = start;
+            if (superscript) {
+                while (end < text.size() && text.at(end) != QLatin1Char('}'))
+                    ++end;
+            } else {
+                while (end < text.size() && text.at(end) != closing)
+                    ++end;
+            }
+            output += convertSpan(text.mid(start, end - start),
+                                  superscript);
+            i = end + (end < text.size() ? 1 : 0);
+            continue;
+        }
+        if (c.isLetter()) {
+            int end = i;
+            while (end < text.size() && text.at(end).isLetter()) ++end;
+            const QString word = text.mid(i, end - i);
+            const auto it = symbols.constFind(word);
+            output += it != symbols.constEnd() ? it.value() : word;
+            i = end;
+            continue;
+        }
+        if (c == QLatin1Char('{') || c == QLatin1Char('}'))
+            { ++i; continue; }
+        output += c;
+        ++i;
+    }
+    return output.trimmed();
+}
+
+QString wrapFacetLabel(const QString& text, int width) {
+    const int limit = width > 4 ? width : 14;
+    if (text.size() <= limit) return text;
+    QStringList lines;
+    QString remaining = text;
+    while (remaining.size() > limit) {
+        int breakAt = remaining.lastIndexOf(QLatin1Char(' '), limit);
+        if (breakAt <= 0) breakAt = limit;
+        lines << remaining.left(breakAt).trimmed();
+        remaining = remaining.mid(breakAt).trimmed();
+    }
+    if (!remaining.isEmpty()) lines << remaining;
+    return lines.join(QLatin1Char('\n'));
+}
+
 QString facetLabel(const QStringList& vars, const QStringList& values,
-                   const QString& labeller) {
+                   const QString& labeller, int wrapWidth = 14) {
     const bool both = labeller == QLatin1String("label_both");
+    const bool parsed = labeller == QLatin1String("label_parsed");
+    const bool wrap = labeller == QLatin1String("label_wrap");
     QStringList parts;
     for (int i = 0; i < values.size(); ++i) {
+        QString text = values[i];
+        if (parsed) text = plotMathText(text);
         if (both && i < vars.size())
-            parts << vars[i] + QStringLiteral(": ") + values[i];
-        else
-            parts << values[i];
+            text = vars[i] + QStringLiteral(": ") + text;
+        if (wrap) text = wrapFacetLabel(text, wrapWidth);
+        parts << text;
     }
     return parts.join(QStringLiteral(" / "));
 }
@@ -88,6 +247,12 @@ void drawFacetStrip(QPainter& painter, const QRectF& rect,
     painter.setFont(font);
     painter.setPen(text);
     const QFontMetrics metrics(font);
+    const bool multiline = label.contains(QLatin1Char('\n'));
+    const QString shown = multiline
+        ? label
+        : metrics.elidedText(label, Qt::ElideRight,
+                             std::max(10, int(vertical ? rect.height()
+                                                       : rect.width()) - 12));
     if (vertical) {
         painter.save();
         painter.translate(rect.center());
@@ -95,16 +260,16 @@ void drawFacetStrip(QPainter& painter, const QRectF& rect,
         painter.drawText(
             QRectF(-rect.height() / 2.0, -rect.width() / 2.0,
                    rect.height(), rect.width()),
-            Qt::AlignCenter,
-            metrics.elidedText(label, Qt::ElideRight,
-                               std::max(10, int(rect.height()) - 8)));
+            Qt::AlignCenter |
+                (multiline ? Qt::TextWordWrap : Qt::TextSingleLine),
+            shown);
         painter.restore();
     } else {
         painter.drawText(
             rect.adjusted(6, 0, -6, 0),
-            Qt::AlignLeft | Qt::AlignVCenter,
-            metrics.elidedText(label, Qt::ElideRight,
-                               std::max(10, int(rect.width()) - 12)));
+            Qt::AlignLeft | Qt::AlignVCenter |
+                (multiline ? Qt::TextWordWrap : Qt::TextSingleLine),
+            shown);
     }
 }
 
@@ -330,6 +495,25 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
             QHash<QString, QVector<int>> selections;
             const QJsonArray providedKeys =
                 facetSpec.value(QStringLiteral("keys")).toArray();
+            const QJsonValue labelSetting =
+                facetSpec.value(QStringLiteral("labels"));
+            auto explicitLabel = [&](const QString& key,
+                                     const QStringList& values) {
+                if (labelSetting.isObject()) {
+                    const QJsonObject object = labelSetting.toObject();
+                    if (object.contains(key))
+                        return object.value(key).toString();
+                    if (values.size() == 1 &&
+                        object.contains(values.first()))
+                        return object.value(values.first()).toString();
+                } else if (labelSetting.isArray()) {
+                    const QJsonArray array = labelSetting.toArray();
+                    const int index = keys.indexOf(key);
+                    if (index >= 0 && index < array.size())
+                        return array.at(index).toString();
+                }
+                return QString();
+            };
             if (!providedKeys.isEmpty()) {
                 for (const QJsonValue& value : providedKeys) {
                     const QString key = value.toString();
@@ -359,7 +543,14 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                         const QString key =
                             current.join(QStringLiteral("\x1f"));
                         keys << key;
-                        labels[key] = facetLabel(byVars, current, labeller);
+                        QStringList shown = current;
+                        const QString override = explicitLabel(key, shown);
+                        if (!override.isEmpty() && !shown.isEmpty())
+                            shown[0] = override;
+                        labels[key] = facetLabel(
+                            byVars, shown, labeller,
+                            facetSpec.value(QStringLiteral("labeller.width"))
+                                .toInt(14));
                         selections[key] = {};
                         return;
                     }
@@ -393,7 +584,14 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                     continue;
                 }
                 if (!selections.contains(key)) keys << key;
-                labels[key] = facetLabel(byVars, values, labeller);
+                QStringList shown = values;
+                const QString override = explicitLabel(key, shown);
+                if (!override.isEmpty() && !shown.isEmpty())
+                    shown[0] = override;
+                labels[key] = facetLabel(
+                    byVars, shown, labeller,
+                    facetSpec.value(QStringLiteral("labeller.width"))
+                        .toInt(14));
                 selections[key] << i;
             }
             // Share ranges across panels unless the spec set explicit limits
@@ -646,7 +844,13 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                     .toString().toLower() == QLatin1String("right");
             QFont stripFont = painter.font();
             stripFont.setPointSize(spec.value(QStringLiteral("baseSize")).toInt(11));
-            const int stripSize = QFontMetrics(stripFont).height() + 8;
+            int stripLines = 1;
+            for (auto it = labels.constBegin(); it != labels.constEnd(); ++it)
+                stripLines = std::max(
+                    stripLines,
+                    int(it.value().count(QLatin1Char('\n'))) + 1);
+            const int stripSize =
+                stripLines * (QFontMetrics(stripFont).height() + 2) + 8;
             for (int index = 0; index < keys.size(); ++index) {
                 const QString& key = keys[index];
                 const QVector<int>& selected = selections[key];
@@ -836,8 +1040,13 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
                     colParts << (i < values.size()
                                      ? values.at(i).toVariant().toString()
                                      : QString());
-                const QString rowKey = facetLabel(rowVars, rowParts, labeller);
-                const QString colKey = facetLabel(colVars, colParts, labeller);
+                const int wrapWidth =
+                    facetSpec.value(QStringLiteral("labeller.width"))
+                        .toInt(14);
+                const QString rowKey =
+                    facetLabel(rowVars, rowParts, labeller, wrapWidth);
+                const QString colKey =
+                    facetLabel(colVars, colParts, labeller, wrapWidth);
                 rowOf << rowKey; colOf << colKey;
                 if (!rowVars.isEmpty() && !rowKeys.contains(rowKey)) rowKeys << rowKey;
                 if (!colVars.isEmpty() && !colKeys.contains(colKey)) colKeys << colKey;

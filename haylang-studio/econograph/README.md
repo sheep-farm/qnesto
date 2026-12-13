@@ -740,9 +740,12 @@ facet_null()                       // remove faceting
   being repeated inside every panel. Other legend aesthetics are suppressed in
   facet plots for now.
 - Facet strips show the facet value (`label_value`, the default) or the
-  variable and value (`label_both`); `label_parsed` and `label_wrap` are
-  accepted as aliases of the value form. Multiple `+`-joined variables are
-  combined into one strip, joined with ` / `.
+  variable and value (`label_both`). `label_parsed` renders a plotmath subset
+  (Greek letters, superscripts, subscripts and common operators) and
+  `label_wrap` breaks long labels at spaces, with `labeller.width` setting the
+  maximum line length (default 14). `labels = [...]` overrides the facet value
+  text before the labeller runs. Multiple `+`-joined variables are combined
+  into one strip, joined with ` / `.
 - `facet_wrap`/`facet_grid` require the named columns to exist.
 
 ### Labels, themes, coordinates
@@ -1205,6 +1208,8 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_manual_scales.json` | Manual shape/linetype and size-area scales |
 | `ggnative_annotate.json` | Fixed-coordinate text, rect, arrow and point |
 | `ggnative_facet_labellers.json` | Multi-variable facets with `label_both` |
+| `ggnative_facet_labeller_wrap.json` | Wrapped strip labels with explicit text |
+| `ggnative_facet_labeller_parsed.json` | Plotmath-style Greek labels and indices |
 | `ggnative_facet_switch.json` | Bottom facet strips via `switch = "x"` |
 | `ggnative_facet_drop.json` | Empty combinations kept with `drop = false` |
 | `ggnative_facet_space.json` | Free panel sizes with `space = "free"` |

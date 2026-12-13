@@ -4242,6 +4242,44 @@ void runGraphSpecTest() {
                   "label_both",
           "@GRAPH parses multi-variable facet_wrap and labellers");
 
+    Node parsedLabellerFacet;
+    parsedLabellerFacet.type = NodeType::Script;
+    parsedLabellerFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y)\n"
+                                 "  geom_point()\n"
+                                 "  facet_wrap(~ region, ncol = 2,\n"
+                                 "             labels = [\"alpha[1]\", \"beta^2\"],\n"
+                                 "             labeller = \"label_parsed\")\n"
+                                 "}\n";
+    graph.setupHayScriptNode(parsedLabellerFacet);
+    check(parsedLabellerFacet.outGraphs.size() == 1 &&
+              parsedLabellerFacet.outGraphs[0].error.isEmpty() &&
+              parsedLabellerFacet.outGraphs[0].facet.value("labels")
+                      .toArray().size() == 2 &&
+              parsedLabellerFacet.outGraphs[0].facet.value("labeller")
+                      .toString() == "label_parsed",
+          "@GRAPH parses explicit facet labels and plotmath labeller");
+
+    Node wrappedLabellerFacet;
+    wrappedLabellerFacet.type = NodeType::Script;
+    wrappedLabellerFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                  "@GRAPH(fit) {\n"
+                                  "  aes(x = x, y = y)\n"
+                                  "  geom_point()\n"
+                                  "  facet_wrap(~ region, ncol = 2,\n"
+                                  "             labels = [\"Northern region\",\n"
+                                  "                       \"Southern region\"],\n"
+                                  "             labeller = \"label_wrap\",\n"
+                                  "             labeller.width = 9)\n"
+                                  "}\n";
+    graph.setupHayScriptNode(wrappedLabellerFacet);
+    check(wrappedLabellerFacet.outGraphs.size() == 1 &&
+              wrappedLabellerFacet.outGraphs[0].error.isEmpty() &&
+              wrappedLabellerFacet.outGraphs[0].facet
+                      .value("labeller.width").toInt() == 9,
+          "@GRAPH parses facet label wrapping width");
+
     Node multiGrid;
     multiGrid.type = NodeType::Script;
     multiGrid.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6821,6 +6859,27 @@ void runGraphSpecTest() {
               !rightStripImage.isNull() && !rightStripBaseImage.isNull() &&
               rightStripImage != rightStripBaseImage,
           "ggnative renders right-side facet strips");
+
+    GrammarPlot parsedLabellerPlot;
+    parsedLabellerPlot.setBackend(plotBackend);
+    parsedLabellerPlot.resize(520, 360);
+    parsedLabellerPlot.setSpec(parsedLabellerFacet.outGraphs[0]);
+    parsedLabellerPlot.setFrame(advancedFrame);
+    const QImage parsedLabellerImage =
+        parsedLabellerPlot.grab().toImage();
+    GrammarPlot wrappedLabellerPlot;
+    wrappedLabellerPlot.setBackend(plotBackend);
+    wrappedLabellerPlot.resize(520, 360);
+    wrappedLabellerPlot.setSpec(wrappedLabellerFacet.outGraphs[0]);
+    wrappedLabellerPlot.setFrame(advancedFrame);
+    const QImage wrappedLabellerImage =
+        wrappedLabellerPlot.grab().toImage();
+    check(parsedLabellerPlot.error().isEmpty() &&
+              wrappedLabellerPlot.error().isEmpty() &&
+              !parsedLabellerImage.isNull() &&
+              !wrappedLabellerImage.isNull() &&
+              parsedLabellerImage != wrappedLabellerImage,
+          "ggnative renders parsed and wrapped facet labels");
 
     GrammarPlot dropFacetPlot;
     dropFacetPlot.setBackend(plotBackend);

@@ -1371,7 +1371,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                            key == "drop" || key == "switch" ||
                            key == "space" || key == "as.table" ||
                            key == "as_table" || key == "strip.position" ||
-                           key == "strip_position") {
+                           key == "strip_position" || key == "labeller.width" ||
+                           key == "labeller_width" || key == "labels") {
                     QJsonValue value = parseGraphValue(raw, error);
                     if (key == "labeller") {
                         QString labeller = value.toString().toLower();
@@ -1385,6 +1386,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                         facet[QStringLiteral("as.table")] = value;
                     else if (key == "strip_position")
                         facet[QStringLiteral("strip.position")] = value;
+                    else if (key == "labeller_width")
+                        facet[QStringLiteral("labeller.width")] = value;
                     else
                         facet[QString::fromStdString(key)] = value;
                 }

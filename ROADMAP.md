@@ -210,7 +210,8 @@ Transform matrix:
 - [x] `facet_null`
 - [x] `space = "free"/"free_x"/"free_y"` (range-proportional panel sizes)
 - [x] `as.table`
-- [ ] custom labeller functions
+- [x] `label_parsed` subset, `label_wrap` and explicit `labels = [...]`
+- [ ] Arbitrary labeller functions (the DSL has no function values)
 
 ### Coordinates
 

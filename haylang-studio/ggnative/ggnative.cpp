@@ -647,8 +647,18 @@ public:
             plotTitleSize =
                 plotTitleStyle.value(QStringLiteral("size")).toInt();
         const bool hasHeaderLine = !title.isEmpty() || !tag.isEmpty();
-        const int topBase = marginTop + 10 +
-                            (hasHeaderLine ? metrics.height() + 7 : 0) +
+        const bool facetStripTitle =
+            !title.isEmpty() &&
+            labs.value(QStringLiteral("facetStrip")).toBool(false);
+        const int facetStripLines = facetStripTitle
+            ? int(title.count(QLatin1Char('\n'))) + 1 : 1;
+        const int headerHeight = hasHeaderLine
+            ? metrics.height() + 7 +
+                  (facetStripTitle
+                       ? (facetStripLines - 1) * (metrics.height() + 2)
+                       : 0)
+            : 0;
+        const int topBase = marginTop + 10 + headerHeight +
                             (subtitle.isEmpty() ? 0 : metrics.height() + 2) +
                             (tag.isEmpty() ? 0 : 4);
         int left = 58 + metrics.height();
@@ -1699,16 +1709,21 @@ public:
             titleFont.setBold(true);
             titleFont.setPointSize(plotTitleSize > 0 ? plotTitleSize
                                                      : font.pointSize() + 1);
-            const QRectF strip(plot.left(), 2, plot.width(),
-                               metrics.height() + 6);
+            const int stripHeight =
+                facetStripLines * metrics.height() + 6;
+            const QRectF strip(plot.left(), 2, plot.width(), stripHeight);
             painter.fillRect(strip, haveStripBackground
                                         ? stripBackground
                                         : (surfaceDark ? QColor("#3a3a3a")
                                                        : QColor("#d9d9d9")));
             painter.setFont(titleFont);
             painter.setPen(haveStripText ? stripTextColor : ink);
-            painter.drawText(strip.adjusted(6, 0, -6, 0),
-                             Qt::AlignLeft | Qt::AlignVCenter, title);
+            painter.drawText(
+                strip.adjusted(6, 0, -6, 0),
+                Qt::AlignLeft | Qt::AlignVCenter |
+                    (facetStripLines > 1 ? Qt::TextWordWrap
+                                         : Qt::TextSingleLine),
+                title);
             painter.setFont(font);
             painter.setPen(ink);
         } else if (!title.isEmpty()) {
