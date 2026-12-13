@@ -53,6 +53,11 @@ void applyAfterStatValue(Point& point, const QString& key, double value,
     } else if (key == QLatin1String("linewidth")) {
         point.lineWidthValue = value;
         point.hasLineWidth = true;
+    } else if (key == QLatin1String("shape")) {
+        point.shapeCode = std::clamp(int(std::lround(value)), 0, 25);
+        point.hasShapeCode = true;
+    } else if (key == QLatin1String("linetype")) {
+        point.lineType = std::clamp(int(std::lround(value)), 0, 5);
     } else if (key == QLatin1String("label")) {
         point.label = QString::number(value, 'g', 6);
     }

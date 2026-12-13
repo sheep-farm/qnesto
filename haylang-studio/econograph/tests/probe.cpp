@@ -2585,7 +2585,9 @@ void runGraphSpecTest() {
                             "  aes(x = x, y = y)\n"
                             "  geom_col()\n"
                             "  scale_x_discrete(labels = [\"A\", \"B\", \"C\"])\n"
-                            "  guides(x = guide_axis(angle = 45), y = \"none\")\n"
+                            "  guides(x = guide_axis(angle = 45, n.dodge = 2,\n"
+                            "                      check.overlap = true),\n"
+                            "         y = \"none\")\n"
                             "}\n";
     graph.setupHayScriptNode(axisGuideGraph);
     check(axisGuideGraph.outGraphs.size() == 1 &&
@@ -2594,6 +2596,10 @@ void runGraphSpecTest() {
                       .value("type").toString() == "guide_axis" &&
               axisGuideGraph.outGraphs[0].guides.value("x").toObject()
                       .value("angle").toInt() == 45 &&
+              axisGuideGraph.outGraphs[0].guides.value("x").toObject()
+                      .value("n.dodge").toInt() == 2 &&
+              axisGuideGraph.outGraphs[0].guides.value("x").toObject()
+                      .value("check.overlap").toBool() == true &&
               axisGuideGraph.outGraphs[0].guides.value("y").toString() ==
                   "none",
           "@GRAPH parses guide_axis options");

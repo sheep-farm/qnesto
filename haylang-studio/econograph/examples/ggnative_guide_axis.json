@@ -20,7 +20,7 @@
       "outTypes": [
         "DataFrame"
       ],
-      "script": "input df\nx y\n1 4\n2 6\n3 5\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y)\n  geom_col(fill = \"#4e79a7\")\n  scale_x_discrete(labels = [\"Alpha\", \"Beta\", \"Gamma\"])\n  guides(x = guide_axis(angle = 45), y = \"none\")\n  labs(title = \"Axis guides\",\n       subtitle = \"rotated x labels and hidden y ticks\",\n       x = \"Category\", y = \"Value\")\n  theme_minimal(base_size = 11)\n}\n"
+      "script": "input df\nx y\n1 4\n2 6\n3 5\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y)\n  geom_col(fill = \"#4e79a7\")\n  scale_x_discrete(labels = [\"Alpha\", \"Beta\", \"Gamma\"])\n  guides(x = guide_axis(angle = 45, n.dodge = 2, check.overlap = true), y = \"none\")\n  labs(title = \"Axis guides\",\n       subtitle = \"rotated x labels and hidden y ticks\",\n       x = \"Category\", y = \"Value\")\n  theme_minimal(base_size = 11)\n}\n"
     }
   ],
   "tolerance": 1e-06

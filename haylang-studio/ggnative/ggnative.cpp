@@ -494,6 +494,10 @@ public:
             guideValue(QStringLiteral("x")).toObject();
         const int guideAxisAngle = xAxisGuide
             .value(QStringLiteral("angle")).toInt(0);
+        const int guideNodge = std::clamp(
+            xAxisGuide.value(QStringLiteral("n.dodge")).toInt(1), 1, 4);
+        const bool guideCheckOverlap =
+            xAxisGuide.value(QStringLiteral("check.overlap")).toBool(false);
         const QColor xTickInk = showXTicks ? baseTickInk
                                            : QColor(0, 0, 0, 0);
         const QColor yTickInk = showYTicks ? baseTickInk
@@ -946,6 +950,8 @@ public:
             const int labelWidth = categoryLabelWidth > 0
                 ? categoryLabelWidth : 50;
             bottom += std::min(80, int(std::sin(radians) * labelWidth) + 14);
+        } else if (guideNodge > 1 && !flip) {
+            bottom += (guideNodge - 1) * (metrics.height() + 2);
         }
         if (legendBottom) bottom += legendHeight + 4;
         if (!caption.isEmpty()) bottom += metrics.height() + 4;
@@ -1275,8 +1281,12 @@ public:
                                  Qt::AlignRight | Qt::AlignVCenter,
                                  yTickText(tick));
             }
+            QRectF lastXLabel;
+            bool haveLastXLabel = false;
+            int tickIndex = 0;
             for (double tick : xTicks) {
                 if (tick < xMin || tick > xMax) continue;
+                const int labelIndex = tickIndex++;
                 const double x = ax(tick);
                 painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
@@ -1303,8 +1313,19 @@ public:
                             Qt::AlignLeft | Qt::AlignTop, tickLabel);
                     painter.restore();
                 } else {
-                    painter.drawText(QRectF(x - 50, plot.bottom() + 4,
-                                            100, metrics.height()),
+                    const int dodgeRow = guideNodge > 1
+                        ? labelIndex % guideNodge : 0;
+                    const QRectF labelRect(
+                        x - 50,
+                        plot.bottom() + 4 +
+                            dodgeRow * (metrics.height() + 2),
+                        100, metrics.height());
+                    if (guideCheckOverlap && haveLastXLabel &&
+                        labelRect.intersects(lastXLabel))
+                        continue;
+                    lastXLabel = labelRect;
+                    haveLastXLabel = true;
+                    painter.drawText(labelRect,
                                      Qt::AlignHCenter | Qt::AlignTop,
                                      tickLabel);
                 }

@@ -140,7 +140,7 @@ demand-driven.
 - [x] `stat_summary_2d`, `stat_summary_hex`
 - [x] `stat_unique`
 - [x] Computed-column pipeline for built-in stats and extension columns
-- [ ] Shape/linetype computed-output semantics
+- [x] Numeric `after_stat` mapping for shape and linetype
 
 ### Scales
 
@@ -176,7 +176,7 @@ Transform matrix:
 - [x] Titles, `ncol`/`nrow`, `reverse`, `key_glyph`, `override.aes`
 - [x] `show.legend`, legend order/spacing, inside-panel position
 - [x] `guide_axis` angle and hidden axes
-- [ ] `guide_axis` `n.dodge` / `check.overlap`
+- [x] `guide_axis` `n.dodge` / `check.overlap`
 - [x] `guide_coloursteps` / `guide_colorsteps`
 - [ ] `guide_bins` full discrete-bin labels
 - [ ] `legend.box`, `legend.direction`, `legend.margin`, justification
@@ -249,7 +249,7 @@ Transform matrix:
 - [x] `stat_*` and `position_*` as first-class calls
 - [x] `na.rm` accepted; missing/non-finite rows are dropped
 - [x] `oob` and `expand`
-- [ ] Additional stat output aesthetics (shape/linetype/fill semantics)
+- [ ] Fill computed-output semantics
 - [x] `stage()`
 - [ ] Quasiquotation, `vars()` and expression aesthetics (Out of scope for the
       Haystack DSL)

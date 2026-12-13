@@ -851,8 +851,9 @@ gradients are present).
 draw a strip background with the facet key, and `legend.key.size` scales the
 colour/alpha keys.
 
-`guides(x = guide_axis(angle = 45), y = "none")` rotates the x tick labels
-and hides the y axis ticks/labels. `guide_coloursteps()` /
+`guides(x = guide_axis(angle = 45, n.dodge = 2, check.overlap = true),
+y = "none")` rotates the x tick labels, staggers them across rows, drops
+overlapping labels and hides the y axis ticks/labels. `guide_coloursteps()` /
 `guide_colorsteps()` draw a stepped colourbar for binned colour/fill scales.
 
 A scale may carry its own guide: `scale_color_discrete(guide = "none")`
