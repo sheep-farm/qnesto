@@ -189,7 +189,7 @@ protected:
     void drawBackground(QPainter* painter, const QRectF& rect) override;
 private:
     void applySelectionOutput(int nodeId, int port, const QList<int>& rows);
-    void reapplySelections();
+    void refreshSelectionOutputs(bool allowRefresh);
     int selectionPortFor(int nodeId) const;
     enum class DaemonOp { None, Run, Debug, DirtyRun, Step, Stop, Reset };
     void dispatchLocal(DaemonOp op);

@@ -549,7 +549,7 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
             &GraphCanvas::refreshExecutionHighlight);
     connect(runner_, &GraphRunner::graphReset, this, &GraphCanvas::rebuildFromGraph);
     connect(liveRuntime(), &ModelRuntime::published, this,
-            [this](quint64) { reapplySelections(); });
+            [this](quint64) { refreshSelectionOutputs(true); });
 }
 
 GraphCanvas::~GraphCanvas() {
@@ -713,12 +713,19 @@ void GraphCanvas::addSelectionOutput(int nodeId) {
     node->initialOutputs.resize(node->nOut);
     node->outGraphs.resize(node->nOut);
     rebuildFromGraph();
-    const quint64 key = selectionHash(nodeId, 0);
+    int sourcePort = -1;
+    for (int i = 0; i + 1 < node->nOut; ++i) {
+        if (node->outputs[i].hasValue &&
+            node->outputs[i].kind == PortKind::DataFrame) {
+            sourcePort = i;
+            break;
+        }
+    }
+    if (sourcePort >= 0) applySelectionOutput(nodeId, sourcePort, {});
     for (auto it = selections_.constBegin();
          it != selections_.constEnd(); ++it) {
         if (int(it.key() >> 32) != nodeId) continue;
         applySelectionOutput(nodeId, int(it.key()), it.value());
-        Q_UNUSED(key);
         break;
     }
 }
@@ -762,6 +769,10 @@ void GraphCanvas::applySelectionOutput(int nodeId, int port,
                                QStringLiteral("dataframe")},
                               {QStringLiteral("n"), count},
                               {QStringLiteral("columns"), columns}};
+    if (node->outputs[selectionPort].hasValue &&
+        node->outputs[selectionPort].kind == PortKind::DataFrame &&
+        node->outputs[selectionPort].rich == subset.rich)
+        return;
     node->outputs[selectionPort] = subset;
     if (applyingSelection_) return;
     bool downstream = false;
@@ -773,12 +784,32 @@ void GraphCanvas::applySelectionOutput(int nodeId, int port,
     if (downstream) liveRuntime()->refreshNow();
 }
 
-void GraphCanvas::reapplySelections() {
-    if (!graph_ || selections_.isEmpty()) return;
-    applyingSelection_ = true;
-    for (auto it = selections_.constBegin();
-         it != selections_.constEnd(); ++it)
-        applySelectionOutput(int(it.key() >> 32), int(it.key()), it.value());
+void GraphCanvas::refreshSelectionOutputs(bool allowRefresh) {
+    if (!graph_) return;
+    applyingSelection_ = !allowRefresh;
+    for (const Node& node : graph_->nodes) {
+        const int selectionPort = selectionPortFor(node.id);
+        if (selectionPort < 0) continue;
+        int sourcePort = -1;
+        for (int i = 0; i < node.nOut; ++i) {
+            if (i == selectionPort) continue;
+            if (i < int(node.outputs.size()) &&
+                node.outputs[i].hasValue &&
+                node.outputs[i].kind == PortKind::DataFrame) {
+                sourcePort = i;
+                break;
+            }
+        }
+        if (sourcePort < 0) continue;
+        QList<int> rows;
+        for (auto it = selections_.constBegin();
+             it != selections_.constEnd(); ++it)
+            if (int(it.key() >> 32) == node.id) {
+                rows = it.value();
+                break;
+            }
+        applySelectionOutput(node.id, sourcePort, rows);
+    }
     applyingSelection_ = false;
 }
 
@@ -1090,6 +1121,7 @@ void GraphCanvas::rebuildFromGraph() {
             scene_->addItem(wire);
         }
     }
+    refreshSelectionOutputs(false);
     refreshExecutionHighlight();
 }
 

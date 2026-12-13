@@ -1275,6 +1275,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_geom_blank.json` | `geom_blank` reserving space |
 | `ggnative_annotation_logticks.json` | `annotation_logticks` on a log axis |
 | `ggnative_interaction.json` | Zoom/pan/hover/brush interaction demo |
+| `selection_demo.json` | Brush → selection DataFrame → downstream node |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_fill_stat.json` | Histogram bars filled by `after_stat(count)` |
