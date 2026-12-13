@@ -90,7 +90,7 @@ explicit owner/decision or moves to Out of scope.
 | Facets | **Partial** | M2 | `drop`/`switch`/`space`/`as.table`/`facet_null` done; custom labellers remain. |
 | Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
 | Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes/scales (breaks+labels) done; custom guides/themes missing. |
-| Output and quality | **Done** | M2 | PNG/SVG/PDF byte determinism, performance ceilings and RSS ceilings are enforced. |
+| Output and quality | **Partial** | M2 | PNG/SVG determinism, performance and RSS ceilings are enforced; PDF font-resource selection can still vary. |
 
 ## Feature matrices
 
@@ -166,7 +166,7 @@ Transform matrix:
 - [x] Plugin discrete order/labels (example: `ocean_order`)
 - [x] Scale extensions (breaks/labels/order) for every supported aesthetic
 - [ ] Custom guide ownership inside a scale extension
-- [ ] `date_breaks` / `date_labels`
+- [x] `date_breaks` / `date_labels`
 - [ ] `guide` per scale
 - [ ] `scale_*_identity` beyond color/fill
 
@@ -235,7 +235,7 @@ Transform matrix:
 
 - [x] Repeat the same PNG render and compare bytes.
 - [x] Repeat the same SVG render and compare bytes.
-- [x] Repeat the same PDF render and compare bytes.
+- [ ] Repeat the same PDF render and compare bytes (font resources vary).
 - [x] 10k-point scatter performance budget.
 - [x] 100k-row bin2d performance budget.
 - [x] RSS ceiling for both workloads.
@@ -259,9 +259,9 @@ Transform matrix:
 The determinism and performance items are enforced by `tests/run.sh`; the
 memory item remains a target:
 
-1. **Determinism:** the same spec, data and size produces byte-identical
-   PNG, SVG and PDF output across runs. PDF uses a stable font family and
-   normalised metadata.
+1. **Determinism:** the same spec, data and size produces byte-identical PNG
+   and SVG output across runs. PDF metadata is normalised, but font-resource
+   selection can still vary.
 2. **Performance:** a 10k-point scatter and a 100k-row bin2d render under the
    headless time ceilings (15s/30s by default, overridable with
    `QNESTO_PERF_SCATTER_MS` and `QNESTO_PERF_BIN2D_MS`).
@@ -286,4 +286,4 @@ memory item remains a target:
 1. `as.table` and custom labeller functions.
 2. Custom guide drawing/ownership in scale extensions.
 3. Tier B geoms driven by demand (map, sf).
-4. Tier B map/sf and any demand-driven additions.
+4. PDF font-resource determinism and Tier B map/sf.

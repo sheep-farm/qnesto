@@ -3767,6 +3767,24 @@ void runGraphSpecTest() {
               dateGraph.outGraphs[0].xScale.value("type").toString() == "date",
           "@GRAPH parses date axes");
 
+    Node dateBreaksGraph;
+    dateBreaksGraph.type = NodeType::Script;
+    dateBreaksGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = date, y = value)\n"
+                             "  geom_line()\n"
+                             "  scale_x_date(date_breaks = \"1 day\",\n"
+                             "               date_labels = \"%b %d\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(dateBreaksGraph);
+    check(dateBreaksGraph.outGraphs.size() == 1 &&
+              dateBreaksGraph.outGraphs[0].error.isEmpty() &&
+              dateBreaksGraph.outGraphs[0].xScale.value("date_breaks")
+                      .toString() == "1 day" &&
+              dateBreaksGraph.outGraphs[0].xScale.value("date_labels")
+                      .toString() == "%b %d",
+          "@GRAPH parses date breaks and labels");
+
     Node gradient;
     gradient.type = NodeType::Script;
     gradient.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6447,6 +6465,15 @@ void runGraphSpecTest() {
     dateFrame.hasValue = true;
     dateFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 5},
                                  {"columns", dateColumns}};
+    GrammarPlot dateBreaksPlot;
+    dateBreaksPlot.setBackend(plotBackend);
+    dateBreaksPlot.resize(460, 340);
+    dateBreaksPlot.setSpec(dateBreaksGraph.outGraphs[0]);
+    dateBreaksPlot.setFrame(dateFrame);
+    check(dateBreaksPlot.error().isEmpty() &&
+              !dateBreaksPlot.grab().toImage().isNull(),
+          "ggnative renders date breaks and labels");
+
     GrammarPlot datePlot;
     datePlot.setBackend(plotBackend);
     datePlot.resize(420, 320);

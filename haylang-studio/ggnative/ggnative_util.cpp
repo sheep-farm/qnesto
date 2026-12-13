@@ -7,6 +7,7 @@
 
 #include <QDate>
 #include <QDateTime>
+#include <QRegularExpression>
 #include <QJsonArray>
 #include <QStringList>
 #include <QTimeZone>
@@ -292,9 +293,39 @@ double rawDaysForLocal(double localDays, const QJsonObject& scale) {
 }
 } // namespace
 
+namespace {
+QString qtDateFormat(const QString& pattern) {
+    if (!pattern.contains(QLatin1Char('%'))) return pattern;
+    QString result;
+    for (int i = 0; i < pattern.size(); ++i) {
+        if (pattern.at(i) != QLatin1Char('%') || i + 1 >= pattern.size()) {
+            result += pattern.at(i);
+            continue;
+        }
+        const QChar code = pattern.at(++i);
+        if (code == QLatin1Char('Y')) result += QStringLiteral("yyyy");
+        else if (code == QLatin1Char('y')) result += QStringLiteral("yy");
+        else if (code == QLatin1Char('m')) result += QStringLiteral("MM");
+        else if (code == QLatin1Char('d')) result += QStringLiteral("dd");
+        else if (code == QLatin1Char('H')) result += QStringLiteral("HH");
+        else if (code == QLatin1Char('M')) result += QStringLiteral("mm");
+        else if (code == QLatin1Char('S')) result += QStringLiteral("ss");
+        else if (code == QLatin1Char('b')) result += QStringLiteral("MMM");
+        else if (code == QLatin1Char('B')) result += QStringLiteral("MMMM");
+        else if (code == QLatin1Char('e')) result += QStringLiteral("d");
+        else result += code;
+    }
+    return result;
+}
+} // namespace
+
 QString dateLabel(double days, double span, const QJsonObject& scale) {
     const QDateTime local = dateTimeAt(days, scale);
     if (!local.isValid()) return QString::number(days, 'f', 0);
+    const QString configured = scale.value(QStringLiteral("date_labels"))
+                                   .toString();
+    if (!configured.isEmpty())
+        return local.toString(qtDateFormat(configured));
     const QString pattern = span < 0.5 ? QStringLiteral("HH:mm")
         : span < 3.0 ? QStringLiteral("MM-dd HH:mm")
         : span > 365.0 * 3.0 ? QStringLiteral("yyyy")
@@ -338,6 +369,52 @@ QVector<double> dateTicks(const QJsonObject& scale, double lo, double hi) {
         const double raw = rawDaysForLocal(localDay, scale);
         if (raw >= lo && raw <= hi) ticks << raw;
     };
+    const QString dateBreaks =
+        scale.value(QStringLiteral("date_breaks")).toString().trimmed();
+    if (!dateBreaks.isEmpty()) {
+        const QStringList parts = dateBreaks.split(
+            QRegularExpression(QStringLiteral("\\s+")),
+            Qt::SkipEmptyParts);
+        int count = 1;
+        QString unit;
+        if (parts.size() >= 2) {
+            bool numeric = false;
+            const int value = parts.at(0).toInt(&numeric);
+            if (numeric) { count = std::max(1, value); unit = parts.at(1); }
+            else unit = parts.at(0);
+        } else if (!parts.isEmpty()) {
+            bool numeric = false;
+            const int value = parts.at(0).toInt(&numeric);
+            if (numeric) count = std::max(1, value);
+            else unit = parts.at(0);
+        }
+        unit = unit.toLower();
+        if (unit.endsWith(QLatin1Char('s'))) unit.chop(1);
+        QVector<double> localTicks;
+        if (unit == QLatin1String("day") || unit == QLatin1String("week")) {
+            const int step = count * (unit == QLatin1String("week") ? 7 : 1);
+            for (QDate date = start; date <= end; date = date.addDays(step))
+                localTicks << date.toJulianDay();
+        } else if (unit == QLatin1String("month")) {
+            QDate date(start.year(), start.month(), 1);
+            while (date <= end) {
+                localTicks << date.toJulianDay();
+                date = date.addMonths(count);
+            }
+        } else if (unit == QLatin1String("year")) {
+            for (int year = start.year(); year <= end.year(); year += count)
+                localTicks << QDate(year, 1, 1).toJulianDay();
+        } else if (unit == QLatin1String("hour")) {
+            const double step = double(count) / 24.0;
+            double value = std::floor(localLo);
+            while (value <= localHi) {
+                localTicks << value;
+                value += step;
+            }
+        }
+        for (double localTick : localTicks) append(localTick);
+        if (!ticks.isEmpty()) return ticks;
+    }
     const int span = start.daysTo(end);
     if (span > 365 * 3) {
         for (int year = start.year(); year <= end.year(); ++year)

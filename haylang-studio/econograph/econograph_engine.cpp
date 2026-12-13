@@ -830,6 +830,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("breaks")] = parseGraphValue(raw, error);
             else if (key == "labels")
                 scale[QStringLiteral("labels")] = parseGraphValue(raw, error);
+            else if (key == "date_breaks" || key == "date_labels")
+                scale[QString::fromStdString(key)] = parseGraphValue(raw, error);
             else if (key == "oob" || key == "na.rm" || key == "expand")
                 scale[QString::fromStdString(key)] = parseGraphValue(raw, error);
         }
@@ -1189,6 +1191,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 scale[QStringLiteral("labels")] = parseGraphValue(raw, error);
             else if (key == "timezone" || key == "tz")
                 scale[QStringLiteral("timezone")] =
+                    parseGraphValue(raw, error);
+            else if (key == "date_breaks" || key == "date_labels")
+                scale[QString::fromStdString(key)] =
                     parseGraphValue(raw, error);
             else if (key == "offset" || key == "date_offset")
                 scale[QStringLiteral("dateOffset")] =

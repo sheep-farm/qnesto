@@ -637,6 +637,9 @@ scale_y_log10()
   automatically. Numeric decimal years such as `1996.85` are accepted when a
   date scale is requested (or with `date = true` on a binned scale). Ticks
   adapt to days, months or years, and sub-day spans label hours/minutes.
+- `scale_x_date()` / `scale_y_date()` accept `date_breaks = "2 months"` or
+  `"1 year"` and `date_labels = "%b %Y"` (strftime-style patterns are
+  translated to Qt formats).
 - `scale_x_datetime()` / `scale_y_datetime()` show a timezone-aware timestamp;
   pass `timezone = "America/Sao_Paulo"` (any IANA name) or a numeric
   `dateOffset` in hours. `scale_x_time()` / `scale_y_time()` format numeric
@@ -1182,6 +1185,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_theme_elements.json` | `theme()` elements, facet strips, legend keys |
 | `ggnative_transforms.json` | `scale_x_log2()` with `scale_y_ln()` |
 | `ggnative_time_scales.json` | `scale_x_time()` with timezone datetimes |
+| `ggnative_date_breaks.json` | Explicit `date_breaks` and `date_labels` |
 | `ggnative_polar.json` | `coord_polar(theta = "y")` pie chart |
 | `ggnative_radial.json` | `coord_radial` arcs, grid and donut hole |
 | `ggnative_crossbar.json` | `geom_crossbar` intervals with a middle line |
