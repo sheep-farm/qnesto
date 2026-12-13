@@ -1220,6 +1220,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_stat_pipeline.json` | Extension stat column via `after_stat(trend)` |
 | `ggnative_scale_guide.json` | Per-scale `guide = "none"` for axis and legend |
 | `ggnative_guide_axis.json` | `guide_axis(angle = 45)` and hidden y guide |
+| `ggnative_identity_scales.json` | Direct size/alpha/linewidth values |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |

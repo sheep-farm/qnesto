@@ -3167,6 +3167,29 @@ void runGraphSpecTest() {
                                     "}\n";
     graph.setupHayScriptNode(discreteScaleBaseGraph);
 
+    Node identityScalesGraph;
+    identityScalesGraph.type = NodeType::Script;
+    identityScalesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y, size = size,\n"
+                                 "      alpha = alpha, linewidth = linewidth)\n"
+                                 "  geom_line()\n"
+                                 "  geom_point()\n"
+                                 "  scale_size_identity()\n"
+                                 "  scale_alpha_identity()\n"
+                                 "  scale_linewidth_identity()\n"
+                                 "}\n";
+    graph.setupHayScriptNode(identityScalesGraph);
+    check(identityScalesGraph.outGraphs.size() == 1 &&
+              identityScalesGraph.outGraphs[0].error.isEmpty() &&
+              identityScalesGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("type").toString() == "identity" &&
+              identityScalesGraph.outGraphs[0].scales.value("alpha")
+                      .toObject().value("type").toString() == "identity" &&
+              identityScalesGraph.outGraphs[0].scales.value("linewidth")
+                      .toObject().value("type").toString() == "identity",
+          "@GRAPH parses size/alpha/linewidth identity scales");
+
     Node scaleGuideGraph;
     scaleGuideGraph.type = NodeType::Script;
     scaleGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5938,6 +5961,31 @@ void runGraphSpecTest() {
               !axisGuideImage.isNull() && !axisGuideBaseImage.isNull() &&
               axisGuideImage != axisGuideBaseImage,
           "ggnative applies guide_axis angle and hidden axes");
+
+    QJsonArray identityScaleColumns;
+    identityScaleColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 2, 3, 4, 5}}});
+    identityScaleColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                            {"values", QJsonArray{2, 4, 3, 6, 5}}});
+    identityScaleColumns.append(QJsonObject{{"name", "size"}, {"type", "float"},
+                                            {"values", QJsonArray{6, 10, 8, 14, 7}}});
+    identityScaleColumns.append(QJsonObject{{"name", "alpha"}, {"type", "float"},
+                                            {"values", QJsonArray{0.35, 0.55, 0.75, 0.9, 0.65}}});
+    identityScaleColumns.append(QJsonObject{{"name", "linewidth"}, {"type", "float"},
+                                            {"values", QJsonArray{1, 1.5, 2, 2.5, 1.2}}});
+    PortValue identityScaleFrame;
+    identityScaleFrame.kind = PortKind::DataFrame;
+    identityScaleFrame.hasValue = true;
+    identityScaleFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 5},
+                                          {"columns", identityScaleColumns}};
+    GrammarPlot identityScalesPlot;
+    identityScalesPlot.setBackend(plotBackend);
+    identityScalesPlot.resize(460, 340);
+    identityScalesPlot.setSpec(identityScalesGraph.outGraphs[0]);
+    identityScalesPlot.setFrame(identityScaleFrame);
+    check(identityScalesPlot.error().isEmpty() &&
+              !identityScalesPlot.grab().toImage().isNull(),
+          "ggnative renders size/alpha/linewidth identity scales");
 
     GrammarPlot scaleGuidePlot;
     scaleGuidePlot.setBackend(plotBackend);

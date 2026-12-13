@@ -949,6 +949,22 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         spec.scales[QStringLiteral("shape")] = value;
         return;
     }
+    if (name == "scale_size_identity" || name == "scale_alpha_identity" ||
+        name == "scale_linewidth_identity") {
+        QJsonObject value{{QStringLiteral("type"), QStringLiteral("identity")}};
+        for (const std::string& arg : args) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "guide" || key == "title" || key == "name")
+                value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+        }
+        const QString aesthetic = name.find("size") != std::string::npos
+            ? QStringLiteral("size")
+            : name.find("alpha") != std::string::npos
+                ? QStringLiteral("alpha") : QStringLiteral("linewidth");
+        spec.scales[aesthetic] = value;
+        return;
+    }
     if (name == "scale_size_area") {
         QJsonObject value{{QStringLiteral("type"), QStringLiteral("area")},
                           {QStringLiteral("max_size"), 8.0}};

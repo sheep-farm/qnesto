@@ -648,13 +648,22 @@ public:
         const bool identityScale =
             scale.value(QStringLiteral("type")).toString() ==
             QLatin1String("identity");
+        const bool identitySize =
+            sizeScale.value(QStringLiteral("type")).toString() ==
+            QLatin1String("identity");
+        const bool identityAlpha =
+            alphaScale.value(QStringLiteral("type")).toString() ==
+            QLatin1String("identity");
+        const bool identityLineWidth =
+            lineWidthScale.value(QStringLiteral("type")).toString() ==
+            QLatin1String("identity");
         const bool hasColorLegend = showLegend && !identityScale &&
             !guideDisabled(legendAesthetic) &&
             (continuousColor || legendGroups.size() > 1);
-        const bool hasSizeLegend = showLegend &&
+        const bool hasSizeLegend = showLegend && !identitySize &&
             !guideDisabled(QStringLiteral("size")) &&
             hasSizeScale && !sizeName.isEmpty();
-        const bool hasAlphaLegend = showLegend &&
+        const bool hasAlphaLegend = showLegend && !identityAlpha &&
             !guideDisabled(QStringLiteral("alpha")) &&
             hasAlphaScale && !alphaName.isEmpty();
         const bool hasShapeLegend = showLegend &&
@@ -663,7 +672,7 @@ public:
         const bool hasLineTypeLegend = showLegend &&
             !guideDisabled(QStringLiteral("linetype")) &&
             hasLineTypeScale && !linetypeName.isEmpty();
-        const bool hasLineWidthLegend = showLegend &&
+        const bool hasLineWidthLegend = showLegend && !identityLineWidth &&
             !guideDisabled(QStringLiteral("linewidth")) &&
             hasLineWidthScale && !lineWidthName.isEmpty();
         const bool hasCountLegend = showLegend &&

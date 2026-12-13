@@ -223,6 +223,9 @@ double LayerPaintContext::axisStepFor(bool vertical) const {
 }
 
 double LayerPaintContext::sizeRadius(double value, double configured) const {
+    if (sizeScale.value(QStringLiteral("type")).toString() ==
+        QLatin1String("identity"))
+        return std::max(0.5, value) / 2.0;
     const bool area =
         sizeScale.value(QStringLiteral("type")).toString() ==
         QLatin1String("area");
@@ -258,6 +261,9 @@ double LayerPaintContext::sizeRadius(double value, double configured) const {
 double LayerPaintContext::pointAlpha(const Point& point,
                                      double layerAlpha) const {
     if (!point.hasAlpha) return layerAlpha;
+    if (alphaScale.value(QStringLiteral("type")).toString() ==
+        QLatin1String("identity"))
+        return std::clamp(point.alphaValue, 0.0, 1.0);
     const QJsonArray range =
         alphaScale.value(QStringLiteral("range")).toArray();
     const bool haveRange = range.size() >= 2;
@@ -283,6 +289,9 @@ double LayerPaintContext::pointAlpha(const Point& point,
 double LayerPaintContext::lineWidthFor(int pointIndex,
                                        double fallback) const {
     const Point point = points.value(pointIndex);
+    if (lineWidthScale.value(QStringLiteral("type")).toString() ==
+        QLatin1String("identity") && point.hasLineWidth)
+        return std::clamp(point.lineWidthValue, 0.1, 12.0);
     if (!point.hasLineWidth) return fallback;
     const QJsonArray range =
         lineWidthScale.value(QStringLiteral("range")).toArray();

@@ -168,7 +168,7 @@ Transform matrix:
 - [ ] Custom guide ownership inside a scale extension
 - [x] `date_breaks` / `date_labels`
 - [ ] `guide` per scale
-- [ ] `scale_*_identity` beyond color/fill
+- [x] `scale_*_identity` for size, alpha and linewidth
 
 ### Guides
 
