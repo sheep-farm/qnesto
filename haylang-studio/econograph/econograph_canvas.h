@@ -159,6 +159,12 @@ public:
     // Shared selection model: rows refer to the DataFrame of (nodeId, port).
     void setSelection(int nodeId, int port, const QList<int>& rows);
     QList<int> selectionFor(int nodeId, int port) const;
+    void setSelectionKeys(const QString& column, const QStringList& keys);
+    QString selectionKeyColumn() const { return selectionKeyColumn_; }
+    QStringList selectionKeys(const QString& column) const;
+    void setView(int nodeId, int port, bool active, double xMin,
+                 double xMax, double yMin, double yMax);
+    QJsonObject viewFor(int nodeId, int port) const;
     void addSelectionOutput(int nodeId);
     bool hasDirtyNodes() const;
 signals:
@@ -179,6 +185,9 @@ signals:
     void debugStopped();
     void nodeTitleChanged(int nodeId, const QString& title);
     void selectionChanged(int nodeId, int port, const QList<int>& rows);
+    void keySelectionChanged(const QString& column, const QStringList& keys);
+    void viewChanged(int nodeId, int port, bool active, double xMin,
+                     double xMax, double yMin, double yMax);
 protected:
     void wheelEvent(QWheelEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -218,6 +227,9 @@ private:
     bool panning_ = false;
     QPoint lastPanPos_;
     QHash<quint64, QList<int>> selections_;
+    QString selectionKeyColumn_;
+    QStringList selectionKeyValues_;
+    QHash<quint64, QJsonObject> views_;
     bool applyingSelection_ = false;
     bool running_ = false;
     QUndoStack undoStack_;

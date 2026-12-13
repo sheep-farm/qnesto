@@ -8,6 +8,7 @@
 #include "sdk/qnesto_plot.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -17,7 +18,10 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QHBoxLayout>
+#include <QImage>
+#include <QImageWriter>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
@@ -49,6 +53,7 @@ GrammarPlot::GrammarPlot(QWidget* parent) : QWidget(parent) {
     setMinimumSize(240, 180);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
 }
 
 GrammarPlot::~GrammarPlot() {
@@ -57,6 +62,10 @@ GrammarPlot::~GrammarPlot() {
 
 void GrammarPlot::setSpec(const GraphSpec& spec) {
     spec_ = spec;
+    const QString title =
+        spec.labs.value(QStringLiteral("title")).toString();
+    setAccessibleName(title.isEmpty() ? QStringLiteral("Graph") : title);
+    setAccessibleDescription(graphDescription(spec.toJson()));
     resetView();
     backendImageValid_ = false;
     backendDataValid_ = false;
@@ -164,6 +173,7 @@ void GrammarPlot::clearSelection() {
     selectedScreen_.clear();
     if (focusSelection_) backendImageValid_ = false;
     if (selectionCallback_) selectionCallback_({});
+    publishSelectionKeys();
     update();
 }
 
@@ -179,6 +189,61 @@ void GrammarPlot::setFocusSelection(bool focus) {
     focusSelection_ = focus;
     backendImageValid_ = false;
     update();
+}
+
+void GrammarPlot::setLinkColumn(const QString& column) {
+    linkColumn_ = column;
+    if (linkColumnCallback_) linkColumnCallback_(column);
+    if (!selectedRows_.isEmpty()) publishSelectionKeys();
+}
+
+void GrammarPlot::setLinkColumnChangedCallback(
+    std::function<void(const QString&)> callback) {
+    linkColumnCallback_ = std::move(callback);
+}
+
+void GrammarPlot::setViewChangedCallback(
+    std::function<void(bool, double, double, double, double)> callback) {
+    viewChangedCallback_ = std::move(callback);
+}
+
+void GrammarPlot::applyView(bool active, double xMin, double xMax,
+                            double yMin, double yMax) {
+    if (!active) {
+        viewActive_ = false;
+        baseXSpan_ = 0.0;
+        baseYSpan_ = 0.0;
+        backendImageValid_ = false;
+        update();
+        return;
+    }
+    if (!viewActive_) {
+        QJsonObject ranges;
+        if (viewRanges(&ranges)) {
+            baseXSpan_ = ranges.value("xMax").toDouble() -
+                         ranges.value("xMin").toDouble();
+            baseYSpan_ = ranges.value("yMax").toDouble() -
+                         ranges.value("yMin").toDouble();
+        }
+    }
+    viewActive_ = true;
+    viewXMin_ = xMin;
+    viewXMax_ = xMax;
+    viewYMin_ = yMin;
+    viewYMax_ = yMax;
+    backendImageValid_ = false;
+    update();
+}
+
+void GrammarPlot::notifyViewChanged() {
+    if (viewChangedCallback_)
+        viewChangedCallback_(viewActive_, viewXMin_, viewXMax_, viewYMin_,
+                             viewYMax_);
+}
+
+void GrammarPlot::setKeySelectionCallback(
+    std::function<void(const QString&, const QStringList&)> callback) {
+    keySelectionCallback_ = std::move(callback);
 }
 
 void GrammarPlot::drawSelectionOverlay(QPainter& painter) const {
@@ -231,7 +296,29 @@ void GrammarPlot::updateSelectionFromRect() {
     }
     if (focusSelection_) backendImageValid_ = false;
     if (selectionCallback_) selectionCallback_(selectedRows_);
+    publishSelectionKeys();
     update();
+}
+
+void GrammarPlot::publishSelectionKeys() {
+    if (!keySelectionCallback_) return;
+    QStringList keys;
+    if (!linkColumn_.isEmpty() && !selectedRows_.isEmpty()) {
+        const QJsonArray columns =
+            value_.rich.value(QStringLiteral("columns")).toArray();
+        for (const QJsonValue& entry : columns) {
+            const QJsonObject column = entry.toObject();
+            if (column.value(QStringLiteral("name")).toString() != linkColumn_)
+                continue;
+            const QJsonArray values =
+                column.value(QStringLiteral("values")).toArray();
+            for (int row : selectedRows_)
+                if (row >= 0 && row < values.size())
+                    keys << values.at(row).toVariant().toString();
+            break;
+        }
+    }
+    keySelectionCallback_(linkColumn_, keys);
 }
 
 void GrammarPlot::wheelEvent(QWheelEvent* event) {
@@ -258,6 +345,10 @@ void GrammarPlot::wheelEvent(QWheelEvent* event) {
     const double factor =
         std::pow(1.0015, -double(event->angleDelta().y()));
     if (!(factor > 0.0) || !std::isfinite(factor)) return;
+    if (!viewActive_) {
+        baseXSpan_ = xMax - xMin;
+        baseYSpan_ = yMax - yMin;
+    }
     const double spanX = (xMax - xMin) * factor;
     const double spanY = (yMax - yMin) * factor;
     if (!(spanX > 0.0) || !(spanY > 0.0)) return;
@@ -277,6 +368,7 @@ void GrammarPlot::wheelEvent(QWheelEvent* event) {
     hoverKey_.clear();
     clearSelection();
     QToolTip::hideText();
+    notifyViewChanged();
     update();
     event->accept();
 }
@@ -339,6 +431,7 @@ void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
         viewActive_ = true;
         backendImageValid_ = false;
         clearSelection();
+        notifyViewChanged();
         update();
         event->accept();
         return;
@@ -395,6 +488,7 @@ void GrammarPlot::mouseReleaseEvent(QMouseEvent* event) {
 void GrammarPlot::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton && viewActive_) {
         resetView();
+        notifyViewChanged();
         update();
         event->accept();
         return;
@@ -408,14 +502,155 @@ void GrammarPlot::leaveEvent(QEvent* event) {
     QWidget::leaveEvent(event);
 }
 
+bool GrammarPlot::currentViewLimits(double* xMin, double* xMax,
+                                    double* yMin, double* yMax) const {
+    if (viewActive_) {
+        *xMin = viewXMin_;
+        *xMax = viewXMax_;
+        *yMin = viewYMin_;
+        *yMax = viewYMax_;
+        return true;
+    }
+    QJsonObject ranges;
+    if (!viewRanges(&ranges)) return false;
+    *xMin = ranges.value("xMin").toDouble();
+    *xMax = ranges.value("xMax").toDouble();
+    *yMin = ranges.value("yMin").toDouble();
+    *yMax = ranges.value("yMax").toDouble();
+    return true;
+}
+
+void GrammarPlot::zoomStep(double factor) {
+    double xMin = 0.0, xMax = 1.0, yMin = 0.0, yMax = 1.0;
+    if (!currentViewLimits(&xMin, &xMax, &yMin, &yMax)) return;
+    if (!viewActive_) {
+        baseXSpan_ = xMax - xMin;
+        baseYSpan_ = yMax - yMin;
+    }
+    const double spanX = (xMax - xMin) * factor;
+    const double spanY = (yMax - yMin) * factor;
+    if (!(spanX > 0.0) || !(spanY > 0.0)) return;
+    const double centerX = (xMin + xMax) / 2.0;
+    const double centerY = (yMin + yMax) / 2.0;
+    viewXMin_ = centerX - spanX / 2.0;
+    viewXMax_ = centerX + spanX / 2.0;
+    viewYMin_ = centerY - spanY / 2.0;
+    viewYMax_ = centerY + spanY / 2.0;
+    viewActive_ = true;
+    backendImageValid_ = false;
+    clearSelection();
+    notifyViewChanged();
+    update();
+}
+
+void GrammarPlot::panStep(double dx, double dy) {
+    double xMin = 0.0, xMax = 1.0, yMin = 0.0, yMax = 1.0;
+    if (!currentViewLimits(&xMin, &xMax, &yMin, &yMax)) return;
+    if (!viewActive_) {
+        baseXSpan_ = xMax - xMin;
+        baseYSpan_ = yMax - yMin;
+    }
+    const double dataDx = (xMax - xMin) * dx;
+    const double dataDy = (yMax - yMin) * dy;
+    viewXMin_ = xMin + dataDx;
+    viewXMax_ = xMax + dataDx;
+    viewYMin_ = yMin + dataDy;
+    viewYMax_ = yMax + dataDy;
+    viewActive_ = true;
+    backendImageValid_ = false;
+    clearSelection();
+    notifyViewChanged();
+    update();
+}
+
+void GrammarPlot::keyPressEvent(QKeyEvent* event) {
+    if (event->key() == Qt::Key_Escape) {
+        clearSelection();
+        if (viewActive_) {
+            resetView();
+            notifyViewChanged();
+            update();
+        }
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_0 || event->key() == Qt::Key_R) {
+        resetView();
+        notifyViewChanged();
+        update();
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Plus || event->key() == Qt::Key_Equal) {
+        zoomStep(1.0 / 1.25);
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Minus) {
+        zoomStep(1.25);
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Left) {
+        panStep(-0.1, 0.0);
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Right) {
+        panStep(0.1, 0.0);
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Up) {
+        panStep(0.0, 0.1);
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_Down) {
+        panStep(0.0, -0.1);
+        event->accept();
+        return;
+    }
+    QWidget::keyPressEvent(event);
+}
+
 void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
-    if (selectedRows_.isEmpty() || !value_.hasValue ||
-        value_.kind != PortKind::DataFrame) {
+    if (!value_.hasValue || value_.kind != PortKind::DataFrame) {
         QWidget::contextMenuEvent(event);
         return;
     }
     const QJsonArray columns =
         value_.rich.value(QStringLiteral("columns")).toArray();
+    QMenu menu(this);
+    QMenu* linkMenu = menu.addMenu(QStringLiteral("Link selection by"));
+    QActionGroup* linkGroup = new QActionGroup(linkMenu);
+    QAction* noneLink = linkMenu->addAction(QStringLiteral("(none)"));
+    noneLink->setCheckable(true);
+    noneLink->setChecked(linkColumn_.isEmpty());
+    linkGroup->addAction(noneLink);
+    QStringList columnNames;
+    for (const QJsonValue& entry : columns)
+        columnNames << entry.toObject().value(QStringLiteral("name"))
+                           .toString();
+    QHash<QAction*, QString> linkColumns;
+    linkColumns.insert(noneLink, QString());
+    for (const QString& name : columnNames) {
+        QAction* action = linkMenu->addAction(name);
+        action->setCheckable(true);
+        action->setChecked(name == linkColumn_);
+        linkGroup->addAction(action);
+        linkColumns.insert(action, name);
+    }
+    if (selectedRows_.isEmpty()) {
+        QAction* chosenLink = menu.exec(event->globalPos());
+        if (chosenLink && linkColumns.contains(chosenLink)) {
+            setLinkColumn(linkColumns.value(chosenLink));
+            event->accept();
+            return;
+        }
+        QWidget::contextMenuEvent(event);
+        return;
+    }
     auto tableText = [&](const QString& separator) {
         QStringList names;
         for (const QJsonValue& entry : columns)
@@ -446,7 +681,7 @@ void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
         }
         return lines.join(QLatin1Char('\n'));
     };
-    QMenu menu(this);
+    menu.addSeparator();
     QAction* copyAction =
         menu.addAction(QStringLiteral("Copy selected rows"));
     QAction* exportAction =
@@ -457,6 +692,11 @@ void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
     menu.addSeparator();
     QAction* clearAction = menu.addAction(QStringLiteral("Clear selection"));
     QAction* chosen = menu.exec(event->globalPos());
+    if (chosen && linkColumns.contains(chosen)) {
+        setLinkColumn(linkColumns.value(chosen));
+        event->accept();
+        return;
+    }
     if (chosen == copyAction) {
         QGuiApplication::clipboard()->setText(
             tableText(QStringLiteral("\t")));
@@ -498,7 +738,7 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
         generator.setSize(QSize(size().width() * 2, size().height() * 2));
         generator.setViewBox(QRect(0, 0, size().width(), size().height()));
         generator.setTitle(title().isEmpty() ? QStringLiteral("Graph") : title());
-        generator.setDescription(QStringLiteral("QNesto Econograph export"));
+        generator.setDescription(graphDescription(effective.toJson()));
         QPainter painter;
         if (!painter.begin(&generator)) {
             if (error) *error = QStringLiteral("could not open the SVG file");
@@ -530,8 +770,7 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
             writer.setPageSize(QPageSize(QSizeF(size()) * scale * 0.75,
                                          QPageSize::Point, QString()));
             writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
-            writer.setTitle(title().isEmpty() ? QStringLiteral("Graph")
-                                              : title());
+            writer.setTitle(graphDescription(effective.toJson()));
             writer.setCreator(QStringLiteral("QNesto Econograph"));
         };
         const bool dark = spec_.theme == QLatin1String("dark") ||
@@ -569,8 +808,16 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
         return true;
     }
     const QImage image = grab().toImage();
-    if (image.isNull() || !image.save(path)) {
-        if (error) *error = QStringLiteral("could not write the image");
+    QImageWriter writer(path);
+    writer.setText(QStringLiteral("Title"),
+                   title().isEmpty() ? QStringLiteral("Graph") : title());
+    writer.setText(QStringLiteral("Description"),
+                   graphDescription(effective.toJson()));
+    if (image.isNull() || !writer.write(image)) {
+        if (error)
+            *error = writer.errorString().isEmpty()
+                ? QStringLiteral("could not write the image")
+                : writer.errorString();
         return false;
     }
     return true;
@@ -686,6 +933,30 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
 
 // ── Live panel ──────────────────────────────────────────────────────────────
 
+QList<int> rowsMatchingKeys(const PortValue& value, const QString& column,
+                            const QStringList& keys) {
+    QList<int> rows;
+    if (column.isEmpty() || keys.isEmpty() || !value.hasValue ||
+        value.kind != PortKind::DataFrame)
+        return rows;
+    QSet<QString> wanted;
+    for (const QString& key : keys) wanted.insert(key);
+    const QJsonArray columns =
+        value.rich.value(QStringLiteral("columns")).toArray();
+    for (const QJsonValue& entry : columns) {
+        const QJsonObject object = entry.toObject();
+        if (object.value(QStringLiteral("name")).toString() != column)
+            continue;
+        const QJsonArray values =
+            object.value(QStringLiteral("values")).toArray();
+        for (int i = 0; i < values.size(); ++i)
+            if (wanted.contains(values.at(i).toVariant().toString()))
+                rows << i;
+        break;
+    }
+    return rows;
+}
+
 QWidget* createLiveGraphView(GraphCanvas* source, int nodeId, int port) {
     return new LiveGraphView(source, nodeId, port);
 }
@@ -774,7 +1045,44 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             status_->setText(QStringLiteral("%1 selected").arg(rows.size()));
     });
     layout->addWidget(plot_, 1);
+    plot_->setKeySelectionCallback(
+        [this](const QString& column, const QStringList& keys) {
+            if (source_ && !column.isEmpty())
+                source_->setSelectionKeys(column, keys);
+        });
+    plot_->setViewChangedCallback(
+        [this](bool active, double xMin, double xMax, double yMin,
+               double yMax) {
+            if (source_ && nodeId_ >= 0)
+                source_->setView(nodeId_, port_, active, xMin, xMax, yMin,
+                                 yMax);
+        });
+    plot_->setLinkColumnChangedCallback([this](const QString& column) {
+        if (column.isEmpty() || !source_ || !frame_.hasValue) return;
+        const QStringList keys = source_->selectionKeys(column);
+        if (keys.isEmpty()) return;
+        const QList<int> rows = rowsMatchingKeys(frame_, column, keys);
+        if (plot_ && plot_->selectedRows() != rows)
+            applyExternalSelection(rows);
+    });
     if (source_) {
+        connect(source_, &GraphCanvas::viewChanged, this,
+                [this](int nodeId, int port, bool active, double xMin,
+                       double xMax, double yMin, double yMax) {
+                    if (nodeId != nodeId_ || port != port_ || !plot_)
+                        return;
+                    plot_->applyView(active, xMin, xMax, yMin, yMax);
+                });
+        connect(source_, &GraphCanvas::keySelectionChanged, this,
+                [this](const QString& column, const QStringList& keys) {
+                    if (!plot_ || column.isEmpty() ||
+                        column != plot_->linkColumn())
+                        return;
+                    const QList<int> rows =
+                        rowsMatchingKeys(frame_, column, keys);
+                    if (plot_->selectedRows() != rows)
+                        applyExternalSelection(rows);
+                });
         connect(source_, &GraphCanvas::selectionChanged, this,
                 [this](int nodeId, int port, const QList<int>& rows) {
                     if (nodeId != nodeId_ || port != port_) return;
@@ -1160,7 +1468,16 @@ void LiveGraphView::applyFrame() {
         return;
     }
     plot_->setDataError(QString());
-    plot_->setFrame(node->outputs[port_]);
+    frame_ = node->outputs[port_];
+    plot_->setFrame(frame_);
+    if (source_ && nodeId_ >= 0) {
+        const QJsonObject view = source_->viewFor(nodeId_, port_);
+        if (view.value(QStringLiteral("active")).toBool())
+            plot_->applyView(true, view.value("xMin").toDouble(),
+                             view.value("xMax").toDouble(),
+                             view.value("yMin").toDouble(),
+                             view.value("yMax").toDouble());
+    }
 }
 
 void LiveGraphView::updateStatus() {

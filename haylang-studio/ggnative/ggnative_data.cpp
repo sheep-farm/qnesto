@@ -2084,7 +2084,8 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     mergeScaleExtension(alphaScale);
     mergeScaleExtension(lineWidthScale);
     auto manualMapping = [](const QJsonObject& scale,
-                            const QJsonArray& raw) {
+                            const QJsonArray& raw,
+                            QStringList* labels) {
         QHash<QString, double> mapping;
         const QJsonArray values =
             scale.value(QStringLiteral("values")).toArray();
@@ -2097,17 +2098,26 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
             const QString key = entry.toVariant().toString();
             if (!keys.contains(key)) keys << key;
         }
-        for (int i = 0; i < keys.size(); ++i)
+        const QJsonArray configured =
+            scale.value(QStringLiteral("labels")).toArray();
+        for (int i = 0; i < keys.size(); ++i) {
             mapping.insert(keys.at(i),
                            values.at(i % values.size()).toDouble());
+            if (configured.size() == keys.size())
+                labels->append(configured.at(i).toString());
+            else
+                labels->append(keys.at(i));
+        }
         return mapping;
     };
+    QStringList sizeManualLabels, alphaManualLabels, lineWidthManualLabels;
     const QHash<QString, double> manualSize =
-        manualMapping(sizeScale, sizeValues);
+        manualMapping(sizeScale, sizeValues, &sizeManualLabels);
     const QHash<QString, double> manualAlpha =
-        manualMapping(alphaScale, alphaValues);
+        manualMapping(alphaScale, alphaValues, &alphaManualLabels);
     const QHash<QString, double> manualLineWidth =
-        manualMapping(lineWidthScale, lineWidthValues);
+        manualMapping(lineWidthScale, lineWidthValues,
+                      &lineWidthManualLabels);
     if (!manualSize.isEmpty() || !manualAlpha.isEmpty() ||
         !manualLineWidth.isEmpty()) {
         for (Point& point : points) {
@@ -2213,6 +2223,9 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     result.groups = groups;
     result.legendGroups = legendGroups;
     result.shapeLabels = shapeLabels;
+    result.sizeManualLabels = sizeManualLabels;
+    result.alphaManualLabels = alphaManualLabels;
+    result.lineWidthManualLabels = lineWidthManualLabels;
     result.shapeLegendCodes = resultShapeLegendCodes;
     result.lineTypeLabels = lineTypeLabels;
     result.lineTypeStyles = lineTypeStyles;

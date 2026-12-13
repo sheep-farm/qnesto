@@ -826,7 +826,8 @@ reordering the data; they accept the usual `limits`, `breaks` and `labels`.
 `scale_size_manual(values = [...])`, `scale_alpha_manual(...)` and
 `scale_linewidth_manual(...)` use discrete values in data order; the
 `*_binned` variants quantise a continuous aesthetic into `bins` steps.
-Manual numeric scales render their keys without drawing a legend.
+Manual numeric scales draw a discrete legend with their `labels` (or the
+data keys) when `labels` is supplied.
 `scale_size_area(max_size = ...)` maps area to marker size. A scale `title` also becomes the
 axis title when `labs(x=...)` / `labs(y=...)` are absent.
 
@@ -1276,6 +1277,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_annotation_logticks.json` | `annotation_logticks` on a log axis |
 | `ggnative_interaction.json` | Zoom/pan/hover/brush interaction demo |
 | `selection_demo.json` | Brush → selection DataFrame → downstream node |
+| `link_demo.json` | Two datasets linked by an `id` selection column |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_fill_stat.json` | Histogram bars filled by `after_stat(count)` |
@@ -1573,8 +1575,7 @@ work.
   grammar accepts literal values, `labels = [...]`, `label_parsed` and
   `label_wrap`.
 - `legend.box` is accepted, but all aesthetics share one legend box.
-- Manual size/alpha/linewidth scales render their values without a discrete
-  legend.
+- Manual numeric legends need `labels` (or fall back to the data keys).
 - `geom_sf`/`geom_map` consume already-projected x/y/group rows; no CRS
   transform or sf file parser.
 - `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
@@ -1597,13 +1598,28 @@ optional view/hit-test interfaces:
 - **Hover** shows the nearest point's x/y values as a tooltip.
 - **Shift+drag** brushes a rectangle; the selected points are ringed and the
   live header shows how many were selected. Right-click the selection to
-  **copy the rows**, **export them as CSV** or clear it.
-  `PlotHitTestInterface::hitTestRect` exposes the same selection to linked
-  views.
+  **copy the rows**, **export them as CSV**, toggle **Focus selection** or
+  clear it. `PlotHitTestInterface::hitTestRect` exposes the same selection to
+  linked views.
+- **Link selection by** (plot context menu) propagates the selected values of
+  a column to other panels linked by the same column, even when their data
+  frames differ.
+- **Keyboard**: `+`/`-` zoom, arrow keys pan, `Esc` clears/reset, `R`/`0`
+  resets. Key handling is announced through the plot's accessible name.
 
 Point marker sizes scale with the zoom factor (clamped to 0.25–8x), so a
 zoomed scatter keeps its visual weight; legends and annotations stay at
-screen size.
+screen size. Zoom/pan changes propagate to other live views of the same
+output; facet plots support hover/brush but keep a fixed view.
+
+### Accessibility
+
+- The default categorical palette is **Okabe–Ito**, safe under common colour
+  vision deficiencies; `scale_color_brewer(palette = "okabe_ito")` exposes it
+  by name.
+- `labs(alt = "...")` sets a description used as SVG `<desc>`, PNG text
+  metadata and PDF title; without it the title/subtitle/caption are used.
+- Plots expose an accessible name/description and keyboard zoom/pan/reset.
 
 ### Selection table and outputs
 

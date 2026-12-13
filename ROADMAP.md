@@ -90,7 +90,8 @@ explicit owner/decision or moves to Out of scope.
 | Facets | **Done** | M2 | Labeller functions are out of scope for the DSL; parsed/wrapped/explicit labels cover the common cases. |
 | Coordinates | **Done** | M2 | Cartesian/flip/fixed/polar, `coord_sf` and post-stat `coord_trans`; curved coordinates are out of scope. |
 | Extension SDK | **Done** | M2 | Geoms, stats, transforms, palettes, scales, guides, themes, annotations and capability discovery. |
-| Interaction | **Partial** | Beyond M2 | Zoom/pan/reset, hover, brushing, selection highlight/focus, copy/export, selection output and same-output sync done; cross-dataset linking remains. |
+| Interaction | **Done** | Beyond M2 | Zoom/pan/reset, hover, brushing, focus, copy/export, selection output, key-based linking, facet hit testing and same-output view sync. |
+| Accessibility | **Partial** | Beyond M2 | Okabe-Ito palette, alt text in exports, accessible names and keyboard navigation done; screen-reader summaries and high-contrast themes remain. |
 | Output and quality | **Done** | M2 | PNG/SVG/PDF determinism, performance and RSS ceilings are enforced. |
 
 ## Feature matrices
@@ -236,11 +237,17 @@ Transform matrix:
 - [x] Rectangle brushing with selection highlight
 - [x] Copy/export selected rows from the context menu
 - [x] Marker sizes follow the zoom factor
+- [x] Okabe-Ito default palette and named palette
+- [x] `labs(alt = ...)` metadata in SVG/PNG/PDF
+- [x] Keyboard zoom/pan/reset and accessible plot names
+- [x] Manual numeric legends from scale labels
 - [x] Selection highlight with focus dimming
 - [x] Selection as a node output port (`selection`)
 - [x] Selection sync across live views of the same output
-- [ ] Cross-dataset key-based linking and facet-panel hit testing
-- [ ] Synchronized zoom/pan between facets and live panels
+- [x] Key-based linking across datasets (shared column)
+- [x] Facet-panel hit testing
+- [x] Zoom/pan sync between live views of the same output
+- [ ] Zoom/pan inside facet panels
 
 ### Coordinates
 

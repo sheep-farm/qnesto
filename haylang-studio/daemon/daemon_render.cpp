@@ -10,6 +10,7 @@
 #include <QFont>
 #include <QFontDatabase>
 #include <QImage>
+#include <QImageWriter>
 #include <QJsonObject>
 #include <QPageSize>
 #include <QPainter>
@@ -240,7 +241,12 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
     if (suffix == QLatin1String("png")) {
         const QImage image =
             backend->render(spec.toJson(), data, size, darkSurface, &renderError);
-        if (image.isNull() || !image.save(outputPath)) {
+        QImageWriter pngWriter(outputPath);
+        pngWriter.setText(QStringLiteral("Title"),
+                          spec.labs.value(QStringLiteral("title")).toString());
+        pngWriter.setText(QStringLiteral("Description"),
+                          graphDescription(spec.toJson()));
+        if (image.isNull() || !pngWriter.write(image)) {
             if (error)
                 *error = renderError.isEmpty()
                     ? QStringLiteral("could not write the PNG")
@@ -262,7 +268,7 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
             writer.setPageSize(QPageSize(QSizeF(size) * 0.75,
                                          QPageSize::Point, QString()));
             writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
-            writer.setTitle(spec.labs.value(QStringLiteral("title")).toString());
+            writer.setTitle(graphDescription(spec.toJson()));
             writer.setCreator(QStringLiteral("QNesto Econograph"));
             QPainter painter;
             if (!painter.begin(&writer)) {
@@ -307,7 +313,7 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
     generator.setSize(size);
     generator.setViewBox(QRect(0, 0, size.width(), size.height()));
     generator.setTitle(spec.labs.value(QStringLiteral("title")).toString());
-    generator.setDescription(QStringLiteral("QNesto Econograph export"));
+    generator.setDescription(graphDescription(spec.toJson()));
     QPainter painter;
     if (!painter.begin(&generator)) {
         if (error) *error = QStringLiteral("could not open the SVG");

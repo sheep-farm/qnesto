@@ -130,6 +130,12 @@ void paintLegend(LegendState& state) {
     const QString& countLegendTitle = state.countLegendTitle;
     const QStringList& legendGroups = state.legendGroups;
     const QStringList& shapeLabels = state.shapeLabels;
+    const QStringList& sizeManualLabels = state.sizeManualLabels;
+    const QStringList& alphaManualLabels = state.alphaManualLabels;
+    const QStringList& lineWidthManualLabels = state.lineWidthManualLabels;
+    const QJsonArray& sizeManualValues = state.sizeManualValues;
+    const QJsonArray& alphaManualValues = state.alphaManualValues;
+    const QJsonArray& lineWidthManualValues = state.lineWidthManualValues;
     const QVector<int>& shapeCodes = state.shapeCodes;
     const QStringList& lineTypeLabels = state.lineTypeLabels;
     const QVector<int>& lineTypeStyles = state.lineTypeStyles;
@@ -271,6 +277,76 @@ void paintLegend(LegendState& state) {
                 ((name == QLatin1String("color") && continuousColor) ||
                  name == QLatin1String("count"));
             return gradient ? gradientHeight : blockHeight(name);
+        };
+        auto drawManualKeys = [&](int startY, const QStringList& labels,
+                                  const QJsonArray& values, int kind,
+                                  int* endY) {
+            const int count = std::min(8, int(values.size()));
+            const int cols = horizontalLegend
+                ? std::max(1, int(plot.width()) / 110) : 1;
+            const int rows = (count + cols - 1) / cols;
+            const int entryWidth = horizontalLegend
+                ? std::max(90, int(plot.width()) / std::max(1, cols))
+                : titleWidth;
+            for (int i = 0; i < count; ++i) {
+                const int index = reverse ? count - 1 - i : i;
+                const double value = values.at(index).toDouble();
+                const QString label = labels.value(
+                    index, QString::number(value, 'g', 4));
+                const int col = i % cols;
+                const int row = i / cols;
+                const int x = horizontalLegend
+                    ? legendX + col * entryWidth : legendX;
+                const int y = startY + row * (metrics.height() + 3);
+                const double middle = y + metrics.height() / 2.0;
+                if (kind == 0) {
+                    const double radius =
+                        std::clamp(value / 2.0, 2.0, 20.0);
+                    QColor bubble = ink;
+                    bubble.setAlphaF(0.35);
+                    painter.setPen(QPen(ink, 1));
+                    painter.setBrush(bubble);
+                    painter.drawEllipse(QPointF(x + radius + 4, middle),
+                                        radius, radius);
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(x + radius * 2 + 10, y,
+                               entryWidth - radius * 2 - 12,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(
+                            label, Qt::ElideRight,
+                            qMax(8, entryWidth - int(radius * 2) - 12)));
+                } else if (kind == 1) {
+                    QColor bubble = ink;
+                    bubble.setAlphaF(std::clamp(value, 0.02, 1.0));
+                    painter.setPen(QPen(ink, 1));
+                    painter.setBrush(bubble);
+                    painter.drawEllipse(QPointF(x + 9, middle), 5, 5);
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(x + 20, y, entryWidth - 22,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(label, Qt::ElideRight,
+                                           qMax(8, entryWidth - 22)));
+                } else {
+                    painter.setPen(QPen(
+                        keyOverride.isValid() ? keyOverride : ink,
+                        std::clamp(value, 0.2, 12.0), Qt::SolidLine,
+                        Qt::RoundCap));
+                    painter.drawLine(QPointF(x + 4, middle),
+                                     QPointF(x + 34, middle));
+                    painter.setPen(ink);
+                    painter.drawText(
+                        QRectF(x + 40, y, entryWidth - 42,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        metrics.elidedText(label, Qt::ElideRight,
+                                           qMax(8, entryWidth - 42)));
+                }
+            }
+            *endY = startY + rows * (metrics.height() + 3);
         };
         QHash<QString, int> blockStart;
         int cursorY = legendStartY;
@@ -560,6 +636,10 @@ void paintLegend(LegendState& state) {
                 painter.setFont(font);
                 sizeY += metrics.height() + 3;
             }
+            if (!sizeManualValues.isEmpty()) {
+                drawManualKeys(sizeY, sizeManualLabels, sizeManualValues, 0,
+                               &sizeEndY);
+            } else {
             const double values[3] = {
                 sizeMinimum, (sizeMinimum + sizeMaximum) / 2.0,
                 sizeMaximum};
@@ -616,6 +696,7 @@ void paintLegend(LegendState& state) {
             }
             sizeEndY = sizeY + (horizontalLegend
                 ? metrics.height() : 3 * (metrics.height() + 3));
+            }
             painter.setFont(font);
         }
         alphaEndY = sizeEndY;
@@ -638,6 +719,10 @@ void paintLegend(LegendState& state) {
                 painter.setFont(font);
                 alphaY += metrics.height() + 3;
             }
+            if (!alphaManualValues.isEmpty()) {
+                drawManualKeys(alphaY, alphaManualLabels, alphaManualValues,
+                               1, &alphaEndY);
+            } else {
             const double values[3] = {
                 alphaMinimum, (alphaMinimum + alphaMaximum) / 2.0,
                 alphaMaximum};
@@ -672,6 +757,7 @@ void paintLegend(LegendState& state) {
             alphaEndY = alphaY +
                 (horizontalLegend ? metrics.height()
                                   : 3 * (metrics.height() + 3));
+            }
             painter.setFont(font);
         }
         int shapeEndY = alphaEndY;
@@ -789,6 +875,11 @@ void paintLegend(LegendState& state) {
                 painter.setFont(font);
                 widthY += metrics.height() + 3;
             }
+            if (!lineWidthManualValues.isEmpty()) {
+                int widthEndY = 0;
+                drawManualKeys(widthY, lineWidthManualLabels,
+                               lineWidthManualValues, 2, &widthEndY);
+            } else {
             const QJsonArray range =
                 lineWidthScale.value(QStringLiteral("range")).toArray();
             const bool haveRange = range.size() >= 2;
@@ -842,6 +933,7 @@ void paintLegend(LegendState& state) {
                            metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
                     format(value, lineWidthMaximum - lineWidthMinimum));
+            }
             }
             painter.setFont(font);
         }

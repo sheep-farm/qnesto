@@ -20,12 +20,20 @@ namespace ggnative {
 const int kLegendShapes[7] = {16, 17, 15, 18, 8, 3, 4};
 
 QVector<QColor> defaultPalette() {
-    return {QColor("#4e79a7"), QColor("#f28e2b"), QColor("#e15759"),
-            QColor("#76b7b2"), QColor("#59a14f"), QColor("#edc948"),
-            QColor("#b07aa1"), QColor("#ff9da7")};
+    // Okabe-Ito: distinguishable under the common colour-vision deficiencies.
+    return {QColor("#0072B2"), QColor("#E69F00"), QColor("#009E73"),
+            QColor("#D55E00"), QColor("#CC79A7"), QColor("#56B4E9"),
+            QColor("#F0E442"), QColor("#999999")};
 }
 
 QVector<QColor> namedPalette(const QString& name) {
+    if (name == QLatin1String("OkabeIto") ||
+        name == QLatin1String("okabe_ito") ||
+        name == QLatin1String("colorblind")) {
+        return {QColor("#0072B2"), QColor("#E69F00"), QColor("#009E73"),
+                QColor("#D55E00"), QColor("#CC79A7"), QColor("#56B4E9"),
+                QColor("#F0E442"), QColor("#999999")};
+    }
     if (name == QLatin1String("Dark2")) {
         return {QColor("#1b9e77"), QColor("#d95f02"), QColor("#7570b3"),
                 QColor("#e7298a"), QColor("#66a61e"), QColor("#e6ab02"),

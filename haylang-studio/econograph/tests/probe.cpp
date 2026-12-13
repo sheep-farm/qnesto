@@ -15,6 +15,7 @@
 #include "econograph_graphview.h"
 
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QEventLoop>
 #include <QFile>
 #include <QJsonArray>
@@ -1456,6 +1457,13 @@ void runGraphSpecTest() {
     check(!noBackend.error().isEmpty(),
           "a graph without the ggnative backend reports an error");
 
+    GraphSpec exportSpec = spec;
+    exportSpec.labs[QStringLiteral("alt")] =
+        QStringLiteral("Accessible chart description");
+    plot.setSpec(exportSpec);
+    plot.setFrame(frame);
+    plot.grab();
+
     QTemporaryDir exportDir;
     const QString pdfPath = exportDir.filePath(QStringLiteral("graph.pdf"));
     QString exportError;
@@ -1469,8 +1477,9 @@ void runGraphSpecTest() {
         check(opened && pdfBytes.startsWith("%PDF"),
               "the PDF export carries a PDF header");
         check(!pdfBytes.contains("/Subtype /Image") &&
-                  !pdfBytes.contains("/Subtype/Image"),
-              "the ggnative PDF export is vector");
+                  !pdfBytes.contains("/Subtype/Image") &&
+                  pdfBytes.contains("Accessible chart description"),
+              "the ggnative PDF export is vector and carries alt text");
     } else {
         std::fprintf(stderr, "[EXPORT] %s\n", exportError.toUtf8().constData());
     }
@@ -1482,8 +1491,9 @@ void runGraphSpecTest() {
         QFile svg(svgPath);
         const bool opened = svg.open(QIODevice::ReadOnly);
         const QByteArray svgBytes = opened ? svg.readAll() : QByteArray();
-        check(svgBytes.contains("<svg") && !svgBytes.contains("<image"),
-              "the ggnative SVG export is vector");
+        check(svgBytes.contains("<svg") && !svgBytes.contains("<image") &&
+                  svgBytes.contains("Accessible chart description"),
+              "the ggnative SVG export is vector and carries alt text");
     } else {
         std::fprintf(stderr, "[EXPORT] %s\n", exportError.toUtf8().constData());
     }
@@ -3066,7 +3076,8 @@ void runGraphSpecTest() {
                                      "@GRAPH(fit) {\n"
                                      "  aes(x = x, y = y, size = g, alpha = g)\n"
                                      "  geom_point()\n"
-                                     "  scale_size_manual(values = [3, 6, 10])\n"
+                                     "  scale_size_manual(values = [3, 6, 10],\n"
+                                     "                     labels = [\"S\", \"M\", \"L\"])\n"
                                      "  scale_alpha_manual(values = [0.35, 0.65, 1])\n"
                                      "}\n";
     graph.setupHayScriptNode(manualNumericScaleGraph);
@@ -3076,6 +3087,8 @@ void runGraphSpecTest() {
                       .toObject().value("type").toString() == "manual" &&
               manualNumericScaleGraph.outGraphs[0].scales.value("size")
                       .toObject().value("values").toArray().size() == 3 &&
+              manualNumericScaleGraph.outGraphs[0].scales.value("size")
+                      .toObject().value("labels").toArray().size() == 3 &&
               manualNumericScaleGraph.outGraphs[0].scales.value("alpha")
                       .toObject().value("values").toArray().size() == 3,
           "@GRAPH parses manual size and alpha scales");
@@ -7247,6 +7260,36 @@ void runGraphSpecTest() {
               std::abs(viewPlot.viewScale() - 1.0) < 1e-6,
           "the grammar plot zooms and resets its view");
 
+    QKeyEvent plusKey(QEvent::KeyPress, Qt::Key_Plus, Qt::NoModifier);
+    QCoreApplication::sendEvent(&viewPlot, &plusKey);
+    viewPlot.grab();
+    const double keyboardZoom = viewPlot.viewScale();
+    QKeyEvent escapeKey(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QCoreApplication::sendEvent(&viewPlot, &escapeKey);
+    check(keyboardZoom > 1.05 &&
+              std::abs(viewPlot.viewScale() - 1.0) < 1e-6,
+          "the grammar plot zooms and resets from the keyboard");
+
+    GrammarPlot peerPlot;
+    peerPlot.setBackend(plotBackend);
+    peerPlot.resize(400, 300);
+    peerPlot.setSpec(viewGraph.outGraphs[0]);
+    peerPlot.setFrame(viewFrame);
+    peerPlot.grab();
+    viewPlot.setViewChangedCallback(
+        [&peerPlot](bool active, double x0, double x1, double y0,
+                    double y1) {
+            peerPlot.applyView(active, x0, x1, y0, y1);
+        });
+    QWheelEvent syncWheel(QPointF(200, 150), QPointF(200, 150),
+                          QPoint(0, 0), QPoint(0, 120), Qt::NoButton,
+                          Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(&viewPlot, &syncWheel);
+    viewPlot.grab();
+    check(peerPlot.viewScale() > 1.05,
+          "zoom changes propagate to a peer panel");
+    viewPlot.setViewChangedCallback(nullptr);
+
     const QImage baseViewImage = viewPlot.grab().toImage();
     GraphSpec scaledSpec = viewGraph.outGraphs[0];
     scaledSpec.labs[QStringLiteral("viewScale")] = 2.0;
@@ -7332,6 +7375,31 @@ void runGraphSpecTest() {
               rerunConsumer->outputs[0].kind == PortKind::DataFrame &&
               rerunConsumer->outputs[0].rich.value("n").toInt() == 2,
           "a full run keeps the selection output alive");
+
+    QJsonArray keyColumns;
+    keyColumns.append(QJsonObject{{"name", "id"}, {"type", "string"},
+                                  {"values", QJsonArray{"a", "b", "c"}}});
+    keyColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                  {"values", QJsonArray{1, 2, 3}}});
+    PortValue keyFrame;
+    keyFrame.kind = PortKind::DataFrame;
+    keyFrame.hasValue = true;
+    keyFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                {"columns", keyColumns}};
+    const QList<int> keyRows =
+        rowsMatchingKeys(keyFrame, "id", {"b", "c"});
+    QString keyColumnSeen;
+    QStringList keyValuesSeen;
+    QObject::connect(selectionCanvas, &GraphCanvas::keySelectionChanged,
+                     [&keyColumnSeen, &keyValuesSeen](
+                         const QString& column, const QStringList& keys) {
+                         keyColumnSeen = column;
+                         keyValuesSeen = keys;
+                     });
+    selectionCanvas->setSelectionKeys("id", {"b", "c"});
+    check(keyRows == QList<int>({1, 2}) && keyColumnSeen == "id" &&
+              keyValuesSeen == QStringList({"b", "c"}),
+          "key-based selection matches rows across datasets");
     delete selectionCanvas;
 
     const QString demoPath =
@@ -7806,6 +7874,18 @@ void runGraphSpecTest() {
     check(!multiFacetImage.isNull() && multiFacetPlot.error().isEmpty() &&
               multiFacetImage != gridImage,
           "ggnative renders multi-variable facet strips and labellers");
+
+    auto* facetHitBackend =
+        dynamic_cast<qnesto::sdk::PlotHitTestInterface*>(plotBackend);
+    const QJsonArray facetHits =
+        facetHitBackend ? facetHitBackend->hitTestRect(
+                              multiFacet.outGraphs[0].toJson(),
+                              portValueEnvelope(advancedFrame),
+                              QSize(520, 360),
+                              QRectF(0, 0, 520, 360))
+                        : QJsonArray();
+    check(facetHits.size() > 0,
+          "facet panels expose hit testing");
 
     auto* liveGraph = new Graph;
     const int liveId = liveGraph->addNode(0, 0, NodeType::Dedicated);

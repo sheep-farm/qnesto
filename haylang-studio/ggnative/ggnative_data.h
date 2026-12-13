@@ -50,6 +50,9 @@ struct DataPrep {
     QStringList groups;
     QStringList legendGroups;
     QStringList shapeLabels;
+    QStringList sizeManualLabels;
+    QStringList alphaManualLabels;
+    QStringList lineWidthManualLabels;
     QVector<int> shapeLegendCodes;
     QStringList lineTypeLabels;
     QVector<int> lineTypeStyles;

@@ -2173,6 +2173,21 @@ QJsonObject graphAesJson(const GraphAes& aes) {
 
 } // namespace
 
+QString graphDescription(const QJsonObject& spec) {
+    const QJsonObject labs = spec.value(QStringLiteral("labs")).toObject();
+    const QString alt = labs.value(QStringLiteral("alt")).toString().trimmed();
+    if (!alt.isEmpty()) return alt;
+    QStringList parts;
+    for (const char* key : {"title", "subtitle", "caption"}) {
+        const QString text =
+            labs.value(QString::fromLatin1(key)).toString().trimmed();
+        if (!text.isEmpty()) parts << text;
+    }
+    return parts.isEmpty() ? QStringLiteral("QNesto Econograph graph")
+                           : parts.join(QStringLiteral(". "));
+}
+
+
 QJsonObject GraphSpec::toJson() const {
     QJsonObject out;
     out[QStringLiteral("present")] = present;

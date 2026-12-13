@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QFont>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QPainter>
@@ -96,6 +97,12 @@ struct LegendState {
     QString lineWidthLegendTitle;
     QString countLegendTitle;
     QStringList legendGroups;
+    QStringList sizeManualLabels;
+    QStringList alphaManualLabels;
+    QStringList lineWidthManualLabels;
+    QJsonArray sizeManualValues;
+    QJsonArray alphaManualValues;
+    QJsonArray lineWidthManualValues;
     QStringList shapeLabels;
     QVector<int> shapeCodes;
     QStringList lineTypeLabels;

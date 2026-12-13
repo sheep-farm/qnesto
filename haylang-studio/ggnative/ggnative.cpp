@@ -153,9 +153,10 @@ public:
                            const QSize& size) override {
         QJsonObject result;
         const bool enabled =
-            lastPanelSize_ == size && !lastPolar_ && !lastXDate_ &&
-            !lastYDate_ && !lastCategoricalX_ && !lastCategoricalY_ &&
-            lastPanel_.width() > 1.0 && lastPanel_.height() > 1.0;
+            lastPanelSize_ == size && !lastPolar_ && !lastFacetMode_ &&
+            !lastXDate_ && !lastYDate_ && !lastCategoricalX_ &&
+            !lastCategoricalY_ && lastPanel_.width() > 1.0 &&
+            lastPanel_.height() > 1.0;
         result[QStringLiteral("enabled")] = enabled;
         if (!enabled) return result;
         result[QStringLiteral("panel")] =
@@ -306,28 +307,43 @@ public:
             return fail(QStringLiteral("ggnative: no graph spec"));
         if (data.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe"))
             return fail(QStringLiteral("ggnative: needs a DataFrame"));
+        lastFacetMode_ = false;
+        facetHits_.clear();
         const QJsonObject facetSpec =
             spec.value(QStringLiteral("facet")).toObject();
         const QString facetType =
             facetSpec.value(QStringLiteral("type")).toString();
+        auto facetPaint = [this](QPainter& target, const QJsonObject& subSpec,
+                                 const QJsonObject& subData,
+                                 const QSize& subSize, bool subDark,
+                                 QString* subError) {
+            const QTransform transform = target.worldTransform();
+            const bool ok = paintInto(target, subSpec, subData, subSize,
+                                      subDark, subError);
+            if (ok) {
+                for (HitPoint hit : lastHitPoints_) {
+                    hit.screen = transform.map(hit.screen);
+                    facetHits_ << hit;
+                }
+            }
+            return ok;
+        };
+        auto finishFacets = [this, &size](bool ok) {
+            lastFacetMode_ = true;
+            if (ok) {
+                lastHitPoints_ = facetHits_;
+                lastPanelSize_ = size;
+                lastPanel_ = QRectF(0, 0, size.width(), size.height());
+            }
+            facetHits_.clear();
+            return ok;
+        };
         if (facetType == QLatin1String("wrap"))
-            return paintFacetWrap(
-                painter, spec, data, size, dark, error,
-                [this](QPainter& target, const QJsonObject& subSpec,
-                       const QJsonObject& subData, const QSize& subSize,
-                       bool subDark, QString* subError) {
-                    return paintInto(target, subSpec, subData, subSize,
-                                     subDark, subError);
-                });
+            return finishFacets(paintFacetWrap(
+                painter, spec, data, size, dark, error, facetPaint));
         if (facetType == QLatin1String("grid"))
-            return paintFacetGrid(
-                painter, spec, data, size, dark, error,
-                [this](QPainter& target, const QJsonObject& subSpec,
-                       const QJsonObject& subData, const QSize& subSize,
-                       bool subDark, QString* subError) {
-                    return paintInto(target, subSpec, subData, subSize,
-                                     subDark, subError);
-                });
+            return finishFacets(paintFacetGrid(
+                painter, spec, data, size, dark, error, facetPaint));
         if (!facetType.isEmpty())
             return fail(QStringLiteral("ggnative: unknown facet type"));
 
@@ -961,11 +977,9 @@ public:
             !guideDisabled(legendAesthetic) &&
             (continuousColor || legendGroups.size() > 1);
         const bool hasSizeLegend = showLegend && !identitySize &&
-            !manualSizeLegend &&
             !guideDisabled(QStringLiteral("size")) &&
             hasSizeScale && !sizeName.isEmpty();
         const bool hasAlphaLegend = showLegend && !identityAlpha &&
-            !manualAlphaLegend &&
             !guideDisabled(QStringLiteral("alpha")) &&
             hasAlphaScale && !alphaName.isEmpty();
         const bool hasShapeLegend = showLegend &&
@@ -975,7 +989,6 @@ public:
             !guideDisabled(QStringLiteral("linetype")) &&
             hasLineTypeScale && !linetypeName.isEmpty();
         const bool hasLineWidthLegend = showLegend && !identityLineWidth &&
-            !manualLineWidthLegend &&
             !guideDisabled(QStringLiteral("linewidth")) &&
             hasLineWidthScale && !lineWidthName.isEmpty();
         const bool hasCountLegend = showLegend &&
@@ -1179,19 +1192,33 @@ public:
         const int sizeTitleHeight =
             (hasSizeLegend && !sizeLegendTitle.isEmpty())
                 ? metrics.height() + 3 : 0;
+        const int manualSizeCount = manualSizeLegend
+            ? std::min(8, int(sizeScale.value(QStringLiteral("values"))
+                                  .toArray().size()))
+            : 0;
         const int sizeContentHeight = !hasSizeLegend
             ? 0
-            : (horizontalLegend ? metrics.height() + 6
-                                : 3 * (metrics.height() + 3) + 6);
+            : (manualSizeLegend
+                   ? manualSizeCount * (metrics.height() + 3) + 6
+                   : (horizontalLegend
+                          ? metrics.height() + 6
+                          : 3 * (metrics.height() + 3) + 6));
         const int sizeBlockHeight =
             hasSizeLegend ? sizeTitleHeight + sizeContentHeight : 0;
         const int alphaTitleHeight =
             (hasAlphaLegend && !alphaLegendTitle.isEmpty())
                 ? metrics.height() + 3 : 0;
+        const int manualAlphaCount = manualAlphaLegend
+            ? std::min(8, int(alphaScale.value(QStringLiteral("values"))
+                                  .toArray().size()))
+            : 0;
         const int alphaContentHeight = !hasAlphaLegend
             ? 0
-            : (horizontalLegend ? metrics.height() + 6
-                                : 3 * (metrics.height() + 3) + 6);
+            : (manualAlphaLegend
+                   ? manualAlphaCount * (metrics.height() + 3) + 6
+                   : (horizontalLegend
+                          ? metrics.height() + 6
+                          : 3 * (metrics.height() + 3) + 6));
         const int alphaBlockHeight =
             hasAlphaLegend ? alphaTitleHeight + alphaContentHeight : 0;
         const int shapeTitleHeight =
@@ -1220,10 +1247,17 @@ public:
         const int lineWidthTitleHeight =
             (hasLineWidthLegend && !lineWidthLegendTitle.isEmpty())
                 ? metrics.height() + 3 : 0;
+        const int manualLineWidthCount = manualLineWidthLegend
+            ? std::min(8, int(lineWidthScale.value(QStringLiteral("values"))
+                                  .toArray().size()))
+            : 0;
         const int lineWidthContentHeight = !hasLineWidthLegend
             ? 0
-            : (horizontalLegend ? metrics.height() + 6
-                                : 3 * (metrics.height() + 3) + 6);
+            : (manualLineWidthLegend
+                   ? manualLineWidthCount * (metrics.height() + 3) + 6
+                   : (horizontalLegend
+                          ? metrics.height() + 6
+                          : 3 * (metrics.height() + 3) + 6));
         const int lineWidthBlockHeight =
             hasLineWidthLegend
                 ? lineWidthTitleHeight + lineWidthContentHeight : 0;
@@ -2411,6 +2445,15 @@ public:
             legend.alphaMinimum = alphaMinimum;
             legend.alphaMaximum = alphaMaximum;
             legend.scale = scale;
+            legend.sizeManualLabels = prepared.sizeManualLabels;
+            legend.alphaManualLabels = prepared.alphaManualLabels;
+            legend.lineWidthManualLabels = prepared.lineWidthManualLabels;
+            legend.sizeManualValues =
+                sizeScale.value(QStringLiteral("values")).toArray();
+            legend.alphaManualValues =
+                alphaScale.value(QStringLiteral("values")).toArray();
+            legend.lineWidthManualValues =
+                lineWidthScale.value(QStringLiteral("values")).toArray();
             legend.binColorScale = binColorScale;
             legend.legendOrder = labs.value(QStringLiteral("legendOrder"));
             legend.legendTitle = legendTitle;
@@ -2491,6 +2534,8 @@ private:
     mutable QStringList lastXCategories_;
     mutable QStringList lastYCategories_;
     mutable QVector<HitPoint> lastHitPoints_;
+    mutable QVector<HitPoint> facetHits_;
+    mutable bool lastFacetMode_ = false;
 };
 
 #if defined(QNESTO_STATIC_PLUGINS)

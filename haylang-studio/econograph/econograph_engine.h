@@ -98,6 +98,9 @@ struct GraphAes {
     std::string sample;
 };
 
+// Human-readable description for export metadata (labs(alt), else titles).
+QString graphDescription(const QJsonObject& spec);
+
 struct GraphLayer {
     std::string geom;        // point, line, path, step, smooth
     GraphAes aes;            // per-layer overrides on top of GraphSpec::aes

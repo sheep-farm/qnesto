@@ -1,0 +1,48 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 3,
+  "nodes": [
+    {
+      "id": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "inTypes": [],
+      "nIn": 0,
+      "nOut": 1,
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "pluginType": "",
+      "script": "input df\nid x y\n1 1 2\n2 2 4\n3 3 3\n4 4 6\n5 5 5\n6 6 7\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y)\n  geom_point(size = 5, color = \"#0072B2\")\n  labs(title = \"Dataset A\", subtitle = \"link selection by id\", x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n",
+      "title": "Dataset A",
+      "type": 1,
+      "x": 60,
+      "y": 80
+    },
+    {
+      "id": 2,
+      "inDefaults": [],
+      "inLabels": [],
+      "inTypes": [],
+      "nIn": 0,
+      "nOut": 1,
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "pluginType": "",
+      "script": "input df\nid x y\n1 2 5\n2 3 3\n3 4 6\n4 5 4\n5 6 7\n6 7 5\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y)\n  geom_point(size = 5, color = \"#D55E00\")\n  labs(title = \"Dataset B\", subtitle = \"same ids, different points\", x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n",
+      "title": "Dataset B",
+      "type": 1,
+      "x": 420,
+      "y": 80
+    }
+  ],
+  "tolerance": 1e-06
+}
