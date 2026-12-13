@@ -731,8 +731,8 @@ facet_null()                       // remove faceting
 - Panels share x/y ranges by default; `scales = "free_x"`, `"free_y"` or
   `"free"` gives each panel its own range (and its own ticks/labels).
 - `switch = "x"` moves strips below the panels and `switch = "y"` to the
-  left; `strip.position = "top"/"bottom"/"left"` is an alias for the same
-  placement; `drop = false` keeps empty row/column combinations. In `facet_grid`,
+  left; `strip.position = "top"/"bottom"/"left"/"right"` places the strip on
+  that side (right strips are drawn vertically beside each panel); `drop = false` keeps empty row/column combinations. In `facet_grid`,
   `space = "free"` / `"free_x"` / `"free_y"` sizes panels in proportion to the
   x/y ranges of their row or column; `as.table = false` orders grid rows
   bottom-up.
@@ -1208,6 +1208,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_facet_drop.json` | Empty combinations kept with `drop = false` |
 | `ggnative_facet_space.json` | Free panel sizes with `space = "free"` |
 | `ggnative_facet_as_table.json` | Bottom-up grid rows with `as.table = false` |
+| `ggnative_strip_position.json` | Right-side facet strip |
 | `ggnative_contour.json` | Contour lines from x/y/z data |
 | `ggnative_summary_2d.json` | Mean z per rectangular bin |
 | `ggnative_summary_hex.json` | Mean z per hexagonal bin |

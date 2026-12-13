@@ -1438,7 +1438,7 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     .toString().toLower();
             static const std::set<QString> positions = {
                 QStringLiteral("top"), QStringLiteral("bottom"),
-                QStringLiteral("left")};
+                QStringLiteral("left"), QStringLiteral("right")};
             if (!positions.count(position)) {
                 *error = QStringLiteral(
                              "line %1: strip.position must be top, bottom or left")

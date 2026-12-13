@@ -4340,6 +4340,22 @@ void runGraphSpecTest() {
                       .toString() == "x",
           "@GRAPH maps strip.position to facet switch");
 
+    Node rightStripFacet;
+    rightStripFacet.type = NodeType::Script;
+    rightStripFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_point()\n"
+                             "  facet_wrap(~ region, ncol = 1,\n"
+                             "             strip.position = \"right\")\n"
+                             "}\n";
+    graph.setupHayScriptNode(rightStripFacet);
+    check(rightStripFacet.outGraphs.size() == 1 &&
+              rightStripFacet.outGraphs[0].error.isEmpty() &&
+              rightStripFacet.outGraphs[0].facet
+                      .value("strip.position").toString() == "right",
+          "@GRAPH parses right-side facet strips");
+
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;
     badFacetScales.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6751,6 +6767,23 @@ void runGraphSpecTest() {
     check(switchFacetPlot.error().isEmpty() &&
               !switchFacetPlot.grab().toImage().isNull(),
           "ggnative renders bottom facet strips");
+
+    GrammarPlot rightStripFacetPlot;
+    rightStripFacetPlot.setBackend(plotBackend);
+    rightStripFacetPlot.resize(520, 360);
+    rightStripFacetPlot.setSpec(rightStripFacet.outGraphs[0]);
+    rightStripFacetPlot.setFrame(advancedFrame);
+    const QImage rightStripImage = rightStripFacetPlot.grab().toImage();
+    GrammarPlot rightStripBasePlot;
+    rightStripBasePlot.setBackend(plotBackend);
+    rightStripBasePlot.resize(520, 360);
+    rightStripBasePlot.setSpec(switchFacet.outGraphs[0]);
+    rightStripBasePlot.setFrame(advancedFrame);
+    const QImage rightStripBaseImage = rightStripBasePlot.grab().toImage();
+    check(rightStripFacetPlot.error().isEmpty() &&
+              !rightStripImage.isNull() && !rightStripBaseImage.isNull() &&
+              rightStripImage != rightStripBaseImage,
+          "ggnative renders right-side facet strips");
 
     GrammarPlot dropFacetPlot;
     dropFacetPlot.setBackend(plotBackend);

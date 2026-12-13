@@ -195,7 +195,8 @@ Transform matrix:
 - [x] Per-axis `panel.grid.major.x/y` overrides
 - [ ] `rel()`/`unit()` equivalents
 - [x] `strip.position` top/bottom/left
-- [ ] Right-side strips and per-side strip elements
+- [x] Right-side strips (`strip.position = "right"`)
+- [ ] Per-side strip elements
 - [ ] Complete `element_*` allowlist with explicit unknown-key errors
 
 ### Facets

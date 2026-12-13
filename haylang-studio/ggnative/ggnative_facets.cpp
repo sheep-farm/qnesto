@@ -641,6 +641,9 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                                      switchMode == QLatin1String("both");
             const bool stripLeft = switchMode == QLatin1String("y") ||
                                    switchMode == QLatin1String("both");
+            const bool stripRight =
+                facetSpec.value(QStringLiteral("strip.position"))
+                    .toString().toLower() == QLatin1String("right");
             QFont stripFont = painter.font();
             stripFont.setPointSize(spec.value(QStringLiteral("baseSize")).toInt(11));
             const int stripSize = QFontMetrics(stripFont).height() + 8;
@@ -698,7 +701,7 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                     subSpec[QStringLiteral("xCategories")] =
                         QJsonArray::fromStringList(sharedCategories);
                 QJsonObject labs = subSpec.value(QStringLiteral("labs")).toObject();
-                if (stripBottom || stripLeft) {
+                if (stripBottom || stripLeft || stripRight) {
                     labs.remove(QStringLiteral("title"));
                     labs.remove(QStringLiteral("facetStrip"));
                 } else {
@@ -714,8 +717,9 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                 const int row = index / ncol;
                 const int cellWidth = colWidths.value(col, 80);
                 const int cellHeight = rowHeights.value(row, 60);
-                const int contentWidth =
-                    std::max(40, cellWidth - (stripLeft ? stripSize : 0));
+                const int contentWidth = std::max(
+                    40, cellWidth - (stripLeft ? stripSize : 0) -
+                            (stripRight ? stripSize : 0));
                 const int contentHeight =
                     std::max(40, cellHeight - (stripBottom ? stripSize : 0));
                 painter.save();
@@ -740,7 +744,7 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                                           : QColor("#ffffff"));
                 }
                 const QString stripLabel = labels.value(key, key);
-                if (stripBottom || stripLeft) {
+                if (stripBottom || stripLeft || stripRight) {
                     if (stripBottom)
                         drawFacetStrip(
                             painter,
@@ -751,6 +755,12 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                         drawFacetStrip(
                             painter,
                             QRectF(0, 0, stripSize, contentHeight),
+                            stripLabel, spec, dark, true);
+                    if (stripRight)
+                        drawFacetStrip(
+                            painter,
+                            QRectF(contentWidth, 0, stripSize,
+                                   contentHeight),
                             stripLabel, spec, dark, true);
                 } else if (emptyPanel) {
                     drawFacetStrip(painter,
@@ -951,7 +961,8 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
                 {QStringLiteral("type"), QStringLiteral("wrap")},
                 {QStringLiteral("by"), keyColumn},
                 {QStringLiteral("ncol"), colVars.isEmpty() ? 1 : colKeys.size()}};
-            for (const char* key : {"drop", "switch", "space"})
+            for (const char* key : {"drop", "switch", "space",
+                                    "strip.position"})
                 if (facetSpec.contains(QString::fromLatin1(key)))
                     wrapFacet[QString::fromLatin1(key)] = facetSpec.value(
                         QString::fromLatin1(key));
