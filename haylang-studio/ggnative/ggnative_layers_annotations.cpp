@@ -470,6 +470,124 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
         }
 
     }
+    else if (geom == QLatin1String("text_repel")) {
+
+        struct RepelLabel {
+            QPointF anchor;
+            QPointF position;
+            QSizeF size;
+            QString text;
+            QColor color;
+            QFont font;
+        };
+        const double nudgeX =
+            params.value(QStringLiteral("nudge_x")).toDouble(0.0);
+        const double nudgeY =
+            params.value(QStringLiteral("nudge_y")).toDouble(0.0);
+        const double force = std::clamp(
+            params.value(QStringLiteral("force")).toDouble(1.0),
+            0.0, 10.0);
+        const int iterations = std::clamp(
+            params.value(QStringLiteral("max.iter")).toInt(80), 1, 500);
+        const double boxPadding = std::max(
+            0.0, params.value(QStringLiteral("box.padding"))
+                     .toDouble(0.15));
+        const double minSegment = std::max(
+            0.0, params.value(QStringLiteral("min.segment.length"))
+                     .toDouble(2.0));
+        QColor segmentColor(params.value(QStringLiteral("segment.color"))
+                                .toString());
+        if (!segmentColor.isValid()) segmentColor = QColor("#666666");
+        const double segmentWidth = std::max(
+            0.2, params.value(QStringLiteral("segment.size"))
+                     .toDouble(0.6));
+        QVector<RepelLabel> labels;
+        for (const Point& point : points) {
+            QString text = labelOf(point.index);
+            if (text.isEmpty())
+                text = params.value(QStringLiteral("label")).toString();
+            if (text.isEmpty()) continue;
+            QFont textFont = font;
+            const int size = params.value(QStringLiteral("size")).toInt(9);
+            if (size > 0) textFont.setPointSize(size);
+            if (params.value(QStringLiteral("face")).toString() ==
+                QLatin1String("bold"))
+                textFont.setBold(true);
+            const QFontMetrics metrics(textFont);
+            const QString elided =
+                metrics.elidedText(text, Qt::ElideRight, 220);
+            QColor color = fixed.isValid() ? fixed : colorOf(point.index);
+            color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
+            RepelLabel label;
+            label.anchor = at(point.x + nudgeX, point.y + nudgeY);
+            label.position = label.anchor;
+            label.size = QSizeF(metrics.horizontalAdvance(elided) + 8,
+                                metrics.height() + 4);
+            label.text = elided;
+            label.color = color;
+            label.font = textFont;
+            labels << label;
+        }
+        const double padding = boxPadding * QFontMetrics(font).height();
+        for (int iteration = 0; iteration < iterations; ++iteration) {
+            bool moved = false;
+            for (int i = 0; i < labels.size(); ++i) {
+                for (int j = i + 1; j < labels.size(); ++j) {
+                    RepelLabel& a = labels[i];
+                    RepelLabel& b = labels[j];
+                    const double dx = b.position.x() - a.position.x();
+                    const double dy = b.position.y() - a.position.y();
+                    const double overlapX =
+                        (a.size.width() + b.size.width()) / 2.0 + padding -
+                        std::abs(dx);
+                    const double overlapY =
+                        (a.size.height() + b.size.height()) / 2.0 + padding -
+                        std::abs(dy);
+                    if (overlapX <= 0.0 || overlapY <= 0.0) continue;
+                    if (overlapX < overlapY) {
+                        const double push = overlapX / 2.0 * force;
+                        const double sign = dx >= 0.0 ? 1.0 : -1.0;
+                        a.position.rx() -= sign * push;
+                        b.position.rx() += sign * push;
+                    } else {
+                        const double push = overlapY / 2.0 * force;
+                        const double sign = dy >= 0.0 ? 1.0 : -1.0;
+                        a.position.ry() -= sign * push;
+                        b.position.ry() += sign * push;
+                    }
+                    moved = true;
+                }
+            }
+            for (RepelLabel& label : labels) {
+                const double left = plot.left() + label.size.width() / 2.0;
+                const double right = plot.right() - label.size.width() / 2.0;
+                const double top = plot.top() + label.size.height() / 2.0;
+                const double bottom = plot.bottom() - label.size.height() / 2.0;
+                label.position.setX(std::clamp(label.position.x(), left, right));
+                label.position.setY(std::clamp(label.position.y(), top, bottom));
+            }
+            if (!moved) break;
+        }
+        if (segmentColor.alpha() > 0) {
+            painter.setPen(QPen(segmentColor, segmentWidth));
+            for (const RepelLabel& label : labels) {
+                if (QLineF(label.anchor, label.position).length() < minSegment)
+                    continue;
+                painter.drawLine(label.anchor, label.position);
+            }
+        }
+        for (const RepelLabel& label : labels) {
+            painter.setFont(label.font);
+            painter.setPen(label.color);
+            painter.drawText(
+                QRectF(label.position.x() - label.size.width() / 2.0,
+                       label.position.y() - label.size.height() / 2.0,
+                       label.size.width(), label.size.height()),
+                Qt::AlignCenter, label.text);
+        }
+        painter.setFont(font);
+
+    }
     else if (geom == QLatin1String("text") || geom == QLatin1String("label")) {
 
         const bool boxed = geom == QLatin1String("label");

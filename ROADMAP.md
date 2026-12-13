@@ -82,7 +82,7 @@ explicit owner/decision or moves to Out of scope.
 | Per-layer aesthetics | **Done** | M1 | `angle`/`radius` remain global-only. |
 | Positions | **Done** | M1 | `position_nudge`; stack vjust applies to labels, not bar geometry. |
 | Tier A geoms | **Done** (39 geoms + `annotate`) | M1 | — |
-| Tier B geoms | **Partial** (4/7) | M2 | map, sf, text-repel. |
+| Tier B geoms | **Partial** (5/7) | M2 | map, sf. |
 | Stats | **Done** for the supported set | M2 | Built-in and extension `after_stat` rows are wired; shape/linetype output semantics remain. |
 | Scales | **Partial** | M2 | Extension break/label and discrete order done; manual/binned size, alpha, linewidth and date breaks remain. |
 | Guides | **Partial** | M2 | axis/bins/coloursteps guides; legend box/direction/margins. |
@@ -117,7 +117,7 @@ Tier B — planned for M2:
 - [x] `geom_contour` / `stat_contour`
 - [ ] `geom_map`
 - [ ] `geom_sf`
-- [ ] `geom_text_repel`
+- [x] `geom_text_repel`
 - [x] `geom_crossbar`
 - [x] `geom_dotplot`
 - [x] `geom_quantile`
@@ -285,5 +285,5 @@ memory item remains a target:
 
 1. `as.table` and custom labeller functions.
 2. Custom guide drawing/ownership in scale extensions.
-3. Tier B geoms driven by demand (text-repel, map, sf).
+3. Tier B geoms driven by demand (map, sf).
 4. PDF font-fallback determinism and large-data memory ceilings.

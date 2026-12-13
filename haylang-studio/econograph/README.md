@@ -453,6 +453,7 @@ density, summaries) still derive their groupings from the global mapping.
 | `geom_abline` | Line with a slope and intercept | `x`, `y` (for the range) |
 | `geom_text` | Text labels (`stat`, `position`, automatic labels) | `x`, `y`, `label` optional |
 | `geom_label` | Text labels in a rounded box | `x`, `y`, `label` optional |
+| `geom_text_repel` | Deterministic repelled labels with optional segments (`force`, `max.iter`, `box.padding`) | `x`, `y`, `label` |
 | `geom_histogram` | Binned or weighted counts (`bins`, `binwidth`, `boundary`, `center`) | `x`, optional `weight` |
 | `geom_freqpoly` | Frequency polygon of the same bins | `x`, optional `weight` |
 | `geom_density` | Kernel density estimate (`adjust`, stack/fill) | `x` (y optional) |
@@ -1200,6 +1201,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_summary_hex.json` | Mean z per hexagonal bin |
 | `ggnative_unique.json` | Duplicate rows removed with `stat_unique` |
 | `ggnative_function.json` | `stat_function` with sin and cos curves |
+| `ggnative_text_repel.json` | Overlapping labels pushed apart deterministically |
 | `ggnative_summary_bin.json` | Binned mean/se through `stat_summary_bin` |
 | `ggnative_stack_vjust.json` | Stacked labels centred with `vjust = 0.5` |
 | `ggnative_quantile.json` | 10th/50th/90th quantile regression lines |

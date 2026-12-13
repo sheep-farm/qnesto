@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Text repel",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y lab\n1 2 1\n1.1 2.05 2\n1.2 1.95 3\n1.15 2.1 4\n2 3 5\n2.1 3.05 6\n3 4 7\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, label = lab)\n  geom_point(size = 4, color = \"#4e79a7\")\n  geom_text_repel(size = 10, box.padding = 0.4,\n                  segment.color = \"#666666\", force = 2)\n  labs(title = \"Repelled labels\",\n       subtitle = \"deterministic label layout\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

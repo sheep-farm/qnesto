@@ -2288,6 +2288,30 @@ void runGraphSpecTest() {
               !badAnnotateGraph.outGraphs[0].error.isEmpty(),
           "@GRAPH rejects unknown annotate types");
 
+    Node repelGraph;
+    repelGraph.type = NodeType::Script;
+    repelGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                        "@GRAPH(fit) {\n"
+                        "  aes(x = x, y = y, label = lab)\n"
+                        "  geom_point()\n"
+                        "  geom_text_repel(size = 10)\n"
+                        "}\n";
+    graph.setupHayScriptNode(repelGraph);
+    check(repelGraph.outGraphs.size() == 1 &&
+              repelGraph.outGraphs[0].error.isEmpty() &&
+              repelGraph.outGraphs[0].layers[1].geom == "text_repel",
+          "@GRAPH parses geom_text_repel");
+
+    Node repelBaseGraph;
+    repelBaseGraph.type = NodeType::Script;
+    repelBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, label = lab)\n"
+                            "  geom_point()\n"
+                            "  geom_text()\n"
+                            "}\n";
+    graph.setupHayScriptNode(repelBaseGraph);
+
     Node segmentGraph;
     segmentGraph.type = NodeType::Script;
     segmentGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5647,6 +5671,36 @@ void runGraphSpecTest() {
               binnedDecimalBasePlot.error().isEmpty() &&
               binnedDecimalImage != binnedDecimalBaseImage,
           "ggnative formats decimal-year axes as dates");
+
+    QJsonArray repelColumns;
+    repelColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                    {"values", QJsonArray{1, 1.1, 1.2, 1.15, 2, 2.1, 3}}});
+    repelColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                    {"values", QJsonArray{2, 2.05, 1.95, 2.1, 3, 3.05, 4}}});
+    repelColumns.append(QJsonObject{{"name", "lab"}, {"type", "string"},
+                                    {"values", QJsonArray{"1", "2", "3", "4",
+                                                          "5", "6", "7"}}});
+    PortValue repelFrame;
+    repelFrame.kind = PortKind::DataFrame;
+    repelFrame.hasValue = true;
+    repelFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 7},
+                                  {"columns", repelColumns}};
+    GrammarPlot repelPlot;
+    repelPlot.setBackend(plotBackend);
+    repelPlot.resize(460, 340);
+    repelPlot.setSpec(repelGraph.outGraphs[0]);
+    repelPlot.setFrame(repelFrame);
+    const QImage repelImage = repelPlot.grab().toImage();
+    GrammarPlot repelBasePlot;
+    repelBasePlot.setBackend(plotBackend);
+    repelBasePlot.resize(460, 340);
+    repelBasePlot.setSpec(repelBaseGraph.outGraphs[0]);
+    repelBasePlot.setFrame(repelFrame);
+    const QImage repelBaseImage = repelBasePlot.grab().toImage();
+    check(repelPlot.error().isEmpty() && repelBasePlot.error().isEmpty() &&
+              !repelImage.isNull() && !repelBaseImage.isNull() &&
+              repelImage != repelBaseImage,
+          "ggnative repels overlapping text labels");
 
     GrammarPlot annotatePlot;
     annotatePlot.setBackend(plotBackend);
