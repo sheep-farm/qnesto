@@ -3,6 +3,7 @@
 
 #include "ggnative_legend.h"
 
+#include "ggnative_extensions.h"
 #include "ggnative_util.h"
 
 #include <QFontMetrics>
@@ -149,8 +150,9 @@ void paintLegend(LegendState& state) {
                 plot.left() + state.anchorX * plot.width();
             const double anchorY =
                 plot.top() + (1.0 - state.anchorY) * plot.height();
-            legendX = int(anchorX - legendPanel / 2.0);
-            legendStartY = int(anchorY - legendHeight / 2.0);
+            legendX = int(anchorX - state.justX * legendPanel);
+            legendStartY = int(anchorY -
+                               (1.0 - state.justY) * legendHeight);
             legendX = std::clamp(legendX, int(plot.left()) + 4,
                                  std::max(int(plot.left()) + 4,
                                           int(plot.right()) - legendPanel - 4));
@@ -308,7 +310,34 @@ void paintLegend(LegendState& state) {
                 painter.setFont(font);
                 legendY += metrics.height() + 3;
             }
-            if (horizontalLegend) {
+            auto* scaleExtension = findScaleExtension(
+                scale.value(QStringLiteral("extension")).toString());
+            const bool customGuide =
+                scaleExtension && scaleExtension->paintsGuide();
+            if (customGuide) {
+                const int guideStart =
+                    blockStart.value(QStringLiteral("color"), legendStartY);
+                const int guideHeight = std::max(
+                    20, finalHeight(QStringLiteral("color")) -
+                            (legendY - guideStart) - 4);
+                const QRectF guideRect(
+                    legendX, legendY,
+                    horizontalLegend
+                        ? plot.width()
+                        : std::max(40, titleWidth),
+                    guideHeight);
+                QString guideError;
+                if (!scaleExtension->paintGuide(painter, guideRect, scale,
+                                                &guideError)) {
+                    painter.setPen(ink);
+                    painter.drawText(
+                        guideRect, Qt::AlignCenter,
+                        guideError.isEmpty()
+                            ? QStringLiteral("custom guide")
+                            : guideError);
+                }
+                colorEndY = int(guideRect.bottom()) + 4;
+            } else if (horizontalLegend) {
                 if (continuousColor) {
                     const int barWidth = qMax(1, int(plot.width()));
                     const int barHeight = 10;

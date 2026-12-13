@@ -52,11 +52,13 @@ using namespace ggnative;
 class GgNativePlugin : public QObject, public PluginInterface,
                        public PlotBackendInterface,
                        public VectorPlotBackendInterface,
-                       public qnesto::sdk::PlotExtensionAware {
+                       public qnesto::sdk::PlotExtensionAware,
+                       public qnesto::sdk::PlotCapabilitiesInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "ggnative.json")
     Q_INTERFACES(qnesto::sdk::PluginInterface qnesto::sdk::PlotBackendInterface
-                     qnesto::sdk::VectorPlotBackendInterface)
+                     qnesto::sdk::VectorPlotBackendInterface
+                     qnesto::sdk::PlotCapabilitiesInterface)
 public:
     void initialize(HostContext* host) override {
         host_ = host;
@@ -67,6 +69,80 @@ public:
     void setPlotExtensions(
         qnesto::sdk::PlotExtensionRegistry* registry) override {
         ggnative::setPlotExtensions(registry);
+    }
+
+    QJsonObject capabilities() const override {
+        const QStringList geoms{
+            QStringLiteral("point"), QStringLiteral("jitter"),
+            QStringLiteral("line"), QStringLiteral("path"),
+            QStringLiteral("step"), QStringLiteral("smooth"),
+            QStringLiteral("bar"), QStringLiteral("col"),
+            QStringLiteral("area"), QStringLiteral("ribbon"),
+            QStringLiteral("errorbar"), QStringLiteral("errorbarh"),
+            QStringLiteral("linerange"), QStringLiteral("pointrange"),
+            QStringLiteral("boxplot"), QStringLiteral("violin"),
+            QStringLiteral("dotplot"), QStringLiteral("crossbar"),
+            QStringLiteral("histogram"), QStringLiteral("freqpoly"),
+            QStringLiteral("density"), QStringLiteral("ecdf"),
+            QStringLiteral("text"), QStringLiteral("label"),
+            QStringLiteral("tile"), QStringLiteral("rect"),
+            QStringLiteral("bin2d"), QStringLiteral("hex"),
+            QStringLiteral("density_2d"), QStringLiteral("density_2d_filled"),
+            QStringLiteral("segment"), QStringLiteral("curve"),
+            QStringLiteral("spoke"), QStringLiteral("abline"),
+            QStringLiteral("hline"), QStringLiteral("vline"),
+            QStringLiteral("rug"), QStringLiteral("summary"),
+            QStringLiteral("quantile"), QStringLiteral("text_repel")};
+        const QStringList stats{
+            QStringLiteral("count"), QStringLiteral("bin"),
+            QStringLiteral("density"), QStringLiteral("smooth"),
+            QStringLiteral("boxplot"), QStringLiteral("summary"),
+            QStringLiteral("quantile"), QStringLiteral("ecdf"),
+            QStringLiteral("unique")};
+        const QStringList coords{
+            QStringLiteral("cartesian"), QStringLiteral("flip"),
+            QStringLiteral("fixed"), QStringLiteral("polar")};
+        const QStringList guides{
+            QStringLiteral("guide_legend"), QStringLiteral("guide_colorbar"),
+            QStringLiteral("guide_axis"), QStringLiteral("guide_bins"),
+            QStringLiteral("guide_coloursteps"), QStringLiteral("guide_none")};
+        QJsonObject extensions;
+        if (auto* registry = ggnative::plotExtensions()) {
+            auto ids = [](const auto& items) {
+                QJsonArray array;
+                for (const auto* item : items)
+                    if (item) array.append(item->id());
+                return array;
+            };
+            extensions[QStringLiteral("geoms")] =
+                QJsonArray::fromStringList(registry->geomIds());
+            extensions[QStringLiteral("stats")] =
+                QJsonArray::fromStringList(registry->statIds());
+            extensions[QStringLiteral("transforms")] =
+                ids(registry->transforms());
+            extensions[QStringLiteral("palettes")] = ids(registry->palettes());
+            extensions[QStringLiteral("scales")] = ids(registry->scales());
+            extensions[QStringLiteral("themes")] = ids(registry->themes());
+            extensions[QStringLiteral("annotations")] =
+                ids(registry->annotations());
+        }
+        QJsonObject features{
+            {QStringLiteral("facets"), true},
+            {QStringLiteral("guides"), true},
+            {QStringLiteral("themes"), true},
+            {QStringLiteral("extensions"), true},
+            {QStringLiteral("vector"), true},
+            {QStringLiteral("png"), true},
+            {QStringLiteral("svg"), true},
+            {QStringLiteral("pdf"), true}};
+        return QJsonObject{
+            {QStringLiteral("backend"), QStringLiteral("ggnative")},
+            {QStringLiteral("geoms"), QJsonArray::fromStringList(geoms)},
+            {QStringLiteral("stats"), QJsonArray::fromStringList(stats)},
+            {QStringLiteral("coords"), QJsonArray::fromStringList(coords)},
+            {QStringLiteral("guides"), QJsonArray::fromStringList(guides)},
+            {QStringLiteral("features"), features},
+            {QStringLiteral("extensions"), extensions}};
     }
 
     QString id() const override { return QStringLiteral("ggnative"); }
@@ -206,8 +282,21 @@ public:
             themeName == QLatin1String("grey");
         const bool lightTheme = themeName == QLatin1String("light");
         const bool voidTheme = themeName == QLatin1String("void");
-        const QJsonObject themeLabs =
+        QJsonObject themeLabs =
             spec.value(QStringLiteral("labs")).toObject();
+        const QString themeExtensionId =
+            themeLabs.value(QStringLiteral("theme.extension")).toString();
+        if (!themeExtensionId.isEmpty()) {
+            if (auto* themeExtension =
+                    findThemeExtension(themeExtensionId)) {
+                const QJsonObject elements = themeExtension->elements();
+                for (auto it = elements.constBegin();
+                     it != elements.constEnd(); ++it) {
+                    if (!themeLabs.contains(it.key()))
+                        themeLabs[it.key()] = it.value();
+                }
+            }
+        }
         auto elementColor = [](const QJsonValue& value, bool* found) {
             QColor color;
             if (value.isString()) {
@@ -476,7 +565,7 @@ public:
         painter.setFont(font);
         const QFontMetrics metrics(font);
 
-        const QJsonObject labs = spec.value(QStringLiteral("labs")).toObject();
+        QJsonObject& labs = themeLabs;
         const QJsonObject guides =
             spec.value(QStringLiteral("guides")).toObject();
         auto guideValue = [&](const QString& key) -> QJsonValue {
@@ -693,6 +782,22 @@ public:
                 legendAnchorY = std::clamp(values.at(1).toDouble(), 0.0, 1.0);
             }
         }
+        double legendJustX = 0.5;
+        double legendJustY = 0.5;
+        const QJsonValue justification =
+            labs.value(QStringLiteral("legend.justification"));
+        if (justification.isArray()) {
+            const QJsonArray values = justification.toArray();
+            if (values.size() >= 1)
+                legendJustX =
+                    std::clamp(values.at(0).toDouble(), 0.0, 1.0);
+            if (values.size() >= 2)
+                legendJustY =
+                    std::clamp(values.at(1).toDouble(), 0.0, 1.0);
+        } else if (justification.isDouble()) {
+            legendJustX = legendJustY =
+                std::clamp(justification.toDouble(), 0.0, 1.0);
+        }
         const QString legendPosition = legendInside
             ? QStringLiteral("inside")
             : legendPositionSetting.toString();
@@ -743,6 +848,12 @@ public:
         const bool legendLeft =
             hasLegendContent && legendPosition == QLatin1String("left");
         const bool horizontalLegend = legendBottom || legendTop;
+        const bool directionHorizontal =
+            labs.value(QStringLiteral("legend.direction"))
+                .toString().compare(QLatin1String("horizontal"),
+                                    Qt::CaseInsensitive) == 0;
+        const bool keyLayoutHorizontal =
+            horizontalLegend || directionHorizontal;
         const int legendGap = std::clamp(
             labs.value(QStringLiteral("legendSpacing")).toInt(8), 0, 40);
         const int legendPanel = legendInside
@@ -759,8 +870,9 @@ public:
                     legendEntryWidth,
                     metrics.horizontalAdvance(legendGroups[i]) + 18);
             legendRows = count;
-            if (horizontalLegend) {
-                const int available = size.width() - left - right;
+            if (keyLayoutHorizontal) {
+                const int available = horizontalLegend
+                    ? size.width() - left - right : legendPanel;
                 legendColumns =
                     std::max(1, available / std::max(1, legendEntryWidth));
                 legendRows = (count + legendColumns - 1) / legendColumns;
@@ -867,8 +979,9 @@ public:
                 shapeEntryWidth = std::max(
                     shapeEntryWidth,
                     metrics.horizontalAdvance(shapeLabels[i]) + 22);
-            if (horizontalLegend) {
-                const int available = size.width() - left - right;
+            if (keyLayoutHorizontal) {
+                const int available = horizontalLegend
+                    ? size.width() - left - right : legendPanel;
                 shapeColumns =
                     std::max(1, available / std::max(1, shapeEntryWidth));
                 shapeRows = (count + shapeColumns - 1) / shapeColumns;
@@ -883,8 +996,9 @@ public:
                 lineTypeEntryWidth = std::max(
                     lineTypeEntryWidth,
                     metrics.horizontalAdvance(lineTypeLabels[i]) + 34);
-            if (horizontalLegend) {
-                const int available = size.width() - left - right;
+            if (keyLayoutHorizontal) {
+                const int available = horizontalLegend
+                    ? size.width() - left - right : legendPanel;
                 lineTypeColumns = std::max(
                     1, available / std::max(1, lineTypeEntryWidth));
                 lineTypeRows =
@@ -894,14 +1008,27 @@ public:
         const int legendTitleHeight =
             (hasColorLegend && !legendTitle.isEmpty())
                 ? metrics.height() + 3 : 0;
+        qnesto::sdk::ScaleExtension* colorScaleExtension = hasColorLegend
+            ? findScaleExtension(
+                  scale.value(QStringLiteral("extension")).toString())
+            : nullptr;
+        const bool customColorGuide =
+            colorScaleExtension && colorScaleExtension->paintsGuide();
+        int customGuideHeight = 0;
+        if (customColorGuide)
+            customGuideHeight = std::max(
+                20, int(std::ceil(
+                        colorScaleExtension->guideSize(scale).height())));
         const int colorContentHeight = !hasColorLegend
             ? 0
-            : (continuousColor
-                   ? 10 + metrics.height() + 8
-                   : (horizontalLegend
-                          ? legendRows * (metrics.height() + 3) + 6
-                          : std::min(8, int(legendGroups.size())) *
-                                    (metrics.height() + 3) + 6));
+            : (customColorGuide
+                   ? customGuideHeight
+                   : (continuousColor
+                          ? 10 + metrics.height() + 8
+                          : (keyLayoutHorizontal
+                                 ? legendRows * (metrics.height() + 3) + 6
+                                 : std::min(8, int(legendGroups.size())) *
+                                           (metrics.height() + 3) + 6)));
         const int colorBlockHeight =
             hasColorLegend ? legendTitleHeight + colorContentHeight : 0;
         const int sizeTitleHeight =
@@ -927,7 +1054,7 @@ public:
                 ? metrics.height() + 3 : 0;
         const int shapeContentHeight = !hasShapeLegend
             ? 0
-            : (horizontalLegend
+            : (keyLayoutHorizontal
                    ? shapeRows * (metrics.height() + 3) + 6
                    : std::min(8, int(shapeLabels.size())) *
                              (metrics.height() + 3) + 6);
@@ -938,7 +1065,7 @@ public:
                 ? metrics.height() + 3 : 0;
         const int lineTypeContentHeight = !hasLineTypeLegend
             ? 0
-            : (horizontalLegend
+            : (keyLayoutHorizontal
                    ? lineTypeRows * (metrics.height() + 3) + 6
                    : std::min(8, int(lineTypeLabels.size())) *
                              (metrics.height() + 3) + 6);
@@ -1550,6 +1677,13 @@ public:
                 const QJsonObject annotation = entry.toObject();
                 const QString type =
                     annotation.value(QStringLiteral("type")).toString();
+                if (auto* annotationExtension =
+                        findAnnotationExtension(type)) {
+                    QString annotationError;
+                    annotationExtension->paint(painter, plot, annotation,
+                                               &annotationError);
+                    continue;
+                }
                 auto numberAt = [&](const char* key, double fallback) {
                     const QJsonValue value =
                         annotation.value(QString::fromLatin1(key));
@@ -1712,12 +1846,32 @@ public:
             const int stripHeight =
                 facetStripLines * metrics.height() + 6;
             const QRectF strip(plot.left(), 2, plot.width(), stripHeight);
-            painter.fillRect(strip, haveStripBackground
-                                        ? stripBackground
+            QJsonValue topStripBackground =
+                labs.value(QStringLiteral("strip.background.top"));
+            if (topStripBackground.isUndefined())
+                topStripBackground =
+                    labs.value(QStringLiteral("strip.background.x"));
+            if (topStripBackground.isUndefined())
+                topStripBackground =
+                    labs.value(QStringLiteral("strip.background"));
+            bool haveTopStripBackground = false;
+            const QColor topStripColor =
+                elementColor(topStripBackground, &haveTopStripBackground);
+            QJsonValue topStripText =
+                labs.value(QStringLiteral("strip.text.top"));
+            if (topStripText.isUndefined())
+                topStripText = labs.value(QStringLiteral("strip.text.x"));
+            if (topStripText.isUndefined())
+                topStripText = labs.value(QStringLiteral("strip.text"));
+            bool haveTopStripText = false;
+            const QColor topStripTextColor =
+                elementColor(topStripText, &haveTopStripText);
+            painter.fillRect(strip, haveTopStripBackground
+                                        ? topStripColor
                                         : (surfaceDark ? QColor("#3a3a3a")
                                                        : QColor("#d9d9d9")));
             painter.setFont(titleFont);
-            painter.setPen(haveStripText ? stripTextColor : ink);
+            painter.setPen(haveTopStripText ? topStripTextColor : ink);
             painter.drawText(
                 strip.adjusted(6, 0, -6, 0),
                 Qt::AlignLeft | Qt::AlignVCenter |
@@ -1920,6 +2074,8 @@ public:
             legend.inside = legendInside;
             legend.anchorX = legendAnchorX;
             legend.anchorY = legendAnchorY;
+            legend.justX = legendJustX;
+            legend.justY = legendJustY;
             legend.reverse = legendReverse;
             legend.keyGlyph = legendKeyGlyph;
             legend.colorGuideType =

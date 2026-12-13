@@ -194,6 +194,53 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
             return fixedColor.isValid() ? fixedColor
                                         : baseColor(group).darker(130);
         };
+        QString fillStat =
+            c.la.afterStat.value(QStringLiteral("fill")).toString();
+        if (fillStat.isEmpty())
+            fillStat =
+                c.la.afterStat.value(QStringLiteral("color")).toString();
+        const bool mappedFill =
+            fillStat == QLatin1String("count") ||
+            fillStat == QLatin1String("prop") ||
+            fillStat == QLatin1String("density");
+        double fillStatMin = 0.0;
+        double fillStatMax = 1.0;
+        if (mappedFill) {
+            bool firstStat = true;
+            for (int bin = 0; bin < edges.size() - 1; ++bin) {
+                const double width = edges[bin + 1] - edges[bin];
+                double binTotal = 0.0;
+                for (const QVector<double>& counts : countsByGroup)
+                    binTotal += counts.value(bin, 0.0);
+                for (const QVector<double>& counts : countsByGroup) {
+                    double value = counts.value(bin, 0.0);
+                    if (fill) {
+                        value = binTotal > 0.0 ? value / binTotal : 0.0;
+                    } else {
+                        value = statValue(value, width);
+                    }
+                    if (firstStat) {
+                        fillStatMin = fillStatMax = value;
+                        firstStat = false;
+                    } else {
+                        fillStatMin = std::min(fillStatMin, value);
+                        fillStatMax = std::max(fillStatMax, value);
+                    }
+                }
+            }
+        }
+        QJsonObject fillGradient = scale;
+        if (fillGradient.value(QStringLiteral("type")).toString() !=
+            QLatin1String("gradient"))
+            fillGradient = QJsonObject{{QStringLiteral("type"),
+                                        QStringLiteral("gradient")}};
+        auto statFillColor = [&](int group, double value) {
+            if (!mappedFill) return fillColor(group);
+            QColor color = gradientColor(value, fillStatMin, fillStatMax,
+                                         fillGradient);
+            color.setAlphaF(fillAlpha);
+            return color;
+        };
         auto drawHistogramBar = [&](double leftX, double rightX,
                                     double bottomY, double topY,
                                     const QColor& fill, const QColor& outline) {
@@ -229,9 +276,13 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                     if (count <= 0.0) continue;
                     const double bottom = accumulator / total;
                     const double top = (accumulator + count) / total;
-                    drawHistogramBar(edges[bin], edges[bin + 1],
-                                     bottom, top, fillColor(group),
-                                     outlineColor(group));
+                    const double share = total > 0.0 ? count / total : 0.0;
+                    const QColor barFill = statFillColor(group, share);
+                    drawHistogramBar(
+                        edges[bin], edges[bin + 1], bottom, top, barFill,
+                        mappedFill ? (fixedColor.isValid()
+                                          ? fixedColor : barFill.darker(130))
+                                   : outlineColor(group));
                     accumulator += count;
                 }
             } else if (stack) {
@@ -241,9 +292,13 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                     const double value = statValue(
                         count, edges[bin + 1] - edges[bin]);
                     if (value <= 0.0) continue;
-                    drawHistogramBar(edges[bin], edges[bin + 1],
-                                     accumulator, accumulator + value,
-                                     fillColor(group), outlineColor(group));
+                    const QColor barFill = statFillColor(group, value);
+                    drawHistogramBar(
+                        edges[bin], edges[bin + 1], accumulator,
+                        accumulator + value, barFill,
+                        mappedFill ? (fixedColor.isValid()
+                                          ? fixedColor : barFill.darker(130))
+                                   : outlineColor(group));
                     accumulator += value;
                 }
             } else if (dodge) {
@@ -256,8 +311,12 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                         count, edges[bin + 1] - edges[bin]);
                     if (value <= 0.0) continue;
                     const double left = edges[bin] + slot * group;
-                    drawHistogramBar(left, left + slot, 0.0, value,
-                                     fillColor(group), outlineColor(group));
+                    const QColor barFill = statFillColor(group, value);
+                    drawHistogramBar(
+                        left, left + slot, 0.0, value, barFill,
+                        mappedFill ? (fixedColor.isValid()
+                                          ? fixedColor : barFill.darker(130))
+                                   : outlineColor(group));
                 }
             } else {
                 for (int group = 0; group < countsByGroup.size(); ++group) {
@@ -265,9 +324,12 @@ bool paintStatsLayer(LayerPaintContext& c, QString* error) {
                     const double value = statValue(
                         count, edges[bin + 1] - edges[bin]);
                     if (value <= 0.0) continue;
-                    drawHistogramBar(edges[bin], edges[bin + 1], 0.0,
-                                     value, fillColor(group),
-                                     outlineColor(group));
+                    const QColor barFill = statFillColor(group, value);
+                    drawHistogramBar(
+                        edges[bin], edges[bin + 1], 0.0, value, barFill,
+                        mappedFill ? (fixedColor.isValid()
+                                          ? fixedColor : barFill.darker(130))
+                                   : outlineColor(group));
                 }
             }
         }

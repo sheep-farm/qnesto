@@ -231,13 +231,23 @@ QColor facetFill(const QJsonValue& value) {
 
 void drawFacetStrip(QPainter& painter, const QRectF& rect,
                     const QString& label, const QJsonObject& spec,
-                    bool dark, bool vertical) {
+                    bool dark, bool vertical, const QString& side = QString()) {
     const QJsonObject labs = spec.value(QStringLiteral("labs")).toObject();
-    QColor background = facetFill(
-        labs.value(QStringLiteral("strip.background")));
+    auto sideValue = [&](const char* base) {
+        for (const QString& suffix : {side, QStringLiteral("x"),
+                                      QStringLiteral("y")}) {
+            if (suffix.isEmpty()) continue;
+            const QJsonValue value =
+                labs.value(QString::fromLatin1(base) + QLatin1Char('.') +
+                           suffix);
+            if (!value.isUndefined()) return value;
+        }
+        return labs.value(QString::fromLatin1(base));
+    };
+    QColor background = facetFill(sideValue("strip.background"));
     if (!background.isValid())
         background = dark ? QColor("#3a3a3a") : QColor("#d9d9d9");
-    QColor text = facetFill(labs.value(QStringLiteral("strip.text")));
+    QColor text = facetFill(sideValue("strip.text"));
     if (!text.isValid()) text = dark ? QColor("#d4d4d4") : QColor("#222222");
     painter.fillRect(rect, background);
     QFont font = painter.font();
@@ -954,22 +964,26 @@ bool paintFacetWrap(QPainter& painter, const QJsonObject& spec,
                             painter,
                             QRectF(stripLeft ? stripSize : 0, contentHeight,
                                    contentWidth, stripSize),
-                            stripLabel, spec, dark, false);
+                            stripLabel, spec, dark, false,
+                            QStringLiteral("bottom"));
                     if (stripLeft)
                         drawFacetStrip(
                             painter,
                             QRectF(0, 0, stripSize, contentHeight),
-                            stripLabel, spec, dark, true);
+                            stripLabel, spec, dark, true,
+                            QStringLiteral("left"));
                     if (stripRight)
                         drawFacetStrip(
                             painter,
                             QRectF(contentWidth, 0, stripSize,
                                    contentHeight),
-                            stripLabel, spec, dark, true);
+                            stripLabel, spec, dark, true,
+                            QStringLiteral("right"));
                 } else if (emptyPanel) {
                     drawFacetStrip(painter,
                                    QRectF(0, 0, cellWidth, stripSize),
-                                   stripLabel, spec, dark, false);
+                                   stripLabel, spec, dark, false,
+                                   QStringLiteral("top"));
                 }
                 painter.restore();
             }

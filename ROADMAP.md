@@ -180,7 +180,8 @@ Transform matrix:
 - [x] `guide_coloursteps` / `guide_colorsteps`
 - [x] `guide_bins` interval labels
 - [x] `legend.margin` and diamond/triangle key glyphs
-- [ ] `legend.box`, `legend.direction`, justification
+- [x] `legend.direction` and `legend.justification`
+- [ ] `legend.box` for separate legend boxes
 
 ### Themes
 
@@ -189,15 +190,16 @@ Transform matrix:
 - [x] Axis text/title size, colour, angle, face
 - [x] Plot title/subtitle/caption, legend title, strip background/text
 - [x] Legend background/key size, panel spacing
-- [ ] `theme_set`, inheritance and `complete =`
+- [x] `theme_set`, `complete =` and per-side strip elements
 - [x] `plot.margin`
 - [x] Minor grid rendering
 - [x] Per-axis `panel.grid.major.x/y` overrides
 - [x] `rel()` for theme text sizes
-- [ ] `unit()` equivalents and relative line widths/margins
+- [x] `unit()` equivalents
+- [ ] Relative line widths/margins
 - [x] `strip.position` top/bottom/left
 - [x] Right-side strips (`strip.position = "right"`)
-- [ ] Per-side strip elements
+- [x] Per-side strip elements
 - [ ] Complete `element_*` allowlist with explicit unknown-key errors
 
 ### Facets
@@ -233,9 +235,9 @@ Transform matrix:
 - [x] Demo plugin (`plot_ext_demo`)
 - [x] `ScaleExtension` for breaks, labels and discrete order
 - [ ] Custom guide drawing/ownership in a scale extension
-- [ ] Full guide extension
-- [ ] Theme/annotation extension points
-- [ ] Capability discovery for the UI
+- [x] Full guide hook (`paintsGuide`/`paintGuide`)
+- [x] Theme and annotation extension points
+- [x] Capability discovery for the UI
 
 ### Output and quality gates
 
@@ -254,7 +256,7 @@ Transform matrix:
 - [x] `stat_*` and `position_*` as first-class calls
 - [x] `na.rm` accepted; missing/non-finite rows are dropped
 - [x] `oob` and `expand`
-- [ ] Fill computed-output semantics
+- [x] Computed `fill` after_stat for histogram bars
 - [x] `stage()`
 - [ ] Quasiquotation, `vars()` and expression aesthetics (Out of scope for the
       Haystack DSL)

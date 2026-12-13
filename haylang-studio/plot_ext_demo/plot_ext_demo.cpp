@@ -225,6 +225,99 @@ public:
     }
 };
 
+class DemoGuideScale final : public sdk::ScaleExtension {
+public:
+    QString id() const override { return QStringLiteral("guide_demo"); }
+    QString aesthetic() const override { return QStringLiteral("color"); }
+    bool paintsGuide() const override { return true; }
+    QSizeF guideSize(const QJsonObject&) const override {
+        return QSizeF(132, 58);
+    }
+    bool paintGuide(QPainter& painter, const QRectF& rect,
+                    const QJsonObject& scale, QString*) const override {
+        const QColor low(scale.value(QStringLiteral("low"))
+                             .toString(QStringLiteral("#132b43")));
+        const QColor high(scale.value(QStringLiteral("high"))
+                              .toString(QStringLiteral("#56b1f7")));
+        const QStringList labels{QStringLiteral("Low"),
+                                 QStringLiteral("Mid"),
+                                 QStringLiteral("High")};
+        const int bands = labels.size();
+        const double bandHeight = rect.height() / bands;
+        for (int i = 0; i < bands; ++i) {
+            const double t = bands > 1 ? double(i) / (bands - 1) : 0.0;
+            QColor color = QColor::fromRgbF(
+                low.redF() * (1.0 - t) + high.redF() * t,
+                low.greenF() * (1.0 - t) + high.greenF() * t,
+                low.blueF() * (1.0 - t) + high.blueF() * t);
+            painter.fillRect(QRectF(rect.left(), rect.top() + i * bandHeight,
+                                   14, std::ceil(bandHeight)),
+                             color);
+            painter.setPen(QColor("#222222"));
+            painter.drawText(
+                QRectF(rect.left() + 20, rect.top() + i * bandHeight,
+                       rect.width() - 20, bandHeight),
+                Qt::AlignLeft | Qt::AlignVCenter, labels.at(i));
+        }
+        return true;
+    }
+};
+
+class MonoTheme final : public sdk::ThemeExtension {
+public:
+    QString id() const override { return QStringLiteral("mono_dark"); }
+    QJsonObject elements() const override {
+        return QJsonObject{
+            {QStringLiteral("panel.background"),
+             QJsonObject{{QStringLiteral("type"), QStringLiteral("rect")},
+                         {QStringLiteral("fill"), QStringLiteral("#1e1e1e")}}},
+            {QStringLiteral("plot.background"),
+             QJsonObject{{QStringLiteral("type"), QStringLiteral("rect")},
+                         {QStringLiteral("fill"), QStringLiteral("#111111")}}},
+            {QStringLiteral("panel.grid.major"),
+             QJsonObject{{QStringLiteral("type"), QStringLiteral("line")},
+                         {QStringLiteral("color"), QStringLiteral("#3a3a3a")}}},
+            {QStringLiteral("axis.text"),
+             QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                         {QStringLiteral("color"), QStringLiteral("#dddddd")}}},
+            {QStringLiteral("plot.title"),
+             QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                         {QStringLiteral("color"), QStringLiteral("#ffffff")}}}};
+    }
+};
+
+class StarAnnotation final : public sdk::AnnotationExtension {
+public:
+    QString id() const override { return QStringLiteral("star"); }
+    bool paint(QPainter& painter, const QRectF& panel,
+               const QJsonObject& annotation, QString*) const override {
+        const double fx = std::clamp(
+            annotation.value(QStringLiteral("x")).toDouble(0.5), 0.0, 1.0);
+        const double fy = std::clamp(
+            annotation.value(QStringLiteral("y")).toDouble(0.5), 0.0, 1.0);
+        const double radius = std::clamp(
+            annotation.value(QStringLiteral("size")).toDouble(8.0),
+            2.0, 60.0);
+        QColor color(annotation.value(QStringLiteral("color"))
+                         .toString(QStringLiteral("#e9c46a")));
+        if (!color.isValid()) color = QColor("#e9c46a");
+        const QPointF center(panel.left() + fx * panel.width(),
+                             panel.top() + (1.0 - fy) * panel.height());
+        QPolygonF star;
+        for (int i = 0; i < 10; ++i) {
+            const double angle =
+                -3.14159265358979 / 2.0 + i * 3.14159265358979 / 5.0;
+            const double r = i % 2 == 0 ? radius : radius * 0.45;
+            star << QPointF(center.x() + std::cos(angle) * r,
+                            center.y() + std::sin(angle) * r);
+        }
+        painter.setPen(QPen(color.darker(140), 1.2));
+        painter.setBrush(color);
+        painter.drawPolygon(star);
+        return true;
+    }
+};
+
 class OceanPalette final : public sdk::PaletteExtension {
 public:
     QString id() const override { return QStringLiteral("ocean"); }
@@ -269,10 +362,21 @@ public:
         result << const_cast<OceanPalette*>(&ocean_);
         return result;
     }
+    QList<qnesto::sdk::ThemeExtension*> themes() const override {
+        QList<qnesto::sdk::ThemeExtension*> result;
+        result << const_cast<MonoTheme*>(&mono_);
+        return result;
+    }
+    QList<qnesto::sdk::AnnotationExtension*> annotations() const override {
+        QList<qnesto::sdk::AnnotationExtension*> result;
+        result << const_cast<StarAnnotation*>(&star_);
+        return result;
+    }
     QList<qnesto::sdk::ScaleExtension*> scales() const override {
         QList<qnesto::sdk::ScaleExtension*> result;
         result << const_cast<PercentScale*>(&percent_);
         result << const_cast<OceanOrderScale*>(&oceanOrder_);
+        result << const_cast<DemoGuideScale*>(&guide_);
         return result;
     }
 
@@ -283,6 +387,9 @@ private:
     OceanPalette ocean_;
     PercentScale percent_;
     OceanOrderScale oceanOrder_;
+    DemoGuideScale guide_;
+    MonoTheme mono_;
+    StarAnnotation star_;
 };
 
 #if defined(QNESTO_STATIC_PLUGINS)

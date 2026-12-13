@@ -780,7 +780,10 @@ theme_minimal(legend.position = "none") // hide the legend
 The legend sits on the right by default; `legend.position = "top"`,
 `"bottom"` and `"left"` move it around the plot (top/bottom wrap entries,
 left/right stack them) and `"none"` hides it.
-`legend.position = c(x, y)` places it inside the panel at normalised
+`legend.direction = "horizontal"` flows discrete keys in rows, and
+`legend.justification = c(x, y)` chooses which corner of an inside legend
+sits on the anchor. `legend.position = c(x, y)` places it inside the panel at
+normalised
 coordinates (`c(0.8, 0.2)` = 80% across, 20% up). `labs(color=...)` /
 `labs(fill=...)` set its title. `labs(caption=...)` is drawn at the bottom
 right, below the axis title and any bottom legend; `labs(tag = "A")` draws a
@@ -855,7 +858,12 @@ number or `c(top, right, bottom, left)`). Values use `element_rect(fill, color, 
 `element_line(color, linewidth)`, `element_text(color, size)` or
 `element_blank()`; booleans and colour strings are accepted too. A text
 `size = rel(factor)` is resolved against `base_size` after parsing, so
-`element_text(size = rel(1.25))` scales with the base font. Facet panels
+`element_text(size = rel(1.25))` scales with the base font. `unit(value,
+"pt"|"mm"|"cm"|"in"|"px")` converts physical lengths to points for margins
+and tick lengths, `complete = true` is accepted (elements always merge over
+the active base theme), and `theme_set(theme_dark(base_size = 13))` applies a
+preset. Per-side strips accept `strip.text.x/y/left/right/top/bottom` and
+`strip.background.*`. Facet panels
 draw a strip background with the facet key, and `legend.key.size` scales the
 colour/alpha keys.
 
@@ -1238,8 +1246,15 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_guide_bins.json` | `guide_bins()` with per-bin interval labels |
 | `ggnative_identity_scales.json` | Direct size/alpha/linewidth values |
 | `ggnative_theme_rel.json` | Relative text sizes with `rel()` |
+| `ggnative_theme_units.json` | `theme_set` and `unit()` margins |
+| `ggnative_strip_sides.json` | Per-side strip elements |
+| `ggnative_legend_direction.json` | Horizontal legend keys |
+| `ggnative_legend_justification.json` | Inside legend justification |
+| `ggnative_custom_guide.json` | Custom guide painted by a plugin |
+| `ggnative_extension_theme.json` | Plugin theme and annotation |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
+| `ggnative_fill_stat.json` | Histogram bars filled by `after_stat(count)` |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |
 | `ggnative_binned_counts.json` | Binned axes and stepped count colors |
 | `ggnative_binned.json` | Binned education axis |
@@ -1329,6 +1344,12 @@ palettes through `scale_color_brewer(palette = "ocean")`, and continuous axis
 breaks/labels through `scale_y_continuous(extension = "percent")`, and
 discrete order/labels through
 `scale_color_brewer(palette = "ocean", extension = "ocean_order")`.
+`ScaleExtension::paintsGuide()/paintGuide()` let a scale draw its own legend
+block (`scale_color_gradient(extension = "guide_demo")`), `ThemeExtension`
+supplies a named element set (`theme(theme.extension = "mono_dark")`),
+`AnnotationExtension` draws custom `annotate("<id>", ...)` entries, and
+`PlotCapabilitiesInterface::capabilities()` reports the backend's geoms,
+stats, coords, guides and registered extension ids for the UI.
 
 and registers it during `PluginInterface::initialize`:
 

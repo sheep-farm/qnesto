@@ -97,6 +97,11 @@ void loadPlotBackend(HostContext* host) {
                     extensions.addPalette(palette);
                 for (qnesto::sdk::ScaleExtension* scale : extension->scales())
                     extensions.addScale(scale);
+                for (qnesto::sdk::ThemeExtension* theme : extension->themes())
+                    extensions.addTheme(theme);
+                for (qnesto::sdk::AnnotationExtension* annotation :
+                     extension->annotations())
+                    extensions.addAnnotation(annotation);
                 extensionLoaders << loader;
             }
         }
@@ -166,6 +171,17 @@ econograph::Node scriptNode(const char* source) {
 void runTests() {
     using namespace econograph;
 
+    if (plotBackendLoader) {
+        auto* capabilities =
+            qobject_cast<qnesto::sdk::PlotCapabilitiesInterface*>(
+                plotBackendLoader->instance());
+        check(capabilities &&
+                  capabilities->capabilities().value("backend").toString() ==
+                      "ggnative" &&
+                  capabilities->capabilities().value("geoms").toArray().size() >
+                      20,
+              "the ggnative backend reports capabilities");
+    }
     // scriptProgram: @IN substitution and @OUT rewrite.
     {
         Graph graph;
@@ -2285,8 +2301,11 @@ void runGraphSpecTest() {
                               "}\n";
     graph.setupHayScriptNode(badAnnotateGraph);
     check(badAnnotateGraph.outGraphs.size() == 1 &&
-              !badAnnotateGraph.outGraphs[0].error.isEmpty(),
-          "@GRAPH rejects unknown annotate types");
+              badAnnotateGraph.outGraphs[0].error.isEmpty() &&
+              badAnnotateGraph.outGraphs[0].annotations.size() == 1 &&
+              badAnnotateGraph.outGraphs[0].annotations.at(0).toObject()
+                      .value("type").toString() == "bogus",
+          "@GRAPH keeps annotation types for extensions");
 
     Node repelGraph;
     repelGraph.type = NodeType::Script;
@@ -2739,6 +2758,155 @@ void runGraphSpecTest() {
               relThemeGraph.outGraphs[0].labs.value("plot.title").toObject()
                       .value("size").toInt() == 19,
           "@GRAPH resolves rel() theme sizes against base_size");
+
+    Node themeUnitGraph;
+    themeUnitGraph.type = NodeType::Script;
+    themeUnitGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point()\n"
+                            "  theme_set(theme_dark(base_size = 13))\n"
+                            "  theme(plot.margin = unit(10, \"mm\"),\n"
+                            "        axis.ticks.length = unit(6, \"pt\"),\n"
+                            "        complete = true)\n"
+                            "}\n";
+    graph.setupHayScriptNode(themeUnitGraph);
+    check(themeUnitGraph.outGraphs.size() == 1 &&
+              themeUnitGraph.outGraphs[0].error.isEmpty() &&
+              themeUnitGraph.outGraphs[0].theme == "dark" &&
+              themeUnitGraph.outGraphs[0].baseSize == 13 &&
+              qRound(themeUnitGraph.outGraphs[0].labs.value("plot.margin")
+                         .toDouble()) == 28 &&
+              themeUnitGraph.outGraphs[0].labs.value("axis.ticks.length")
+                      .toInt() == 6,
+          "@GRAPH parses theme_set, unit() and complete");
+
+    Node stripSidesGraph;
+    stripSidesGraph.type = NodeType::Script;
+    stripSidesGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y)\n"
+                             "  geom_point()\n"
+                             "  facet_grid(region ~ year, switch = \"both\")\n"
+                             "  theme(strip.background.bottom = element_rect(fill = \"#4e79a7\"),\n"
+                             "        strip.text.bottom = element_text(color = \"#ffffff\"),\n"
+                             "        strip.background.left = element_rect(fill = \"#e15759\"),\n"
+                             "        strip.text.left = element_text(color = \"#ffffff\"))\n"
+                             "}\n";
+    graph.setupHayScriptNode(stripSidesGraph);
+    check(stripSidesGraph.outGraphs.size() == 1 &&
+              stripSidesGraph.outGraphs[0].error.isEmpty() &&
+              stripSidesGraph.outGraphs[0].labs
+                      .value("strip.background.bottom").toObject()
+                      .value("fill").toString() == "#4e79a7" &&
+              stripSidesGraph.outGraphs[0].labs
+                      .value("strip.background.left").toObject()
+                      .value("fill").toString() == "#e15759",
+          "@GRAPH parses per-side strip elements");
+
+    Node legendJustGraph;
+    legendJustGraph.type = NodeType::Script;
+    legendJustGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                             "@GRAPH(fit) {\n"
+                             "  aes(x = x, y = y, color = g)\n"
+                             "  geom_point()\n"
+                             "  theme(legend.position = c(0.98, 0.98),\n"
+                             "        legend.justification = c(1, 1))\n"
+                             "}\n";
+    graph.setupHayScriptNode(legendJustGraph);
+    const QJsonArray legendJust = legendJustGraph.outGraphs.size() == 1
+        ? legendJustGraph.outGraphs[0].labs
+              .value("legend.justification").toArray()
+        : QJsonArray();
+    check(legendJustGraph.outGraphs.size() == 1 &&
+              legendJustGraph.outGraphs[0].error.isEmpty() &&
+              legendJust.size() == 2 &&
+              legendJust.at(0).toDouble() == 1.0 &&
+              legendJust.at(1).toDouble() == 1.0,
+          "@GRAPH parses legend justification");
+
+    Node legendDirectionGraph;
+    legendDirectionGraph.type = NodeType::Script;
+    legendDirectionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                  "@GRAPH(fit) {\n"
+                                  "  aes(x = x, y = y, color = g)\n"
+                                  "  geom_point()\n"
+                                  "  theme(legend.direction = \"horizontal\")\n"
+                                  "}\n";
+    graph.setupHayScriptNode(legendDirectionGraph);
+    check(legendDirectionGraph.outGraphs.size() == 1 &&
+              legendDirectionGraph.outGraphs[0].error.isEmpty() &&
+              legendDirectionGraph.outGraphs[0].labs
+                      .value("legend.direction").toString() == "horizontal",
+          "@GRAPH parses legend direction");
+
+    Node fillStatGraph;
+    fillStatGraph.type = NodeType::Script;
+    fillStatGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, fill = after_stat(count))\n"
+                           "  geom_histogram(bins = 5)\n"
+                           "}\n";
+    graph.setupHayScriptNode(fillStatGraph);
+    Node fillFixedGraph;
+    fillFixedGraph.type = NodeType::Script;
+    fillFixedGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x)\n"
+                            "  geom_histogram(bins = 5, fill = \"#4e79a7\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(fillFixedGraph);
+    check(fillStatGraph.outGraphs.size() == 1 &&
+              fillStatGraph.outGraphs[0].error.isEmpty() &&
+              fillStatGraph.outGraphs[0].aes.fill.find(
+                  "after_stat") != std::string::npos,
+          "@GRAPH parses computed fill aesthetics");
+
+    Node customGuideGraph;
+    customGuideGraph.type = NodeType::Script;
+    customGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y, color = z)\n"
+                              "  geom_point()\n"
+                              "  scale_color_gradient(extension = \"guide_demo\",\n"
+                              "                       low = \"#132b43\", high = \"#56b1f7\")\n"
+                              "}\n";
+    graph.setupHayScriptNode(customGuideGraph);
+    Node plainGradientGraph;
+    plainGradientGraph.type = NodeType::Script;
+    plainGradientGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y, color = z)\n"
+                                "  geom_point()\n"
+                                "  scale_color_gradient()\n"
+                                "}\n";
+    graph.setupHayScriptNode(plainGradientGraph);
+    check(customGuideGraph.outGraphs.size() == 1 &&
+              customGuideGraph.outGraphs[0].error.isEmpty() &&
+              customGuideGraph.outGraphs[0].scales.value("color")
+                      .toObject().value("extension").toString() ==
+                  "guide_demo",
+          "@GRAPH parses custom guide extensions");
+
+    Node extensionThemeGraph;
+    extensionThemeGraph.type = NodeType::Script;
+    extensionThemeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y)\n"
+                                 "  geom_point()\n"
+                                 "  annotate(\"star\", x = 0.8, y = 0.9, size = 10,\n"
+                                 "           color = \"#e9c46a\")\n"
+                                 "  theme(theme.extension = \"mono_dark\")\n"
+                                 "}\n";
+    graph.setupHayScriptNode(extensionThemeGraph);
+    check(extensionThemeGraph.outGraphs.size() == 1 &&
+              extensionThemeGraph.outGraphs[0].error.isEmpty() &&
+              extensionThemeGraph.outGraphs[0].labs
+                      .value("theme.extension").toString() == "mono_dark" &&
+              extensionThemeGraph.outGraphs[0].annotations.size() == 1 &&
+              extensionThemeGraph.outGraphs[0].annotations.at(0).toObject()
+                      .value("type").toString() == "star",
+          "@GRAPH accepts extension themes and annotations");
 
     Node themeElementsBaseGraph;
     themeElementsBaseGraph.type = NodeType::Script;
@@ -6524,6 +6692,104 @@ void runGraphSpecTest() {
     check(relThemePlot.error().isEmpty() &&
               !relThemePlot.grab().toImage().isNull(),
           "ggnative renders relative theme sizes");
+
+    GrammarPlot themeUnitPlot;
+    themeUnitPlot.setBackend(plotBackend);
+    themeUnitPlot.resize(520, 360);
+    themeUnitPlot.setSpec(themeUnitGraph.outGraphs[0]);
+    themeUnitPlot.setFrame(gradientFacetFrame);
+    check(themeUnitPlot.error().isEmpty() &&
+              !themeUnitPlot.grab().toImage().isNull(),
+          "ggnative renders theme units and theme_set");
+
+    GrammarPlot stripSidesPlot;
+    stripSidesPlot.setBackend(plotBackend);
+    stripSidesPlot.resize(560, 400);
+    stripSidesPlot.setSpec(stripSidesGraph.outGraphs[0]);
+    stripSidesPlot.setFrame(advancedFrame);
+    check(stripSidesPlot.error().isEmpty() &&
+              !stripSidesPlot.grab().toImage().isNull(),
+          "ggnative renders per-side strip elements");
+
+    GrammarPlot legendJustPlot;
+    legendJustPlot.setBackend(plotBackend);
+    legendJustPlot.resize(520, 360);
+    legendJustPlot.setSpec(legendJustGraph.outGraphs[0]);
+    legendJustPlot.setFrame(advancedFrame);
+    check(legendJustPlot.error().isEmpty() &&
+              !legendJustPlot.grab().toImage().isNull(),
+          "ggnative renders legend justification");
+
+    GrammarPlot legendDirectionPlot;
+    legendDirectionPlot.setBackend(plotBackend);
+    legendDirectionPlot.resize(520, 360);
+    legendDirectionPlot.setSpec(legendDirectionGraph.outGraphs[0]);
+    legendDirectionPlot.setFrame(advancedFrame);
+    check(legendDirectionPlot.error().isEmpty() &&
+              !legendDirectionPlot.grab().toImage().isNull(),
+          "ggnative renders horizontal legend keys");
+
+    QJsonArray fillStatColumns;
+    fillStatColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 1, 1, 2, 2, 3}}});
+    PortValue fillStatFrame;
+    fillStatFrame.kind = PortKind::DataFrame;
+    fillStatFrame.hasValue = true;
+    fillStatFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                     {"columns", fillStatColumns}};
+    GrammarPlot fillStatPlot;
+    fillStatPlot.setBackend(plotBackend);
+    fillStatPlot.resize(520, 360);
+    fillStatPlot.setSpec(fillStatGraph.outGraphs[0]);
+    fillStatPlot.setFrame(fillStatFrame);
+    GrammarPlot fillFixedPlot;
+    fillFixedPlot.setBackend(plotBackend);
+    fillFixedPlot.resize(520, 360);
+    fillFixedPlot.setSpec(fillFixedGraph.outGraphs[0]);
+    fillFixedPlot.setFrame(fillStatFrame);
+    check(fillStatPlot.error().isEmpty() &&
+              fillFixedPlot.error().isEmpty() &&
+              !fillStatPlot.grab().toImage().isNull() &&
+              fillStatPlot.grab().toImage() !=
+                  fillFixedPlot.grab().toImage(),
+          "ggnative renders computed fill aesthetics");
+
+    GrammarPlot extensionThemePlot;
+    extensionThemePlot.setBackend(plotBackend);
+    extensionThemePlot.resize(520, 360);
+    extensionThemePlot.setSpec(extensionThemeGraph.outGraphs[0]);
+    extensionThemePlot.setFrame(advancedFrame);
+    GraphSpec plainLabsSpec = extensionThemeGraph.outGraphs[0];
+    plainLabsSpec.labs.remove(QStringLiteral("theme.extension"));
+    plainLabsSpec.annotations = QJsonArray();
+    GrammarPlot plainLabsPlot;
+    plainLabsPlot.setBackend(plotBackend);
+    plainLabsPlot.resize(520, 360);
+    plainLabsPlot.setSpec(plainLabsSpec);
+    plainLabsPlot.setFrame(advancedFrame);
+    check(extensionThemePlot.error().isEmpty() &&
+              plainLabsPlot.error().isEmpty() &&
+              !extensionThemePlot.grab().toImage().isNull() &&
+              extensionThemePlot.grab().toImage() !=
+                  plainLabsPlot.grab().toImage(),
+          "ggnative renders extension themes and annotations");
+
+    GrammarPlot customGuidePlot;
+    customGuidePlot.setBackend(plotBackend);
+    customGuidePlot.resize(520, 360);
+    customGuidePlot.setSpec(customGuideGraph.outGraphs[0]);
+    customGuidePlot.setFrame(gradientFacetFrame);
+    GrammarPlot plainGradientPlot;
+    plainGradientPlot.setBackend(plotBackend);
+    plainGradientPlot.resize(520, 360);
+    plainGradientPlot.setSpec(plainGradientGraph.outGraphs[0]);
+    plainGradientPlot.setFrame(gradientFacetFrame);
+    check(customGuidePlot.error().isEmpty() &&
+              plainGradientPlot.error().isEmpty() &&
+              !customGuidePlot.grab().toImage().isNull() &&
+              customGuidePlot.grab().toImage() !=
+                  plainGradientPlot.grab().toImage(),
+          "ggnative renders custom guide extensions");
 
     GrammarPlot themeElementsBasePlot;
     themeElementsBasePlot.setBackend(plotBackend);

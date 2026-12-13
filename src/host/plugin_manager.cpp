@@ -178,6 +178,10 @@ void PluginManager::register_plot_extensions(sdk::PluginInterface* plugin) {
         registry.addPalette(palette);
     for (sdk::ScaleExtension* scale : extensions->scales())
         registry.addScale(scale);
+    for (sdk::ThemeExtension* theme : extensions->themes())
+        registry.addTheme(theme);
+    for (sdk::AnnotationExtension* annotation : extensions->annotations())
+        registry.addAnnotation(annotation);
 }
 
 void PluginManager::validate_extension(const PluginLib& lib, size_t lib_index,

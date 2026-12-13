@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Legend justification",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y g\n1 2 1\n2 4 1\n3 3 1\n4 6 2\n5 5 2\n6 7 2\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = g)\n  geom_line(linewidth = 1.4)\n  geom_point(size = 4)\n  theme(legend.position = c(0.98, 0.98),\n        legend.justification = c(1, 1))\n  labs(title = \"Legend justification\",\n       subtitle = \"inside legend anchored at its top-right corner\",\n       x = \"x\", y = \"y\")\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

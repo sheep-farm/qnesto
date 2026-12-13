@@ -150,6 +150,10 @@ int NativePlotGeomContext::groupCount() const {
     return context_.layerGroupCount;
 }
 
+sdk::PlotExtensionRegistry* plotExtensions() {
+    return pluginRegistry;
+}
+
 void setPlotExtensions(sdk::PlotExtensionRegistry* registry) {
     pluginRegistry = registry;
 }
@@ -183,6 +187,16 @@ sdk::PaletteExtension* findPaletteExtension(const QString& id) {
 
 sdk::ScaleExtension* findScaleExtension(const QString& id) {
     if (pluginRegistry) return pluginRegistry->findScale(id);
+    return nullptr;
+}
+
+sdk::ThemeExtension* findThemeExtension(const QString& id) {
+    if (pluginRegistry) return pluginRegistry->findTheme(id);
+    return nullptr;
+}
+
+sdk::AnnotationExtension* findAnnotationExtension(const QString& id) {
+    if (pluginRegistry) return pluginRegistry->findAnnotation(id);
     return nullptr;
 }
 

@@ -57,11 +57,14 @@ private:
 QList<qnesto::sdk::PlotPoint> toPlotPoints(const QVector<Point>& points);
 
 void setPlotExtensions(qnesto::sdk::PlotExtensionRegistry* registry);
+qnesto::sdk::PlotExtensionRegistry* plotExtensions();
 qnesto::sdk::PlotExtensionRegistry& builtinExtensions();
 qnesto::sdk::GeomExtension* findGeomExtension(const QString& id);
 qnesto::sdk::StatExtension* findStatExtension(const QString& id);
 qnesto::sdk::PaletteExtension* findPaletteExtension(const QString& id);
 qnesto::sdk::ScaleExtension* findScaleExtension(const QString& id);
+qnesto::sdk::ThemeExtension* findThemeExtension(const QString& id);
+qnesto::sdk::AnnotationExtension* findAnnotationExtension(const QString& id);
 const qnesto::sdk::TransformExtension* findTransformExtension(
     const QString& id);
 int extensionTransformKind(const QString& id);

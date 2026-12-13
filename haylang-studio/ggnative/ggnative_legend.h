@@ -28,6 +28,8 @@ struct LegendState {
     bool inside = false;
     double anchorX = 1.0;
     double anchorY = 1.0;
+    double justX = 0.5;
+    double justY = 0.5;
     double keyScale = 1.0;
     bool reverse = false;
     QString keyGlyph;

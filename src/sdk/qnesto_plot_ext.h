@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QPointF>
 #include <QRectF>
+#include <QSizeF>
 #include <QString>
 #include <QStringList>
 
@@ -145,6 +146,40 @@ public:
     // Discrete order/labels and continuous limits, when supplied.
     virtual QJsonArray limits() const { return {}; }
     virtual QStringList discreteLabels() const { return {}; }
+    // Optional custom guide. When paintsGuide() is true the renderer asks
+    // the extension to draw the legend block instead of the built-in colour
+    // bar/keys. guideSize is in device-independent pixels.
+    virtual bool paintsGuide() const { return false; }
+    virtual QSizeF guideSize(const QJsonObject& /*scale*/) const {
+        return QSizeF(120, 60);
+    }
+    virtual bool paintGuide(QPainter& /*painter*/, const QRectF& /*rect*/,
+                            const QJsonObject& /*scale*/,
+                            QString* /*error*/) const {
+        return false;
+    }
+};
+
+// Optional theme preset: a named set of theme element keys merged into the
+// plot before the built-in theme element resolution.
+class ThemeExtension {
+public:
+    virtual ~ThemeExtension() = default;
+    virtual QString id() const = 0;
+    virtual QJsonObject elements() const { return {}; }
+};
+
+// Optional annotation painter. The renderer clips to the panel and calls it
+// for annotate() entries whose type matches the extension id.
+class AnnotationExtension {
+public:
+    virtual ~AnnotationExtension() = default;
+    virtual QString id() const = 0;
+    virtual bool paint(QPainter& /*painter*/, const QRectF& /*panel*/,
+                       const QJsonObject& /*annotation*/,
+                       QString* /*error*/) const {
+        return false;
+    }
 };
 
 class PlotExtensionRegistry {
@@ -165,6 +200,13 @@ public:
     }
     void addScale(ScaleExtension* scale) {
         if (scale && !scale->id().isEmpty()) scales_.append(scale);
+    }
+    void addTheme(ThemeExtension* theme) {
+        if (theme && !theme->id().isEmpty()) themes_.append(theme);
+    }
+    void addAnnotation(AnnotationExtension* annotation) {
+        if (annotation && !annotation->id().isEmpty())
+            annotations_.append(annotation);
     }
     GeomExtension* findGeom(const QString& id) const {
         for (GeomExtension* geometry : geoms_)
@@ -203,9 +245,24 @@ public:
             if (scale && scale->id() == id) return scale;
         return nullptr;
     }
+    ThemeExtension* findTheme(const QString& id) const {
+        for (ThemeExtension* theme : themes_)
+            if (theme && theme->id() == id) return theme;
+        return nullptr;
+    }
+    AnnotationExtension* findAnnotation(const QString& id) const {
+        for (AnnotationExtension* annotation : annotations_)
+            if (annotation && annotation->id() == id)
+                return annotation;
+        return nullptr;
+    }
     QList<TransformExtension*> transforms() const { return transforms_; }
     QList<PaletteExtension*> palettes() const { return palettes_; }
     QList<ScaleExtension*> scales() const { return scales_; }
+    QList<ThemeExtension*> themes() const { return themes_; }
+    QList<AnnotationExtension*> annotations() const {
+        return annotations_;
+    }
     QStringList transformIds() const {
         QStringList ids;
         for (TransformExtension* transform : transforms_)
@@ -224,12 +281,26 @@ public:
             if (scale) ids << scale->id();
         return ids;
     }
+    QStringList themeIds() const {
+        QStringList ids;
+        for (ThemeExtension* theme : themes_)
+            if (theme) ids << theme->id();
+        return ids;
+    }
+    QStringList annotationIds() const {
+        QStringList ids;
+        for (AnnotationExtension* annotation : annotations_)
+            if (annotation) ids << annotation->id();
+        return ids;
+    }
     void clear() {
         geoms_.clear();
         stats_.clear();
         transforms_.clear();
         palettes_.clear();
         scales_.clear();
+        themes_.clear();
+        annotations_.clear();
     }
 
 private:
@@ -238,6 +309,8 @@ private:
     QList<TransformExtension*> transforms_;
     QList<PaletteExtension*> palettes_;
     QList<ScaleExtension*> scales_;
+    QList<ThemeExtension*> themes_;
+    QList<AnnotationExtension*> annotations_;
 };
 
 class PlotExtensionInterface {
@@ -248,6 +321,8 @@ public:
     virtual QList<TransformExtension*> transforms() const { return {}; }
     virtual QList<PaletteExtension*> palettes() const { return {}; }
     virtual QList<ScaleExtension*> scales() const { return {}; }
+    virtual QList<ThemeExtension*> themes() const { return {}; }
+    virtual QList<AnnotationExtension*> annotations() const { return {}; }
 };
 
 // Implemented by plot backends that accept extension registries.
@@ -257,9 +332,19 @@ public:
     virtual void setPlotExtensions(PlotExtensionRegistry* registry) = 0;
 };
 
+// Optional capability discovery for the UI. Backends may report the geoms,
+// stats, scales, guides and extension ids they support.
+class PlotCapabilitiesInterface {
+public:
+    virtual ~PlotCapabilitiesInterface() = default;
+    virtual QJsonObject capabilities() const = 0;
+};
+
 } // namespace qnesto::sdk
 
 Q_DECLARE_INTERFACE(qnesto::sdk::PlotExtensionInterface,
                     "dev.qnesto.QNesto.PlotExtension/1.0")
 Q_DECLARE_INTERFACE(qnesto::sdk::PlotExtensionAware,
                     "dev.qnesto.QNesto.PlotExtensionAware/1.0")
+Q_DECLARE_INTERFACE(qnesto::sdk::PlotCapabilitiesInterface,
+                    "dev.qnesto.QNesto.PlotCapabilities/1.0")

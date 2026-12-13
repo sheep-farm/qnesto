@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Legend direction",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y g\n1 2 1\n2 4 2\n3 3 3\n4 6 4\n5 5 5\n6 7 6\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y, color = g)\n  geom_point(size = 5)\n  theme(legend.direction = \"horizontal\")\n  labs(title = \"Horizontal legend keys\",\n       subtitle = \"colour keys flow in rows beside the panel\",\n       x = \"x\", y = \"y\")\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

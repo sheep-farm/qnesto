@@ -223,6 +223,11 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
             extensions.addPalette(palette);
         for (qnesto::sdk::ScaleExtension* scale : extension->scales())
             extensions.addScale(scale);
+        for (qnesto::sdk::ThemeExtension* theme : extension->themes())
+            extensions.addTheme(theme);
+        for (qnesto::sdk::AnnotationExtension* annotation :
+             extension->annotations())
+            extensions.addAnnotation(annotation);
         extensionLoaders.push_back(std::move(loader));
     }
     if (auto* aware = dynamic_cast<qnesto::sdk::PlotExtensionAware*>(backend))

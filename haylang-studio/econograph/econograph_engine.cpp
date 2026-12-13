@@ -418,6 +418,29 @@ QJsonValue parseThemeValue(const std::string& raw, QString* error) {
         const double factor = QString::fromStdString(inner).toDouble(&ok);
         if (ok) return QJsonObject{{QStringLiteral("rel"), factor}};
     }
+    if (text.rfind("unit(", 0) == 0 && !text.empty() &&
+        text.back() == ')') {
+        const std::string inner =
+            trimCopy(text.substr(5, text.size() - 6));
+        const std::vector<std::string> parts = splitArguments(inner);
+        if (!parts.empty()) {
+            bool ok = false;
+            double value =
+                QString::fromStdString(trimCopy(parts.front())).toDouble(&ok);
+            if (ok) {
+                QString unit = parts.size() > 1
+                    ? QString::fromStdString(trimCopy(parts.at(1)))
+                          .remove(QLatin1Char('"'))
+                          .toLower()
+                    : QStringLiteral("pt");
+                if (unit == QLatin1String("mm")) value *= 72.0 / 25.4;
+                else if (unit == QLatin1String("cm")) value *= 72.0 / 2.54;
+                else if (unit == QLatin1String("in")) value *= 72.0;
+                else if (unit == QLatin1String("px")) value *= 72.0 / 96.0;
+                return value;
+            }
+        }
+    }
     return parseGraphValue(raw, error);
 }
 
@@ -449,7 +472,7 @@ QJsonValue parseThemeElement(const std::string& raw, QString* error) {
             prefix);
         if (parsed.isObject()) return parsed;
     }
-    return parseGraphValue(raw, error);
+    return parseThemeValue(raw, error);
 }
 
 QJsonValue parseGuideSpec(const std::string& raw, QString* error) {
@@ -667,16 +690,14 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         }
         const QString type =
             annotation.value(QStringLiteral("type")).toString().toLower();
-        static const std::set<QString> types = {
-            QStringLiteral("text"), QStringLiteral("label"),
-            QStringLiteral("point"), QStringLiteral("rect"),
-            QStringLiteral("segment"), QStringLiteral("curve")};
-        if (!types.count(type)) {
-            *error = QStringLiteral(
-                         "line %1: annotate() supports text, label, point, rect, segment or curve")
+        if (type.isEmpty()) {
+            *error = QStringLiteral("line %1: annotate() needs a type")
                          .arg(lineNumber);
             return;
         }
+        // Unknown types are kept: they may be provided by an annotation
+        // extension loaded in the shell. The renderer draws the built-in
+        // types and delegates the rest to the extension registry.
         spec.annotations.append(annotation);
         return;
     }
@@ -730,9 +751,25 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            if (key == "complete")
+                continue; // elements always merge over the active base theme
             spec.labs[QString::fromStdString(key)] =
                 parseThemeElement(raw, error);
         }
+        return;
+    }
+    if (name == "theme_set") {
+        for (const std::string& arg : args) {
+            const std::string inner = trimCopy(arg);
+            if (inner.rfind("theme", 0) == 0 &&
+                inner.find('(') != std::string::npos) {
+                parseGraphCall(inner, spec, error, lineNumber);
+                return;
+            }
+        }
+        *error = QStringLiteral(
+                     "line %1: theme_set() needs a theme_*() preset")
+                     .arg(lineNumber);
         return;
     }
     if (name == "coord_flip") {
@@ -1261,8 +1298,11 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
         for (const std::string& arg : args) {
             std::string key, raw;
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
-            if (key == "low" || key == "high" || key == "mid")
+            if (key == "low" || key == "high" || key == "mid" ||
+                key == "limits" || key == "labels" || key == "guide")
                 value[QString::fromStdString(key)] = parseGraphValue(raw, error);
+            else if (key == "extension" || key == "scale")
+                value[QStringLiteral("extension")] = parseGraphValue(raw, error);
         }
         spec.scales[name.find("fill") != std::string::npos ? QStringLiteral("fill")
                                                            : QStringLiteral("color")] = value;
