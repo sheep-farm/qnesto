@@ -83,13 +83,13 @@ explicit owner/decision or moves to Out of scope.
 | Positions | **Done** | M1 | `position_nudge`; stack vjust applies to labels, not bar geometry. |
 | Tier A geoms | **Done** (39 geoms + `annotate`) | M1 | — |
 | Tier B geoms | **Partial** (4/7) | M2 | map, sf, text-repel. |
-| Stats | **Partial** | M2 | Extension columns and `after_stat`/`stage` done; function/summary-2d/unique remain. |
+| Stats | **Done** for the supported set | M2 | Built-in and extension `after_stat` rows are wired; shape/linetype output semantics remain. |
 | Scales | **Partial** | M2 | Extension break/label and discrete order done; manual/binned size, alpha, linewidth and date breaks remain. |
 | Guides | **Partial** | M2 | axis/bins/coloursteps guides; legend box/direction/margins. |
 | Themes | **Partial** | M2 | Margins, inheritance, `rel`/`unit`, minor grid, strip placement. |
 | Facets | **Partial** | M2 | `drop`/`switch`/`space`/`facet_null` done; `as.table` and custom labellers remain. |
 | Coordinates | **Partial** | M2 | Exact `coord_trans` semantics; curved coordinates. |
-| Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes done; full scales/guides/themes missing. |
+| Extension SDK | **Partial** | M2 | Geoms/stats/transforms/palettes/scales (breaks+labels) done; custom guides/themes missing. |
 | Output and quality | **Partial** | M2 | PNG/SVG determinism and performance gates are enforced; PDF metadata is normalised but font fallback can still vary. Large-data memory remains. |
 
 ## Feature matrices
@@ -139,8 +139,8 @@ demand-driven.
 - [x] `stat_contour`
 - [x] `stat_summary_2d`, `stat_summary_hex`
 - [x] `stat_unique`
-- [ ] Full computed-column pipeline and `stage()`; current `after_stat`
-      resolves count/density/prop to the layer’s default computation.
+- [x] Computed-column pipeline for built-in stats and extension columns
+- [ ] Shape/linetype computed-output semantics
 
 ### Scales
 
@@ -164,7 +164,8 @@ Transform matrix:
 - [x] Plugin transforms (example: `asinh`)
 - [x] Plugin continuous axis breaks/labels (example: `percent`)
 - [x] Plugin discrete order/labels (example: `ocean_order`)
-- [ ] Full scale extension objects for every aesthetic, including guides
+- [x] Scale extensions (breaks/labels/order) for every supported aesthetic
+- [ ] Custom guide ownership inside a scale extension
 - [ ] `date_breaks` / `date_labels`
 - [ ] `guide` per scale
 - [ ] `scale_*_identity` beyond color/fill
@@ -223,7 +224,8 @@ Transform matrix:
 - [x] Unknown `geom_<id>`/`stat_<id>` accepted by the grammar
 - [x] Daemon, shell and probe registration
 - [x] Demo plugin (`plot_ext_demo`)
-- [ ] Full scale extension (breaks, labels, guide)
+- [x] `ScaleExtension` for breaks, labels and discrete order
+- [ ] Custom guide drawing/ownership in a scale extension
 - [ ] Full guide extension
 - [ ] Theme/annotation extension points
 - [ ] Capability discovery for the UI
@@ -280,8 +282,7 @@ memory item remains a target:
 
 ## Immediate next work
 
-1. Remaining scale/guide details and custom labellers.
-2. Full scale extension objects for every aesthetic and guide ownership.
+1. `as.table` and custom labeller functions.
+2. Custom guide drawing/ownership in scale extensions.
 3. Tier B geoms driven by demand (text-repel, map, sf).
-4. Facet `space = "free"`, `as.table`, `facet_null`, custom labellers.
-5. PDF font-fallback determinism and large-data memory ceilings.
+4. PDF font-fallback determinism and large-data memory ceilings.
