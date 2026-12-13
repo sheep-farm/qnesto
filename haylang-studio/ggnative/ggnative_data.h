@@ -39,6 +39,12 @@ struct DataPrep {
     bool yReverse = false;
     int xTransKind = 0;
     int yTransKind = 0;
+    int coordXKind = 0;
+    int coordYKind = 0;
+    double mapXMin = 0.0;
+    double mapXMax = 1.0;
+    double mapYMin = 0.0;
+    double mapYMax = 1.0;
     QStringList xCategories;
     QStringList yCategories;
     QStringList groups;

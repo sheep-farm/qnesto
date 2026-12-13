@@ -2307,6 +2307,23 @@ void runGraphSpecTest() {
                       .value("type").toString() == "bogus",
           "@GRAPH keeps annotation types for extensions");
 
+    Node postCoordTransGraph;
+    postCoordTransGraph.type = NodeType::Script;
+    postCoordTransGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                 "@GRAPH(fit) {\n"
+                                 "  aes(x = x, y = y)\n"
+                                 "  geom_line()\n"
+                                 "  coord_trans(y = \"log10\")\n"
+                                 "}\n";
+    graph.setupHayScriptNode(postCoordTransGraph);
+    check(postCoordTransGraph.outGraphs.size() == 1 &&
+              postCoordTransGraph.outGraphs[0].error.isEmpty() &&
+              postCoordTransGraph.outGraphs[0].labs
+                      .value("coordTransY").toString() == "log10" &&
+              postCoordTransGraph.outGraphs[0].yScale
+                      .value("trans").toString().isEmpty(),
+          "@GRAPH parses post-stat coord_trans");
+
     Node sfGraph;
     sfGraph.type = NodeType::Script;
     sfGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -3562,10 +3579,10 @@ void runGraphSpecTest() {
     graph.setupHayScriptNode(coordTransGraph);
     check(coordTransGraph.outGraphs.size() == 1 &&
               coordTransGraph.outGraphs[0].error.isEmpty() &&
-              coordTransGraph.outGraphs[0].xScale.value("trans")
-                      .toString() == "log10" &&
-              coordTransGraph.outGraphs[0].yScale.value("trans")
-                      .toString() == "sqrt",
+              coordTransGraph.outGraphs[0].labs
+                      .value("coordTransX").toString() == "log10" &&
+              coordTransGraph.outGraphs[0].labs
+                      .value("coordTransY").toString() == "sqrt",
           "@GRAPH parses coord_trans");
 
     Node moreTransformsGraph;
@@ -6126,6 +6143,25 @@ void runGraphSpecTest() {
     mapFrame.hasValue = true;
     mapFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 8},
                                 {"columns", mapColumns}};
+    QJsonArray coordTransColumns;
+    coordTransColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                         {"values", QJsonArray{1, 2, 3, 4}}});
+    coordTransColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                         {"values", QJsonArray{1, 10, 100, 1000}}});
+    PortValue coordTransFrame;
+    coordTransFrame.kind = PortKind::DataFrame;
+    coordTransFrame.hasValue = true;
+    coordTransFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 4},
+                                       {"columns", coordTransColumns}};
+    GrammarPlot coordTransPlot;
+    coordTransPlot.setBackend(plotBackend);
+    coordTransPlot.resize(480, 360);
+    coordTransPlot.setSpec(postCoordTransGraph.outGraphs[0]);
+    coordTransPlot.setFrame(coordTransFrame);
+    check(coordTransPlot.error().isEmpty() &&
+              !coordTransPlot.grab().toImage().isNull(),
+          "ggnative renders post-stat coord_trans");
+
     GrammarPlot sfPlot;
     sfPlot.setBackend(plotBackend);
     sfPlot.resize(480, 360);

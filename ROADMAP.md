@@ -88,7 +88,7 @@ explicit owner/decision or moves to Out of scope.
 | Guides | **Partial** | M2 | axis/bins/coloursteps, direction, justification and margins done; separate legend boxes remain. |
 | Themes | **Done** | M2 | `rel`/`unit`, `theme_set`, per-side strips, explicit unknown-key errors. |
 | Facets | **Done** | M2 | Labeller functions are out of scope for the DSL; parsed/wrapped/explicit labels cover the common cases. |
-| Coordinates | **Partial** | M2 | `coord_sf` done; exact post-stat `coord_trans` and curved coordinates remain. |
+| Coordinates | **Partial** | M2 | `coord_sf` and post-stat `coord_trans` done; curved coordinates remain. |
 | Extension SDK | **Done** | M2 | Geoms, stats, transforms, palettes, scales, guides, themes, annotations and capability discovery. |
 | Output and quality | **Done** | M2 | PNG/SVG/PDF determinism, performance and RSS ceilings are enforced. |
 
@@ -222,8 +222,8 @@ Transform matrix:
 - [x] `coord_cartesian`, `coord_fixed`/`coord_equal`, `coord_flip`
 - [x] `coord_polar`, `coord_radial` (end angle, inner radius, grid, arcs)
 - [x] `coord_trans` through the scale transform pipeline
-- [ ] Exact post-stat `coord_trans` semantics
-- [ ] `coord_curved` equivalents
+- [x] Exact post-stat `coord_trans` semantics
+- [ ] `coord_curved` equivalents (not part of ggplot2 core; out of scope)
 - [x] `coord_sf` (fixed aspect; no CRS transform)
 
 ### Extension SDK

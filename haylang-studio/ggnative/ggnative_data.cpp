@@ -329,6 +329,18 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     };
     const int xTransKind = transKind(xScaleSpec);
     const int yTransKind = transKind(yScaleSpec);
+    const QJsonObject coordLabs =
+        spec.value(QStringLiteral("labs")).toObject();
+    auto coordKind = [](const QJsonObject& labs, const char* key) {
+        const QJsonValue value = labs.value(QString::fromLatin1(key));
+        if (value.isUndefined()) return 0;
+        QJsonObject scale{{QStringLiteral("trans"), value}};
+        return transKind(scale);
+    };
+    const int xCoordKind =
+        coordKind(coordLabs, "coordTransX");
+    const int yCoordKind =
+        coordKind(coordLabs, "coordTransY");
     const bool xBinned =
         xScaleSpec.value(QStringLiteral("type")).toString() ==
         QLatin1String("binned");
@@ -1939,6 +1951,48 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
     result.yReverse = yReverse;
     result.xTransKind = xTransKind;
     result.yTransKind = yTransKind;
+    result.coordXKind = xCoordKind;
+    result.coordYKind = yCoordKind;
+    double mapXMin = xMin, mapXMax = xMax;
+    double mapYMin = yMin, mapYMax = yMax;
+    auto coordRange = [&](int kind, double rawLow, double rawHigh,
+                          const QJsonObject& scaleSpec, double* outLow,
+                          double* outHigh) {
+        double low = transform(rawLow, kind);
+        double high = transform(rawHigh, kind);
+        if (!std::isfinite(low) || !std::isfinite(high)) {
+            // Domain fallback: find the closest valid data bounds.
+            low = kind == 1 || kind == 3 || kind == 4
+                ? std::log10(1e-9) : 0.0;
+            high = kind == 1 || kind == 3 || kind == 4
+                ? std::log10(1e9) : 1.0;
+        }
+        if (low == high) { low -= 0.5; high += 0.5; }
+        if (low > high) std::swap(low, high);
+        double multiplier = 0.05, additive = 0.0;
+        expandFor(scaleSpec, &multiplier, &additive);
+        const double span = high - low;
+        low -= span * multiplier + additive;
+        high += span * multiplier + additive;
+        *outLow = low;
+        *outHigh = high;
+    };
+    if (xCoordKind != 0) {
+        const double lowRaw = xLimited ? xMin : dataXMin;
+        const double highRaw = xLimited ? xMax : dataXMax;
+        coordRange(xCoordKind, lowRaw, highRaw, xScaleSpec, &mapXMin,
+                   &mapXMax);
+    }
+    if (yCoordKind != 0) {
+        const double lowRaw = yLimited ? yMin : rawYMin;
+        const double highRaw = yLimited ? yMax : rawYMax;
+        coordRange(yCoordKind, lowRaw, highRaw, yScaleSpec, &mapYMin,
+                   &mapYMax);
+    }
+    result.mapXMin = mapXMin;
+    result.mapXMax = mapXMax;
+    result.mapYMin = mapYMin;
+    result.mapYMax = mapYMax;
     result.xCategories = xCategories;
     result.yCategories = yCategories;
     result.groups = groups;

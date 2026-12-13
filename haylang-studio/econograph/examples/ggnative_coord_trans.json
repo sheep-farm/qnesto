@@ -1,0 +1,27 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Coord trans",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 1,
+      "inDefaults": [],
+      "inLabels": [],
+      "outLabels": [
+        "df"
+      ],
+      "outTypes": [
+        "DataFrame"
+      ],
+      "script": "input df\nx y\n1 1\n2 10\n3 100\n4 1000\n5 10000\nend\n\n@OUT[df, 1, DataFrame] = df\n\n@GRAPH(df) {\n  aes(x = x, y = y)\n  geom_line(color = \"#4e79a7\", linewidth = 1.6)\n  geom_point(size = 4, color = \"#e15759\")\n  coord_trans(y = \"log10\")\n  labs(title = \"Coordinate transform\",\n       subtitle = \"log10 positions with raw-value axis labels\",\n       x = \"x\", y = \"y\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

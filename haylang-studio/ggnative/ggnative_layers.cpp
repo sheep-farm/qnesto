@@ -55,10 +55,16 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     yTransKind = state.yTransKind;
     xReverse = state.xReverse;
     yReverse = state.yReverse;
+    coordXKind = state.coordXKind;
+    coordYKind = state.coordYKind;
     xMin = state.xMin;
     xMax = state.xMax;
     yMin = state.yMin;
     yMax = state.yMax;
+    mapXMin = state.mapXMin;
+    mapXMax = state.mapXMax;
+    mapYMin = state.mapYMin;
+    mapYMax = state.mapYMax;
     dataXMin = state.dataXMin;
     dataXMax = state.dataXMax;
     xName = state.xName;
@@ -135,25 +141,37 @@ Qt::PenStyle LayerPaintContext::penStyleFor(int pointIndex) const {
 }
 
 double LayerPaintContext::ax(double x) const {
-    const double t = (x - xMin) / (xMax - xMin);
+    const double tx = coordXKind != 0 ? transform(x, coordXKind) : x;
+    const double lo = mapXMax != mapXMin ? mapXMin : xMin;
+    const double hi = mapXMax != mapXMin ? mapXMax : xMax;
+    const double t = (tx - lo) / (hi - lo);
     return xReverse ? plot.right() - t * plot.width()
                     : plot.left() + t * plot.width();
 }
 
 double LayerPaintContext::ay(double y) const {
-    const double t = (y - yMin) / (yMax - yMin);
+    const double ty = coordYKind != 0 ? transform(y, coordYKind) : y;
+    const double lo = mapYMax != mapYMin ? mapYMin : yMin;
+    const double hi = mapYMax != mapYMin ? mapYMax : yMax;
+    const double t = (ty - lo) / (hi - lo);
     return yReverse ? plot.top() + t * plot.height()
                     : plot.bottom() - t * plot.height();
 }
 
 double LayerPaintContext::fx(double x) const {
-    const double t = (x - xMin) / (xMax - xMin);
+    const double tx = coordXKind != 0 ? transform(x, coordXKind) : x;
+    const double lo = mapXMax != mapXMin ? mapXMin : xMin;
+    const double hi = mapXMax != mapXMin ? mapXMax : xMax;
+    const double t = (tx - lo) / (hi - lo);
     return xReverse ? plot.top() + t * plot.height()
                     : plot.bottom() - t * plot.height();
 }
 
 double LayerPaintContext::fy(double y) const {
-    const double t = (y - yMin) / (yMax - yMin);
+    const double ty = coordYKind != 0 ? transform(y, coordYKind) : y;
+    const double lo = mapYMax != mapYMin ? mapYMin : yMin;
+    const double hi = mapYMax != mapYMin ? mapYMax : yMax;
+    const double t = (ty - lo) / (hi - lo);
     return yReverse ? plot.right() - t * plot.width()
                     : plot.left() + t * plot.width();
 }

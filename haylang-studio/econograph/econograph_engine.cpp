@@ -927,9 +927,13 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
             const QJsonValue value = parseGraphValue(raw, error);
             if (key == "x")
-                spec.xScale[QStringLiteral("trans")] = value;
+                spec.labs[QStringLiteral("coordTransX")] = value;
             else if (key == "y")
-                spec.yScale[QStringLiteral("trans")] = value;
+                spec.labs[QStringLiteral("coordTransY")] = value;
+            else if (key == "xlim")
+                spec.xlim = value.toArray();
+            else if (key == "ylim")
+                spec.ylim = value.toArray();
         }
         return;
     }

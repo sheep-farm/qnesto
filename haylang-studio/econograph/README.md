@@ -895,8 +895,10 @@ Character x columns become ordered categories and render as a discrete axis.
 `position = "dodge"` places bars, boxplots and violins side by side by
 color/group; `position = "stack"`/`"fill"` stack or normalize bars and areas. `coord_fixed(ratio = 1)` keeps a fixed data aspect ratio (`ratio` is y units per
 x unit) and centres the panel; `coord_equal()` is an alias for `ratio = 1`.
-`coord_trans(x = "log10", y = "sqrt")` applies axis transforms; it is
-implemented through the same transform pipeline as the scale shorthands.
+`coord_trans(x = "log10", y = "sqrt")` transforms positions *after* stats:
+models, densities and binning see the raw data, while points, curves and axis
+ticks are mapped through the transform and the tick labels stay in raw units.
+Scale shorthands such as `scale_x_log10()` still transform before stats.
 `coord_flip()` swaps the axes for every geometry. `coord_cartesian(xlim = [...],
 ylim = [...])` zooms without dropping rows, so geoms outside the window are
 clipped rather than removed. `coord_polar(theta = "x", start = 0,
@@ -1256,6 +1258,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_extension_theme.json` | Plugin theme and annotation |
 | `ggnative_geom_sf.json` | Polygon features with `geom_sf`/`coord_sf` |
 | `ggnative_geom_map.json` | `geom_map` with `map_id` grouping |
+| `ggnative_coord_trans.json` | Post-stat `coord_trans(y = "log10")` |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_fill_stat.json` | Histogram bars filled by `after_stat(count)` |

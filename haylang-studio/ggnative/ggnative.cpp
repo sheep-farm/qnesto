@@ -233,6 +233,14 @@ public:
         const bool yReverse = prepared.yReverse;
         const int xTransKind = prepared.xTransKind;
         const int yTransKind = prepared.yTransKind;
+        const int coordXKind = prepared.coordXKind;
+        const int coordYKind = prepared.coordYKind;
+        const int xAxisKind = coordXKind != 0 ? coordXKind : xTransKind;
+        const int yAxisKind = coordYKind != 0 ? coordYKind : yTransKind;
+        const double mapXMin = prepared.mapXMin;
+        const double mapXMax = prepared.mapXMax;
+        const double mapYMin = prepared.mapYMin;
+        const double mapYMax = prepared.mapYMax;
         const QStringList& xCategories = prepared.xCategories;
         const QStringList& yCategories = prepared.yCategories;
         const QStringList& groups = prepared.groups;
@@ -1141,9 +1149,11 @@ public:
             const double ratio = std::max(
                 0.01, labs.value(QStringLiteral("fixedRatio")).toDouble(1.0));
             const double desiredHeight =
-                plot.width() * ratio * (yMax - yMin) / (xMax - xMin);
+                plot.width() * ratio * (mapYMax - mapYMin) /
+                (mapXMax - mapXMin);
             const double desiredWidth =
-                plot.height() * (xMax - xMin) / (ratio * (yMax - yMin));
+                plot.height() * (mapXMax - mapXMin) /
+                (ratio * (mapYMax - mapYMin));
             if (desiredHeight <= plot.height()) {
                 plot.moveTop(plot.top() + (plot.height() - desiredHeight) / 2.0);
                 plot.setHeight(desiredHeight);
@@ -1171,29 +1181,34 @@ public:
         }
         const int axisInkX = legendLeft ? legendPanel : 0;
         auto ax = [&](double x) {
-            const double t = (x - xMin) / (xMax - xMin);
+            const double t = (x - mapXMin) / (mapXMax - mapXMin);
             return xReverse ? plot.right() - t * plot.width()
                             : plot.left() + t * plot.width();
         };
         auto ay = [&](double y) {
-            const double t = (y - yMin) / (yMax - yMin);
+            const double t = (y - mapYMin) / (mapYMax - mapYMin);
             return yReverse ? plot.top() + t * plot.height()
                             : plot.bottom() - t * plot.height();
         };
         auto fx = [&](double x) {
-            const double t = (x - xMin) / (xMax - xMin);
+            const double t = (x - mapXMin) / (mapXMax - mapXMin);
             return xReverse ? plot.top() + t * plot.height()
                             : plot.bottom() - t * plot.height();
         };
         auto fy = [&](double y) {
-            const double t = (y - yMin) / (yMax - yMin);
+            const double t = (y - mapYMin) / (mapYMax - mapYMin);
             return yReverse ? plot.right() - t * plot.width()
                             : plot.left() + t * plot.width();
         };
         auto mx = [&](double x) { return flip ? fx(x) : ax(x); };
         auto my = [&](double y) { return flip ? fy(y) : ay(y); };
         auto at = [&](double x, double y) {
-            return flip ? QPointF(fy(y), fx(x)) : QPointF(ax(x), ay(y));
+            const double tx =
+                coordXKind != 0 ? transform(x, coordXKind) : x;
+            const double ty =
+                coordYKind != 0 ? transform(y, coordYKind) : y;
+            return flip ? QPointF(fy(ty), fx(tx))
+                        : QPointF(ax(tx), ay(ty));
         };
         auto polarAngleAt = [&](double theta) {
             const bool thetaIsY = polarTheta == QLatin1String("y");
@@ -1341,8 +1356,8 @@ public:
             }
         };
         if (xBinned) {
-            binnedTicks(xScaleSpec, xDate, xTransKind, xMin, xMax, &xTicks,
-                        &xTickLabels);
+            binnedTicks(xScaleSpec, xDate, xAxisKind, mapXMin, mapXMax,
+                        &xTicks, &xTickLabels);
         } else if (categoricalX) {
             const QJsonArray configured = xScaleSpec.value(QStringLiteral("labels")).toArray();
             for (int i = 0; i < xCategories.size(); ++i) {
@@ -1352,14 +1367,15 @@ public:
                                     : xCategories.at(i));
             }
         } else {
-            xTicks = xDate ? dateTicks(xScaleSpec, xMin, xMax)
-                           : ticksFor(xScaleSpec, xTransKind, xMin, xMax);
+            xTicks = xDate ? dateTicks(xScaleSpec, mapXMin, mapXMax)
+                           : ticksFor(xScaleSpec, xAxisKind, mapXMin,
+                                      mapXMax);
         }
         QVector<double> yTicks;
         QStringList yTickLabels;
         if (yBinned) {
-            binnedTicks(yScaleSpec, yDate, yTransKind, yMin, yMax, &yTicks,
-                        &yTickLabels);
+            binnedTicks(yScaleSpec, yDate, yAxisKind, mapYMin, mapYMax,
+                        &yTicks, &yTickLabels);
         } else if (categoricalY) {
             const QJsonArray configured =
                 yScaleSpec.value(QStringLiteral("labels")).toArray();
@@ -1370,8 +1386,9 @@ public:
                                     : yCategories.at(i));
             }
         } else {
-            yTicks = yDate ? dateTicks(yScaleSpec, yMin, yMax)
-                           : ticksFor(yScaleSpec, yTransKind, yMin, yMax);
+            yTicks = yDate ? dateTicks(yScaleSpec, mapYMin, mapYMax)
+                           : ticksFor(yScaleSpec, yAxisKind, mapYMin,
+                                      mapYMax);
         }
         const QStringList xExtensionLabels =
             scaleExtensionLabels(xScaleSpec, xTicks, xTransKind);
@@ -1387,11 +1404,11 @@ public:
                 return xExtensionLabels.at(index);
             if (xBinned) return xTickLabels.value(index);
             if (categoricalX) return xTickLabels.value(index);
-            if (xDate) return dateLabel(tick, xMax - xMin, xScaleSpec);
+            if (xDate) return dateLabel(tick, mapXMax - mapXMin, xScaleSpec);
             if (xScaleSpec.value(QStringLiteral("time")).toBool(false))
-                return timeLabel(untransform(tick, xTransKind),
-                                 xMax - xMin);
-            return axisText(tick, xTransKind, xMax - xMin);
+                return timeLabel(untransform(tick, xAxisKind),
+                                 mapXMax - mapXMin);
+            return axisText(tick, xAxisKind, mapXMax - mapXMin);
         };
         auto yTickText = [&](double tick) {
             const QJsonArray configured =
@@ -1403,11 +1420,11 @@ public:
                 return yExtensionLabels.at(index);
             if (yBinned) return yTickLabels.value(index);
             if (categoricalY) return yTickLabels.value(index);
-            if (yDate) return dateLabel(tick, yMax - yMin, yScaleSpec);
+            if (yDate) return dateLabel(tick, mapYMax - mapYMin, yScaleSpec);
             if (yScaleSpec.value(QStringLiteral("time")).toBool(false))
-                return timeLabel(untransform(tick, yTransKind),
-                                 yMax - yMin);
-            return axisText(tick, yTransKind, yMax - yMin);
+                return timeLabel(untransform(tick, yAxisKind),
+                                 mapYMax - mapYMin);
+            return axisText(tick, yAxisKind, mapYMax - mapYMin);
         };
         if (showMinorGrid && !polar) {
             painter.setPen(QPen(minorGrid.isValid() ? minorGrid : grid,
@@ -1444,7 +1461,7 @@ public:
         painter.setFont(tickFont);
         if (!flip) {
             for (double tick : yTicks) {
-                if (tick < yMin || tick > yMax) continue;
+                if (tick < mapYMin || tick > mapYMax) continue;
                 const double y = ay(tick);
                 if (showYGrid) {
                     painter.setPen(QPen(yGrid, gridWidth, Qt::DotLine));
@@ -1464,7 +1481,7 @@ public:
             bool haveLastXLabel = false;
             int tickIndex = 0;
             for (double tick : xTicks) {
-                if (tick < xMin || tick > xMax) continue;
+                if (tick < mapXMin || tick > mapXMax) continue;
                 const int labelIndex = tickIndex++;
                 const double x = ax(tick);
                 if (showXGrid) {
@@ -1514,7 +1531,7 @@ public:
             }
         } else {
             for (double tick : xTicks) {
-                if (tick < xMin || tick > xMax) continue;
+                if (tick < mapXMin || tick > mapXMax) continue;
                 const double y = fx(tick);
                 if (showXGrid) {
                     painter.setPen(QPen(xGrid, gridWidth, Qt::DotLine));
@@ -1531,7 +1548,7 @@ public:
                                  xTickText(tick));
             }
             for (double tick : yTicks) {
-                if (tick < yMin || tick > yMax) continue;
+                if (tick < mapYMin || tick > mapYMax) continue;
                 const double x = fy(tick);
                 if (showYGrid) {
                     painter.setPen(QPen(yGrid, gridWidth, Qt::DotLine));
@@ -1550,26 +1567,26 @@ public:
                                 axisTickWidth));
             if (!flip) {
                 if (showXTicks) for (double tick : xTicks) {
-                    if (tick < xMin || tick > xMax) continue;
+                    if (tick < mapXMin || tick > mapXMax) continue;
                     const double x = ax(tick);
                     painter.drawLine(QPointF(x, plot.bottom()),
                                      QPointF(x, plot.bottom() + axisTickLength));
                 }
                 if (showYTicks) for (double tick : yTicks) {
-                    if (tick < yMin || tick > yMax) continue;
+                    if (tick < mapYMin || tick > mapYMax) continue;
                     const double y = ay(tick);
                     painter.drawLine(QPointF(plot.left(), y),
                                      QPointF(plot.left() - axisTickLength, y));
                 }
             } else {
                 if (showYTicks) for (double tick : xTicks) {
-                    if (tick < xMin || tick > xMax) continue;
+                    if (tick < mapXMin || tick > mapXMax) continue;
                     const double y = fx(tick);
                     painter.drawLine(QPointF(plot.left(), y),
                                      QPointF(plot.left() - axisTickLength, y));
                 }
                 if (showXTicks) for (double tick : yTicks) {
-                    if (tick < yMin || tick > yMax) continue;
+                    if (tick < mapYMin || tick > mapYMax) continue;
                     const double x = fy(tick);
                     painter.drawLine(QPointF(x, plot.bottom()),
                                      QPointF(x, plot.bottom() + axisTickLength));
@@ -1639,10 +1656,16 @@ public:
         layerState.yReverse = yReverse;
         layerState.xTransKind = xTransKind;
         layerState.yTransKind = yTransKind;
+        layerState.coordXKind = coordXKind;
+        layerState.coordYKind = coordYKind;
         layerState.xMin = xMin;
         layerState.xMax = xMax;
         layerState.yMin = yMin;
         layerState.yMax = yMax;
+        layerState.mapXMin = mapXMin;
+        layerState.mapXMax = mapXMax;
+        layerState.mapYMin = mapYMin;
+        layerState.mapYMax = mapYMax;
         layerState.dataXMin = dataXMin;
         layerState.dataXMax = dataXMax;
         layerState.sizeMinimum = sizeMinimum;
@@ -1947,19 +1970,19 @@ public:
             const bool yAxis = hasSecondaryY && !flip;
             const QJsonObject& scaleSpec = yAxis ? yScaleSpec : xScaleSpec;
             const QVector<double>& ticks = yAxis ? yTicks : xTicks;
-            const int kind = yAxis ? yTransKind : xTransKind;
+            const int kind = yAxis ? yAxisKind : xAxisKind;
             const double multiplier =
                 scaleSpec.value(QStringLiteral("secAxis")).toDouble();
             const double offset =
                 scaleSpec.value(QStringLiteral("secOffset")).toDouble();
             const double span = std::abs(multiplier) *
-                std::abs(untransform(yAxis ? yMax : xMax, kind) -
-                         untransform(yAxis ? yMin : xMin, kind));
+                std::abs(untransform(yAxis ? mapYMax : mapXMax, kind) -
+                         untransform(yAxis ? mapYMin : mapXMin, kind));
             painter.setFont(tickFont);
             painter.setPen(ink);
             for (double tick : ticks) {
-                if (tick < (yAxis ? yMin : xMin) ||
-                    tick > (yAxis ? yMax : xMax))
+                if (tick < (yAxis ? mapYMin : mapXMin) ||
+                    tick > (yAxis ? mapYMax : mapXMax))
                     continue;
                 const double position = yAxis ? ay(tick) : fx(tick);
                 const double value =
@@ -1991,19 +2014,19 @@ public:
             const bool yAxis = hasSecondaryY && flip;
             const QJsonObject& scaleSpec = yAxis ? yScaleSpec : xScaleSpec;
             const QVector<double>& ticks = yAxis ? yTicks : xTicks;
-            const int kind = yAxis ? yTransKind : xTransKind;
+            const int kind = yAxis ? yAxisKind : xAxisKind;
             const double multiplier =
                 scaleSpec.value(QStringLiteral("secAxis")).toDouble();
             const double offset =
                 scaleSpec.value(QStringLiteral("secOffset")).toDouble();
             const double span = std::abs(multiplier) *
-                std::abs(untransform(yAxis ? yMax : xMax, kind) -
-                         untransform(yAxis ? yMin : xMin, kind));
+                std::abs(untransform(yAxis ? mapYMax : mapXMax, kind) -
+                         untransform(yAxis ? mapYMin : mapXMin, kind));
             painter.setFont(tickFont);
             painter.setPen(ink);
             for (double tick : ticks) {
-                if (tick < (yAxis ? yMin : xMin) ||
-                    tick > (yAxis ? yMax : xMax))
+                if (tick < (yAxis ? mapYMin : mapXMin) ||
+                    tick > (yAxis ? mapYMax : mapXMax))
                     continue;
                 const double position = yAxis ? fy(tick) : ax(tick);
                 const double value =
