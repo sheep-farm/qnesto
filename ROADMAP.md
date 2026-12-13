@@ -167,7 +167,7 @@ Transform matrix:
 - [x] Scale extensions (breaks/labels/order) for every supported aesthetic
 - [ ] Custom guide ownership inside a scale extension
 - [x] `date_breaks` / `date_labels`
-- [ ] `guide` per scale
+- [x] `guide` per scale
 - [x] `scale_*_identity` for size, alpha and linewidth
 
 ### Guides
@@ -190,8 +190,9 @@ Transform matrix:
 - [x] Plot title/subtitle/caption, legend title, strip background/text
 - [x] Legend background/key size, panel spacing
 - [ ] `theme_set`, inheritance and `complete =`
-- [ ] Margins (`plot.margin`, `legend.margin`), `rel()`/`unit()` equivalents
-- [ ] Minor grid rendering and per-axis grid overrides
+- [x] `plot.margin`
+- [x] Minor grid rendering
+- [ ] `legend.margin`, `rel()`/`unit()` equivalents and per-axis grid overrides
 - [ ] Strip placement (`strip.position`) and per-side strip elements
 - [ ] Complete `element_*` allowlist with explicit unknown-key errors
 
@@ -207,8 +208,6 @@ Transform matrix:
 - [x] `space = "free"/"free_x"/"free_y"` (range-proportional panel sizes)
 - [x] `as.table`
 - [ ] custom labeller functions
-- [ ] Custom labeller functions
-- [ ] `facet_null`
 
 ### Coordinates
 
