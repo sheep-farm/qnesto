@@ -112,10 +112,11 @@ void paintLegend(LegendState& state) {
     const double alphaMaximum = state.alphaMaximum;
     const QJsonObject& scale = state.scale;
     const QString colorGuideType = state.colorGuideType.toLower();
+    const bool colorBinsGuide =
+        colorGuideType == QLatin1String("guide_bins");
     const bool colorSteps =
         colorGuideType.contains(QLatin1String("step")) ||
-        colorGuideType == QLatin1String("guide_bins") ||
-        scale.contains(QStringLiteral("bins"));
+        colorBinsGuide || scale.contains(QStringLiteral("bins"));
     const int colorBins = std::clamp(
         scale.value(QStringLiteral("bins")).toInt(5), 1, 20);
     const QJsonObject binColorScale = state.binColorScale;
@@ -338,19 +339,47 @@ void paintLegend(LegendState& state) {
                         }
                     }
                     painter.setPen(ink);
-                    painter.drawText(
-                        QRectF(legendX, legendY + barHeight + 2, 80,
-                               metrics.height()),
-                        Qt::AlignLeft | Qt::AlignTop,
-                        format(reverse ? colorMaximum : colorMinimum,
-                               colorMaximum - colorMinimum));
-                    painter.drawText(
-                        QRectF(legendX + barWidth - 80,
-                               legendY + barHeight + 2, 80,
-                               metrics.height()),
-                        Qt::AlignRight | Qt::AlignTop,
-                        format(reverse ? colorMinimum : colorMaximum,
-                               colorMaximum - colorMinimum));
+                    const double colorSpan = colorMaximum - colorMinimum;
+                    if (colorBinsGuide) {
+                        const double block =
+                            double(barWidth) / colorBins;
+                        const int labelStep = std::max(
+                            1, int(std::ceil(48.0 / std::max(1.0, block))));
+                        for (int i = 0; i < colorBins; i += labelStep) {
+                            double a = double(i) / colorBins;
+                            double b = double(i + 1) / colorBins;
+                            if (reverse) { a = 1.0 - a; b = 1.0 - b; }
+                            const double v1 =
+                                colorMinimum + colorSpan * a;
+                            const double v2 =
+                                colorMinimum + colorSpan * b;
+                            const QString label =
+                                format(std::min(v1, v2), colorSpan) +
+                                QStringLiteral("\u2013") +
+                                format(std::max(v1, v2), colorSpan);
+                            painter.drawText(
+                                QRectF(legendX + i * block,
+                                       legendY + barHeight + 2, block,
+                                       metrics.height()),
+                                Qt::AlignHCenter | Qt::AlignTop,
+                                metrics.elidedText(label, Qt::ElideRight,
+                                                   qMax(8, int(block))));
+                        }
+                    } else {
+                        painter.drawText(
+                            QRectF(legendX, legendY + barHeight + 2, 80,
+                                   metrics.height()),
+                            Qt::AlignLeft | Qt::AlignTop,
+                            format(reverse ? colorMaximum : colorMinimum,
+                                   colorSpan));
+                        painter.drawText(
+                            QRectF(legendX + barWidth - 80,
+                                   legendY + barHeight + 2, 80,
+                                   metrics.height()),
+                            Qt::AlignRight | Qt::AlignTop,
+                            format(reverse ? colorMinimum : colorMaximum,
+                                   colorSpan));
+                    }
                 } else {
                     const int count = std::min(8, int(legendGroups.size()));
                     for (int i = 0; i < count; ++i) {
@@ -413,19 +442,44 @@ void paintLegend(LegendState& state) {
                 const int labelWidth =
                     legendLeft ? legendPanel - 20 : legendRight - 20;
                 painter.setPen(ink);
-                painter.drawText(
-                    QRectF(legendX + 16, legendY, labelWidth,
-                           metrics.height()),
-                    Qt::AlignLeft | Qt::AlignVCenter,
-                    format(reverse ? colorMinimum : colorMaximum,
-                           colorMaximum - colorMinimum));
-                painter.drawText(
-                    QRectF(legendX + 16,
-                           legendY + barHeight - metrics.height(),
-                           labelWidth, metrics.height()),
-                    Qt::AlignLeft | Qt::AlignVCenter,
-                    format(reverse ? colorMaximum : colorMinimum,
-                           colorMaximum - colorMinimum));
+                const double colorSpan = colorMaximum - colorMinimum;
+                if (colorBinsGuide) {
+                    const double block = double(barHeight) / colorBins;
+                    const int labelStep = std::max(
+                        1, int(std::ceil((metrics.height() + 1) /
+                                         std::max(1.0, block))));
+                    for (int i = 0; i < colorBins; i += labelStep) {
+                        double a = double(i) / colorBins;
+                        double b = double(i + 1) / colorBins;
+                        if (!reverse) { a = 1.0 - a; b = 1.0 - b; }
+                        const double v1 = colorMinimum + colorSpan * a;
+                        const double v2 = colorMinimum + colorSpan * b;
+                        const QString label =
+                            format(std::min(v1, v2), colorSpan) +
+                            QStringLiteral("\u2013") +
+                            format(std::max(v1, v2), colorSpan);
+                        painter.drawText(
+                            QRectF(legendX + 16, legendY + i * block,
+                                   labelWidth, block),
+                            Qt::AlignLeft | Qt::AlignVCenter,
+                            metrics.elidedText(label, Qt::ElideRight,
+                                               qMax(8, labelWidth - 2)));
+                    }
+                } else {
+                    painter.drawText(
+                        QRectF(legendX + 16, legendY, labelWidth,
+                               metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        format(reverse ? colorMinimum : colorMaximum,
+                               colorSpan));
+                    painter.drawText(
+                        QRectF(legendX + 16,
+                               legendY + barHeight - metrics.height(),
+                               labelWidth, metrics.height()),
+                        Qt::AlignLeft | Qt::AlignVCenter,
+                        format(reverse ? colorMaximum : colorMinimum,
+                               colorSpan));
+                }
                 colorEndY = legendY + barHeight + 6;
             } else {
                 const int count = qMin(8, int(legendGroups.size()));

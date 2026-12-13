@@ -178,7 +178,7 @@ Transform matrix:
 - [x] `guide_axis` angle and hidden axes
 - [x] `guide_axis` `n.dodge` / `check.overlap`
 - [x] `guide_coloursteps` / `guide_colorsteps`
-- [ ] `guide_bins` full discrete-bin labels
+- [x] `guide_bins` interval labels
 - [x] `legend.margin` and diamond/triangle key glyphs
 - [ ] `legend.box`, `legend.direction`, justification
 

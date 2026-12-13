@@ -2560,6 +2560,24 @@ void runGraphSpecTest() {
                   "none",
           "@GRAPH parses guides and guide_legend options");
 
+    Node binsGuideGraph;
+    binsGuideGraph.type = NodeType::Script;
+    binsGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, color = z)\n"
+                            "  geom_point()\n"
+                            "  scale_color_binned(bins = 4)\n"
+                            "  guides(color = guide_bins())\n"
+                            "}\n";
+    graph.setupHayScriptNode(binsGuideGraph);
+    check(binsGuideGraph.outGraphs.size() == 1 &&
+              binsGuideGraph.outGraphs[0].error.isEmpty() &&
+              binsGuideGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("type").toString() == "guide_bins" &&
+              binsGuideGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("bins").toInt() == 4,
+          "@GRAPH parses binned guides with interval labels");
+
     Node stepGuideGraph;
     stepGuideGraph.type = NodeType::Script;
     stepGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6009,6 +6027,25 @@ void runGraphSpecTest() {
     axisGuideFrame.hasValue = true;
     axisGuideFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
                                       {"columns", axisGuideColumns}};
+    GrammarPlot binsGuidePlot;
+    binsGuidePlot.setBackend(plotBackend);
+    binsGuidePlot.resize(460, 340);
+    binsGuidePlot.setSpec(binsGuideGraph.outGraphs[0]);
+    binsGuidePlot.setFrame(gradientFacetFrame);
+    const QImage binsGuideImage = binsGuidePlot.grab().toImage();
+    GrammarPlot binsGuideStepsPlot;
+    binsGuideStepsPlot.setBackend(plotBackend);
+    binsGuideStepsPlot.resize(460, 340);
+    binsGuideStepsPlot.setSpec(stepGuideGraph.outGraphs[0]);
+    binsGuideStepsPlot.setFrame(gradientFacetFrame);
+    const QImage binsGuideStepsImage =
+        binsGuideStepsPlot.grab().toImage();
+    check(binsGuidePlot.error().isEmpty() &&
+              !binsGuideImage.isNull() &&
+              !binsGuideStepsImage.isNull() &&
+              binsGuideImage != binsGuideStepsImage,
+          "ggnative renders binned guides with interval labels");
+
     GrammarPlot stepGuidePlot;
     stepGuidePlot.setBackend(plotBackend);
     stepGuidePlot.resize(460, 340);

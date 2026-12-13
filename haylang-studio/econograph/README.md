@@ -857,7 +857,8 @@ colour/alpha keys.
 `guides(x = guide_axis(angle = 45, n.dodge = 2, check.overlap = true),
 y = "none")` rotates the x tick labels, staggers them across rows, drops
 overlapping labels and hides the y axis ticks/labels. `guide_coloursteps()` /
-`guide_colorsteps()` draw a stepped colourbar for binned colour/fill scales.
+`guide_colorsteps()` draw a stepped colourbar for binned colour/fill scales;
+`guide_bins()` adds a labelled value range to every bin.
 
 A scale may carry its own guide: `scale_color_discrete(guide = "none")`
 hides that legend and `scale_x_continuous(guide = "none")` hides the axis
@@ -1227,6 +1228,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_scale_guide.json` | Per-scale `guide = "none"` for axis and legend |
 | `ggnative_guide_axis.json` | `guide_axis(angle = 45)` and hidden y guide |
 | `ggnative_guide_steps.json` | Stepped colourbar with `guide_coloursteps()` |
+| `ggnative_guide_bins.json` | `guide_bins()` with per-bin interval labels |
 | `ggnative_identity_scales.json` | Direct size/alpha/linewidth values |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
