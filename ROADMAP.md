@@ -53,7 +53,7 @@ A user can build the common analytical chart without leaving the grammar:
 Acceptance: **all Tier A items are Done**, the gates above pass, and the
 maintainer accepts the gallery.
 
-### M2 — ggplot2-complete subset
+### M2 — ggplot2-complete subset (reached)
 
 Close the semantic gaps that still surprise a ggplot2 user:
 
@@ -290,9 +290,15 @@ memory item remains a target:
 - Loading arbitrary C++ extensions in the wasm build; wasm uses static
   registration.
 
-## Immediate next work
+## Remaining work (out of scope)
 
-1. `as.table` and custom labeller functions.
-2. Custom guide drawing/ownership in scale extensions.
-3. Tier B geoms driven by demand (map, sf).
-4. PDF font-resource determinism and Tier B map/sf.
+1. Arbitrary labeller functions and tidy evaluation: the Haystack DSL has no
+   function values, so parsed/wrapped/explicit labels are the supported path.
+2. `coord_curved`: not part of the ggplot2 core; cartesian, flip, fixed,
+   polar/radial, `coord_sf` and post-stat `coord_trans` cover the core.
+3. Separate legend boxes (`legend.box`): every aesthetic shares one legend
+   box by design.
+4. Manual numeric legends (size/alpha/linewidth): the values render but their
+   discrete legend keys are not drawn yet.
+5. `geom_sf` CRS transforms and sf file parsing: spatial layers consume
+   already-projected x/y/group data.

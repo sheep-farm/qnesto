@@ -1557,6 +1557,16 @@ work.
 - `ggnative` statistical layers derive their groups from the global mapping.
 - `ggnative` runs in-process; a crashing backend can crash the UI.
 - Export refuses feedback graphs and non-numeric fan-in.
+- No tidy evaluation, quasiquotation or arbitrary labeller functions: the
+  grammar accepts literal values, `labels = [...]`, `label_parsed` and
+  `label_wrap`.
+- `legend.box` is accepted, but all aesthetics share one legend box.
+- Manual size/alpha/linewidth scales render their values without a discrete
+  legend.
+- `geom_sf`/`geom_map` consume already-projected x/y/group rows; no CRS
+  transform or sf file parser.
+- `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
+  `coord_sf` and post-stat `coord_trans` cover the core.
 
 ---
 
