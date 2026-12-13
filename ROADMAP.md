@@ -192,7 +192,8 @@ Transform matrix:
 - [ ] `theme_set`, inheritance and `complete =`
 - [x] `plot.margin`
 - [x] Minor grid rendering
-- [ ] `legend.margin`, `rel()`/`unit()` equivalents and per-axis grid overrides
+- [x] Per-axis `panel.grid.major.x/y` overrides
+- [ ] `legend.margin` and `rel()`/`unit()` equivalents
 - [ ] Strip placement (`strip.position`) and per-side strip elements
 - [ ] Complete `element_*` allowlist with explicit unknown-key errors
 

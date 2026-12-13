@@ -844,7 +844,8 @@ gradients are present).
 `legend.key.size`, `axis.text` (size/color/angle/face), `axis.title`,
 `plot.title`, `plot.subtitle`, `plot.caption`, `legend.title`,
 `axis.ticks` (length/colour/linewidth), `axis.ticks.length`,
-`panel.spacing`, `panel.grid.minor` and `plot.margin` (one number or
+`panel.spacing`, `panel.grid.minor`, `panel.grid.major.x/y` (independent
+vertical/horizontal major grids) and `plot.margin` (one number or
 `c(top, right, bottom, left)`). Values use `element_rect(fill, color, linewidth)`,
 `element_line(color, linewidth)`, `element_text(color, size)` or
 `element_blank()`; booleans and colour strings are accepted too. Facet panels

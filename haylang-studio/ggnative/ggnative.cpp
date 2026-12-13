@@ -340,6 +340,39 @@ public:
             }
         }
         const double minorGridWidth = elementWidth(minorGridValue, 1.0) * 0.7;
+        auto axisGridSetting = [&](const char* key, QColor* color,
+                                   bool* visible) {
+            const QJsonValue value =
+                themeLabs.value(QString::fromLatin1(key));
+            if (value.isUndefined()) return;
+            if (value.isBool()) {
+                *visible = value.toBool();
+                return;
+            }
+            if (value.isString()) {
+                const QString text = value.toString().toLower();
+                if (text == QLatin1String("none") ||
+                    text == QLatin1String("blank") ||
+                    text == QLatin1String("false")) {
+                    *visible = false;
+                    return;
+                }
+                const QColor configured(text);
+                if (configured.isValid()) {
+                    *color = configured;
+                    *visible = true;
+                }
+                return;
+            }
+            bool found = false;
+            const QColor configured = elementColor(value, &found);
+            if (found) {
+                *color = configured;
+                *visible = true;
+            } else {
+                *visible = false;
+            }
+        };
         bool showGrid = themeName != QLatin1String("classic") && !voidTheme;
         bool gridVisible = false;
         QColor configuredGrid;
@@ -429,6 +462,12 @@ public:
         if (configuredGrid.isValid()) grid = configuredGrid;
         const double gridWidth = elementWidth(majorGrid, 1.0);
         if (!showGrid) grid.setAlpha(0);
+        QColor xGrid = grid;
+        QColor yGrid = grid;
+        bool showXGrid = showGrid;
+        bool showYGrid = showGrid;
+        axisGridSetting("panel.grid.major.x", &xGrid, &showXGrid);
+        axisGridSetting("panel.grid.major.y", &yGrid, &showYGrid);
         const QColor baseTickInk = !showAxes ? QColor(0, 0, 0, 0)
             : (haveAxisTextColor ? axisTextColor : ink);
         const QColor tickInk = baseTickInk;
@@ -1270,8 +1309,11 @@ public:
             for (double tick : yTicks) {
                 if (tick < yMin || tick > yMax) continue;
                 const double y = ay(tick);
-                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
-                painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                if (showYGrid) {
+                    painter.setPen(QPen(yGrid, gridWidth, Qt::DotLine));
+                    painter.drawLine(QPointF(plot.left(), y),
+                                     QPointF(plot.right(), y));
+                }
                 painter.setPen(yTickInk);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
@@ -1288,8 +1330,11 @@ public:
                 if (tick < xMin || tick > xMax) continue;
                 const int labelIndex = tickIndex++;
                 const double x = ax(tick);
-                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
-                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+                if (showXGrid) {
+                    painter.setPen(QPen(xGrid, gridWidth, Qt::DotLine));
+                    painter.drawLine(QPointF(x, plot.top()),
+                                     QPointF(x, plot.bottom()));
+                }
                 painter.setPen(xTickInk);
                 const int xAngle = guideAxisAngle != 0
                     ? guideAxisAngle
@@ -1334,8 +1379,11 @@ public:
             for (double tick : xTicks) {
                 if (tick < xMin || tick > xMax) continue;
                 const double y = fx(tick);
-                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
-                painter.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y));
+                if (showXGrid) {
+                    painter.setPen(QPen(xGrid, gridWidth, Qt::DotLine));
+                    painter.drawLine(QPointF(plot.left(), y),
+                                     QPointF(plot.right(), y));
+                }
                 painter.setPen(xTickInk);
                 painter.drawText(QRectF(4 + axisInkX,
                                         y - metrics.height() / 2.0,
@@ -1348,8 +1396,11 @@ public:
             for (double tick : yTicks) {
                 if (tick < yMin || tick > yMax) continue;
                 const double x = fy(tick);
-                painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
-                painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
+                if (showYGrid) {
+                    painter.setPen(QPen(yGrid, gridWidth, Qt::DotLine));
+                    painter.drawLine(QPointF(x, plot.top()),
+                                     QPointF(x, plot.bottom()));
+                }
                 painter.setPen(yTickInk);
                 painter.drawText(QRectF(x - 50, plot.bottom() + 4,
                                         100, metrics.height()),

@@ -2657,6 +2657,8 @@ void runGraphSpecTest() {
         "        strip.text = element_text(color = \"#ffffff\"),\n"
         "        panel.grid.major = element_line(color = \"#dddddd\"),\n"
         "        panel.grid.minor = element_line(color = \"#eeeeee\"),\n"
+        "        panel.grid.major.x = element_blank(),\n"
+        "        panel.grid.major.y = element_line(color = \"#d0d0d0\"),\n"
         "        panel.border = element_rect(color = \"#666666\"),\n"
         "        legend.background = element_rect(fill = \"#f0f0f0\"),\n"
         "        legend.key.size = 24,\n"
@@ -2690,7 +2692,12 @@ void runGraphSpecTest() {
                       .value("panel.grid.minor").toObject()
                       .value("color").toString() == "#eeeeee" &&
               themeElementsGraph.outGraphs[0].labs
-                      .value("plot.margin").toArray().size() == 4,
+                      .value("plot.margin").toArray().size() == 4 &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("panel.grid.major.x").toBool() == false &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("panel.grid.major.y").toObject()
+                      .value("color").toString() == "#d0d0d0",
           "@GRAPH parses theme elements");
 
     Node themeElementsBaseGraph;
