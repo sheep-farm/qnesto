@@ -2560,6 +2560,36 @@ void runGraphSpecTest() {
                   "none",
           "@GRAPH parses guides and guide_legend options");
 
+    Node axisGuideGraph;
+    axisGuideGraph.type = NodeType::Script;
+    axisGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_col()\n"
+                            "  scale_x_discrete(labels = [\"A\", \"B\", \"C\"])\n"
+                            "  guides(x = guide_axis(angle = 45), y = \"none\")\n"
+                            "}\n";
+    graph.setupHayScriptNode(axisGuideGraph);
+    check(axisGuideGraph.outGraphs.size() == 1 &&
+              axisGuideGraph.outGraphs[0].error.isEmpty() &&
+              axisGuideGraph.outGraphs[0].guides.value("x").toObject()
+                      .value("type").toString() == "guide_axis" &&
+              axisGuideGraph.outGraphs[0].guides.value("x").toObject()
+                      .value("angle").toInt() == 45 &&
+              axisGuideGraph.outGraphs[0].guides.value("y").toString() ==
+                  "none",
+          "@GRAPH parses guide_axis options");
+
+    Node axisGuideBaseGraph;
+    axisGuideBaseGraph.type = NodeType::Script;
+    axisGuideBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y)\n"
+                                "  geom_col()\n"
+                                "  scale_x_discrete(labels = [\"A\", \"B\", \"C\"])\n"
+                                "}\n";
+    graph.setupHayScriptNode(axisGuideBaseGraph);
+
     Node guidesBaseGraph;
     guidesBaseGraph.type = NodeType::Script;
     guidesBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5880,6 +5910,34 @@ void runGraphSpecTest() {
     check(scaleExtensionBreaksPlot.error().isEmpty() &&
               !scaleExtensionBreaksPlot.grab().toImage().isNull(),
           "ggnative renders extension scale breaks and labels");
+
+    QJsonArray axisGuideColumns;
+    axisGuideColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                        {"values", QJsonArray{1, 2, 3}}});
+    axisGuideColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                        {"values", QJsonArray{4, 6, 5}}});
+    PortValue axisGuideFrame;
+    axisGuideFrame.kind = PortKind::DataFrame;
+    axisGuideFrame.hasValue = true;
+    axisGuideFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                      {"columns", axisGuideColumns}};
+    GrammarPlot axisGuidePlot;
+    axisGuidePlot.setBackend(plotBackend);
+    axisGuidePlot.resize(460, 340);
+    axisGuidePlot.setSpec(axisGuideGraph.outGraphs[0]);
+    axisGuidePlot.setFrame(axisGuideFrame);
+    const QImage axisGuideImage = axisGuidePlot.grab().toImage();
+    GrammarPlot axisGuideBasePlot;
+    axisGuideBasePlot.setBackend(plotBackend);
+    axisGuideBasePlot.resize(460, 340);
+    axisGuideBasePlot.setSpec(axisGuideBaseGraph.outGraphs[0]);
+    axisGuideBasePlot.setFrame(axisGuideFrame);
+    const QImage axisGuideBaseImage = axisGuideBasePlot.grab().toImage();
+    check(axisGuidePlot.error().isEmpty() &&
+              axisGuideBasePlot.error().isEmpty() &&
+              !axisGuideImage.isNull() && !axisGuideBaseImage.isNull() &&
+              axisGuideImage != axisGuideBaseImage,
+          "ggnative applies guide_axis angle and hidden axes");
 
     GrammarPlot scaleGuidePlot;
     scaleGuidePlot.setBackend(plotBackend);

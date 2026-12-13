@@ -175,7 +175,8 @@ Transform matrix:
 - [x] `guides(<aes> = "none")`, `guide_legend`, `guide_colorbar`
 - [x] Titles, `ncol`/`nrow`, `reverse`, `key_glyph`, `override.aes`
 - [x] `show.legend`, legend order/spacing, inside-panel position
-- [ ] `guide_axis` (`angle`, `n.dodge`, `check.overlap`)
+- [x] `guide_axis` angle and hidden axes
+- [ ] `guide_axis` `n.dodge` / `check.overlap`
 - [ ] `guide_bins`, `guide_coloursteps`
 - [ ] `legend.box`, `legend.direction`, `legend.margin`, justification
 - [ ] Key glyphs beyond point/rect/line

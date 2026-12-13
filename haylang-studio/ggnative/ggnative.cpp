@@ -429,19 +429,9 @@ public:
         if (configuredGrid.isValid()) grid = configuredGrid;
         const double gridWidth = elementWidth(majorGrid, 1.0);
         if (!showGrid) grid.setAlpha(0);
-        const bool showXTicks = showAxes &&
-            xScaleSpec.value(QStringLiteral("guide")).toString().toLower() !=
-                QLatin1String("none");
-        const bool showYTicks = showAxes &&
-            yScaleSpec.value(QStringLiteral("guide")).toString().toLower() !=
-                QLatin1String("none");
         const QColor baseTickInk = !showAxes ? QColor(0, 0, 0, 0)
             : (haveAxisTextColor ? axisTextColor : ink);
         const QColor tickInk = baseTickInk;
-        const QColor xTickInk = showXTicks ? baseTickInk
-                                           : QColor(0, 0, 0, 0);
-        const QColor yTickInk = showYTicks ? baseTickInk
-                                           : QColor(0, 0, 0, 0);
         QFont font = painter.font();
         font.setPointSize(int(spec.value(QStringLiteral("baseSize")).toInt(11)));
         painter.setFont(font);
@@ -494,6 +484,20 @@ public:
             }
             return fallback;
         };
+        const bool showXTicks = showAxes && !guideDisabled(QStringLiteral("x")) &&
+            xScaleSpec.value(QStringLiteral("guide")).toString().toLower() !=
+                QLatin1String("none");
+        const bool showYTicks = showAxes && !guideDisabled(QStringLiteral("y")) &&
+            yScaleSpec.value(QStringLiteral("guide")).toString().toLower() !=
+                QLatin1String("none");
+        const QJsonObject xAxisGuide =
+            guideValue(QStringLiteral("x")).toObject();
+        const int guideAxisAngle = xAxisGuide
+            .value(QStringLiteral("angle")).toInt(0);
+        const QColor xTickInk = showXTicks ? baseTickInk
+                                           : QColor(0, 0, 0, 0);
+        const QColor yTickInk = showYTicks ? baseTickInk
+                                           : QColor(0, 0, 0, 0);
         bool anyShowLegend = false;
         for (const QJsonValue& entry :
              spec.value(QStringLiteral("layers")).toArray()) {
@@ -1265,8 +1269,10 @@ public:
                 painter.setPen(QPen(grid, gridWidth, Qt::DotLine));
                 painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
                 painter.setPen(xTickInk);
-                const int xAngle = axisTextAngle != 0
-                    ? axisTextAngle : (rotateXLabels ? -45 : 0);
+                const int xAngle = guideAxisAngle != 0
+                    ? guideAxisAngle
+                    : (axisTextAngle != 0
+                           ? axisTextAngle : (rotateXLabels ? -45 : 0));
                 if (xAngle != 0) {
                     painter.save();
                     painter.translate(x, plot.bottom() + 4);
