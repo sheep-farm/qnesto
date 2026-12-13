@@ -9,7 +9,6 @@
 
 #include <QAction>
 #include <QClipboard>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QCoreApplication>
@@ -33,8 +32,6 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
-#include <QTableWidget>
-#include <QHeaderView>
 #include <QTextStream>
 #include <QSignalBlocker>
 #include <QStandardPaths>
@@ -454,6 +451,9 @@ void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
         menu.addAction(QStringLiteral("Copy selected rows"));
     QAction* exportAction =
         menu.addAction(QStringLiteral("Export selection as CSV\u2026"));
+    QAction* focusAction = menu.addAction(QStringLiteral("Focus selection"));
+    focusAction->setCheckable(true);
+    focusAction->setChecked(focusSelection_);
     menu.addSeparator();
     QAction* clearAction = menu.addAction(QStringLiteral("Clear selection"));
     QAction* chosen = menu.exec(event->globalPos());
@@ -469,6 +469,8 @@ void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
         if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
         QTextStream stream(&file);
         stream << tableText(QStringLiteral(",")) << '\n';
+    } else if (chosen == focusAction) {
+        setFocusSelection(focusAction->isChecked());
     } else if (chosen == clearAction) {
         clearSelection();
     }
@@ -763,7 +765,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
 
     plot_ = new GrammarPlot(this);
     plot_->setSelectionCallback([this](const QList<int>& rows) {
-        updateSelectionTable(rows);
         if (source_ && nodeId_ >= 0)
             source_->setSelection(nodeId_, port_, rows);
         if (!status_) return;
@@ -773,45 +774,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             status_->setText(QStringLiteral("%1 selected").arg(rows.size()));
     });
     layout->addWidget(plot_, 1);
-
-    auto* selectionBar = new QHBoxLayout;
-    selectionLabel_ = new QLabel(QStringLiteral("Selection"), this);
-    selectionLabel_->setStyleSheet(QStringLiteral("QLabel { color: #8b949e; }"));
-    selectionBar->addWidget(selectionLabel_);
-    selectionBar->addStretch(1);
-    focusSelection_ = new QCheckBox(QStringLiteral("Focus"), this);
-    focusSelection_->setToolTip(
-        QStringLiteral("Dim points outside the selection"));
-    focusSelection_->setAccessibleName(QStringLiteral("Focus selection"));
-    selectionBar->addWidget(focusSelection_);
-    selectionLabel_->hide();
-    focusSelection_->hide();
-    layout->addLayout(selectionBar);
-
-    selectionTable_ = new QTableWidget(this);
-    selectionTable_->setObjectName(QStringLiteral("econographSelectionTable"));
-    selectionTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    selectionTable_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    selectionTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    selectionTable_->verticalHeader()->setVisible(false);
-    selectionTable_->setMaximumHeight(180);
-    selectionTable_->hide();
-    layout->addWidget(selectionTable_);
-    connect(focusSelection_, &QCheckBox::toggled, this,
-            [this](bool checked) { plot_->setFocusSelection(checked); });
-    connect(selectionTable_, &QTableWidget::itemSelectionChanged, this, [this]() {
-        if (updatingSelectionTable_ || !plot_) return;
-        QList<int> rows;
-        const auto ranges = selectionTable_->selectedRanges();
-        for (const QTableWidgetSelectionRange& range : ranges)
-            for (int row = range.topRow(); row <= range.bottomRow(); ++row)
-                if (row >= 0 && row < selectionTable_->rowCount())
-                    rows << selectionTable_->item(row, 0)
-                                ->data(Qt::UserRole).toInt();
-        plot_->setExternalSelection(rows);
-        if (source_ && nodeId_ >= 0)
-            source_->setSelection(nodeId_, port_, rows);
-    });
     if (source_) {
         connect(source_, &GraphCanvas::selectionChanged, this,
                 [this](int nodeId, int port, const QList<int>& rows) {
@@ -908,57 +870,9 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     updateStatus();
 }
 
-void LiveGraphView::updateSelectionTable(const QList<int>& rows) {
-    if (!selectionTable_ || !selectionLabel_ || !focusSelection_) return;
-    updatingSelectionTable_ = true;
-    selectionTable_->clear();
-    if (rows.isEmpty() || !frame_.hasValue ||
-        frame_.kind != PortKind::DataFrame) {
-        selectionTable_->setRowCount(0);
-        selectionTable_->setColumnCount(0);
-        selectionTable_->hide();
-        selectionLabel_->hide();
-        focusSelection_->hide();
-        updatingSelectionTable_ = false;
-        return;
-    }
-    const QJsonArray columns =
-        frame_.rich.value(QStringLiteral("columns")).toArray();
-    QStringList names;
-    for (const QJsonValue& entry : columns)
-        names << entry.toObject().value(QStringLiteral("name")).toString();
-    selectionTable_->setColumnCount(names.size());
-    selectionTable_->setHorizontalHeaderLabels(names);
-    QList<int> ordered = rows;
-    std::sort(ordered.begin(), ordered.end());
-    ordered.erase(std::unique(ordered.begin(), ordered.end()),
-                  ordered.end());
-    selectionTable_->setRowCount(ordered.size());
-    for (int r = 0; r < ordered.size(); ++r) {
-        const int sourceRow = ordered.at(r);
-        for (int c = 0; c < columns.size(); ++c) {
-            const QJsonArray values = columns.at(c).toObject()
-                                          .value(QStringLiteral("values"))
-                                          .toArray();
-            auto* item = new QTableWidgetItem;
-            if (sourceRow >= 0 && sourceRow < values.size())
-                item->setText(values.at(sourceRow).toVariant().toString());
-            item->setData(Qt::UserRole, sourceRow);
-            selectionTable_->setItem(r, c, item);
-        }
-    }
-    selectionLabel_->setText(QStringLiteral("Selection (%1)").arg(ordered.size()));
-    selectionLabel_->show();
-    focusSelection_->show();
-    selectionTable_->resizeColumnsToContents();
-    selectionTable_->show();
-    updatingSelectionTable_ = false;
-}
-
 void LiveGraphView::applyExternalSelection(const QList<int>& rows) {
     if (!plot_) return;
     plot_->setExternalSelection(rows);
-    updateSelectionTable(rows);
     if (status_) {
         if (rows.isEmpty())
             updateStatus();
@@ -1246,8 +1160,7 @@ void LiveGraphView::applyFrame() {
         return;
     }
     plot_->setDataError(QString());
-    frame_ = node->outputs[port_];
-    plot_->setFrame(frame_);
+    plot_->setFrame(node->outputs[port_]);
 }
 
 void LiveGraphView::updateStatus() {

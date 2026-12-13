@@ -19,11 +19,9 @@
 
 #include <functional>
 
-class QCheckBox;
 class QComboBox;
 class QLabel;
 class QPushButton;
-class QTableWidget;
 class QTimer;
 
 namespace qnesto::sdk {
@@ -130,7 +128,6 @@ public:
 private:
     void applyFrame();
     void updateStatus();
-    void updateSelectionTable(const QList<int>& rows);
     void applyExternalSelection(const QList<int>& rows);
     void exportGraph();
     void exportViaDaemon();
@@ -158,7 +155,6 @@ private:
     bool manualPending_ = false;
     QString backendId_;
     QString backendOverride_;
-    PortValue frame_;
     bool backendMissing_ = false;
 
     QLabel* heading_ = nullptr;
@@ -167,10 +163,6 @@ private:
     QComboBox* intervalBox_ = nullptr;
     QPushButton* refreshButton_ = nullptr;
     GrammarPlot* plot_ = nullptr;
-    QLabel* selectionLabel_ = nullptr;
-    QCheckBox* focusSelection_ = nullptr;
-    QTableWidget* selectionTable_ = nullptr;
-    bool updatingSelectionTable_ = false;
 };
 
 } // namespace econograph

@@ -1579,10 +1579,10 @@ work.
   transform or sf file parser.
 - `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
   `coord_sf` and post-stat `coord_trans` cover the core.
-- Interaction covers zoom, pan, reset, hover, rectangle brushing, a selection
-  table, copy/export, a selection output port and sync across views of the
-  same output. Cross-dataset key-based selection and facet-panel hit testing
-  are not implemented yet.
+- Interaction covers zoom, pan, reset, hover, rectangle brushing, selection
+  copy/export, focus dimming, a selection output port and sync across views of
+  the same output. Cross-dataset key-based selection and facet-panel hit
+  testing are not implemented yet.
 
 ---
 
@@ -1607,10 +1607,10 @@ screen size.
 
 ### Selection table and outputs
 
-- A brushed selection fills the table under the plot; selecting rows in the
-  table highlights the matching points, and the **Focus** checkbox dims
-  everything outside the selection.
-- The table can copy rows, export CSV and clear through the plot context menu.
+- A brushed selection rings the points and shows the count in the live
+  header. The plot context menu can copy the selected rows, export them as
+  CSV, toggle **Focus selection** (dim everything outside the selection) or
+  clear the selection.
 - Right-click a node and choose **Add Selection Output** to expose a
   `selection` DataFrame port. It carries the selected rows and can be wired
   to any downstream node. Graphs with a selection port run on the local
