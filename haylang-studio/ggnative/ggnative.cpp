@@ -929,8 +929,11 @@ public:
         int bottom = 16 + 2 * metrics.height();
         if (rotateXLabels)
             bottom += std::min(70, categoryLabelWidth / 2 + 10);
-        if (axisTextAngle != 0 && !flip) {
-            const double radians = std::abs(axisTextAngle) * 3.14159265358979 / 180.0;
+        const int layoutXAngle =
+            guideAxisAngle != 0 ? guideAxisAngle : axisTextAngle;
+        if (layoutXAngle != 0 && !flip) {
+            const double radians =
+                std::abs(layoutXAngle) * 3.14159265358979 / 180.0;
             const int labelWidth = categoryLabelWidth > 0
                 ? categoryLabelWidth : 50;
             bottom += std::min(80, int(std::sin(radians) * labelWidth) + 14);
@@ -1273,21 +1276,28 @@ public:
                     ? guideAxisAngle
                     : (axisTextAngle != 0
                            ? axisTextAngle : (rotateXLabels ? -45 : 0));
+                const QString tickLabel = xTickText(tick);
                 if (xAngle != 0) {
+                    const int labelWidth = std::min(
+                        160, metrics.horizontalAdvance(tickLabel) + 4);
                     painter.save();
                     painter.translate(x, plot.bottom() + 4);
                     painter.rotate(xAngle);
-                    painter.drawText(QRectF(-160, 0, 160, metrics.height()),
-                                     (xAngle < 0 ? Qt::AlignRight
-                                                 : Qt::AlignLeft) |
-                                         Qt::AlignTop,
-                                     xTickText(tick));
+                    if (xAngle < 0)
+                        painter.drawText(
+                            QRectF(-labelWidth, 0, labelWidth,
+                                   metrics.height()),
+                            Qt::AlignRight | Qt::AlignTop, tickLabel);
+                    else
+                        painter.drawText(
+                            QRectF(0, 0, labelWidth, metrics.height()),
+                            Qt::AlignLeft | Qt::AlignTop, tickLabel);
                     painter.restore();
                 } else {
                     painter.drawText(QRectF(x - 50, plot.bottom() + 4,
                                             100, metrics.height()),
                                      Qt::AlignHCenter | Qt::AlignTop,
-                                     xTickText(tick));
+                                     tickLabel);
                 }
             }
         } else {
