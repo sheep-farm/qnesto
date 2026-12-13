@@ -7244,6 +7244,32 @@ void runGraphSpecTest() {
               std::abs(resetSpan - originalSpan) < originalSpan * 0.01,
           "the grammar plot zooms and resets its view");
 
+    const QRectF brushRect(viewPanel.value("x").toDouble() + 1.0,
+                           viewPanel.value("y").toDouble() + 1.0,
+                           viewPanel.value("width").toDouble() - 2.0,
+                           viewPanel.value("height").toDouble() - 2.0);
+    const QJsonArray rectHits = hitInterface->hitTestRect(
+        viewGraph.outGraphs[0].toJson(), portValueEnvelope(viewFrame),
+        QSize(400, 300), brushRect);
+    QList<int> brushedRows;
+    viewPlot.setSelectionCallback(
+        [&brushedRows](const QList<int>& rows) { brushedRows = rows; });
+    QMouseEvent brushPress(QEvent::MouseButtonPress, brushRect.topLeft(),
+                           brushRect.topLeft(), Qt::LeftButton,
+                           Qt::LeftButton, Qt::ShiftModifier);
+    QCoreApplication::sendEvent(&viewPlot, &brushPress);
+    QMouseEvent brushMove(QEvent::MouseMove, brushRect.bottomRight(),
+                          brushRect.bottomRight(), Qt::NoButton,
+                          Qt::LeftButton, Qt::ShiftModifier);
+    QCoreApplication::sendEvent(&viewPlot, &brushMove);
+    QMouseEvent brushRelease(QEvent::MouseButtonRelease,
+                             brushRect.bottomRight(),
+                             brushRect.bottomRight(), Qt::LeftButton,
+                             Qt::NoButton, Qt::ShiftModifier);
+    QCoreApplication::sendEvent(&viewPlot, &brushRelease);
+    check(rectHits.size() == 3 && brushedRows.size() == 3,
+          "the grammar plot brushes points into a selection");
+
     GrammarPlot themeElementsBasePlot;
     themeElementsBasePlot.setBackend(plotBackend);
     themeElementsBasePlot.resize(520, 360);

@@ -109,6 +109,10 @@ GraphSpec GrammarPlot::effectiveSpec() const {
 void GrammarPlot::resetView() {
     viewActive_ = false;
     dragging_ = false;
+    brushing_ = false;
+    selectedRows_.clear();
+    selectedScreen_.clear();
+    if (selectionCallback_) selectionCallback_({});
     hoverKey_.clear();
     QToolTip::hideText();
     backendImageValid_ = false;
@@ -123,6 +127,55 @@ bool GrammarPlot::viewRanges(QJsonObject* ranges) const {
     if (!result.value(QStringLiteral("enabled")).toBool()) return false;
     if (ranges) *ranges = result;
     return true;
+}
+
+void GrammarPlot::setSelectionCallback(
+    std::function<void(const QList<int>&)> callback) {
+    selectionCallback_ = std::move(callback);
+}
+
+void GrammarPlot::clearSelection() {
+    if (selectedRows_.isEmpty() && selectedScreen_.isEmpty()) return;
+    selectedRows_.clear();
+    selectedScreen_.clear();
+    if (selectionCallback_) selectionCallback_({});
+    update();
+}
+
+void GrammarPlot::drawSelectionOverlay(QPainter& painter) const {
+    if (!selectedScreen_.isEmpty()) {
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(QColor("#f0a35e"), 2.0));
+        for (const QPointF& point : selectedScreen_)
+            painter.drawEllipse(point, 5.5, 5.5);
+    }
+    if (brushing_ && brushRect_.width() > 0.0 &&
+        brushRect_.height() > 0.0) {
+        painter.setBrush(QColor(240, 163, 94, 40));
+        painter.setPen(QPen(QColor("#f0a35e"), 1.0, Qt::DashLine));
+        painter.drawRect(brushRect_);
+    }
+}
+
+void GrammarPlot::updateSelectionFromRect() {
+    selectedRows_.clear();
+    selectedScreen_.clear();
+    if (hitBackend_ && brushRect_.width() > 3.0 &&
+        brushRect_.height() > 3.0 && value_.hasValue &&
+        value_.kind == PortKind::DataFrame) {
+        const QJsonArray selection = hitBackend_->hitTestRect(
+            effectiveSpec().toJson(), portValueEnvelope(value_), size(),
+            brushRect_);
+        for (const QJsonValue& entry : selection) {
+            const QJsonObject object = entry.toObject();
+            selectedRows_ << object.value(QStringLiteral("row")).toInt();
+            selectedScreen_ << QPointF(
+                object.value(QStringLiteral("screenX")).toDouble(),
+                object.value(QStringLiteral("screenY")).toDouble());
+        }
+    }
+    if (selectionCallback_) selectionCallback_(selectedRows_);
+    update();
 }
 
 void GrammarPlot::wheelEvent(QWheelEvent* event) {
@@ -162,6 +215,7 @@ void GrammarPlot::wheelEvent(QWheelEvent* event) {
     viewActive_ = true;
     backendImageValid_ = false;
     hoverKey_.clear();
+    clearSelection();
     QToolTip::hideText();
     update();
     event->accept();
@@ -170,6 +224,16 @@ void GrammarPlot::wheelEvent(QWheelEvent* event) {
 void GrammarPlot::mousePressEvent(QMouseEvent* event) {
     if (event->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(event);
+        return;
+    }
+    if ((event->modifiers() & Qt::ShiftModifier) && hitBackend_) {
+        brushing_ = true;
+        brushStart_ = event->position();
+        brushRect_ = QRectF(brushStart_, QSizeF(0, 0));
+        setCursor(Qt::CrossCursor);
+        QToolTip::hideText();
+        update();
+        event->accept();
         return;
     }
     QJsonObject ranges;
@@ -195,6 +259,12 @@ void GrammarPlot::mousePressEvent(QMouseEvent* event) {
 }
 
 void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
+    if (brushing_) {
+        brushRect_ = QRectF(brushStart_, event->position()).normalized();
+        update();
+        event->accept();
+        return;
+    }
     if (dragging_) {
         const double width = std::max(1.0, dragPanel_.width());
         const double height = std::max(1.0, dragPanel_.height());
@@ -208,6 +278,7 @@ void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
         viewYMax_ = dragYMax_ + dataDy;
         viewActive_ = true;
         backendImageValid_ = false;
+        clearSelection();
         update();
         event->accept();
         return;
@@ -245,6 +316,13 @@ void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void GrammarPlot::mouseReleaseEvent(QMouseEvent* event) {
+    if (brushing_ && event->button() == Qt::LeftButton) {
+        brushing_ = false;
+        setCursor(Qt::OpenHandCursor);
+        updateSelectionFromRect();
+        event->accept();
+        return;
+    }
     if (dragging_ && event->button() == Qt::LeftButton) {
         dragging_ = false;
         setCursor(viewBackend_ ? Qt::OpenHandCursor : Qt::ArrowCursor);
@@ -426,6 +504,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (backendImageValid_ && backendImageSize_ == size() &&
         backendImageDark_ == dark) {
         painter.drawImage(rect(), backendImage_);
+        drawSelectionOverlay(painter);
         return;
     }
 
@@ -465,6 +544,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         backendImageValid_ = true;
         backendError_.clear();
         painter.drawImage(rect(), image);
+        drawSelectionOverlay(painter);
         return;
     }
     backendImageValid_ = false;
@@ -554,6 +634,13 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     layout->addLayout(header);
 
     plot_ = new GrammarPlot(this);
+    plot_->setSelectionCallback([this](const QList<int>& rows) {
+        if (!status_) return;
+        if (rows.isEmpty())
+            updateStatus();
+        else
+            status_->setText(QStringLiteral("%1 selected").arg(rows.size()));
+    });
     layout->addWidget(plot_, 1);
 
     timer_ = new QTimer(this);

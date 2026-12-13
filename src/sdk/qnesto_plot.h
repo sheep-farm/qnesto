@@ -19,6 +19,7 @@
 #include <QFile>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QList>
@@ -195,6 +196,14 @@ public:
     virtual QJsonObject hitTest(const QJsonObject& spec,
                                 const QJsonObject& data, const QSize& size,
                                 const QPointF& position) = 0;
+    // Points whose screen position falls inside the rectangle. Each entry
+    // carries row/x/y/screenX/screenY.
+    virtual QJsonArray hitTestRect(const QJsonObject& /*spec*/,
+                                   const QJsonObject& /*data*/,
+                                   const QSize& /*size*/,
+                                   const QRectF& /*rect*/) {
+        return {};
+    }
 };
 
 class PlotBackendRegistry {

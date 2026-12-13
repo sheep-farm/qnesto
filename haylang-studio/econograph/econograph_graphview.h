@@ -9,10 +9,14 @@
 
 #include "econograph_engine.h"
 
+#include <QList>
 #include <QPoint>
 #include <QPointer>
 #include <QRectF>
+#include <QVector>
 #include <QWidget>
+
+#include <functional>
 
 class QComboBox;
 class QLabel;
@@ -46,6 +50,8 @@ public:
     bool saveImage(const QString& path, QString* error = nullptr);
     QString title() const;
     QString error() const;
+    void setSelectionCallback(std::function<void(const QList<int>&)> callback);
+    void clearSelection();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -60,6 +66,8 @@ private:
     GraphSpec effectiveSpec() const;
     void resetView();
     bool viewRanges(QJsonObject* ranges) const;
+    void drawSelectionOverlay(QPainter& painter) const;
+    void updateSelectionFromRect();
 
 private:
     GraphSpec spec_;
@@ -81,6 +89,12 @@ private:
     QRectF dragPanel_;
     QPoint dragStart_;
     bool dragging_ = false;
+    bool brushing_ = false;
+    QPointF brushStart_;
+    QRectF brushRect_;
+    QList<int> selectedRows_;
+    QVector<QPointF> selectedScreen_;
+    std::function<void(const QList<int>&)> selectionCallback_;
     QString hoverKey_;
     QImage backendImage_;
     QSize backendImageSize_;

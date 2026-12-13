@@ -235,6 +235,24 @@ public:
         return result;
     }
 
+    QJsonArray hitTestRect(const QJsonObject&, const QJsonObject&,
+                           const QSize& size,
+                           const QRectF& rect) override {
+        QJsonArray result;
+        if (lastPanelSize_ != size || lastPolar_) return result;
+        for (const HitPoint& point : lastHitPoints_) {
+            if (!rect.contains(point.screen)) continue;
+            result.append(QJsonObject{
+                {QStringLiteral("row"), point.row},
+                {QStringLiteral("x"), point.x},
+                {QStringLiteral("y"), point.y},
+                {QStringLiteral("screenX"), point.screen.x()},
+                {QStringLiteral("screenY"), point.screen.y()}});
+            if (result.size() >= 20000) break;
+        }
+        return result;
+    }
+
     QString id() const override { return QStringLiteral("ggnative"); }
     QString title() const override { return QStringLiteral("ggnative"); }
     // The shell writes the DataFrame once per frame version; renderFile()

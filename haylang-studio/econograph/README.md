@@ -1577,8 +1577,8 @@ work.
   transform or sf file parser.
 - `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
   `coord_sf` and post-stat `coord_trans` cover the core.
-- Interaction covers zoom, pan, reset and hover; brushing, linked selection
-  and synchronized facet views are not implemented yet.
+- Interaction covers zoom, pan, reset, hover and rectangle brushing; linked
+  table selection and synchronized facet views are not implemented yet.
 
 ---
 
@@ -1591,6 +1591,9 @@ optional view/hit-test interfaces:
 - **Drag** pans the visible window.
 - **Double-click** resets to the full data range.
 - **Hover** shows the nearest point's x/y values as a tooltip.
+- **Shift+drag** brushes a rectangle; the selected points are ringed and the
+  live header shows how many were selected. `PlotHitTestInterface::hitTestRect`
+  exposes the same selection to linked views.
 
 The view is applied as `coord_cartesian` limits, so export (PNG/SVG/PDF) uses
 the current zoom window. Zoom is disabled for date, categorical and polar
