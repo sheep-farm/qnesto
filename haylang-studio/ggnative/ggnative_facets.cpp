@@ -834,6 +834,12 @@ bool paintFacetGrid(QPainter& painter, const QJsonObject& spec,
             }
             if (rowKeys.isEmpty()) rowKeys << QString();
             if (colKeys.isEmpty()) colKeys << QString();
+            if (!facetSpec.value(QStringLiteral("as.table")).toBool(true)) {
+                QStringList reversedRows;
+                for (int i = rowKeys.size() - 1; i >= 0; --i)
+                    reversedRows << rowKeys.at(i);
+                rowKeys = reversedRows;
+            }
 
             QStringList orderedKeys;
             QHash<QString, QVector<int>> selections;

@@ -4181,6 +4181,21 @@ void runGraphSpecTest() {
                             "}\n";
     graph.setupHayScriptNode(spaceFacetBase);
 
+    Node asTableFacet;
+    asTableFacet.type = NodeType::Script;
+    asTableFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                          "@GRAPH(fit) {\n"
+                          "  aes(x = x, y = y)\n"
+                          "  geom_point()\n"
+                          "  facet_grid(region ~ year, as.table = false)\n"
+                          "}\n";
+    graph.setupHayScriptNode(asTableFacet);
+    check(asTableFacet.outGraphs.size() == 1 &&
+              asTableFacet.outGraphs[0].error.isEmpty() &&
+              asTableFacet.outGraphs[0].facet.value("as.table").toBool() ==
+                  false,
+          "@GRAPH parses facet as.table");
+
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;
     badFacetScales.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6454,6 +6469,15 @@ void runGraphSpecTest() {
     const QImage gridImage = gridPlot.grab().toImage();
     check(!gridImage.isNull() && gridPlot.error().isEmpty(),
           "facet_grid renders rows and columns");
+
+    GrammarPlot asTableFacetPlot;
+    asTableFacetPlot.setBackend(plotBackend);
+    asTableFacetPlot.resize(620, 420);
+    asTableFacetPlot.setSpec(asTableFacet.outGraphs[0]);
+    asTableFacetPlot.setFrame(advancedFrame);
+    check(asTableFacetPlot.error().isEmpty() &&
+              !asTableFacetPlot.grab().toImage().isNull(),
+          "ggnative renders facet as.table ordering");
 
     GrammarPlot spaceFacetPlot;
     spaceFacetPlot.setBackend(plotBackend);

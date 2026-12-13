@@ -1338,12 +1338,17 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     const QJsonValue value = trimCopy(raw).find('+') !=
                         std::string::npos
                         ? varsJson(raw) : parseGraphValue(raw, error);
-                    if (!value.isUndefined() && !value.isNull())
-                        facet[QString::fromStdString(key)] = value;
+                    if (!value.isUndefined() && !value.isNull()) {
+                        if (key == "as_table")
+                            facet[QStringLiteral("as.table")] = value;
+                        else
+                            facet[QString::fromStdString(key)] = value;
+                    }
                 } else if (key == "ncol" || key == "nrow" ||
                            key == "scales" || key == "labeller" ||
                            key == "drop" || key == "switch" ||
-                           key == "space") {
+                           key == "space" || key == "as.table" ||
+                           key == "as_table") {
                     QJsonValue value = parseGraphValue(raw, error);
                     if (key == "labeller") {
                         QString labeller = value.toString().toLower();
@@ -1353,7 +1358,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                             labeller = QStringLiteral("label_value");
                         value = labeller;
                     }
-                    facet[QString::fromStdString(key)] = value;
+                    if (key == "as_table")
+                        facet[QStringLiteral("as.table")] = value;
+                    else
+                        facet[QString::fromStdString(key)] = value;
                 }
             } else if (!arg.empty()) {
                 std::string formula = trimCopy(arg);

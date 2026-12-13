@@ -717,6 +717,7 @@ facet_grid(. ~ year)               // columns only
 facet_wrap(~ region, labeller = "label_both")
 facet_wrap(~ region, switch = "x")  // strips below
 facet_grid(region ~ year, drop = false)
+facet_grid(region ~ year, as.table = false)
 facet_null()                       // remove faceting
 ```
 
@@ -727,7 +728,8 @@ facet_null()                       // remove faceting
 - `switch = "x"` moves strips below the panels and `switch = "y"` to the
   left; `drop = false` keeps empty row/column combinations. In `facet_grid`,
   `space = "free"` / `"free_x"` / `"free_y"` sizes panels in proportion to the
-  x/y ranges of their row or column.
+  x/y ranges of their row or column; `as.table = false` orders grid rows
+  bottom-up.
 - Colour/fill legends are shared once for the whole facet layout instead of
   being repeated inside every panel. Other legend aesthetics are suppressed in
   facet plots for now.
@@ -1192,6 +1194,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_facet_switch.json` | Bottom facet strips via `switch = "x"` |
 | `ggnative_facet_drop.json` | Empty combinations kept with `drop = false` |
 | `ggnative_facet_space.json` | Free panel sizes with `space = "free"` |
+| `ggnative_facet_as_table.json` | Bottom-up grid rows with `as.table = false` |
 | `ggnative_contour.json` | Contour lines from x/y/z data |
 | `ggnative_summary_2d.json` | Mean z per rectangular bin |
 | `ggnative_summary_hex.json` | Mean z per hexagonal bin |
