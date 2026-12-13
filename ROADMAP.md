@@ -193,7 +193,8 @@ Transform matrix:
 - [x] `plot.margin`
 - [x] Minor grid rendering
 - [x] Per-axis `panel.grid.major.x/y` overrides
-- [ ] `rel()`/`unit()` equivalents
+- [x] `rel()` for theme text sizes
+- [ ] `unit()` equivalents and relative line widths/margins
 - [x] `strip.position` top/bottom/left
 - [x] Right-side strips (`strip.position = "right"`)
 - [ ] Per-side strip elements

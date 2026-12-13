@@ -408,6 +408,19 @@ QJsonValue parseGraphValue(const std::string& raw, QString* error) {
 bool splitNamedGraphArg(const std::string& raw, std::string* key,
                         std::string* value);
 
+QJsonValue parseThemeValue(const std::string& raw, QString* error) {
+    const std::string text = trimCopy(raw);
+    if (text.rfind("rel(", 0) == 0 && !text.empty() &&
+        text.back() == ')') {
+        const std::string inner =
+            trimCopy(text.substr(4, text.size() - 5));
+        bool ok = false;
+        const double factor = QString::fromStdString(inner).toDouble(&ok);
+        if (ok) return QJsonObject{{QStringLiteral("rel"), factor}};
+    }
+    return parseGraphValue(raw, error);
+}
+
 QJsonValue parseThemeElement(const std::string& raw, QString* error) {
     const std::string text = trimCopy(raw);
     auto element = [&](const char* type, const char* prefix) -> QJsonValue {
@@ -421,7 +434,7 @@ QJsonValue parseThemeElement(const std::string& raw, QString* error) {
         for (const std::string& arg : splitArguments(inner)) {
             std::string key, value;
             if (!splitNamedGraphArg(arg, &key, &value)) continue;
-            object[QString::fromStdString(key)] = parseGraphValue(value, error);
+            object[QString::fromStdString(key)] = parseThemeValue(value, error);
         }
         return object;
     };
@@ -1840,6 +1853,17 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
             ? QStringLiteral("@GRAPH needs aes(x = ..., y = ...)")
             : QStringLiteral("@GRAPH needs aes(x = ...)");
         return;
+    }
+    for (auto it = spec.labs.begin(); it != spec.labs.end(); ++it) {
+        if (!it.value().isObject()) continue;
+        QJsonObject element = it.value().toObject();
+        const QJsonValue size = element.value(QStringLiteral("size"));
+        if (!size.isObject()) continue;
+        const QJsonValue rel = size.toObject().value(QStringLiteral("rel"));
+        if (!rel.isDouble()) continue;
+        element[QStringLiteral("size")] =
+            qMax(1, int(std::lround(rel.toDouble() * spec.baseSize)));
+        it.value() = element;
     }
 }
 

@@ -853,7 +853,9 @@ gradients are present).
 vertical/horizontal major grids), `legend.margin` and `plot.margin` (one
 number or `c(top, right, bottom, left)`). Values use `element_rect(fill, color, linewidth)`,
 `element_line(color, linewidth)`, `element_text(color, size)` or
-`element_blank()`; booleans and colour strings are accepted too. Facet panels
+`element_blank()`; booleans and colour strings are accepted too. A text
+`size = rel(factor)` is resolved against `base_size` after parsing, so
+`element_text(size = rel(1.25))` scales with the base font. Facet panels
 draw a strip background with the facet key, and `legend.key.size` scales the
 colour/alpha keys.
 
@@ -1235,6 +1237,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_guide_steps.json` | Stepped colourbar with `guide_coloursteps()` |
 | `ggnative_guide_bins.json` | `guide_bins()` with per-bin interval labels |
 | `ggnative_identity_scales.json` | Direct size/alpha/linewidth values |
+| `ggnative_theme_rel.json` | Relative text sizes with `rel()` |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_layer_aes.json` | Per-layer geometry and `inherit.aes` |

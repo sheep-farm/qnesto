@@ -2721,6 +2721,25 @@ void runGraphSpecTest() {
                       .value("color").toString() == "#d0d0d0",
           "@GRAPH parses theme elements");
 
+    Node relThemeGraph;
+    relThemeGraph.type = NodeType::Script;
+    relThemeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                           "@GRAPH(fit) {\n"
+                           "  aes(x = x, y = y)\n"
+                           "  geom_point()\n"
+                           "  theme_minimal(base_size = 12,\n"
+                           "                axis.text = element_text(size = rel(1.25)),\n"
+                           "                plot.title = element_text(size = rel(1.6)))\n"
+                           "}\n";
+    graph.setupHayScriptNode(relThemeGraph);
+    check(relThemeGraph.outGraphs.size() == 1 &&
+              relThemeGraph.outGraphs[0].error.isEmpty() &&
+              relThemeGraph.outGraphs[0].labs.value("axis.text").toObject()
+                      .value("size").toInt() == 15 &&
+              relThemeGraph.outGraphs[0].labs.value("plot.title").toObject()
+                      .value("size").toInt() == 19,
+          "@GRAPH resolves rel() theme sizes against base_size");
+
     Node themeElementsBaseGraph;
     themeElementsBaseGraph.type = NodeType::Script;
     themeElementsBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -6497,6 +6516,15 @@ void runGraphSpecTest() {
     themeElementsPlot.setSpec(themeElementsGraph.outGraphs[0]);
     themeElementsPlot.setFrame(gradientFacetFrame);
     const QImage themeElementsImage = themeElementsPlot.grab().toImage();
+    GrammarPlot relThemePlot;
+    relThemePlot.setBackend(plotBackend);
+    relThemePlot.resize(520, 360);
+    relThemePlot.setSpec(relThemeGraph.outGraphs[0]);
+    relThemePlot.setFrame(gradientFacetFrame);
+    check(relThemePlot.error().isEmpty() &&
+              !relThemePlot.grab().toImage().isNull(),
+          "ggnative renders relative theme sizes");
+
     GrammarPlot themeElementsBasePlot;
     themeElementsBasePlot.setBackend(plotBackend);
     themeElementsBasePlot.resize(520, 360);
