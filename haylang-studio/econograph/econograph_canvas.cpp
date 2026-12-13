@@ -828,6 +828,13 @@ bool GraphCanvas::daemonUsable() const {
 #if defined(Q_OS_WASM)
     return false;
 #else
+    // Selection outputs live in the local Graph; the daemon runs a separate
+    // copy and cannot see them. Keep selection graphs on the local runner.
+    if (graph_) {
+        for (const Node& node : graph_->nodes)
+            for (const std::string& label : node.outLabels)
+                if (label == "selection") return false;
+    }
     if (daemonFailed_) return false;
     if (qEnvironmentVariableIsSet("QNESTO_DAEMON_FORCE")) return true;
     if (projectPath_.isEmpty()) return false;

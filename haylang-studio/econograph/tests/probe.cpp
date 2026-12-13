@@ -7282,6 +7282,27 @@ void runGraphSpecTest() {
     selection->outTypes = {PortType{PortTypeKind::DataFrame}};
     selection->outputs.assign(1, viewFrame);
     selection->outGraphs.assign(1, GraphSpec{});
+    selection->execute = [viewFrame](Node& node) {
+        node.outputs[0] = viewFrame;
+    };
+    const int consumerId = selectionGraph->addNode(420, 0,
+                                                   NodeType::Dedicated);
+    Node* consumer = selectionGraph->find(consumerId);
+    consumer->title = "selected rows";
+    consumer->nIn = 1;
+    consumer->nOut = 1;
+    consumer->inLabels = {"selection"};
+    consumer->outLabels = {"selected"};
+    consumer->inTypes = {PortType{PortTypeKind::DataFrame}};
+    consumer->outTypes = {PortType{PortTypeKind::DataFrame}};
+    consumer->inputs.assign(1, PortValue{});
+    consumer->outputs.assign(1, PortValue{});
+    consumer->outGraphs.assign(1, GraphSpec{});
+    consumer->execute = [](Node& node) {
+        if (!node.inputs.empty()) node.outputs[0] = node.inputs[0];
+    };
+    selectionGraph->edges.push_back(Edge{
+        selectionNode, 1, consumerId, 0, false});
     auto* selectionCanvas = new GraphCanvas(selectionGraph);
     selectionCanvas->addSelectionOutput(selectionNode);
     selectionCanvas->setSelection(selectionNode, 0, QList<int>{0, 2});
@@ -7290,11 +7311,19 @@ void runGraphSpecTest() {
     const PortValue selectionValue =
         selected && selected->outputs.size() > 1
             ? selected->outputs[1] : PortValue{};
+    const Node* selectedConsumer =
+        selectionCanvas->graph()->find(consumerId);
+    const PortValue consumerValue =
+        selectedConsumer && !selectedConsumer->outputs.empty()
+            ? selectedConsumer->outputs[0] : PortValue{};
     check(selectionValue.hasValue &&
               selectionValue.kind == PortKind::DataFrame &&
               selectionValue.rich.value("n").toInt() == 2 &&
-              selectionValue.rich.value("columns").toArray().size() == 2,
-          "a selection output carries the selected rows");
+              selectionValue.rich.value("columns").toArray().size() == 2 &&
+              consumerValue.hasValue &&
+              consumerValue.kind == PortKind::DataFrame &&
+              consumerValue.rich.value("n").toInt() == 2,
+          "a selection output carries the selected rows downstream");
     delete selectionCanvas;
 
     const QRectF brushRect(viewPanel.value("x").toDouble() + 1.0,

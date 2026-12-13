@@ -1613,7 +1613,8 @@ screen size.
 - The table can copy rows, export CSV and clear through the plot context menu.
 - Right-click a node and choose **Add Selection Output** to expose a
   `selection` DataFrame port. It carries the selected rows and can be wired
-  to any downstream node.
+  to any downstream node. Graphs with a selection port run on the local
+  runner (the daemon cannot see client-side selections).
 - Live views of the same node/output share one selection model, so brushing
   one view updates the others; faceted plots inherit the dimming but do not
   yet hit-test inside individual facet panels.
