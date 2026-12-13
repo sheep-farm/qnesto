@@ -102,6 +102,13 @@ void paintLegend(LegendState& state) {
     const double alphaMinimum = state.alphaMinimum;
     const double alphaMaximum = state.alphaMaximum;
     const QJsonObject& scale = state.scale;
+    const QString colorGuideType = state.colorGuideType.toLower();
+    const bool colorSteps =
+        colorGuideType.contains(QLatin1String("step")) ||
+        colorGuideType == QLatin1String("guide_bins") ||
+        scale.contains(QStringLiteral("bins"));
+    const int colorBins = std::clamp(
+        scale.value(QStringLiteral("bins")).toInt(5), 1, 20);
     const QJsonObject binColorScale = state.binColorScale;
     const QString& legendTitle = state.legendTitle;
     const QString& sizeLegendTitle = state.sizeLegendTitle;
@@ -293,16 +300,31 @@ void paintLegend(LegendState& state) {
                 if (continuousColor) {
                     const int barWidth = qMax(1, int(plot.width()));
                     const int barHeight = 10;
-                    for (int i = 0; i < barWidth; ++i) {
-                        double t = double(i) / qMax(1, barWidth - 1);
-                        if (reverse) t = 1.0 - t;
-                        painter.setPen(gradientColor(
-                            colorMinimum +
-                                (colorMaximum - colorMinimum) * t,
-                            colorMinimum, colorMaximum, scale));
-                        painter.drawLine(QPointF(legendX + i, legendY),
-                                         QPointF(legendX + i,
-                                                 legendY + barHeight));
+                    if (colorSteps) {
+                        const double block = double(barWidth) / colorBins;
+                        for (int i = 0; i < colorBins; ++i) {
+                            double t = (i + 0.5) / colorBins;
+                            if (reverse) t = 1.0 - t;
+                            painter.fillRect(
+                                QRectF(legendX + i * block, legendY,
+                                       std::ceil(block), barHeight),
+                                gradientColor(
+                                    colorMinimum +
+                                        (colorMaximum - colorMinimum) * t,
+                                    colorMinimum, colorMaximum, scale));
+                        }
+                    } else {
+                        for (int i = 0; i < barWidth; ++i) {
+                            double t = double(i) / qMax(1, barWidth - 1);
+                            if (reverse) t = 1.0 - t;
+                            painter.setPen(gradientColor(
+                                colorMinimum +
+                                    (colorMaximum - colorMinimum) * t,
+                                colorMinimum, colorMaximum, scale));
+                            painter.drawLine(QPointF(legendX + i, legendY),
+                                             QPointF(legendX + i,
+                                                     legendY + barHeight));
+                        }
                     }
                     painter.setPen(ink);
                     painter.drawText(
@@ -352,15 +374,30 @@ void paintLegend(LegendState& state) {
                 const int barHeight = std::max(
                     20, finalHeight(QStringLiteral("color")) -
                             (legendY - colorStart) - 6);
-                for (int i = 0; i < barHeight; ++i) {
-                    const double t =
-                        1.0 - double(i) / qMax(1, barHeight - 1);
-                    painter.setPen(gradientColor(
-                        colorMinimum +
-                            (colorMaximum - colorMinimum) * t,
-                        colorMinimum, colorMaximum, scale));
-                    painter.drawLine(QPointF(legendX, legendY + i),
-                                     QPointF(legendX + 10, legendY + i));
+                if (colorSteps) {
+                    const double block = double(barHeight) / colorBins;
+                    for (int i = 0; i < colorBins; ++i) {
+                        double t = (i + 0.5) / colorBins;
+                        if (!reverse) t = 1.0 - t;
+                        painter.fillRect(
+                            QRectF(legendX, legendY + i * block, 10,
+                                   std::ceil(block)),
+                            gradientColor(
+                                colorMinimum +
+                                    (colorMaximum - colorMinimum) * t,
+                                colorMinimum, colorMaximum, scale));
+                    }
+                } else {
+                    for (int i = 0; i < barHeight; ++i) {
+                        const double t =
+                            1.0 - double(i) / qMax(1, barHeight - 1);
+                        painter.setPen(gradientColor(
+                            colorMinimum +
+                                (colorMaximum - colorMinimum) * t,
+                            colorMinimum, colorMaximum, scale));
+                        painter.drawLine(QPointF(legendX, legendY + i),
+                                         QPointF(legendX + 10, legendY + i));
+                    }
                 }
                 const int labelWidth =
                     legendLeft ? legendPanel - 20 : legendRight - 20;

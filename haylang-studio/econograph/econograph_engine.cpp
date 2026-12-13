@@ -447,7 +447,8 @@ QJsonValue parseGuideSpec(const std::string& raw, QString* error) {
     const std::string name = trimCopy(text.substr(0, open));
     static const std::set<std::string> guides = {
         "guide_legend", "guide_colorbar", "guide_colourbar",
-        "guide_axis", "guide_none"};
+        "guide_axis", "guide_none", "guide_bins",
+        "guide_coloursteps", "guide_colorsteps"};
     if (!guides.count(name)) return parseGraphValue(raw, error);
     QJsonObject object{{QStringLiteral("type"),
                         name == "guide_none" ? QStringLiteral("none")

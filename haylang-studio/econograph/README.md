@@ -852,7 +852,8 @@ draw a strip background with the facet key, and `legend.key.size` scales the
 colour/alpha keys.
 
 `guides(x = guide_axis(angle = 45), y = "none")` rotates the x tick labels
-and hides the y axis ticks/labels.
+and hides the y axis ticks/labels. `guide_coloursteps()` /
+`guide_colorsteps()` draw a stepped colourbar for binned colour/fill scales.
 
 A scale may carry its own guide: `scale_color_discrete(guide = "none")`
 hides that legend and `scale_x_continuous(guide = "none")` hides the axis
@@ -1220,6 +1221,7 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_stat_pipeline.json` | Extension stat column via `after_stat(trend)` |
 | `ggnative_scale_guide.json` | Per-scale `guide = "none"` for axis and legend |
 | `ggnative_guide_axis.json` | `guide_axis(angle = 45)` and hidden y guide |
+| `ggnative_guide_steps.json` | Stepped colourbar with `guide_coloursteps()` |
 | `ggnative_identity_scales.json` | Direct size/alpha/linewidth values |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |

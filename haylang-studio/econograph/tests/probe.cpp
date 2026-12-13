@@ -2560,6 +2560,24 @@ void runGraphSpecTest() {
                   "none",
           "@GRAPH parses guides and guide_legend options");
 
+    Node stepGuideGraph;
+    stepGuideGraph.type = NodeType::Script;
+    stepGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit) {\n"
+                            "  aes(x = x, y = y, color = z)\n"
+                            "  geom_point()\n"
+                            "  scale_color_binned(bins = 5)\n"
+                            "  guides(color = guide_coloursteps())\n"
+                            "}\n";
+    graph.setupHayScriptNode(stepGuideGraph);
+    check(stepGuideGraph.outGraphs.size() == 1 &&
+              stepGuideGraph.outGraphs[0].error.isEmpty() &&
+              stepGuideGraph.outGraphs[0].guides.value("color").toObject()
+                      .value("type").toString() == "guide_coloursteps" &&
+              stepGuideGraph.outGraphs[0].scales.value("color").toObject()
+                      .value("bins").toInt() == 5,
+          "@GRAPH parses stepped colour guides");
+
     Node axisGuideGraph;
     axisGuideGraph.type = NodeType::Script;
     axisGuideGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -5944,6 +5962,15 @@ void runGraphSpecTest() {
     axisGuideFrame.hasValue = true;
     axisGuideFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
                                       {"columns", axisGuideColumns}};
+    GrammarPlot stepGuidePlot;
+    stepGuidePlot.setBackend(plotBackend);
+    stepGuidePlot.resize(460, 340);
+    stepGuidePlot.setSpec(stepGuideGraph.outGraphs[0]);
+    stepGuidePlot.setFrame(gradientFacetFrame);
+    check(stepGuidePlot.error().isEmpty() &&
+              !stepGuidePlot.grab().toImage().isNull(),
+          "ggnative renders stepped colour guides");
+
     GrammarPlot axisGuidePlot;
     axisGuidePlot.setBackend(plotBackend);
     axisGuidePlot.resize(460, 340);

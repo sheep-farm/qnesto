@@ -30,6 +30,7 @@ struct LegendState {
     double keyScale = 1.0;
     bool reverse = false;
     QString keyGlyph;
+    QString colorGuideType;
     QJsonObject overrideAes;
     bool horizontalLegend = false;
     bool legendLeft = false;

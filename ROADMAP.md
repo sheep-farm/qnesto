@@ -177,7 +177,8 @@ Transform matrix:
 - [x] `show.legend`, legend order/spacing, inside-panel position
 - [x] `guide_axis` angle and hidden axes
 - [ ] `guide_axis` `n.dodge` / `check.overlap`
-- [ ] `guide_bins`, `guide_coloursteps`
+- [x] `guide_coloursteps` / `guide_colorsteps`
+- [ ] `guide_bins` full discrete-bin labels
 - [ ] `legend.box`, `legend.direction`, `legend.margin`, justification
 - [ ] Key glyphs beyond point/rect/line
 

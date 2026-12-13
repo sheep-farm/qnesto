@@ -1825,6 +1825,8 @@ public:
             legend.anchorY = legendAnchorY;
             legend.reverse = legendReverse;
             legend.keyGlyph = legendKeyGlyph;
+            legend.colorGuideType =
+                colorGuide.value(QStringLiteral("type")).toString();
             legend.overrideAes = legendOverride;
             legend.horizontalLegend = horizontalLegend;
             legend.legendLeft = legendLeft;
