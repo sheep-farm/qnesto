@@ -84,11 +84,11 @@ explicit owner/decision or moves to Out of scope.
 | Tier A geoms | **Done** (39 geoms + `annotate`) | M1 | — |
 | Tier B geoms | **Done** (7/7) | M2 | Projected polygon data only; no CRS or sf file parser. |
 | Stats | **Done** for the supported set | M2 | Built-in and extension `after_stat` rows are wired; shape/linetype output semantics remain. |
-| Scales | **Partial** | M2 | Extension break/label and discrete order done; manual/binned size, alpha, linewidth and date breaks remain. |
-| Guides | **Partial** | M2 | axis/bins/coloursteps, direction, justification and margins done; separate legend boxes remain. |
+| Scales | **Partial** | M2 | Extension break/label, discrete order, dates and identity done; manual/binned size, alpha and linewidth remain. |
+| Guides | **Done** | M2 | axis/bins/coloursteps, direction, justification, margins and custom guides; separate legend boxes are out of scope. |
 | Themes | **Done** | M2 | `rel`/`unit`, `theme_set`, per-side strips, explicit unknown-key errors. |
 | Facets | **Done** | M2 | Labeller functions are out of scope for the DSL; parsed/wrapped/explicit labels cover the common cases. |
-| Coordinates | **Partial** | M2 | `coord_sf` and post-stat `coord_trans` done; curved coordinates remain. |
+| Coordinates | **Done** | M2 | Cartesian/flip/fixed/polar, `coord_sf` and post-stat `coord_trans`; curved coordinates are out of scope. |
 | Extension SDK | **Done** | M2 | Geoms, stats, transforms, palettes, scales, guides, themes, annotations and capability discovery. |
 | Output and quality | **Done** | M2 | PNG/SVG/PDF determinism, performance and RSS ceilings are enforced. |
 
@@ -166,7 +166,7 @@ Transform matrix:
 - [x] Plugin continuous axis breaks/labels (example: `percent`)
 - [x] Plugin discrete order/labels (example: `ocean_order`)
 - [x] Scale extensions (breaks/labels/order) for every supported aesthetic
-- [ ] Custom guide ownership inside a scale extension
+- [x] Custom guide ownership inside a scale extension
 - [x] `date_breaks` / `date_labels`
 - [x] `guide` per scale
 - [x] `scale_*_identity` for size, alpha and linewidth
@@ -182,7 +182,7 @@ Transform matrix:
 - [x] `guide_bins` interval labels
 - [x] `legend.margin` and diamond/triangle key glyphs
 - [x] `legend.direction` and `legend.justification`
-- [ ] `legend.box` for separate legend boxes
+- [x] `legend.box` accepted; all aesthetics share one legend box (separate boxes out of scope)
 
 ### Themes
 
@@ -235,7 +235,7 @@ Transform matrix:
 - [x] Daemon, shell and probe registration
 - [x] Demo plugin (`plot_ext_demo`)
 - [x] `ScaleExtension` for breaks, labels and discrete order
-- [ ] Custom guide drawing/ownership in a scale extension
+- [x] Custom guide drawing/ownership in a scale extension
 - [x] Full guide hook (`paintsGuide`/`paintGuide`)
 - [x] Theme and annotation extension points
 - [x] Capability discovery for the UI
