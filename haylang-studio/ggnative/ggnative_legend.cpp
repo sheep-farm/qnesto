@@ -20,6 +20,7 @@ void paintLegend(LegendState& state) {
     const QColor background = state.background;
     const QColor titleInk = state.titleColor.isValid()
         ? state.titleColor : ink;
+    const int legendMargin = std::max(0, state.margin);
     const double keyScale = state.keyScale > 0.0 ? state.keyScale : 1.0;
     const bool reverse = state.reverse;
     const QString keyGlyph = state.keyGlyph.toLower();
@@ -41,6 +42,14 @@ void paintLegend(LegendState& state) {
             keyGlyph == QLatin1String("square")) {
             painter.drawRect(QRectF(center.x() - radius, center.y() - radius,
                                     radius * 2.0, radius * 2.0));
+        } else if (keyGlyph == QLatin1String("diamond")) {
+            drawPointMarker(painter, center, 18,
+                            keyOverride.isValid() ? keyOverride : color,
+                            radius);
+        } else if (keyGlyph == QLatin1String("triangle")) {
+            drawPointMarker(painter, center, 17,
+                            keyOverride.isValid() ? keyOverride : color,
+                            radius);
         } else if (keyGlyph == QLatin1String("line")) {
             painter.setPen(QPen(keyOverride.isValid() ? keyOverride : color,
                                 std::max(1.0, radius / 2.0)));
@@ -270,9 +279,11 @@ void paintLegend(LegendState& state) {
             const int top = legendStartY - 6;
             const int bottom = std::max(legendStartY,
                 cursorY - legendGap) + 6;
-            painter.fillRect(QRectF(legendX - 8, top,
-                                    legendRight - legendX + 14,
-                                    bottom - top),
+            painter.fillRect(QRectF(legendX - 8 - legendMargin,
+                                    top - legendMargin,
+                                    legendRight - legendX + 14 +
+                                        2 * legendMargin,
+                                    bottom - top + 2 * legendMargin),
                              background);
         }
         int legendY = blockStart.value(QStringLiteral("color"),

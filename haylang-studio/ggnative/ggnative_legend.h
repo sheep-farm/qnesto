@@ -23,6 +23,7 @@ struct LegendState {
     QFont font;
     QColor ink;
     QColor background;
+    int margin = 0;
     QColor titleColor;
     bool inside = false;
     double anchorX = 1.0;

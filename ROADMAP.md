@@ -179,8 +179,8 @@ Transform matrix:
 - [x] `guide_axis` `n.dodge` / `check.overlap`
 - [x] `guide_coloursteps` / `guide_colorsteps`
 - [ ] `guide_bins` full discrete-bin labels
-- [ ] `legend.box`, `legend.direction`, `legend.margin`, justification
-- [ ] Key glyphs beyond point/rect/line
+- [x] `legend.margin` and diamond/triangle key glyphs
+- [ ] `legend.box`, `legend.direction`, justification
 
 ### Themes
 
@@ -193,8 +193,9 @@ Transform matrix:
 - [x] `plot.margin`
 - [x] Minor grid rendering
 - [x] Per-axis `panel.grid.major.x/y` overrides
-- [ ] `legend.margin` and `rel()`/`unit()` equivalents
-- [ ] Strip placement (`strip.position`) and per-side strip elements
+- [ ] `rel()`/`unit()` equivalents
+- [x] `strip.position` top/bottom/left
+- [ ] Right-side strips and per-side strip elements
 - [ ] Complete `element_*` allowlist with explicit unknown-key errors
 
 ### Facets

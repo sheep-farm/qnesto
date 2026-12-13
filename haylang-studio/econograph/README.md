@@ -720,6 +720,7 @@ facet_grid(region ~ year)          // formula form
 facet_grid(. ~ year)               // columns only
 facet_wrap(~ region, labeller = "label_both")
 facet_wrap(~ region, switch = "x")  // strips below
+facet_wrap(~ region, strip.position = "bottom")
 facet_grid(region ~ year, drop = false)
 facet_grid(region ~ year, as.table = false)
 facet_null()                       // remove faceting
@@ -730,7 +731,8 @@ facet_null()                       // remove faceting
 - Panels share x/y ranges by default; `scales = "free_x"`, `"free_y"` or
   `"free"` gives each panel its own range (and its own ticks/labels).
 - `switch = "x"` moves strips below the panels and `switch = "y"` to the
-  left; `drop = false` keeps empty row/column combinations. In `facet_grid`,
+  left; `strip.position = "top"/"bottom"/"left"` is an alias for the same
+  placement; `drop = false` keeps empty row/column combinations. In `facet_grid`,
   `space = "free"` / `"free_x"` / `"free_y"` sizes panels in proportion to the
   x/y ranges of their row or column; `as.table = false` orders grid rows
   bottom-up.
@@ -845,8 +847,8 @@ gradients are present).
 `plot.title`, `plot.subtitle`, `plot.caption`, `legend.title`,
 `axis.ticks` (length/colour/linewidth), `axis.ticks.length`,
 `panel.spacing`, `panel.grid.minor`, `panel.grid.major.x/y` (independent
-vertical/horizontal major grids) and `plot.margin` (one number or
-`c(top, right, bottom, left)`). Values use `element_rect(fill, color, linewidth)`,
+vertical/horizontal major grids), `legend.margin` and `plot.margin` (one
+number or `c(top, right, bottom, left)`). Values use `element_rect(fill, color, linewidth)`,
 `element_line(color, linewidth)`, `element_text(color, size)` or
 `element_blank()`; booleans and colour strings are accepted too. Facet panels
 draw a strip background with the facet key, and `legend.key.size` scales the
@@ -867,7 +869,7 @@ ticks/labels. An explicit `guides(...)` entry wins over the scale guide.
 reverse = true, key_glyph = "rect",
 override.aes = list(size = 9)))` or `guide_colorbar(title = "...")`
 renames and configures it. `ncol`/`nrow` lay entries out in a grid,
-`reverse` flips the entry order, `key_glyph` draws `point`, `rect` or `line`
+`reverse` flips the entry order, `key_glyph` draws `point`, `rect`, `line`, `diamond` or `triangle`
 keys, and `override.aes` overrides key size/colour. A layer with
 `show.legend = false` no longer prevents other layers from contributing a
 legend; when every layer opts out, the legend is hidden. `guides(count = "none")`

@@ -1887,6 +1887,16 @@ public:
             if (!haveLegendBackground) legend.background = QColor();
             legend.titleColor = haveLegendTitleColor
                 ? legendTitleColor : QColor();
+            const QJsonValue legendMargin =
+                themeLabs.value(QStringLiteral("legend.margin"));
+            if (legendMargin.isDouble())
+                legend.margin = std::max(0, int(legendMargin.toDouble()));
+            else if (legendMargin.isArray()) {
+                const QJsonArray values = legendMargin.toArray();
+                for (const QJsonValue& value : values)
+                    legend.margin = std::max(
+                        legend.margin, int(value.toDouble()));
+            }
             const double keySize =
                 themeLabs.value(QStringLiteral("legend.key.size"))
                     .toDouble(0.0);

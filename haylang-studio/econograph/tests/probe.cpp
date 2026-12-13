@@ -2662,6 +2662,7 @@ void runGraphSpecTest() {
         "        panel.border = element_rect(color = \"#666666\"),\n"
         "        legend.background = element_rect(fill = \"#f0f0f0\"),\n"
         "        legend.key.size = 24,\n"
+        "        legend.margin = 6,\n"
         "        plot.title = element_text(color = \"#2b2b2b\", size = 13),\n"
         "        axis.text = element_text(size = 10, color = \"#444444\"),\n"
         "        axis.title = element_text(size = 11),\n"
@@ -2681,6 +2682,8 @@ void runGraphSpecTest() {
                       .value("color").toString() == "#ffffff" &&
               themeElementsGraph.outGraphs[0].labs
                       .value("legend.key.size").toDouble() == 24.0 &&
+              themeElementsGraph.outGraphs[0].labs
+                      .value("legend.margin").toInt() == 6 &&
               themeElementsGraph.outGraphs[0].labs
                       .value("axis.text").toObject()
                       .value("size").toInt() == 10 &&
@@ -4321,6 +4324,21 @@ void runGraphSpecTest() {
               asTableFacet.outGraphs[0].facet.value("as.table").toBool() ==
                   false,
           "@GRAPH parses facet as.table");
+
+    Node stripPositionFacet;
+    stripPositionFacet.type = NodeType::Script;
+    stripPositionFacet.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y)\n"
+                                "  geom_point()\n"
+                                "  facet_wrap(~ region, strip.position = \"bottom\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(stripPositionFacet);
+    check(stripPositionFacet.outGraphs.size() == 1 &&
+              stripPositionFacet.outGraphs[0].error.isEmpty() &&
+              stripPositionFacet.outGraphs[0].facet.value("switch")
+                      .toString() == "x",
+          "@GRAPH maps strip.position to facet switch");
 
     Node badFacetScales;
     badFacetScales.type = NodeType::Script;

@@ -1370,7 +1370,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                            key == "scales" || key == "labeller" ||
                            key == "drop" || key == "switch" ||
                            key == "space" || key == "as.table" ||
-                           key == "as_table") {
+                           key == "as_table" || key == "strip.position" ||
+                           key == "strip_position") {
                     QJsonValue value = parseGraphValue(raw, error);
                     if (key == "labeller") {
                         QString labeller = value.toString().toLower();
@@ -1382,6 +1383,8 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                     }
                     if (key == "as_table")
                         facet[QStringLiteral("as.table")] = value;
+                    else if (key == "strip_position")
+                        facet[QStringLiteral("strip.position")] = value;
                     else
                         facet[QString::fromStdString(key)] = value;
                 }
@@ -1427,6 +1430,26 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                              "line %1: facet labeller must be label_value, label_both, label_parsed or label_wrap")
                              .arg(lineNumber);
                 return;
+            }
+        }
+        if (facet.contains(QStringLiteral("strip.position"))) {
+            const QString position =
+                facet.value(QStringLiteral("strip.position"))
+                    .toString().toLower();
+            static const std::set<QString> positions = {
+                QStringLiteral("top"), QStringLiteral("bottom"),
+                QStringLiteral("left")};
+            if (!positions.count(position)) {
+                *error = QStringLiteral(
+                             "line %1: strip.position must be top, bottom or left")
+                             .arg(lineNumber);
+                return;
+            }
+            if (!facet.contains(QStringLiteral("switch"))) {
+                if (position == QLatin1String("bottom"))
+                    facet[QStringLiteral("switch")] = QStringLiteral("x");
+                else if (position == QLatin1String("left"))
+                    facet[QStringLiteral("switch")] = QStringLiteral("y");
             }
         }
         if (facet.contains(QStringLiteral("switch"))) {
