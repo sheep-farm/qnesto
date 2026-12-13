@@ -40,6 +40,7 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
     const bool categoricalX = c.categoricalX;
     const bool categoricalY = c.categoricalY;
     const bool surfaceDark = c.surfaceDark;
+    const double viewScale = c.viewScale;
     const int xTransKind = c.xTransKind;
     const int yTransKind = c.yTransKind;
     const bool xReverse = c.xReverse;
@@ -98,7 +99,8 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
 
     if (geom == QLatin1String("point") ||
         geom == QLatin1String("jitter") ||
-        geom == QLatin1String("count")) {
+        geom == QLatin1String("count") ||
+        geom == QLatin1String("qq")) {
 
         const double configuredSize =
             params.value(QStringLiteral("size")).toDouble(4.0);
@@ -156,9 +158,10 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                 x += jitterUnit(point.index, 1.0) * width / 2.0;
                 y += jitterUnit(point.index, 78.233) * height / 2.0;
             }
-            const double markerRadius = point.hasSize
-                ? sizeRadius(point.sizeValue, configuredSize)
-                : radius;
+            const double markerRadius =
+                (point.hasSize ? sizeRadius(point.sizeValue, configuredSize)
+                               : radius) *
+                viewScale;
             drawPointMarker(
                 painter, at(x, y),
                 point.hasShapeCode ? point.shapeCode : layerShape,

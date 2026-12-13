@@ -1811,6 +1811,9 @@ public:
         layerState.yTransKind = yTransKind;
         layerState.coordXKind = coordXKind;
         layerState.coordYKind = coordYKind;
+        layerState.viewScale = std::clamp(
+            labs.value(QStringLiteral("viewScale")).toDouble(1.0),
+            0.2, 12.0);
         layerState.xMin = xMin;
         layerState.xMax = xMax;
         layerState.yMin = yMin;

@@ -10,6 +10,7 @@
 #include "econograph_engine.h"
 
 #include <QList>
+#include <QStringList>
 #include <QPoint>
 #include <QPointer>
 #include <QRectF>
@@ -29,6 +30,7 @@ class PlotViewInterface;
 class PlotHitTestInterface;
 }
 
+class QContextMenuEvent;
 class QMouseEvent;
 class QWheelEvent;
 
@@ -52,6 +54,7 @@ public:
     QString error() const;
     void setSelectionCallback(std::function<void(const QList<int>&)> callback);
     void clearSelection();
+    double viewScale() const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -61,6 +64,7 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
 
 private:
     GraphSpec effectiveSpec() const;
@@ -86,6 +90,8 @@ private:
     double dragXMax_ = 1.0;
     double dragYMin_ = 0.0;
     double dragYMax_ = 1.0;
+    double baseXSpan_ = 0.0;
+    double baseYSpan_ = 0.0;
     QRectF dragPanel_;
     QPoint dragStart_;
     bool dragging_ = false;

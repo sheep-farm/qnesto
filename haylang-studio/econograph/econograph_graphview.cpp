@@ -8,7 +8,9 @@
 #include "sdk/qnesto_plot.h"
 
 #include <QAction>
+#include <QClipboard>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -30,6 +32,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
+#include <QTextStream>
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTimer>
@@ -102,12 +105,27 @@ GraphSpec GrammarPlot::effectiveSpec() const {
     if (viewActive_) {
         spec.xlim = QJsonArray{viewXMin_, viewXMax_};
         spec.ylim = QJsonArray{viewYMin_, viewYMax_};
+        spec.labs[QStringLiteral("viewScale")] = viewScale();
     }
     return spec;
 }
 
+double GrammarPlot::viewScale() const {
+    if (!viewActive_ || !(baseXSpan_ > 0.0) || !(baseYSpan_ > 0.0))
+        return 1.0;
+    const double spanX = viewXMax_ - viewXMin_;
+    const double spanY = viewYMax_ - viewYMin_;
+    if (!(spanX > 0.0) || !(spanY > 0.0)) return 1.0;
+    const double scale =
+        std::sqrt((baseXSpan_ / spanX) * (baseYSpan_ / spanY));
+    if (!std::isfinite(scale)) return 1.0;
+    return std::clamp(scale, 0.25, 8.0);
+}
+
 void GrammarPlot::resetView() {
     viewActive_ = false;
+    baseXSpan_ = 0.0;
+    baseYSpan_ = 0.0;
     dragging_ = false;
     brushing_ = false;
     selectedRows_.clear();
@@ -206,6 +224,10 @@ void GrammarPlot::wheelEvent(QWheelEvent* event) {
     const double spanY = (yMax - yMin) * factor;
     if (!(spanX > 0.0) || !(spanY > 0.0)) return;
     if (spanX < 1e-12 || spanY < 1e-12) return;
+    if (!viewActive_) {
+        baseXSpan_ = xMax - xMin;
+        baseYSpan_ = yMax - yMin;
+    }
     const double anchorX = xMin + fx * (xMax - xMin);
     const double anchorY = yMin + fy * (yMax - yMin);
     viewXMin_ = anchorX - fx * spanX;
@@ -346,6 +368,70 @@ void GrammarPlot::leaveEvent(QEvent* event) {
     hoverKey_.clear();
     QToolTip::hideText();
     QWidget::leaveEvent(event);
+}
+
+void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
+    if (selectedRows_.isEmpty() || !value_.hasValue ||
+        value_.kind != PortKind::DataFrame) {
+        QWidget::contextMenuEvent(event);
+        return;
+    }
+    const QJsonArray columns =
+        value_.rich.value(QStringLiteral("columns")).toArray();
+    auto tableText = [&](const QString& separator) {
+        QStringList names;
+        for (const QJsonValue& entry : columns)
+            names << entry.toObject().value(QStringLiteral("name")).toString();
+        QStringList lines;
+        lines << names.join(separator);
+        QList<int> rows = selectedRows_;
+        std::sort(rows.begin(), rows.end());
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+        for (int row : rows) {
+            QStringList fields;
+            for (const QJsonValue& entry : columns) {
+                const QJsonArray values = entry.toObject()
+                                              .value(QStringLiteral("values"))
+                                              .toArray();
+                QString field;
+                if (row >= 0 && row < values.size())
+                    field = values.at(row).toVariant().toString();
+                if (separator == QLatin1String(",")) {
+                    field.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+                    if (field.contains(QLatin1Char(',')) ||
+                        field.contains(QLatin1Char('\n')))
+                        field = QLatin1Char('"') + field + QLatin1Char('"');
+                }
+                fields << field;
+            }
+            lines << fields.join(separator);
+        }
+        return lines.join(QLatin1Char('\n'));
+    };
+    QMenu menu(this);
+    QAction* copyAction =
+        menu.addAction(QStringLiteral("Copy selected rows"));
+    QAction* exportAction =
+        menu.addAction(QStringLiteral("Export selection as CSV\u2026"));
+    menu.addSeparator();
+    QAction* clearAction = menu.addAction(QStringLiteral("Clear selection"));
+    QAction* chosen = menu.exec(event->globalPos());
+    if (chosen == copyAction) {
+        QGuiApplication::clipboard()->setText(
+            tableText(QStringLiteral("\t")));
+    } else if (chosen == exportAction) {
+        const QString path = QFileDialog::getSaveFileName(
+            this, QStringLiteral("Export selection"), QString(),
+            QStringLiteral("CSV files (*.csv)"));
+        if (path.isEmpty()) return;
+        QFile file(path);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
+        QTextStream stream(&file);
+        stream << tableText(QStringLiteral(",")) << '\n';
+    } else if (chosen == clearAction) {
+        clearSelection();
+    }
+    event->accept();
 }
 
 bool GrammarPlot::saveImage(const QString& path, QString* error) {

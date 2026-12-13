@@ -57,6 +57,7 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     yReverse = state.yReverse;
     coordXKind = state.coordXKind;
     coordYKind = state.coordYKind;
+    viewScale = state.viewScale;
     xMin = state.xMin;
     xMax = state.xMax;
     yMin = state.yMin;

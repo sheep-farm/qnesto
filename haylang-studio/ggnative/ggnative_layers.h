@@ -75,6 +75,7 @@ struct LayerRenderState {
     int yTransKind = 0;
     int coordXKind = 0;
     int coordYKind = 0;
+    double viewScale = 1.0;
     double xMin = 0.0;
     double xMax = 1.0;
     double yMin = 0.0;
@@ -153,6 +154,7 @@ struct LayerPaintContext {
     int yTransKind = 0;
     int coordXKind = 0;
     int coordYKind = 0;
+    double viewScale = 1.0;
     bool xReverse = false;
     bool yReverse = false;
     double xMin = 0.0;

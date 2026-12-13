@@ -7222,6 +7222,7 @@ void runGraphSpecTest() {
                       Qt::NoScrollPhase, false);
     QCoreApplication::sendEvent(&viewPlot, &wheel);
     viewPlot.grab();
+    const double zoomedScale = viewPlot.viewScale();
     const QJsonObject zoomedInfo = viewInterface->viewRanges(
         viewGraph.outGraphs[0].toJson(), portValueEnvelope(viewFrame),
         QSize(400, 300));
@@ -7241,8 +7242,23 @@ void runGraphSpecTest() {
         resetInfo.value("xMin").toDouble();
     check(originalSpan > 0.0 && zoomedSpan > 0.0 &&
               zoomedSpan < originalSpan * 0.95 &&
-              std::abs(resetSpan - originalSpan) < originalSpan * 0.01,
+              zoomedScale > 1.05 &&
+              std::abs(resetSpan - originalSpan) < originalSpan * 0.01 &&
+              std::abs(viewPlot.viewScale() - 1.0) < 1e-6,
           "the grammar plot zooms and resets its view");
+
+    const QImage baseViewImage = viewPlot.grab().toImage();
+    GraphSpec scaledSpec = viewGraph.outGraphs[0];
+    scaledSpec.labs[QStringLiteral("viewScale")] = 2.0;
+    GrammarPlot scaledViewPlot;
+    scaledViewPlot.setBackend(plotBackend);
+    scaledViewPlot.resize(400, 300);
+    scaledViewPlot.setSpec(scaledSpec);
+    scaledViewPlot.setFrame(viewFrame);
+    const QImage scaledViewImage = scaledViewPlot.grab().toImage();
+    check(!baseViewImage.isNull() && !scaledViewImage.isNull() &&
+              baseViewImage != scaledViewImage,
+          "ggnative scales point markers with the zoom factor");
 
     const QRectF brushRect(viewPanel.value("x").toDouble() + 1.0,
                            viewPanel.value("y").toDouble() + 1.0,
