@@ -28,7 +28,9 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QDir>
+#include <QMouseEvent>
 #include <QProcess>
+#include <QWheelEvent>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
@@ -3094,6 +3096,15 @@ void runGraphSpecTest() {
               binnedScaleGraph.outGraphs[0].scales.value("size")
                       .toObject().value("bins").toInt() == 3,
           "@GRAPH parses binned size scales");
+
+    Node viewGraph;
+    viewGraph.type = NodeType::Script;
+    viewGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                       "@GRAPH(fit) {\n"
+                       "  aes(x = x, y = y)\n"
+                       "  geom_point()\n"
+                       "}\n";
+    graph.setupHayScriptNode(viewGraph);
 
     Node themeElementsBaseGraph;
     themeElementsBaseGraph.type = NodeType::Script;
@@ -7148,6 +7159,90 @@ void runGraphSpecTest() {
               manualNumericScalePlot.grab().toImage() !=
                   binnedNumericScalePlot.grab().toImage(),
           "ggnative renders manual and binned size scales");
+
+    QJsonArray viewColumns;
+    viewColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                   {"values", QJsonArray{1, 2, 3}}});
+    viewColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                   {"values", QJsonArray{2, 4, 3}}});
+    PortValue viewFrame;
+    viewFrame.kind = PortKind::DataFrame;
+    viewFrame.hasValue = true;
+    viewFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
+                                 {"columns", viewColumns}};
+    auto* viewInterface =
+        dynamic_cast<qnesto::sdk::PlotViewInterface*>(plotBackend);
+    auto* hitInterface =
+        dynamic_cast<qnesto::sdk::PlotHitTestInterface*>(plotBackend);
+    GrammarPlot viewPlot;
+    viewPlot.setBackend(plotBackend);
+    viewPlot.resize(400, 300);
+    viewPlot.setSpec(viewGraph.outGraphs[0]);
+    viewPlot.setFrame(viewFrame);
+    viewPlot.grab();
+    const QJsonObject viewInfo =
+        viewInterface ? viewInterface->viewRanges(
+                            viewGraph.outGraphs[0].toJson(),
+                            portValueEnvelope(viewFrame), QSize(400, 300))
+                      : QJsonObject();
+    const QJsonObject viewPanel =
+        viewInfo.value(QStringLiteral("panel")).toObject();
+    bool hitOk = false;
+    if (hitInterface && viewInfo.value("enabled").toBool()) {
+        const double xMin = viewInfo.value("xMin").toDouble();
+        const double xMax = viewInfo.value("xMax").toDouble();
+        const double yMin = viewInfo.value("yMin").toDouble();
+        const double yMax = viewInfo.value("yMax").toDouble();
+        const double px = viewPanel.value("x").toDouble() +
+                          (2.0 - xMin) / (xMax - xMin) *
+                              viewPanel.value("width").toDouble();
+        const double py = viewPanel.value("y").toDouble() +
+                          viewPanel.value("height").toDouble() -
+                          (4.0 - yMin) / (yMax - yMin) *
+                              viewPanel.value("height").toDouble();
+        const QJsonObject hitInfo = hitInterface->hitTest(
+            viewGraph.outGraphs[0].toJson(), portValueEnvelope(viewFrame),
+            QSize(400, 300), QPointF(px, py));
+        hitOk = hitInfo.value("hit").toBool() &&
+                std::abs(hitInfo.value("x").toDouble() - 2.0) < 1e-6 &&
+                std::abs(hitInfo.value("y").toDouble() - 4.0) < 1e-6;
+    }
+    check(viewInterface && hitInterface &&
+              viewInfo.value("enabled").toBool() &&
+              viewPanel.value("width").toDouble() > 10.0 &&
+              viewInfo.value("xMin").toDouble() < 1.0 &&
+              viewInfo.value("xMax").toDouble() > 3.0 && hitOk,
+          "ggnative exposes view ranges and hit testing");
+
+    const double originalSpan =
+        viewInfo.value("xMax").toDouble() -
+        viewInfo.value("xMin").toDouble();
+    QWheelEvent wheel(QPointF(200, 150), QPointF(200, 150), QPoint(0, 0),
+                      QPoint(0, 120), Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(&viewPlot, &wheel);
+    viewPlot.grab();
+    const QJsonObject zoomedInfo = viewInterface->viewRanges(
+        viewGraph.outGraphs[0].toJson(), portValueEnvelope(viewFrame),
+        QSize(400, 300));
+    const double zoomedSpan =
+        zoomedInfo.value("xMax").toDouble() -
+        zoomedInfo.value("xMin").toDouble();
+    QMouseEvent doubleClick(QEvent::MouseButtonDblClick, QPointF(200, 150),
+                            QPointF(200, 150), Qt::LeftButton,
+                            Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&viewPlot, &doubleClick);
+    viewPlot.grab();
+    const QJsonObject resetInfo = viewInterface->viewRanges(
+        viewGraph.outGraphs[0].toJson(), portValueEnvelope(viewFrame),
+        QSize(400, 300));
+    const double resetSpan =
+        resetInfo.value("xMax").toDouble() -
+        resetInfo.value("xMin").toDouble();
+    check(originalSpan > 0.0 && zoomedSpan > 0.0 &&
+              zoomedSpan < originalSpan * 0.95 &&
+              std::abs(resetSpan - originalSpan) < originalSpan * 0.01,
+          "the grammar plot zooms and resets its view");
 
     GrammarPlot themeElementsBasePlot;
     themeElementsBasePlot.setBackend(plotBackend);

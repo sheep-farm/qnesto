@@ -1369,6 +1369,9 @@ discrete order/labels through
 `geom_polygon`, `geom_sf` and `geom_map` draw grouped polygons from
 `x`/`y`/`group` rows (already projected; `geom_map(map_id = region)` groups by
 that column) and `coord_sf()` keeps a fixed aspect ratio.
+Backends can implement `PlotViewInterface::viewRanges()` and
+`PlotHitTestInterface::hitTest()` to expose interactive zoom/pan and hover
+lookups to the shell; `ggnative` implements both.
 `ScaleExtension::paintsGuide()/paintGuide()` let a scale draw its own legend
 block (`scale_color_gradient(extension = "guide_demo")`), `ThemeExtension`
 supplies a named element set (`theme(theme.extension = "mono_dark")`),
@@ -1574,10 +1577,26 @@ work.
   transform or sf file parser.
 - `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
   `coord_sf` and post-stat `coord_trans` cover the core.
+- Interaction covers zoom, pan, reset and hover; brushing, linked selection
+  and synchronized facet views are not implemented yet.
 
 ---
 
-## Tests and examples
+## Interaction
+
+Live `@GRAPH` panels support mouse interaction when the backend exposes the
+optional view/hit-test interfaces:
+
+- **Wheel** zooms around the cursor on continuous numeric axes.
+- **Drag** pans the visible window.
+- **Double-click** resets to the full data range.
+- **Hover** shows the nearest point's x/y values as a tooltip.
+
+The view is applied as `coord_cartesian` limits, so export (PNG/SVG/PDF) uses
+the current zoom window. Zoom is disabled for date, categorical and polar
+plots; hover still reports their labels.
+
+
 
 Run the plugin checks:
 

@@ -175,6 +175,28 @@ public:
                           bool dark, QString* error) = 0;
 };
 
+// Optional view geometry for interactive zoom/pan. The backend reports the
+// current data bounds (raw units, ready for coord_cartesian limits) and the
+// panel rectangle in widget pixels.
+class PlotViewInterface {
+public:
+    virtual ~PlotViewInterface() = default;
+    virtual QJsonObject viewRanges(const QJsonObject& spec,
+                                   const QJsonObject& data,
+                                   const QSize& size) = 0;
+};
+
+// Optional nearest-point lookup for hover tooltips and future brushing.
+// Coordinates are widget pixels; the reply carries the data values and the
+// source row index.
+class PlotHitTestInterface {
+public:
+    virtual ~PlotHitTestInterface() = default;
+    virtual QJsonObject hitTest(const QJsonObject& spec,
+                                const QJsonObject& data, const QSize& size,
+                                const QPointF& position) = 0;
+};
+
 class PlotBackendRegistry {
 public:
     // The shell owns the registry and installs it here; backends that accept
@@ -225,3 +247,7 @@ Q_DECLARE_INTERFACE(qnesto::sdk::PlotBackendInterface,
                     "dev.qnesto.QNesto.PlotBackend/1.0")
 Q_DECLARE_INTERFACE(qnesto::sdk::VectorPlotBackendInterface,
                     "dev.qnesto.QNEsto.VectorPlotBackend/1.0")
+Q_DECLARE_INTERFACE(qnesto::sdk::PlotViewInterface,
+                    "dev.qnesto.QNesto.PlotView/1.0")
+Q_DECLARE_INTERFACE(qnesto::sdk::PlotHitTestInterface,
+                    "dev.qnesto.QNesto.PlotHitTest/1.0")

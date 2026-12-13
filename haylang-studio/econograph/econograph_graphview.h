@@ -9,7 +9,9 @@
 
 #include "econograph_engine.h"
 
+#include <QPoint>
 #include <QPointer>
+#include <QRectF>
 #include <QWidget>
 
 class QComboBox;
@@ -17,7 +19,14 @@ class QLabel;
 class QPushButton;
 class QTimer;
 
-namespace qnesto::sdk { class PlotBackendInterface; }
+namespace qnesto::sdk {
+class PlotBackendInterface;
+class PlotViewInterface;
+class PlotHitTestInterface;
+}
+
+class QMouseEvent;
+class QWheelEvent;
 
 namespace econograph {
 
@@ -40,6 +49,17 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+
+private:
+    GraphSpec effectiveSpec() const;
+    void resetView();
+    bool viewRanges(QJsonObject* ranges) const;
 
 private:
     GraphSpec spec_;
@@ -47,6 +67,21 @@ private:
     QString dataError_;
     QString backendError_;
     qnesto::sdk::PlotBackendInterface* backend_ = nullptr;
+    qnesto::sdk::PlotViewInterface* viewBackend_ = nullptr;
+    qnesto::sdk::PlotHitTestInterface* hitBackend_ = nullptr;
+    bool viewActive_ = false;
+    double viewXMin_ = 0.0;
+    double viewXMax_ = 1.0;
+    double viewYMin_ = 0.0;
+    double viewYMax_ = 1.0;
+    double dragXMin_ = 0.0;
+    double dragXMax_ = 1.0;
+    double dragYMin_ = 0.0;
+    double dragYMax_ = 1.0;
+    QRectF dragPanel_;
+    QPoint dragStart_;
+    bool dragging_ = false;
+    QString hoverKey_;
     QImage backendImage_;
     QSize backendImageSize_;
     QString backendDataPath_;

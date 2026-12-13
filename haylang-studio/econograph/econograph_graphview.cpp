@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
@@ -32,7 +33,9 @@
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QToolTip>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 namespace econograph {
 
@@ -42,6 +45,7 @@ namespace econograph {
 GrammarPlot::GrammarPlot(QWidget* parent) : QWidget(parent) {
     setMinimumSize(240, 180);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    setMouseTracking(true);
 }
 
 GrammarPlot::~GrammarPlot() {
@@ -50,6 +54,7 @@ GrammarPlot::~GrammarPlot() {
 
 void GrammarPlot::setSpec(const GraphSpec& spec) {
     spec_ = spec;
+    resetView();
     backendImageValid_ = false;
     backendDataValid_ = false;
     backendError_.clear();
@@ -58,6 +63,7 @@ void GrammarPlot::setSpec(const GraphSpec& spec) {
 
 void GrammarPlot::setFrame(const PortValue& value) {
     value_ = value;
+    resetView();
     backendImageValid_ = false;
     backendDataValid_ = false;
     backendError_.clear();
@@ -74,13 +80,198 @@ void GrammarPlot::setDataError(const QString& error) {
 void GrammarPlot::setBackend(qnesto::sdk::PlotBackendInterface* backend) {
     if (backend_ == backend) return;
     backend_ = backend;
+    viewBackend_ = dynamic_cast<qnesto::sdk::PlotViewInterface*>(backend);
+    hitBackend_ = dynamic_cast<qnesto::sdk::PlotHitTestInterface*>(backend);
+    if (viewBackend_) {
+        setCursor(Qt::OpenHandCursor);
+        setToolTip(QStringLiteral(
+            "Scroll to zoom \u00b7 drag to pan \u00b7 double-click to reset"));
+    } else {
+        unsetCursor();
+        setToolTip(QString());
+    }
+    resetView();
     backendImageValid_ = false;
     backendDataValid_ = false;
     backendError_.clear();
     update();
 }
 
+GraphSpec GrammarPlot::effectiveSpec() const {
+    GraphSpec spec = spec_;
+    if (viewActive_) {
+        spec.xlim = QJsonArray{viewXMin_, viewXMax_};
+        spec.ylim = QJsonArray{viewYMin_, viewYMax_};
+    }
+    return spec;
+}
+
+void GrammarPlot::resetView() {
+    viewActive_ = false;
+    dragging_ = false;
+    hoverKey_.clear();
+    QToolTip::hideText();
+    backendImageValid_ = false;
+}
+
+bool GrammarPlot::viewRanges(QJsonObject* ranges) const {
+    if (!viewBackend_ || !value_.hasValue ||
+        value_.kind != PortKind::DataFrame)
+        return false;
+    const QJsonObject result = viewBackend_->viewRanges(
+        effectiveSpec().toJson(), portValueEnvelope(value_), size());
+    if (!result.value(QStringLiteral("enabled")).toBool()) return false;
+    if (ranges) *ranges = result;
+    return true;
+}
+
+void GrammarPlot::wheelEvent(QWheelEvent* event) {
+    QJsonObject ranges;
+    if (!viewRanges(&ranges)) {
+        QWidget::wheelEvent(event);
+        return;
+    }
+    const QJsonObject panel =
+        ranges.value(QStringLiteral("panel")).toObject();
+    const double panelWidth = panel.value(QStringLiteral("width")).toDouble();
+    const double panelHeight = panel.value(QStringLiteral("height")).toDouble();
+    if (!(panelWidth > 1.0) || !(panelHeight > 1.0)) return;
+    double xMin = viewActive_ ? viewXMin_ : ranges.value("xMin").toDouble();
+    double xMax = viewActive_ ? viewXMax_ : ranges.value("xMax").toDouble();
+    double yMin = viewActive_ ? viewYMin_ : ranges.value("yMin").toDouble();
+    double yMax = viewActive_ ? viewYMax_ : ranges.value("yMax").toDouble();
+    const double px = event->position().x() -
+                      panel.value(QStringLiteral("x")).toDouble();
+    const double py = panel.value(QStringLiteral("y")).toDouble() +
+                      panelHeight - event->position().y();
+    const double fx = std::clamp(px / panelWidth, 0.0, 1.0);
+    const double fy = std::clamp(py / panelHeight, 0.0, 1.0);
+    const double factor =
+        std::pow(1.0015, -double(event->angleDelta().y()));
+    if (!(factor > 0.0) || !std::isfinite(factor)) return;
+    const double spanX = (xMax - xMin) * factor;
+    const double spanY = (yMax - yMin) * factor;
+    if (!(spanX > 0.0) || !(spanY > 0.0)) return;
+    if (spanX < 1e-12 || spanY < 1e-12) return;
+    const double anchorX = xMin + fx * (xMax - xMin);
+    const double anchorY = yMin + fy * (yMax - yMin);
+    viewXMin_ = anchorX - fx * spanX;
+    viewXMax_ = viewXMin_ + spanX;
+    viewYMin_ = anchorY - fy * spanY;
+    viewYMax_ = viewYMin_ + spanY;
+    viewActive_ = true;
+    backendImageValid_ = false;
+    hoverKey_.clear();
+    QToolTip::hideText();
+    update();
+    event->accept();
+}
+
+void GrammarPlot::mousePressEvent(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
+    QJsonObject ranges;
+    if (!viewRanges(&ranges)) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
+    const QJsonObject panel =
+        ranges.value(QStringLiteral("panel")).toObject();
+    dragPanel_ = QRectF(panel.value("x").toDouble(),
+                        panel.value("y").toDouble(),
+                        panel.value("width").toDouble(),
+                        panel.value("height").toDouble());
+    dragStart_ = event->pos();
+    dragXMin_ = viewActive_ ? viewXMin_ : ranges.value("xMin").toDouble();
+    dragXMax_ = viewActive_ ? viewXMax_ : ranges.value("xMax").toDouble();
+    dragYMin_ = viewActive_ ? viewYMin_ : ranges.value("yMin").toDouble();
+    dragYMax_ = viewActive_ ? viewYMax_ : ranges.value("yMax").toDouble();
+    dragging_ = true;
+    setCursor(Qt::ClosedHandCursor);
+    QToolTip::hideText();
+    event->accept();
+}
+
+void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
+    if (dragging_) {
+        const double width = std::max(1.0, dragPanel_.width());
+        const double height = std::max(1.0, dragPanel_.height());
+        const double dx = double(event->pos().x() - dragStart_.x()) / width;
+        const double dy = double(event->pos().y() - dragStart_.y()) / height;
+        const double dataDx = -dx * (dragXMax_ - dragXMin_);
+        const double dataDy = dy * (dragYMax_ - dragYMin_);
+        viewXMin_ = dragXMin_ + dataDx;
+        viewXMax_ = dragXMax_ + dataDx;
+        viewYMin_ = dragYMin_ + dataDy;
+        viewYMax_ = dragYMax_ + dataDy;
+        viewActive_ = true;
+        backendImageValid_ = false;
+        update();
+        event->accept();
+        return;
+    }
+    if (!hitBackend_ || !value_.hasValue ||
+        value_.kind != PortKind::DataFrame) {
+        QWidget::mouseMoveEvent(event);
+        return;
+    }
+    const QJsonObject hit = hitBackend_->hitTest(
+        effectiveSpec().toJson(), portValueEnvelope(value_), size(),
+        event->position());
+    if (!hit.value(QStringLiteral("hit")).toBool()) {
+        if (!hoverKey_.isEmpty()) {
+            hoverKey_.clear();
+            QToolTip::hideText();
+        }
+        return;
+    }
+    const QString key = QStringLiteral("%1|%2|%3")
+        .arg(hit.value("row").toInt())
+        .arg(hit.value("xText").toString(),
+             hit.value("yText").toString());
+    if (key == hoverKey_) return;
+    hoverKey_ = key;
+    const QString xName = hit.value(QStringLiteral("xName")).toString();
+    const QString yName = hit.value(QStringLiteral("yName")).toString();
+    const QString text =
+        QStringLiteral("%1: %2\n%3: %4")
+            .arg(xName.isEmpty() ? QStringLiteral("x") : xName,
+                 hit.value(QStringLiteral("xText")).toString(),
+                 yName.isEmpty() ? QStringLiteral("y") : yName,
+                 hit.value(QStringLiteral("yText")).toString());
+    QToolTip::showText(event->globalPosition().toPoint(), text, this);
+}
+
+void GrammarPlot::mouseReleaseEvent(QMouseEvent* event) {
+    if (dragging_ && event->button() == Qt::LeftButton) {
+        dragging_ = false;
+        setCursor(viewBackend_ ? Qt::OpenHandCursor : Qt::ArrowCursor);
+        event->accept();
+        return;
+    }
+    QWidget::mouseReleaseEvent(event);
+}
+
+void GrammarPlot::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (event->button() == Qt::LeftButton && viewActive_) {
+        resetView();
+        update();
+        event->accept();
+        return;
+    }
+    QWidget::mouseDoubleClickEvent(event);
+}
+
+void GrammarPlot::leaveEvent(QEvent* event) {
+    hoverKey_.clear();
+    QToolTip::hideText();
+    QWidget::leaveEvent(event);
+}
+
 bool GrammarPlot::saveImage(const QString& path, QString* error) {
+    const GraphSpec effective = effectiveSpec();
     if (path.isEmpty()) {
         if (error) *error = QStringLiteral("empty file name");
         return false;
@@ -110,8 +301,8 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
                           palette().color(QPalette::Window).lightness() < 128;
         QString vectorError;
         const bool ok = vector->renderTo(
-            &painter, spec_.toJson(), portValueEnvelope(value_), size(), dark,
-            &vectorError);
+            &painter, effective.toJson(), portValueEnvelope(value_),
+            size(), dark, &vectorError);
         painter.end();
         if (!ok) {
             QFile::remove(path);
@@ -148,8 +339,8 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
                 painter.scale(scale, scale);
                 QString vectorError;
                 const bool ok = vector->renderTo(
-                    &painter, spec_.toJson(), portValueEnvelope(value_),
-                    size(), dark, &vectorError);
+                    &painter, effective.toJson(),
+                    portValueEnvelope(value_), size(), dark, &vectorError);
                 painter.end();
                 if (ok) return true;
                 if (error) *error = vectorError;
@@ -189,6 +380,7 @@ QString GrammarPlot::error() const {
 }
 
 void GrammarPlot::paintEvent(QPaintEvent*) {
+    const GraphSpec effective = effectiveSpec();
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
 
@@ -254,11 +446,13 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             portValueEnvelope(value_), backendDataPath_, &backendError);
     try {
         if (useDataFile && backendDataValid_)
-            image = backend_->renderFile(spec_.toJson(), backendDataPath_,
-                                         size(), dark, &backendError);
+            image = backend_->renderFile(effective.toJson(),
+                                         backendDataPath_, size(), dark,
+                                         &backendError);
         else
-            image = backend_->render(spec_.toJson(), portValueEnvelope(value_),
-                                     size(), dark, &backendError);
+            image = backend_->render(effective.toJson(),
+                                     portValueEnvelope(value_), size(), dark,
+                                     &backendError);
     } catch (...) {
         image = QImage();
         backendError = QStringLiteral("The ggnative backend threw an exception");

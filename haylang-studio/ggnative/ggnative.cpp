@@ -53,12 +53,16 @@ class GgNativePlugin : public QObject, public PluginInterface,
                        public PlotBackendInterface,
                        public VectorPlotBackendInterface,
                        public qnesto::sdk::PlotExtensionAware,
-                       public qnesto::sdk::PlotCapabilitiesInterface {
+                       public qnesto::sdk::PlotCapabilitiesInterface,
+                       public qnesto::sdk::PlotViewInterface,
+                       public qnesto::sdk::PlotHitTestInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "ggnative.json")
     Q_INTERFACES(qnesto::sdk::PluginInterface qnesto::sdk::PlotBackendInterface
                      qnesto::sdk::VectorPlotBackendInterface
-                     qnesto::sdk::PlotCapabilitiesInterface)
+                     qnesto::sdk::PlotCapabilitiesInterface
+                     qnesto::sdk::PlotViewInterface
+                     qnesto::sdk::PlotHitTestInterface)
 public:
     void initialize(HostContext* host) override {
         host_ = host;
@@ -143,6 +147,92 @@ public:
             {QStringLiteral("guides"), QJsonArray::fromStringList(guides)},
             {QStringLiteral("features"), features},
             {QStringLiteral("extensions"), extensions}};
+    }
+
+    QJsonObject viewRanges(const QJsonObject&, const QJsonObject&,
+                           const QSize& size) override {
+        QJsonObject result;
+        const bool enabled =
+            lastPanelSize_ == size && !lastPolar_ && !lastXDate_ &&
+            !lastYDate_ && !lastCategoricalX_ && !lastCategoricalY_ &&
+            lastPanel_.width() > 1.0 && lastPanel_.height() > 1.0;
+        result[QStringLiteral("enabled")] = enabled;
+        if (!enabled) return result;
+        result[QStringLiteral("panel")] =
+            QJsonObject{{QStringLiteral("x"), lastPanel_.x()},
+                        {QStringLiteral("y"), lastPanel_.y()},
+                        {QStringLiteral("width"), lastPanel_.width()},
+                        {QStringLiteral("height"), lastPanel_.height()}};
+        int xKind = lastCoordXKind_ != 0 ? lastCoordXKind_ : lastXTransKind_;
+        int yKind = lastCoordYKind_ != 0 ? lastCoordYKind_ : lastYTransKind_;
+        double xLow = lastXMin_, xHigh = lastXMax_;
+        double yLow = lastYMin_, yHigh = lastYMax_;
+        if (xKind != 0) {
+            xLow = untransform(xLow, xKind);
+            xHigh = untransform(xHigh, xKind);
+        }
+        if (yKind != 0) {
+            yLow = untransform(yLow, yKind);
+            yHigh = untransform(yHigh, yKind);
+        }
+        if (lastXReverse_) std::swap(xLow, xHigh);
+        if (lastYReverse_) std::swap(yLow, yHigh);
+        result[QStringLiteral("xMin")] = xLow;
+        result[QStringLiteral("xMax")] = xHigh;
+        result[QStringLiteral("yMin")] = yLow;
+        result[QStringLiteral("yMax")] = yHigh;
+        result[QStringLiteral("xName")] = lastXName_;
+        result[QStringLiteral("yName")] = lastYName_;
+        return result;
+    }
+
+    QJsonObject hitTest(const QJsonObject&, const QJsonObject&,
+                        const QSize& size, const QPointF& position) override {
+        QJsonObject result{{QStringLiteral("hit"), false}};
+        if (lastPanelSize_ != size || lastPolar_) return result;
+        int best = -1;
+        double bestDistance = 14.0;
+        for (int i = 0; i < lastHitPoints_.size(); ++i) {
+            const HitPoint& point = lastHitPoints_.at(i);
+            const double dx = point.screen.x() - position.x();
+            const double dy = point.screen.y() - position.y();
+            const double distance = std::sqrt(dx * dx + dy * dy);
+            if (distance <= bestDistance) {
+                bestDistance = distance;
+                best = i;
+            }
+        }
+        if (best < 0) return result;
+        const HitPoint& point = lastHitPoints_.at(best);
+        result[QStringLiteral("hit")] = true;
+        result[QStringLiteral("x")] = point.x;
+        result[QStringLiteral("y")] = point.y;
+        result[QStringLiteral("row")] = point.row;
+        auto hitText = [&](double value, bool date, bool categorical,
+                           const QStringList& categories, int scaleKind) {
+            if (categorical) {
+                const int index = int(std::lround(value));
+                return categories.value(index,
+                                        QString::number(value, 'g', 6));
+            }
+            if (date)
+                return QDate::fromJulianDay(qRound64(value))
+                    .toString(Qt::ISODate);
+            double raw = value;
+            if (scaleKind != 0) raw = untransform(value, scaleKind);
+            return QString::number(raw, 'g', 6);
+        };
+        result[QStringLiteral("xText")] = hitText(
+            point.x, lastXDate_, lastCategoricalX_, lastXCategories_,
+            lastCoordXKind_ != 0 ? 0 : lastXTransKind_);
+        result[QStringLiteral("yText")] = hitText(
+            point.y, lastYDate_, lastCategoricalY_, lastYCategories_,
+            lastCoordYKind_ != 0 ? 0 : lastYTransKind_);
+        result[QStringLiteral("screenX")] = point.screen.x();
+        result[QStringLiteral("screenY")] = point.screen.y();
+        result[QStringLiteral("xName")] = lastXName_;
+        result[QStringLiteral("yName")] = lastYName_;
+        return result;
     }
 
     QString id() const override { return QStringLiteral("ggnative"); }
@@ -1176,6 +1266,28 @@ public:
         }
         if (plot.width() < 30 || plot.height() < 30)
             return fail(QStringLiteral("ggnative: panel too small"));
+        lastPanel_ = plot;
+        lastPanelSize_ = size;
+        lastPolar_ = polar;
+        lastFlip_ = flip;
+        lastXReverse_ = xReverse;
+        lastYReverse_ = yReverse;
+        lastCategoricalX_ = categoricalX;
+        lastCategoricalY_ = categoricalY;
+        lastXDate_ = xDate;
+        lastYDate_ = yDate;
+        lastCoordXKind_ = coordXKind;
+        lastCoordYKind_ = coordYKind;
+        lastXTransKind_ = xTransKind;
+        lastYTransKind_ = yTransKind;
+        lastXMin_ = mapXMin;
+        lastXMax_ = mapXMax;
+        lastYMin_ = mapYMin;
+        lastYMax_ = mapYMax;
+        lastXName_ = xName;
+        lastYName_ = yName;
+        lastXCategories_ = xCategories;
+        lastYCategories_ = yCategories;
         if (grayTheme) {
             if (polar) painter.setBrush(QColor("#EBEBEB")),
                 painter.setPen(Qt::NoPen), painter.drawEllipse(plot);
@@ -1222,6 +1334,17 @@ public:
             return flip ? QPointF(fy(ty), fx(tx))
                         : QPointF(ax(tx), ay(ty));
         };
+        lastHitPoints_.clear();
+        if (!polar) {
+            for (const Point& point : prepared.points) {
+                HitPoint hit;
+                hit.screen = at(point.x, point.y);
+                hit.x = point.x;
+                hit.y = point.y;
+                hit.row = point.sourceRow;
+                lastHitPoints_ << hit;
+            }
+        }
         auto polarAngleAt = [&](double theta) {
             const bool thetaIsY = polarTheta == QLatin1String("y");
             const double lo = thetaIsY ? yMin : xMin;
@@ -2294,7 +2417,36 @@ public:
     }
 
 private:
+    struct HitPoint {
+        QPointF screen;
+        double x = 0.0;
+        double y = 0.0;
+        int row = -1;
+    };
     HostContext* host_ = nullptr;
+    mutable QRectF lastPanel_;
+    mutable QSize lastPanelSize_;
+    mutable double lastXMin_ = 0.0;
+    mutable double lastXMax_ = 1.0;
+    mutable double lastYMin_ = 0.0;
+    mutable double lastYMax_ = 1.0;
+    mutable int lastCoordXKind_ = 0;
+    mutable int lastCoordYKind_ = 0;
+    mutable int lastXTransKind_ = 0;
+    mutable int lastYTransKind_ = 0;
+    mutable bool lastFlip_ = false;
+    mutable bool lastPolar_ = false;
+    mutable bool lastXReverse_ = false;
+    mutable bool lastYReverse_ = false;
+    mutable bool lastCategoricalX_ = false;
+    mutable bool lastCategoricalY_ = false;
+    mutable bool lastXDate_ = false;
+    mutable bool lastYDate_ = false;
+    mutable QString lastXName_;
+    mutable QString lastYName_;
+    mutable QStringList lastXCategories_;
+    mutable QStringList lastYCategories_;
+    mutable QVector<HitPoint> lastHitPoints_;
 };
 
 #if defined(QNESTO_STATIC_PLUGINS)

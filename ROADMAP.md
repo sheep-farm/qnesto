@@ -90,6 +90,7 @@ explicit owner/decision or moves to Out of scope.
 | Facets | **Done** | M2 | Labeller functions are out of scope for the DSL; parsed/wrapped/explicit labels cover the common cases. |
 | Coordinates | **Done** | M2 | Cartesian/flip/fixed/polar, `coord_sf` and post-stat `coord_trans`; curved coordinates are out of scope. |
 | Extension SDK | **Done** | M2 | Geoms, stats, transforms, palettes, scales, guides, themes, annotations and capability discovery. |
+| Interaction | **Partial** | Beyond M2 | Zoom/pan/reset and hover tooltips done; brushing and linked selection remain. |
 | Output and quality | **Done** | M2 | PNG/SVG/PDF determinism, performance and RSS ceilings are enforced. |
 
 ## Feature matrices
@@ -225,6 +226,15 @@ Transform matrix:
 - [x] `as.table`
 - [x] `label_parsed` subset, `label_wrap` and explicit `labels = [...]`
 - [ ] Arbitrary labeller functions (the DSL has no function values)
+
+### Interaction
+
+- [x] `PlotViewInterface` ranges for zoom/pan
+- [x] Wheel zoom around the cursor and drag pan
+- [x] Double-click reset and current-view export
+- [x] `PlotHitTestInterface` nearest-point hover tooltip
+- [ ] Brushing and linked selection across views
+- [ ] Synchronized zoom/pan between facets and live panels
 
 ### Coordinates
 
