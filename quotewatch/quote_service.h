@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+#pragma once
+
+#include "quote_store.h"
+#include "quote_types.h"
+
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <QString>
+
+class YahooFeed;
+class QTimer;
+
+class QuoteService : public QObject {
+    Q_OBJECT
+public:
+    explicit QuoteService(QObject* parent = nullptr);
+    ~QuoteService() override;
+
+    bool start(const QString& dbPath, QString* error = nullptr);
+    void stop();
+    bool isOpen() const { return store_.isOpen(); }
+    QString databasePath() const { return store_.path(); }
+
+    QVector<Ticker> tickers(bool enabledOnly = false) const;
+    std::optional<Ticker> ticker(int id) const;
+    QHash<int, Quote> latestQuotes() const;
+    QVector<Candle> candles(int tickerId, const QString& range) const;
+
+    int addTicker(const QString& symbol, const QString& name,
+                  const QString& note, bool enabled, QString* error = nullptr);
+    bool updateTicker(const Ticker& ticker, QString* error = nullptr);
+    bool deleteTicker(int id, QString* error = nullptr);
+
+    void refreshNow();
+    void requestChart(int tickerId, const QString& range);
+    int pollIntervalSeconds() const;
+
+signals:
+    void tickersChanged();
+    void quotesUpdated();
+    void chartUpdated(int tickerId, const QString& range);
+    void statusChanged(const QString& message);
+    void errorOccurred(const QString& message);
+
+private slots:
+    void onQuotesReady(const QVector<Quote>& quotes);
+    void onChartReady(const QString& symbol, const QString& range,
+                      const QString& interval, const QVector<Candle>& candles);
+    void onFeedError(const QString& context, const QString& message);
+    void poll();
+
+private:
+    void refreshEnabledQuotes();
+    void scheduleHistory();
+
+    QuoteStore store_;
+    YahooFeed* feed_ = nullptr;
+    QTimer* pollTimer_ = nullptr;
+    QTimer* historyTimer_ = nullptr;
+    QSet<QString> pendingCharts_;
+};

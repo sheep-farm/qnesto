@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+#pragma once
+
+#include <QMetaType>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+struct Ticker {
+    int id = -1;
+    QString symbol;
+    QString name;
+    QString note;
+    bool enabled = true;
+    qint64 createdAt = 0;
+    qint64 updatedAt = 0;
+};
+
+struct Quote {
+    int tickerId = -1;
+    QString symbol;
+    QString name;
+    QString currency;
+    QString state;
+    double price = 0.0;
+    double change = 0.0;
+    double percent = 0.0;
+    double dayHigh = 0.0;
+    double dayLow = 0.0;
+    double volume = 0.0;
+    qint64 fetchedAt = 0;
+};
+
+struct Candle {
+    qint64 ts = 0;
+    double open = 0.0;
+    double high = 0.0;
+    double low = 0.0;
+    double close = 0.0;
+    double volume = 0.0;
+};
+
+Q_DECLARE_METATYPE(Ticker)
+Q_DECLARE_METATYPE(Quote)
+Q_DECLARE_METATYPE(Candle)
+
+QString normalizeSymbol(const QString& input);
+bool isValidSymbol(const QString& symbol);
+QStringList chartRanges();
+QString intervalForRange(const QString& range);
+QString formatPrice(double value);
