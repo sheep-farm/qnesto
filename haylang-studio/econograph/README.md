@@ -7,6 +7,9 @@ session, and gives the results table, inspector and live graph views.
 This document is both a tutorial and a reference. Start with *Quick start*;
 then use the grammar section when you are writing an `@GRAPH` block.
 
+A printable manual is available in `manual/econograph-manual.tex` (built PDF:
+`manual/econograph-manual.pdf`; run `make` in `manual/` to rebuild it).
+
 ---
 
 ## The mental model

@@ -1,0 +1,1652 @@
+\documentclass[11pt,oneside]{book}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{microtype}
+\usepackage{caption}
+\usepackage{amsmath,amssymb}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{codebg}{RGB}{247,248,250}
+\definecolor{codeframe}{RGB}{200,205,215}
+\definecolor{keyword}{RGB}{0,90,156}
+\definecolor{comment}{RGB}{90,110,90}
+\definecolor{tipbg}{RGB}{235,245,255}
+\definecolor{notebg}{RGB}{245,245,240}
+\definecolor{warnbg}{RGB}{255,243,230}
+
+\lstdefinestyle{hay}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  commentstyle=\color{comment}\itshape,
+  keywordstyle=\color{keyword}\bfseries,
+  morecomment=[l]{//},
+  literate={-}{-}1
+}
+\lstset{style=hay}
+
+\newtcolorbox{tipbox}[1][]{colback=tipbg,colframe=blue!40!black,fonttitle=\bfseries,title=Tip,#1}
+\newtcolorbox{notebox}[1][]{colback=notebg,colframe=black!40,fonttitle=\bfseries,title=Note,#1}
+\newtcolorbox{warnbox}[1][]{colback=warnbg,colframe=orange!60!black,fonttitle=\bfseries,title=Warning,#1}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\econ}{\textsf{Econograph}}
+\newcommand{\ggn}{\textsf{ggnative}}
+\newcommand{\hay}{\textsf{Hayashi}}
+
+\sloppy
+\setlength{\emergencystretch}{3em}
+\setlength{\parskip}{0.35em}
+\setlength{\parindent}{0pt}
+\setlist[itemize]{itemsep=2pt,topsep=4pt}
+\setlist[enumerate]{itemsep=2pt,topsep=4pt}
+
+\title{\Huge \econ{} and \ggn{}\\[0.4em]
+\Large A Practical Manual\\[0.3em]
+\large Declarative 2D Graphics in QNesto}
+\author{QNesto Project}
+\date{Version 1.0 -- December 2026}
+
+\begin{document}
+\frontmatter
+\maketitle
+
+\chapter*{Preface}
+This manual teaches you how to build, style, inspect and export 2D graphs
+with \econ{} and the \ggn{} renderer inside QNesto. It is written for two
+audiences:
+
+\begin{itemize}
+  \item \textbf{Analysts} who want to turn a DataFrame into a publication
+        quality chart without leaving the node graph.
+  \item \textbf{Developers} who want to extend the grammar or the renderer
+        through the plot extension SDK.
+\end{itemize}
+
+The manual is both a tutorial and a reference. Chapters 1--4 introduce the
+mental model and the language. Chapters 5--12 cover the grammar feature by
+feature. Chapters 13--14 describe extensions, export and performance.
+Chapter 15 is a cookbook with complete, runnable projects. The appendices
+contain quick-reference tables.
+
+All examples in this manual are based on projects shipped in
+\code{haylang-studio/\allowbreak econograph/\allowbreak examples/}. When a detail is ambiguous, the
+examples and the README are the source of truth.
+
+\tableofcontents
+
+\mainmatter
+
+\chapter{Introduction}
+\label{ch:intro}
+
+\econ{} is the model-graph plugin for QNesto. It turns a \hay{} workflow into
+a canvas of \emph{nodes}, \emph{ports} and \emph{wires}, keeps the data in a
+persistent session and provides views: tables, an inspector and live graph
+panels. The graph is declarative 2D graphics, inspired by the grammar of
+graphics (ggplot2), but it is an original implementation with its own
+language surface.
+
+\section{The mental model}
+
+\begin{lstlisting}
+QNesto shell
+  GraphCanvas (project tab)
+    Graph
+      nodes: scripts + ports + outputs + persisted style
+      edges: values or references between ports
+    Hayashi session (hay-server / hay / wasm)
+    ModelRuntime (clock, versions, coalesced runs)
+    Views
+      DataFrame table
+      @GRAPH panel
+      Graph Debug inspector
+\end{lstlisting}
+
+\begin{longtable}{@{}p{3.2cm}p{11cm}@{}}
+\toprule
+\textbf{Concept} & \textbf{Meaning}\\
+\midrule
+Project & One graph tab, its graph and its session. Saved as JSON.\\
+Node & A computation with input/output ports and a script.\\
+Port & A typed value slot. Outputs can feed several inputs.\\
+Edge & A wire from an output port to an input port.\\
+Session & The \hay{} runtime holding DataFrames, models and references.\\
+View & A table, inspector or graph panel attached to an output.\\
+Backend & The renderer plugin. \ggn{} is the only implementation.\\
+\bottomrule
+\end{longtable}
+
+The graph is \textbf{dataflow}, not an imperative program. A node never calls
+another node directly; values travel along edges and the engine evaluates
+nodes in topological order. A view is not a port: it observes an output.
+
+\section{The graphics pipeline}
+
+A graph block is attached to a DataFrame output. The engine parses the block
+into a \code{GraphSpec}, the data plane prepares the rows (grouping,
+statistics, scales, facets), and the renderer draws the result. Turning off
+the renderer never changes the data pipeline.
+
+\begin{enumerate}
+  \item \textbf{Declare}: write an \code{@GRAPH(output) \{ ... \}} block next
+        to the node script.
+  \item \textbf{Run}: press F5. The script runs and its output is attached to
+        the graph view.
+  \item \textbf{View}: open the graph panel for the output, choose a refresh
+        policy, inspect, zoom and export.
+  \item \textbf{Iterate}: change the grammar or the data, rerun, and the live
+        panel updates after the next published version.
+\end{enumerate}
+
+\section{What this manual does not cover}
+
+The Hayashi language itself (data manipulation, models, imports) is covered
+by its own documentation. This manual uses small Hayashi scripts as hosts for
+\code{@GRAPH} blocks and explains only the directives that matter for
+graphics: \code{@IN}, \code{@OUT}, \code{@GRAPH} and the debugging helpers.
+
+\chapter{Getting started}
+\label{ch:start}
+
+\section{Building and running}
+
+From the repository root:
+
+\begin{lstlisting}
+mkdir -p build && cd build
+qmake6 ../qnesto.pro
+make -j"$(nproc)"
+cd ../haylang-studio
+./build.sh
+cd ..
+./build/qnesto --plugins-dir haylang-studio
+\end{lstlisting}
+
+The plugin directory must contain \code{libggnative.so} and the other
+plugins. The plot backend can also be selected per graph with
+\code{@GRAPH(output, "ggnative")}, but \ggn{} is the default and the only
+renderer.
+
+\section{Projects, nodes and ports}
+
+A project is a JSON file containing nodes, edges and scripts. The script is
+the source of truth: on load, econograph reparses \code{@IN}, \code{@OUT},
+\code{@GRAPH} and the other directives. Persistent graph style overrides are
+stored next to the node, not inside the script.
+
+A script node declares its ports with directives:
+
+\begin{lstlisting}
+@IN[data, 1, DataFrame]
+@OUT[fit, 1, DataFrame]
+@OUT[model, 2, Model]
+\end{lstlisting}
+
+The label and cardinal (one-based) connect a directive to a visible port.
+Inside the script, \code{@IN[label, cardinal, DataFrame]} expands to the input
+value. The binding is read-only: writing through it never reaches the
+producer; copy explicitly when you need to mutate.
+
+\begin{longtable}{@{}p{4.2cm}p{10cm}@{}}
+\toprule
+\textbf{Directive} & \textbf{Meaning}\\
+\midrule
+\code{@IN[label, cardinal[, default][, type]]} & Declare an input port.\\
+\code{@INLIST[label, cardinal[, type]]} & Input always exposed as a list.\\
+\code{@OUT[label, cardinal[, type]] = expr} & Declare and assign an output.\\
+\code{@INIT[port,value]} & Seed an output before the first iteration.\\
+\code{@TRACE} / \code{@TRACE(sel,...)} & Trace ports or expressions.\\
+\code{@LOG(label, expr)} & Log a labelled value.\\
+\code{@SHOW(expr)} & Print an expression at this point.\\
+\code{@STOP(cond, "msg")} & Stop the run when \code{cond} is true.\\
+\code{@PAUSE(cond)} & Pause after this node in a debug run.\\
+\code{@ASSERT(cond, "msg")} & Stop with an assertion failure.\\
+\code{@SEED(n)} & Seed this node's random generator.\\
+\code{@GRAPH(output[, backend]) \{...\}} & Declare a graph for an output.\\
+\bottomrule
+\end{longtable}
+
+\section{Running and debugging}
+
+\begin{longtable}{@{}p{4.5cm}p{9.5cm}@{}}
+\toprule
+\textbf{Action} & \textbf{Behaviour}\\
+\midrule
+F5 & Run all: clears outputs and executes the whole graph.\\
+F6 & Run changed: executes dirty nodes and descendants.\\
+Ctrl+F5 & Debug graph: runs and stops at breakpoints.\\
+F10 & Step one node.\\
+Shift+F5 & Stop.\\
+F9 & Toggle breakpoint on the selected node.\\
+Ctrl+Shift+F5 & Reset the graph, keeping its structure.\\
+\bottomrule
+\end{longtable}
+
+A node is \emph{dirty} when its script, ports or wiring changed, when an
+upstream node or wire changed, or after a reset. Clean nodes keep their
+outputs between incremental runs. A full run clears outputs first. Feedback
+graphs fall back to full runs.
+
+\section{Opening a graph view}
+
+\begin{enumerate}
+  \item Open a project, for example
+        \code{ggnative\_interaction.json}.
+  \item Press \textbf{F5} to run it.
+  \item Open the \textbf{Graph Debug} panel. Each output shows its summary.
+  \item Double-click an output that has a declared \code{@GRAPH} block, or
+        right-click it and choose \textbf{Open graph}.
+  \item A graph tab appears. Its header has a refresh policy
+        (\code{Off}, 1 s, 2 s, \dots), a backend box, \textbf{Style},
+        \textbf{Refresh} and \textbf{Export}.
+  \item With \code{Off}, press Refresh after a run. With an interval, the
+        panel follows published versions automatically.
+\end{enumerate}
+
+\section{Your first graph, line by line}
+
+Create a project with one script node and this script:
+
+\begin{lstlisting}
+input df
+x y
+1 2.0
+2 4.1
+3 3.2
+4 6.0
+5 5.1
+end
+
+@OUT[df, 1, DataFrame] = df
+
+@GRAPH(df) {
+  aes(x = x, y = y)
+  geom_point(size = 4, color = "#0072B2")
+  geom_line(color = "#0072B2", linewidth = 1.4)
+  labs(title = "First graph", x = "x", y = "y")
+  theme_minimal(base_size = 11)
+}
+\end{lstlisting}
+
+What each piece does:
+\begin{itemize}
+  \item \code{input df ... end} builds an in-memory DataFrame in this small
+        example. In a real project you would load or compute \code{df}.
+  \item \code{@OUT[df, 1, DataFrame] = df} publishes the DataFrame on output
+        port 1.
+  \item \code{@GRAPH(df)} attaches declarative graphics to that output. The
+        selector is the output label (or a one-based index).
+  \item \code{aes(x = x, y = y)} maps columns to the x/y aesthetics for every
+        layer that inherits them.
+  \item Two layers are drawn in order: points first, then the line.
+  \item \code{labs} sets text; \code{theme\_minimal} picks a visual preset and
+        the base font size.
+\end{itemize}
+
+\begin{tipbox}
+Every \code{@GRAPH} block must contain at least one layer. A block is a
+sequence of calls, one per line; calls may span lines while parentheses are
+open. Leading or trailing \code{+} markers and trailing commas are tolerated,
+so ggplot2 habits such as \code{geom\_point() +} work.
+\end{tipbox}
+
+\begin{notebox}
+The argument of \code{@GRAPH(...)} may be a label such as \code{df} or a
+one-based output number such as \code{@GRAPH(1)}. Only DataFrame outputs can
+have a graph.
+\end{notebox}
+
+\section{Exercise}
+
+Add a horizontal reference line at \code{y = 4}, colour it orange, label the
+x axis ``Time'' and hide the legend. You will need \code{geom\_hline} and
+\code{theme(legend.position = "none")}. The answer is given at the end of the
+cookbook chapter.
+
+\chapter{The graph language}
+\label{ch:language}
+
+\section{Blocks and calls}
+
+A graph block is a list of calls:
+
+\begin{lstlisting}
+@GRAPH(df) {
+  aes(...)
+  geom_*(...)
+  stat_*(...)
+  scale_*(...)
+  coord_*(...)
+  facet_*(...)
+  guides(...)
+  labs(...)
+  annotate(...)
+  annotation_logticks(...)
+  theme(...)
+  theme_*(...)
+}
+\end{lstlisting}
+
+Calls are parsed in order but many are declarative: scales, guides, labels
+and themes can appear before or after the layers they affect. Layers are the
+exception: they are drawn in the order they appear.
+
+Comments use \code{//} to the end of the line. String values use double
+quotes. Numbers are plain decimals. Booleans are \code{true} and
+\code{false}. Arrays use square brackets, for example
+\code{values = [3, 6, 10]}; arrays of strings use quoted elements. Named
+arguments use \code{key = value}.
+
+\section{Extensions and the backend}
+
+\code{@GRAPH(df, "ggnative")} selects a backend explicitly. \ggn{} is the only
+renderer shipped with the project, so the second argument is optional. The
+grammar also accepts plugin geoms and stats whose ids are registered in the
+shell registry: \code{geom\_<id>}, \code{stat\_<id>}. Unknown ids are reported
+by the renderer with their required aesthetics.
+
+\section{How a graph is evaluated}
+
+The pipeline is:
+
+\begin{enumerate}
+  \item \textbf{Parse} the block into a \code{GraphSpec}: aesthetics, layers,
+        scales, facets, guides, labels, theme, annotations.
+  \item \textbf{Prepare data} for every layer: grouping, dates/categories,
+        transforms, statistics, per-layer aesthetics and \code{after\_stat}
+        columns.
+  \item \textbf{Map} data to panel coordinates: ranges, expansion, limits,
+        log/time transforms, coordinate transforms.
+  \item \textbf{Draw} panels, layers, grid lines, axes, strips, legends,
+        labels and annotations. In facet plots this repeats per panel.
+  \item \textbf{Export} to PNG, SVG or PDF. Vector backends paint directly
+        into the SVG/PDF painter.
+\end{enumerate}
+
+\section{Ordering and multiple outputs}
+
+A node can have several graph outputs, each with its own block:
+
+\begin{lstlisting}
+@GRAPH(fit) { ... }
+@GRAPH(resid) { ... }
+\end{lstlisting}
+
+Each output keeps its own GraphSpec, its own persisted style overrides and
+its own live panel. Node-level style overrides are keyed by output port, so
+styling one graph does not affect another.
+
+\chapter{Data and aesthetics}
+\label{ch:aes}
+
+\section{Data requirements}
+
+Every graph consumes a DataFrame: a columnar envelope with typed columns.
+Numeric columns feed continuous axes, string columns feed categories or dates
+(Iso-like strings are detected as dates), and missing values are skipped or
+handled by the active scale.
+
+\section{Aesthetics}
+
+The global aesthetic mapping is declared once:
+
+\begin{lstlisting}
+aes(x = educ, y = lwage,
+    color = factor(region), fill = region,
+    group = region, label = name,
+    size = experience, alpha = experience,
+    shape = region, linetype = region,
+    linewidth = weight, weight = w,
+    ymin = lower, ymax = upper,
+    xmin = x0, xmax = x1,
+    xend = x2, yend = y2,
+    angle = theta, radius = len,
+    z = surface, sample = value)
+\end{lstlisting}
+
+\begin{longtable}{@{}p{2.4cm}p{11.8cm}@{}}
+\toprule
+\textbf{Aesthetic} & \textbf{Meaning}\\
+\midrule
+\code{x}, \code{y} & Positional mapping for every layer.\\
+\code{color}, \code{fill} & Colour and fill; also group observations. For
+points, fill falls back to colour.\\
+\code{group} & Explicit grouping without changing colour.\\
+\code{label} & Text for text, label and repel layers.\\
+\code{size} & Marker size for point-like layers; area-proportional by default.\\
+\code{alpha} & Marker opacity for point-like layers.\\
+\code{shape} & Discrete marker shapes.\\
+\code{linetype} & Pen style for line-like layers.\\
+\code{linewidth} & Stroke width for line-like layers.\\
+\code{ymin}, \code{ymax} & Error bar and ribbon bounds.\\
+\code{xmin}, \code{xmax} & Horizontal bounds, rects and error bars.\\
+\code{xend}, \code{yend} & Segment, curve and spoke endpoints.\\
+\code{weight} & Weighted histogram counts.\\
+\code{angle}, \code{radius} & Direction and length for \code{geom\_spoke}.\\
+\code{z} & Surface value for contours, 2D summaries and filled contours.\\
+\code{sample} & Sample values for \code{geom\_qq} and \code{geom\_qq\_line}.\\
+\bottomrule
+\end{longtable}
+
+Bare names map to columns. \code{factor(column)} marks a categorical mapping
+and keeps the values as categories instead of numeric positions. Numeric
+columns mapped to colour, size, alpha or linewidth use continuous scales by
+default; string columns use discrete scales.
+
+\section{Per-layer aesthetics}
+
+A layer may override or extend the global mapping:
+
+\begin{lstlisting}
+@GRAPH(fit) {
+  aes(x = year, y = value)
+  geom_point(aes(color = region), size = 2)
+  geom_line(aes(group = region))
+  geom_smooth(method = ols, inherit.aes = false,
+              aes(x = year, y = value, color = "Fit"))
+}
+\end{lstlisting}
+
+Per-layer \code{aes()} can override \code{x}, \code{y}, \code{ymin},
+\code{ymax}, \code{xmin}, \code{xmax}, \code{xend}, \code{yend},
+\code{size}, \code{alpha}, \code{shape}, \code{linetype},
+\code{linewidth} and \code{weight}. \code{angle} and \code{radius} remain
+global-only. Use \code{inherit.aes = false} to start a layer with no global
+mapping. The axes still use the union of all layers.
+
+Fixed parameters in a layer override the mapped values for that layer:
+
+\begin{lstlisting}
+geom_point(alpha = 0.4, size = 2, color = "#0072B2")
+\end{lstlisting}
+
+\section{Computed aesthetics: after\_stat and stage}
+
+Statistical layers compute columns during preparation. Reference them as
+\code{after\_stat(term)} or \code{stage(term)}:
+
+\begin{lstlisting}
+@GRAPH(df) {
+  aes(x = x)
+  geom_histogram(aes(y = after_stat(density)), bins = 20)
+}
+\end{lstlisting}
+
+Built-in terms include \code{count}, \code{n}, \code{density}, \code{prop},
+\code{sum}, \code{mean}, \code{median}, \code{ecdf}, \code{q1}, \code{q3},
+\code{sd}, \code{se}, \code{min} and \code{max}. Extension stats provide
+their own columns through \code{StatExtension::columns()/column()}; for
+example \code{stat\_trend(geom = "line", aes(y = after\_stat(trend)))}.
+
+\begin{notebox}
+Computed mappings work for positional aesthetics, colour/fill, size, alpha,
+linewidth and numeric shape/linetype. Histogram bar fill can be driven by
+\code{aes(fill = after\_stat(count))}.
+\end{notebox}
+
+\chapter{Geoms}
+\label{ch:geoms}
+
+A layer is a call to a \code{geom\_*} or \code{stat\_*} function. The same
+geometry can often be reached through a stat alias; for example
+\code{stat\_smooth(geom = "line")} is the smooth line without a ribbon.
+
+\section{Point-like layers}
+
+\begin{longtable}{@{}p{3.3cm}p{10.9cm}@{}}
+\toprule
+\textbf{Layer} & \textbf{Description and key parameters}\\
+\midrule
+\code{geom\_point} & Points. \code{size}, \code{shape}, \code{alpha},
+colours. Shapes include ggplot-style codes 0--25; \code{shape = 16} is the
+default circle.\\
+\code{geom\_jitter} & Points with deterministic jitter. \code{width},
+\code{height}, optional \code{dodge\_width}.\\
+\code{geom\_count} & Point layer that aggregates duplicate x/y rows and maps
+the count to size. \code{stat\_sum} produces the same aggregation.\\
+\code{geom\_qq}, \code{geom\_qq\_line} & Normal Q-Q points and quartile line
+from \code{aes(sample = value)}.\\
+\code{geom\_blank} & Draws nothing but keeps the layer's rows in the axis
+ranges.\\
+\bottomrule
+\end{longtable}
+
+\section{Line-like layers}
+
+\begin{lstlisting}
+geom_line(color = "#0072B2", linewidth = 1.6,
+          linetype = "dash:8,4")
+geom_path()
+geom_step(direction = "hv")      // hv, vh or mid
+geom_smooth(method = ols, se = true, level = 0.95)
+geom_smooth(method = loess, adjust = 0.75)
+geom_abline(slope = 1, intercept = 0)
+geom_hline(yintercept = 0)
+geom_vline(xintercept = 0)
+geom_segment(arrow = true, arrow.size = 9)
+geom_curve(curvature = 0.4, arrow = true)
+geom_spoke()
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{geom\_line} sorts points by x within each group.
+        \code{geom\_path} uses the input order.
+  \item When the colour mapping is continuous, \code{geom\_line} and
+        \code{geom\_path} interpolate colour along every segment.
+  \item \code{linetype} accepts named styles (\code{solid}, \code{dashed},
+        \code{dotted}, \code{dashdot}) or explicit dash patterns:
+        \code{"dash:8,4"}, \code{"custom:6,2,1,2"}.
+  \item \code{geom\_smooth} fits OLS or loess on the raw data and draws the
+        fit; \code{se} controls the confidence band.
+  \item Arrowheads apply to \code{geom\_segment} and \code{geom\_curve}.
+\end{itemize}
+
+\section{Bars, areas and bands}
+
+\begin{lstlisting}
+geom_bar()                  // counts rows per category
+geom_bar(stat = "identity")
+geom_col()                  // heights from y
+geom_area(position = "stack")
+geom_ribbon(alpha = 0.3, color = "#0072B2", fill = "#0072B2")
+\end{lstlisting}
+
+\code{geom\_bar} and \code{geom\_col} share the bar geometry; only the default
+statistic differs. Position options \code{stack}, \code{fill}, \code{dodge},
+\code{dodge2} and \code{identity} are covered in Chapter 6.
+
+\section{Distributions and summaries}
+
+\begin{longtable}{@{}p{4.3cm}p{9.9cm}@{}}
+\toprule
+\textbf{Layer} & \textbf{Description and key parameters}\\
+\midrule
+\code{geom\_histogram} & Binned counts. \code{bins}, \code{binwidth},
+\code{boundary}, \code{center}, \code{weight}; \code{position};
+\code{after\_stat(density|prop|count)}.\\
+\code{geom\_freqpoly} & Frequency polygon over the same bins.\\
+\code{geom\_density} & Kernel density estimate. \code{adjust}; stack/fill
+positions.\\
+\code{geom\_ecdf} & Empirical cumulative distribution.\\
+\code{geom\_boxplot} & Box and whiskers per x group. \code{notch},
+\code{varwidth}, \code{coef}.\\
+\code{geom\_violin} & Kernel density violin; \code{adjust}.\\
+\code{geom\_dotplot} & Stacked dots per bin; \code{bins}, \code{binwidth},
+\code{size}, \code{stackdir}.\\
+\code{geom\_summary} & Point plus error bar per x group; \code{fun}
+(mean/median/sum/\dots), \code{error} (se/sd/range/none).\\
+\code{geom\_errorbar}, \code{geom\_errorbarh} & Vertical/horizontal error
+bars from \code{ymin}/\code{ymax} or \code{xmin}/\code{xmax}.\\
+\code{geom\_linerange}, \code{geom\_pointrange} & Line range with an optional
+point.\\
+\code{geom\_crossbar} & Box between bounds with a centre line.\\
+\code{geom\_quantile} & Quantile regression lines; \code{quantiles}.\\
+\code{geom\_rug} & Marginal ticks; \code{sides}, \code{length}.\\
+\code{geom\_ellipse} & Confidence ellipse per group.\\
+\bottomrule
+\end{longtable}
+
+\section{Surfaces, bins and tiles}
+
+\begin{longtable}{@{}p{4.3cm}p{9.9cm}@{}}
+\toprule
+\textbf{Layer} & \textbf{Description}\\
+\midrule
+\code{geom\_tile}, \code{geom\_raster} & Heatmap cells from
+\code{aes(fill = z)}; \code{raster} uses the regular grid cell size.\\
+\code{geom\_rect} & Rectangle from \code{xmin} / \code{xmax} / \code{ymin} / \code{ymax}.\\
+\code{geom\_bin2d} & Rectangular bin counts with a count legend; \code{bins},
+\code{binwidth}, \code{fill}.\\
+\code{geom\_hex} & Hexagonal bin counts; \code{bins}.\\
+\code{geom\_density\_2d} & 2D kernel-density contour lines; \code{bins},
+\code{levels}, \code{adjust}.\\
+\code{geom\_density\_2d\_\allowbreak filled} & Filled 2D density bands.\\
+\code{geom\_contour} & Contour lines from \code{aes(z = z)}; \code{bins},
+\code{levels}, \code{breaks}.\\
+\code{geom\_contour\_filled} & Filled contour bands from \code{z}.\\
+\code{geom\_polygon} & Closed polygons grouped by \code{group}.\\
+\code{geom\_sf}, \code{geom\_map} & Projected polygons; \code{geom\_map}
+accepts \code{map\_id = column} to group rows. Use \code{coord\_sf()} for a
+fixed aspect.\\
+\code{stat\_summary\_2d}, \code{stat\_summary\_hex} & Mean/summary of \code{z}
+per rectangular or hexagonal bin.\\
+\code{stat\_unique} & Drops duplicate x/y rows.\\
+\code{geom\_function} / \code{stat\_function} & Evaluates a named function
+over the x range; \code{fun}, \code{a}, \code{b}, \code{c}, \code{n}.\\
+\bottomrule
+\end{longtable}
+
+\section{Text and labels}
+
+\begin{lstlisting}
+geom_text(aes(label = name), size = 9, color = "#222222",
+          hjust = "left", vjust = "bottom", angle = 30,
+          nudge_x = 0.2)
+geom_label(aes(label = name), fill = "#ffffff",
+           color = "#333333", label.padding = 4,
+           label.radius = 3)
+geom_text_repel(aes(label = name), force = 1,
+                max.iter = 80, box.padding = 0.15)
+geom_label_repel(aes(label = name), fill = "#ffffff")
+\end{lstlisting}
+
+Labels accept plain text, a small rich-text markup
+(\code{**bold**}, \code{*italic*}, inline HTML) and plotmath-style facet
+labels. \code{geom\_label\_repel} adds a rounded box around the repelled text.
+Annotation layers are covered in Chapter 10.
+
+\section{Style parameters}
+
+Line-like layers accept \code{color}, \code{linewidth}, \code{linetype},
+\code{alpha}. Point-like layers accept \code{color}, \code{fill},
+\code{shape}, \code{size}, \code{alpha}. Area layers accept \code{fill},
+\code{color}, \code{alpha}, \code{linewidth}. Every layer can map styles
+through \code{aes()} or fix them through parameters; data-mapped values use
+scales and legends.
+
+A fixed parameter takes precedence over a mapped aesthetic for that layer.
+For example, mapping \code{color = region} and also passing a fixed
+\code{color = "\#0072B2"} draws the layer in blue. Use mapping only when you
+want per-group colours.
+
+\chapter{Stats and positions}
+\label{ch:stats}
+
+\section{Statistics}
+
+Statistics transform data before geometry. Many are available both as a stat
+and through a geom default:
+
+\begin{longtable}{@{}p{4.9cm}p{9.3cm}@{}}
+\toprule
+\textbf{Stat} & \textbf{Output}\\
+\midrule
+\code{stat\_identity}, \code{stat\_count}, \code{stat\_bin} & Original rows,
+counts, binned counts.\\
+\code{stat\_smooth} & OLS or loess fit; outputs fitted values and bounds.\\
+\code{stat\_summary}, \code{stat\_summary\_bin}, \code{stat\_sum} &
+Group summaries with optional error.\\
+\code{stat\_boxplot}, \code{stat\_ydensity} & Box/violin statistics.\\
+\code{stat\_density}, \code{stat\_density\_2d},
+\code{stat\_density\_2d\_filled} & Kernel density estimates.\\
+\code{stat\_ecdf} & Empirical cumulative distribution.\\
+\code{stat\_bin2d}, \code{stat\_bin\_2d}, \code{stat\_binhex},
+\code{stat\_bin\_hex} & 2D rectangular and hexagonal bins.\\
+\code{stat\_ellipse} & Confidence ellipse.\\
+\code{stat\_contour}, \code{stat\_contour\_filled} & Surface contours.\\
+\code{stat\_summary\_2d}, \code{stat\_summary\_hex} & Binned z summaries.\\
+\code{stat\_function} & Named function curve.\\
+\code{stat\_quantile} & Quantile regression.\\
+\code{stat\_unique} & Unique x/y rows.\\
+\code{stat\_qq}, \code{stat\_qq\_line} & Normal quantile points and line.\\
+\code{stat\_sum} & Overplot counts (point geometry).\\
+\bottomrule
+\end{longtable}
+
+A stat layer is written like a geom:
+
+\begin{lstlisting}
+stat_smooth(geom = "line", method = ols, se = false, color = "#D55E00")
+stat_summary(geom = "point", fun = mean, error = "se", color = "#0072B2")
+stat_count(geom = "bar", fill = "#0072B2")
+\end{lstlisting}
+
+\section{Positions}
+
+Positions adjust overlapping geometry:
+
+\begin{longtable}{@{}p{3.0cm}p{11.2cm}@{}}
+\toprule
+\textbf{Position} & \textbf{Behaviour}\\
+\midrule
+\code{identity} & No adjustment.\\
+\code{stack} & Piles groups (bars, areas, densities); \code{vjust} adjusts
+label position on stacked bars.\\
+\code{fill} & Stacks to a unit total (shares).\\
+\code{dodge} & Side-by-side groups; \code{dodge\_width}.\\
+\code{dodge2} & Dodges bars without forcing equal widths; \code{padding}.\\
+\code{jitter} & Random deterministic offsets; \code{width}, \code{height}.\\
+\code{jitterdodge} & Dodge plus jitter for grouped points.\\
+\code{nudge} & Fixed offset for labels or points; \code{nudge\_x},
+\code{nudge\_y}.\\
+\bottomrule
+\end{longtable}
+
+\begin{lstlisting}
+geom_bar(position = "fill", fill = "#0072B2")
+geom_col(position = "dodge2", padding = 0.15)
+geom_point(position = "jitterdodge", dodge_width = 0.7)
+geom_text(aes(label = value), position = "stack", vjust = 0.5)
+\end{lstlisting}
+
+\chapter{Scales and guides}
+\label{ch:scales}
+
+Scales control how data values become positions, colours, sizes, shapes and
+other aesthetics. A scale can change limits, breaks, labels, a title and its
+guide.
+
+\section{Position scales}
+
+\begin{lstlisting}
+scale_x_continuous(title = "Education",
+                   limits = [0, 20],
+                   breaks = [0, 5, 10, 15, 20],
+                   labels = ["0", "5", "10", "15", "20"],
+                   expand = 0.05)
+scale_x_log10()
+scale_y_log2()
+scale_y_ln()
+scale_x_sqrt()
+scale_x_reverse()
+scale_x_discrete(limits = ["Low", "Medium", "High"],
+                 labels = ["Low", "Middle", "High"])
+\end{lstlisting}
+
+Supported transforms: \code{log10}, \code{log2}, \code{ln}, \code{sqrt},
+\code{exp} and \code{reciprocal}. Rows outside the transform domain (for
+example non-positive values on a log scale) are skipped. \code{limits} are in
+original units even for transformed scales. \code{oob} controls rows outside
+limits: \code{keep} (default), \code{censor} (drop) or \code{squish} (clamp).
+\code{expand} accepts a number, \code{[mult, add]} or \code{false}.
+
+Date and time scales:
+\begin{lstlisting}
+scale_x_date(date_breaks = "2 months", date_labels = "%b %Y")
+scale_x_datetime(timezone = "America/Sao_Paulo")
+scale_x_time()
+scale_x_date()             // ISO-like strings are also auto-detected
+\end{lstlisting}
+
+\section{Colour and fill scales}
+
+The default categorical palette is \textbf{Okabe--Ito}, distinguishable under
+common colour-vision deficiencies:
+\code{\#0072B2, \#E69F00, \#009E73, \#D55E00, \#CC79A7, \#56B4E9, \#F0E442, \#999999}.
+
+\begin{lstlisting}
+// Manual and discrete
+scale_color_manual(values = ["#0072B2", "#D55E00"],
+                   labels = ["Control", "Treated"], title = "Group")
+scale_fill_brewer(palette = "okabe_ito")
+scale_color_brewer(palette = "Dark2")
+scale_color_discrete(limits = ["A", "B"], labels = ["Alpha", "Beta"])
+
+// Continuous
+scale_color_gradient(low = "#132b43", high = "#56b1f7")
+scale_color_gradient2(low = "#2166ac", mid = "#f7f7f7",
+                      high = "#b2182b", midpoint = 0)
+scale_color_gradientn(colors = ["#1b1f6b", "#2a9d8f", "#e9c46a"],
+                      values = [0, 0.5, 1])
+scale_color_viridis()
+scale_color_identity()
+
+// Binned and stepped
+scale_color_binned(bins = 5)
+scale_color_steps()
+\end{lstlisting}
+
+\code{scale\_color\_identity()} and \code{scale\_fill\_identity()} use the
+mapped values directly as colours, for example a column of hex strings; no
+legend is drawn. Named palettes include \code{Dark2}, \code{Set1},
+\code{Set2}, \code{okabe\_ito} and the other ColorBrewer sets.
+
+\section{Size, alpha, linewidth, shape and linetype}
+
+\begin{lstlisting}
+scale_size_continuous(range = [2, 12], limits = [0, 10])
+scale_size_area(max_size = 10)
+scale_size_manual(values = [3, 6, 10], labels = ["S", "M", "L"])
+scale_size_binned(bins = 4, range = [2, 12])
+scale_size_identity()
+
+scale_alpha_continuous(range = [0.15, 0.9])
+scale_alpha_manual(values = [0.35, 0.65, 1])
+scale_alpha_identity()
+
+scale_linewidth_continuous(range = [1, 4])
+scale_linewidth_manual(values = [1, 2, 3], labels = ["Thin", "Medium", "Thick"])
+scale_linewidth_binned(bins = 3, range = [1, 4])
+scale_linewidth_identity()
+
+scale_shape_manual(values = [16, 17], labels = ["A", "B"])
+scale_linetype_manual(values = ["solid", "dashed", "dotted"])
+\end{lstlisting}
+
+Manual scales draw a discrete legend with their \code{labels} (or the data
+keys). \code{*\_identity} scales use the mapped values directly and suppress
+the corresponding legend.
+
+\section{Guides and legends}
+
+A scale may carry its own guide, or guides can be configured globally:
+
+\begin{lstlisting}
+scale_color_discrete(guide = "none")
+guides(color = guide_legend(title = "Cohort", ncol = 2,
+                            key_glyph = "rect"),
+       x = guide_axis(angle = 45, n.dodge = 2, check.overlap = true),
+       y = "none")
+guides(color = guide_coloursteps())
+guides(color = guide_bins())
+\end{lstlisting}
+
+Legend placement and layout:
+\begin{lstlisting}
+// placement
+theme(legend.position = "right")          // right, left, top, bottom, none
+theme(legend.position = c(0.98, 0.98),    // inside the panel
+      legend.justification = c(1, 1))
+
+// layout
+theme(legend.direction = "horizontal",
+      legend.order = ["color", "shape"],
+      legend.spacing = 10,
+      legend.margin = 6,
+      legend.key.size = 24)
+\end{lstlisting}
+
+\code{guide\_axis} rotates x labels and hides an axis with \code{"none"}.
+\code{guide\_coloursteps()} draws discrete blocks for binned colour scales;
+\code{guide\_bins()} labels each bin with its value range. A scale extension
+can paint its own legend through \code{paintsGuide()/paintGuide()}.
+
+\chapter{Facets}
+\label{ch:facets}
+
+Facets split a plot into panels, one per category combination.
+
+\begin{lstlisting}
+facet_wrap(~ region, ncol = 3)
+facet_wrap(~ region + year, ncol = 2)
+facet_wrap(by = region, scales = "free_y")
+facet_grid(region ~ year)
+facet_grid(rows = region, cols = year)
+facet_grid(. ~ year)
+facet_grid(region ~ year, drop = false, space = "free",
+           as.table = false)
+facet_null()
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{scales = "fixed"} shares ranges; \code{"free\_x"},
+        \code{"free\_y"} or \code{"free"} gives each panel its own range.
+  \item \code{drop = false} keeps empty combinations; \code{space = "free"}
+        sizes panels in proportion to their data ranges; \code{as.table =
+        false} orders grid rows bottom-up.
+  \item \code{switch = "x"} moves strips below, \code{switch = "y"} moves
+        them left; \code{strip.position = "top"|"bottom"|"left"|"right"}
+        places strips explicitly.
+  \item \code{facet\_null()} removes faceting.
+\end{itemize}
+
+\section{Labellers and labels}
+
+\begin{lstlisting}
+facet_wrap(~ region, labeller = "label_value")  // default
+facet_wrap(~ region, labeller = "label_both")   // "region: North"
+facet_wrap(~ region, labeller = "label_wrap",
+           labeller.width = 9)
+facet_wrap(~ region, labeller = "label_parsed",
+           labels = ["alpha[1]", "beta^2"])
+\end{lstlisting}
+
+\code{label\_parsed} supports Greek letters, superscripts, subscripts and
+common operators. \code{label\_wrap} breaks labels at spaces; the width is
+controlled by \code{labeller.width} (default 14). \code{labels = [...]}
+overrides the facet value before the labeller runs; it matches facets in
+their data order. Arbitrary labeller functions are not part of the DSL.
+
+Colour legends are shared once for the whole facet layout. Facet panels
+support hover and brushing, but keep a fixed view (zoom is disabled for
+faceted plots).
+
+\chapter{Themes and visual styling}
+\label{ch:themes}
+
+\section{Theme presets}
+
+\begin{lstlisting}
+theme_minimal(base_size = 11)
+theme_classic()
+theme_gray()        // ggplot-like grey panel and white grid
+theme_light()
+theme_dark()
+theme_void()
+theme_set(theme_dark(base_size = 13))
+\end{lstlisting}
+
+\code{theme\_minimal} uses dotted grid lines, \code{classic} removes the
+grid, \code{dark} uses a dark surface, \code{gray} is the classic grey
+panel, \code{light} adds a light grid and border, and \code{void} removes
+grid, axes, ticks and axis titles. \code{base\_size} sets the base font.
+
+\section{Elements}
+
+Apply named elements on top of a preset:
+
+\begin{lstlisting}
+theme(plot.background  = element_rect(fill = "#ffffff"),
+      panel.background = element_rect(fill = "#f7f7f7"),
+      panel.grid.major = element_line(color = "#dddddd", linewidth = 0.5),
+      panel.grid.minor = element_blank(),
+      panel.grid.major.x = element_blank(),
+      panel.grid.major.y = element_line(color = "#d0d0d0"),
+      panel.border = element_rect(color = "#666666"),
+      axis.line = element_line(color = "#444444"),
+      axis.line.bottom = element_blank(),
+      axis.line.right = element_line(color = "#D55E00"),
+      axis.text = element_text(size = rel(0.9), color = "#444444"),
+      axis.title = element_text(size = 11),
+      plot.title = element_text(size = rel(1.4), color = "#2b2b2b"),
+      strip.background = element_rect(fill = "#4e79a7"),
+      strip.text = element_text(color = "#ffffff"),
+      strip.text.bottom = element_text(color = "#ffffff"),
+      legend.background = element_rect(fill = "#f0f0f0"),
+      legend.key.size = 24,
+      legend.margin = 6,
+      panel.spacing = 14,
+      plot.margin = c(8, 12, 8, 12))
+\end{lstlisting}
+
+\begin{longtable}{@{}p{5.0cm}p{9.2cm}@{}}
+\toprule
+\textbf{Element} & \textbf{Accepts}\\
+\midrule
+\code{element\_rect(fill, color, linewidth)} & Rectangular backgrounds and
+borders.\\
+\code{element\_line(color, linewidth)} & Grid, axes, borders and ticks.\\
+\code{element\_text(color, size, family, face)} & Text elements.\\
+\code{element\_blank()} & Removes the element.\\
+\bottomrule
+\end{longtable}
+
+Booleans and colour strings are also accepted for many settings. Unknown
+element names are rejected with the line number.
+
+\section{Units and relative sizes}
+
+\begin{lstlisting}
+theme(axis.text = element_text(size = rel(0.85)),
+      plot.title = element_text(size = rel(1.5)),
+      axis.ticks = element_line(linewidth = rel(0.6)),
+      plot.margin = unit(10, "mm"),
+      axis.ticks.length = unit(6, "pt"))
+\end{lstlisting}
+
+\code{rel(factor)} scales text against \code{base\_size} (and line widths
+against their default). \code{unit(value, "pt"|"mm"|"cm"|"in"|"px")}
+converts physical lengths to points for margins and tick lengths.
+\code{complete = true} is accepted; elements always merge over the active
+base theme.
+
+\section{Fonts and text}
+
+\begin{lstlisting}
+theme(font.family = "DejaVu Serif",
+      plot.title = element_text(family = "DejaVu Serif"))
+\end{lstlisting}
+
+\code{font.family} sets the base family for every text; individual elements
+can override it with their own \code{family}.
+
+\section{The style editor}
+
+Live graph panels have a \textbf{Style} button. The dialog edits title,
+subtitle, axis labels, plot/panel backgrounds and, per layer, colour, fill,
+line width, line type and alpha. Changes are stored on the node in the
+project JSON, are applied to live panels, exports and headless renders, and
+can be reset per graph. The script remains the source for data and geometry;
+the style overlay only adjusts appearance.
+
+\section{Advanced styling}
+
+\begin{itemize}
+  \item \emph{Gradient lines}: with a continuous colour mapping,
+        \code{geom\_line}/\code{geom\_path} interpolate colour per segment.
+  \item \emph{Custom dashes}: \code{linetype = "dash:8,4"} or
+        \code{"custom:6,2,1,2"}.
+  \item \emph{Rich labels}: \code{**bold**}, \code{*italic*} and inline HTML
+        in text, label and annotation layers.
+  \item \emph{Per-side axis lines}: \code{axis.line.top/bottom/left/right}.
+  \item \emph{Per-side strips}: \code{strip.text.*} and
+        \code{strip.background.*}.
+\end{itemize}
+
+\section{Accessibility}
+
+The default palette is Okabe--Ito. \code{labs(alt = "...")} sets a
+description used as SVG \code{<desc>}, PNG text metadata and PDF title; when
+omitted, title/subtitle/caption are used. Plots expose accessible names and
+descriptions, and keyboard interaction is supported (Chapter 12).
+
+\chapter{Labels and annotations}
+\label{ch:labels}
+
+\section{Plot labels}
+
+\begin{lstlisting}
+labs(title = "Wage and education",
+     subtitle = "OLS fit with confidence band",
+     caption = "Source: example data",
+     tag = "A",
+     x = "Years of education",
+     y = "Log wage",
+     color = "Region",
+     fill = "Region",
+     alt = "Scatter plot of log wage against education by region")
+\end{lstlisting}
+
+Scale titles override or complement these labels. Legend titles can also be
+set per scale or per guide.
+
+\section{Text layers}
+
+\code{geom\_text} and \code{geom\_label} draw the mapped \code{label}
+aesthetic, or an automatic label when no column is mapped (for example
+counts on \code{stat\_count}). Options include \code{size}, \code{color},
+\code{fill} (labels), \code{angle}, \code{hjust}, \code{vjust},
+\code{nudge\_x}, \code{nudge\_y}, \code{label.padding}, \code{label.radius}
+and \code{position}. \code{geom\_text\_repel} and \code{geom\_label\_repel}
+push overlapping labels apart deterministically, with \code{force},
+\code{max.iter}, \code{box.padding}, \code{min.segment.length} and a segment
+colour/size.
+
+\section{Annotations}
+
+\begin{lstlisting}
+annotate("text", x = 2, y = 5, label = "note", color = "#D55E00")
+annotate("label", x = 2, y = 5, label = "**Bold** and normal",
+         fill = "#ffffff")
+annotate("point", x = 3, y = 4, size = 6, color = "#0072B2")
+annotate("rect", xmin = 1, xmax = 2, ymin = 1, ymax = 3,
+         fill = "#eeeeee", alpha = 0.6)
+annotate("segment", x = 1, y = 1, xend = 2, yend = 3, arrow = true)
+annotate("curve", x = 1, y = 3, xend = 3, yend = 3, curvature = 0.4)
+\end{lstlisting}
+
+Annotations are clipped to the panel. \code{annotation\_logticks(sides =
+"bl")} adds major and minor ticks to log axes; \code{sides} accepts any
+combination of \code{b}, \code{l}, \code{t}, \code{r}. Annotation extensions
+can register additional types (Chapter 13).
+
+\section{Rich text}
+
+Text in \code{geom\_text}, \code{geom\_label}, repel layers and annotations
+supports:
+\begin{itemize}
+  \item \code{**bold**} and \code{*italic*};
+  \item inline HTML tags such as \code{<b>}, \code{<i>}, \code{<span>};
+  \item line breaks written as \code{<br/>} or literal newlines.
+\end{itemize}
+This is a practical subset, not a full CSS engine. Braces and plotmath-style
+markup belong to facet labels, not to general text layers.
+
+\chapter{Coordinates}
+\label{ch:coords}
+
+\begin{lstlisting}
+coord_cartesian(xlim = [0, 10], ylim = [0, 5])
+coord_flip()
+coord_fixed(ratio = 1)
+coord_equal()
+coord_polar(theta = "x", start = 0, direction = 1,
+            end = 360, inner.radius = 0.0)
+coord_radial(theta = "x", start = 0, end = 360, direction = 1,
+             inner.radius = 0.2)
+coord_trans(x = "log10", y = "sqrt")
+coord_sf(xlim = [...], ylim = [...])
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{coord\_cartesian} zooms without dropping rows: geometry outside
+the window is clipped.
+  \item \code{coord\_flip} swaps the axes for every geometry.
+  \item \code{coord\_fixed(ratio)} keeps y units per x unit constant and
+        centres the panel; \code{coord\_equal()} is \code{ratio = 1}.
+  \item \code{coord\_polar} maps x (or y) to the angle and the other axis to
+        the radius; bars become wedges, so a pie chart is a bar with a single
+        category and \code{theta = "y"}. \code{start}, \code{end},
+        \code{direction} and \code{inner.radius} configure the sweep and a
+        donut hole. \code{coord\_radial} adds concentric/radial grid lines and
+        supports a partial sweep.
+  \item \code{coord\_trans} transforms positions \emph{after} statistics:
+        models, densities and binning see raw data while points, curves and
+        axis ticks are mapped through the transform and labels stay in raw
+        units. Scale shorthands like \code{scale\_x\_log10()} still transform
+        before statistics.
+  \item \code{coord\_sf} keeps a fixed aspect ratio for projected polygon
+        layers; there is no CRS reprojection or sf file parser.
+\end{itemize}
+
+\chapter{Interaction}
+\label{ch:interaction}
+
+Live \code{@GRAPH} panels support interaction when the backend exposes the
+optional view/hit-test interfaces.
+
+\section{Zoom, pan and reset}
+
+\begin{itemize}
+  \item \textbf{Wheel}: zooms around the cursor on continuous numeric axes.
+  \item \textbf{Drag}: pans the visible window.
+  \item \textbf{Double-click}: resets to the full data range.
+  \item \textbf{Keyboard}: \code{+}/\code{-} zoom, arrow keys pan,
+        \code{Esc} clears the selection and resets, \code{R}/\code{0} resets.
+\end{itemize}
+
+The view is applied as \code{coord\_cartesian} limits, so export uses the
+current window. Zoom is disabled for date, categorical, polar and faceted
+plots. Point marker sizes scale with the zoom factor (clamped 0.25--8x) while
+legends and annotations stay at screen size.
+
+\section{Hover and selection}
+
+Hovering shows the nearest point's x/y values. \textbf{Shift+drag} brushes a
+rectangle; selected points are ringed and the header shows the count. The
+plot context menu offers:
+\begin{itemize}
+  \item \textbf{Copy selected rows} (TSV to the clipboard);
+  \item \textbf{Export selection as CSV...};
+  \item \textbf{Focus selection} (dims points outside);
+  \item \textbf{Clear selection}.
+\end{itemize}
+
+Selection is shared between live views of the same output. Facet panels
+support hover and brushing. Selecting in a view returns row indices of its
+source DataFrame.
+
+\section{Selection as an output}
+
+\begin{enumerate}
+  \item In the graph canvas, right-click the plot node and choose
+        \textbf{Add Selection Output}.
+  \item The node gains a second output port named \code{selection} of type
+        DataFrame. Before a selection it carries an empty DataFrame.
+  \item Wire that port to a downstream node. A pass-through script is:
+\begin{lstlisting}
+@OUT[selected, 1, DataFrame] = @IN[selection, 1, DataFrame]
+\end{lstlisting}
+  \item Select points in the live graph; the source node populates the port
+        and the downstream node runs automatically.
+\end{enumerate}
+
+Graphs with a selection port run on the local runner because the headless
+daemon has its own copy of the graph. The port is preserved across reloads
+and script edits. The demo project \code{selection\_demo.json} wires the
+whole flow.
+
+\section{The style editor in practice}
+
+Click \textbf{Style} in the graph header. The dialog edits labels,
+backgrounds and the selected layer's colour, fill, line width, line type and
+alpha. Click OK to apply; the node stores overrides for this output port.
+Use Reset in the dialog to clear them. Saving the project persists the
+overrides; reopening it restores them.
+
+\chapter{Extensions}
+\label{ch:ext}
+
+\ggn{} is a plugin backend; the plot SDK lets another plugin contribute
+geometries, statistics, transforms, palettes, scales, themes, annotations
+and capabilities. The shell owns the registry; plugins never call each other.
+
+\section{SDK interfaces}
+
+\begin{longtable}{@{}p{5.4cm}p{8.8cm}@{}}
+\toprule
+\textbf{Interface} & \textbf{Purpose}\\
+\midrule
+\code{GeomExtension} & Custom geometry with \code{paint(PlotGeomContext\&)}.\\
+\code{StatExtension} & Custom statistic; optional per-row columns consumed by
+\code{after\_stat}.\\
+\code{TransformExtension} & Named transform and inverse.\\
+\code{PaletteExtension} & Named colour palette.\\
+\code{ScaleExtension} & Aesthetic breaks/labels, limits/discrete labels and
+optional custom guide painting.\\
+\code{ThemeExtension} & Named theme element set applied with
+\code{theme(theme.extension = "id")}.\\
+\code{AnnotationExtension} & Custom \code{annotate("id", ...)} painter.\\
+\code{PlotViewInterface} & Data ranges and panel geometry for zoom/pan.\\
+\code{PlotHitTestInterface} & Nearest-point lookup, rectangle query and
+row-to-screen mapping.\\
+\code{PlotCapabilitiesInterface} & JSON capability report for the UI.\\
+\bottomrule
+\end{longtable}
+
+Plugins implement \code{PlotExtensionInterface} on the plugin root and return
+extension instances from \code{geoms()}, \code{stats()},
+\code{transforms()}, \code{palettes()}, \code{scales()}, \code{themes()} and
+\code{annotations()}. The shell registers them and injects the registry into
+backends implementing \code{PlotExtensionAware}.
+
+\section{Using extensions from the grammar}
+
+\begin{lstlisting}
+geom_range(size = 5, linewidth = 2.2)          // plugin geom
+stat_trend(geom = "line", aes(y = after_stat(trend)))
+scale_x_continuous(trans = "asinh")
+scale_y_continuous(extension = "percent")
+scale_color_brewer(palette = "ocean", extension = "ocean_order")
+scale_color_gradient(extension = "guide_demo")
+theme(theme.extension = "mono_dark")
+annotate("star", x = 0.8, y = 0.9, size = 10)
+\end{lstlisting}
+
+The reference plugin is \code{plot\_ext\_demo}. It contributes
+\code{geom\_range}, \code{stat\_trend}, the \code{asinh} transform, the
+\code{ocean} palette, axis breaks/labels, discrete order/labels, a custom
+guide, a dark theme preset and a star annotation. See
+\code{examples/ggnative\_extension\_demo.json},
+\code{ggnative\_scale\_extension*.json},
+\code{ggnative\_custom\_guide.json} and
+\code{ggnative\_extension\_theme.json}.
+
+\section{Writing a geometry extension}
+
+A geometry receives prepared points and narrow drawing helpers; internal
+renderer types never leak through the SDK. The essential shape is:
+
+\begin{lstlisting}
+class MyGeom : public qnesto::sdk::GeomExtension {
+public:
+    QString id() const override { return QStringLiteral("mygeom"); }
+    QStringList requiredAes() const override {
+        return {QStringLiteral("x"), QStringLiteral("y")};
+    }
+    bool paint(qnesto::sdk::PlotGeomContext& ctx, QString* error) override {
+        Q_UNUSED(error);
+        for (int i = 0; i < ctx.points().size(); ++i) {
+            const auto& p = ctx.points().at(i);
+            ctx.painter().setPen(ctx.colorFor(i));
+            ctx.painter().drawPoint(ctx.map(p.x, p.y));
+        }
+        return true;
+    }
+};
+\end{lstlisting}
+
+Return it from \code{geoms()} on the plugin root. The grammar accepts
+\code{geom\_mygeom()} automatically. See the SDK header
+\code{src/sdk/qnesto\_plot\_ext.h} for the complete context API and the demo
+plugin for a full example.
+
+\chapter{Export, determinism and performance}
+\label{ch:export}
+
+\section{Exporting a graph}
+
+Use \textbf{Export} in the graph header. The visible panel can be saved as:
+\begin{itemize}
+  \item \textbf{PDF} -- vector when the backend implements
+        \code{VectorPlotBackendInterface}; the current view is used.
+  \item \textbf{SVG} -- vector, with \code{<title>} and \code{<desc>} metadata
+        from the plot title and \code{labs(alt)}.
+  \item \textbf{PNG} -- raster at the panel size, with text metadata for
+        title and description.
+\end{itemize}
+PDF export uses a stable font family and normalised dates/UUIDs/IDs. PNG,
+SVG and PDF are byte-identical across repeated renders of the same spec,
+data and size. The daemon sets a fixed hash seed and re-executes itself once
+so font-resource ordering is deterministic.
+
+\section{Headless runs}
+
+The daemon runs projects and renders outputs without a GUI:
+
+\begin{lstlisting}
+./qnesto-daemon run project.json --out /tmp/out
+./qnesto-daemon run project.json --quiet \
+    --render /tmp/graph.svg --backend ./libggnative.so
+\end{lstlisting}
+
+Styles stored on nodes are applied in headless renders. A graph that uses a
+selection output port runs locally in the GUI; the daemon has no client-side
+selection.
+
+\section{Performance and memory}
+
+The renderer is tested on large workloads: a 10k-point scatter renders in
+roughly 100--300 ms with about 65 MB RSS, and a 100k-point 2D bin renders in
+roughly 200--700 ms with 150--180 MB RSS. The test gate enforces 15 s / 30 s
+and a 1 GB RSS ceiling (overridable by environment variables for local
+tuning). Performance-sensitive layers support point caps and binning.
+
+\section{Tests and examples}
+
+\begin{lstlisting}
+cd haylang-studio/econograph/tests
+./run.sh
+./run.sh ../examples/ggnative_gradient.json
+\end{lstlisting}
+
+The probe builds a plugin that exercises the engine, data plane, renderer,
+canvas and runtime, including every gallery example. The gallery under
+\code{examples/} is the best way to see a feature in context; each
+\code{ggnative\_*.json} has an expected-output sidecar.
+
+\chapter{Cookbook}
+\label{ch:cookbook}
+
+The examples below are complete enough to paste into a script node with a
+numeric inline DataFrame.
+
+\section{Scatter with an OLS fit and annotations}
+
+\begin{lstlisting}
+input df
+x y
+1 2.0
+2 4.1
+3 3.2
+4 6.0
+5 5.1
+6 7.2
+end
+
+@OUT[df, 1, DataFrame] = df
+
+@GRAPH(df) {
+  aes(x = x, y = y)
+  geom_point(size = 4, color = "#0072B2", alpha = 0.8)
+  geom_smooth(method = ols, se = true, color = "#D55E00",
+              fill = "#D55E00")
+  annotate("label", x = 2, y = 6.5, label = "**OLS fit**",
+           fill = "#ffffff")
+  labs(title = "Scatter with fit",
+       subtitle = "OLS line with confidence band",
+       x = "x", y = "y")
+  theme_minimal(base_size = 11)
+}
+\end{lstlisting}
+
+Things to try: change the smooth to loess, remove the confidence band with
+\code{se = false}, add a horizontal reference line at the mean.
+
+\section{Grouped bars with a shared scale}
+
+\begin{lstlisting}
+input df
+region year value
+1 2020 10
+1 2021 12
+2 2020 8
+2 2021 15
+end
+
+@OUT[df, 1, DataFrame] = df
+
+@GRAPH(df) {
+  aes(x = factor(year), y = value, fill = factor(region))
+  geom_col(position = "dodge", color = "#ffffff")
+  scale_fill_manual(values = ["#0072B2", "#D55E00"],
+                    labels = ["North", "South"])
+  labs(title = "Values by year and region", x = "Year",
+       y = "Value", fill = "Region")
+  theme_minimal(base_size = 11)
+}
+\end{lstlisting}
+
+\section{Histogram with a density overlay}
+
+\begin{lstlisting}
+@GRAPH(df) {
+  aes(x = x)
+  geom_histogram(aes(y = after_stat(density)), bins = 15,
+                 fill = "#56B4E9", color = "#ffffff")
+  geom_density(color = "#D55E00", linewidth = 1.4)
+  labs(title = "Distribution", x = "x", y = "Density")
+  theme_minimal(base_size = 11)
+}
+\end{lstlisting}
+
+\section{Time series with conditional breaks and facets}
+
+\begin{lstlisting}
+@GRAPH(df) {
+  aes(x = date, y = value)
+  geom_line(linewidth = 1.4, color = "#0072B2")
+  geom_point(size = 2)
+  facet_wrap(~ region, ncol = 2, strip.position = "bottom",
+             labeller = "label_wrap", labeller.width = 8)
+  scale_x_date(date_breaks = "3 months", date_labels = "%b %Y")
+  theme_minimal(base_size = 11)
+}
+\end{lstlisting}
+
+\section{Heatmap and filled contours}
+
+\begin{lstlisting}
+@GRAPH(df) {
+  aes(x = x, y = y, z = z)
+  geom_contour_filled(levels = 6)
+  scale_fill_gradient(low = "#132b43", high = "#56b1f7")
+  labs(title = "Surface", x = "x", y = "y")
+  theme_minimal(base_size = 11)
+}
+\end{lstlisting}
+
+\section{Gradient line, custom dash and rich label}
+
+\begin{lstlisting}
+@GRAPH(df) {
+  aes(x = x, y = y, color = z)
+  geom_line(linewidth = 2, linetype = "dash:8,4")
+  geom_point(size = 4)
+  annotate("label", x = 3, y = 5, label = "**Bold** and normal")
+  scale_color_gradient(low = "#0072B2", high = "#D55E00")
+  theme_minimal(base_size = 11,
+                font.family = "DejaVu Serif",
+                axis.line.bottom = element_blank(),
+                axis.line.right = element_line(color = "#D55E00"))
+}
+\end{lstlisting}
+
+\section{Selection output}
+
+Open \code{selection\_demo.json}. The node \textsf{Selection demo} has two
+outputs: \code{df} and \code{selection}. \textsf{Selected rows} is wired to
+\code{selection} and passes it through. Run F5, open the graph for \code{df},
+and Shift+drag. The downstream node updates to the selected rows. If you
+build a graph from scratch, right-click the plot node and choose
+\textbf{Add Selection Output}.
+
+\section{Exercise answers}
+
+\begin{itemize}
+  \item Chapter 2 exercise: add
+        \code{geom\_hline(yintercept = 4, color = "\#E69F00")},
+        \code{labs(x = "Time")} and
+        \code{theme(legend.position = "none")}; the graph has no legend here,
+        so the theme call is harmless and a good habit.
+\end{itemize}
+
+\chapter{Troubleshooting and limits}
+\label{ch:trouble}
+
+\section{Common errors}
+
+\begin{longtable}{@{}p{5.0cm}p{9.2cm}@{}}
+\toprule
+\textbf{Symptom} & \textbf{Cause and fix}\\
+\midrule
+\code{@GRAPH needs aes(x = ...)} & A layer needs a positional aesthetic;
+add \code{x} or \code{y}. Histograms and densities need only x; rects need
+ranges.\\
+\code{unsupported geom} & The geom name is not in the grammar. Check the
+spelling or use an extension id.\\
+\code{unknown theme element} & \code{theme()} only accepts known keys. Check
+the allowlist; extensions use \code{theme.extension}.\\
+input expects DataFrame, got Number & A downstream node received an empty or
+untyped value; make sure the upstream node ran and its output type matches.\\
+\code{no numeric x/y rows} & The data has text where numbers are required,
+or dates on a numeric scale. Use \code{factor()} for categories or a date
+scale.\\
+\code{needs aes(sample = ...)} & \code{geom\_qq} requires a sample
+aesthetic; map it to the value column.\\
+Log scale warns/skips rows & Non-positive values are outside the log domain;
+clean the data or use a different transform.\\
+\code{@GRAPH specification not found} & The graph selector did not match a
+present @GRAPH block for that output.\\
+\bottomrule
+\end{longtable}
+
+\section{Known limits}
+
+\begin{itemize}
+  \item No tidy evaluation, quasiquotation or arbitrary labeller functions;
+        the DSL accepts literal values, labels, \code{label\_parsed} and
+        \code{label\_wrap}.
+  \item \code{legend.box} is accepted, but all aesthetics share one legend
+        box; separate boxes are not implemented.
+  \item Manual numeric legends use \code{labels} or the data keys; there is no
+        automatic key list without labels.
+  \item \code{geom\_sf}/\code{geom\_map} consume already-projected
+        x/y/group rows; no CRS transform or sf file parser.
+  \item \code{coord\_curved} is not provided.
+  \item Selection links are by row inside the same output; there is no
+        cross-dataset key linking. Facet panels support hit testing but keep
+        a fixed view.
+  \item Per-facet style overrides and grobs beyond the extension hooks
+        (annotations and custom guides) are not provided.
+  \item Latex/PDF font-resource selection is stabilised by the daemon; a
+        custom renderer that writes PDFs directly must provide its own
+        determinism.
+  \item Rich text covers bold, italic and inline HTML, not arbitrary CSS.
+  \item The style editor works per plot/layer, not per point/vertex.
+\end{itemize}
+
+\appendix
+
+\chapter{Quick reference}
+
+\section{Commands and shortcuts}
+
+\begin{longtable}{@{}p{5.0cm}p{9.2cm}@{}}
+\toprule
+\textbf{Command / shortcut} & \textbf{Action}\\
+\midrule
+\code{qmake6 ../qnesto.pro \&\& make} & Build the shell (from \code{build/}).\\
+\code{./build.sh} & Build the studio plugins (from \code{haylang-studio/}).\\
+\code{./qnesto-daemon run p.json --render g.svg} & Headless render.\\
+F5 / F6 / Ctrl+F5 / F10 & Run all / dirty / debug / step.\\
+Wheel / drag / double-click & Zoom / pan / reset in a live plot.\\
+Shift+drag & Brush selection.\\
+Right-click plot & Copy, export, focus, clear selection.\\
+\code{+} / \code{-} / arrows / Esc / R & Keyboard zoom, pan, clear/reset.\\
+\bottomrule
+\end{longtable}
+
+\section{Default values and palette}
+
+\begin{itemize}
+  \item Default base font size: 11. Default theme: \code{minimal}.
+  \item Default categorical palette: Okabe--Ito
+        \code{\#0072B2, \#E69F00, \#009E73, \#D55E00, \#CC79A7, \#56B4E9,
+        \#F0E442, \#999999}.
+  \item Default line width: 1.6 for lines, 1.4 for segments/curves, 0.8 for
+        borders; default point size: 4.
+  \item Default legend position: right. Default facet scales: fixed.
+  \item Default axis expansion: 5\% of the range.
+\end{itemize}
+
+\section{Grammar call order}
+
+A typical graph block:
+
+\begin{lstlisting}
+@GRAPH(df) {
+  // 1. global mapping
+  aes(x = ..., y = ..., color = ...)
+  // 2. layers (drawn in order)
+  geom_point(...)
+  geom_line(...)
+  geom_smooth(...)
+  // 3. scales and guides
+  scale_x_continuous(...)
+  scale_color_manual(...)
+  guides(...)
+  // 4. facets
+  facet_wrap(...)
+  // 5. coordinates
+  coord_cartesian(...)
+  // 6. labels and annotations
+  labs(title = ..., subtitle = ..., alt = ...)
+  annotate("label", ...)
+  // 7. theme
+  theme_minimal(base_size = 11)
+  theme(panel.background = element_rect(fill = "#ffffff"))
+}
+\end{lstlisting}
+
+\chapter{Gallery index}
+
+Selected runnable projects live in
+\code{haylang-studio/\allowbreak econograph/\allowbreak examples/}. Every \code{ggnative\_*.json}
+has an expected-output sidecar and runs headless.
+
+\begingroup\small
+\begin{longtable}{@{}p{6.5cm}p{7.7cm}@{}}
+\toprule
+\textbf{Project} & \textbf{Feature}\\
+\midrule
+\code{ggnative\_interaction.json} & Zoom, pan, hover, brush demo.\\
+\code{selection\_demo.json} & Brush to selection port to downstream node.\\
+\code{ggnative\_gradient.json} & Continuous colour scale.\\
+\code{ggnative\_gradientn.json} & Multi-stop gradient.\\
+\code{ggnative\_diverging.json} & Diverging gradient with midpoint.\\
+\code{ggnative\_scale\_manual.json} & Manual size, alpha and linewidth legends.\\
+\code{ggnative\_styles\_advanced.json} & Gradient line, custom dash, font,
+rich label, per-side axis.\\
+\code{ggnative\_guide\_axis.json} & Rotated and dodged axis labels.\\
+\code{ggnative\_guide\_steps.json} & Stepped colourbar.\\
+\code{ggnative\_guide\_bins.json} & Binned guide with interval labels.\\
+\code{ggnative\_facet\_labellers.json} & Multi-variable facets.\\
+\code{ggnative\_facet\_space.json} & Free panel sizes.\\
+\code{ggnative\_strip\_sides.json} & Per-side strip elements.\\
+\code{ggnative\_date\_breaks.json} & Date breaks and labels.\\
+\code{ggnative\_coord\_trans.json} & Post-stat coordinate transform.\\
+\code{ggnative\_geom\_sf.json} & Projected polygons with coord\_sf.\\
+\code{ggnative\_geom\_qq.json} & Normal Q-Q points and line.\\
+\code{ggnative\_histogram.json} & Histogram and density.\\
+\code{ggnative\_contour.json} & Contour lines.\\
+\code{ggnative\_geom\_contour\_filled.json} & Filled contours.\\
+\code{ggnative\_bin2d.json} & 2D bin counts.\\
+\code{ggnative\_hex.json} & Hexagonal bins.\\
+\code{ggnative\_extension\_demo.json} & Plugin geom and stat.\\
+\code{ggnative\_scale\_extension.json} & Plugin transform and palette.\\
+\code{ggnative\_custom\_guide.json} & Custom guide painted by a plugin.\\
+\code{ggnative\_extension\_theme.json} & Plugin theme and annotation.\\
+\code{ggnative\_theme\_elements.json} & Theme elements and margins.\\
+\code{ggnative\_theme\_rel.json} & Relative font sizes.\\
+\code{ggnative\_theme\_units.json} & Theme units and theme\_set.\\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\backmatter
+\chapter*{License}
+\addcontentsline{toc}{chapter}{License}
+
+QNesto, \econ{} and \ggn{} are licensed under the GNU Lesser General Public
+License, version 3 or later (LGPL-3.0-or-later). The \code{external/loomchannel}
+submodule remains under the MIT license. See the repository's
+\code{COPYING} and \code{COPYING.LESSER} files.
+
+\end{document}
