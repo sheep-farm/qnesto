@@ -40,6 +40,13 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
   snapshots, backfills daily history since 2000 on add (and once for existing
   tickers after upgrade), and refreshes the `1Y` series every 15 minutes.
   Network errors keep the last good data and show an error in the status line.
+- **SQLite as a buffer**: switching ranges or selecting a ticker reads stored
+  candles immediately. When a request is needed, existing cache is reused and
+  only a small recent window (`period1 = last cached candle - overlap` up to
+  now) is fetched and merged with `INSERT OR REPLACE`; a full download only
+  happens when the cache is empty or a ticker has not been backfilled yet.
+  Ranges sharing an interval (`1Y`/`6M`/`All` share daily) share the same
+  buffer and one in-flight request.
 
 ## Persistence
 

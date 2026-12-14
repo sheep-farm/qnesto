@@ -144,7 +144,7 @@ void YahooFeed::refreshQuotes(const QStringList& symbols)
     pump();
 }
 
-void YahooFeed::fetchChart(const QString& symbol, const QString& range)
+void YahooFeed::fetchChart(const QString& symbol, const QString& range, qint64 since)
 {
     const QString cleaned = normalizeSymbol(symbol);
     if (cleaned.isEmpty()) return;
@@ -161,6 +161,7 @@ void YahooFeed::fetchChart(const QString& symbol, const QString& range)
     task.kind = Task::Chart;
     task.symbol = cleaned;
     task.range = range;
+    task.since = since;
     queue_.append(task);
     pump();
 }
@@ -249,7 +250,14 @@ void YahooFeed::startNextTask()
         mapRange(current_.range, &yahooRange, &interval);
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("interval"), interval);
-        if (current_.range == QLatin1String("all")) {
+        if (current_.since > 0) {
+            // Incremental refresh: only download the recent window that is
+            // merged into the cached series on top of the stored candles.
+            query.addQueryItem(QStringLiteral("period1"),
+                               QString::number(current_.since));
+            query.addQueryItem(QStringLiteral("period2"),
+                               QString::number(QDateTime::currentSecsSinceEpoch()));
+        } else if (current_.range == QLatin1String("all")) {
             query.addQueryItem(QStringLiteral("period1"),
                                QString::number(FULL_HISTORY_START));
             query.addQueryItem(QStringLiteral("period2"),

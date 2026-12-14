@@ -6,6 +6,19 @@
 #include <QTime>
 #include <QTimer>
 
+namespace {
+constexpr qint64 HISTORY_START = 946684800; // 2000-01-01T00:00:00Z
+
+qint64 overlapForInterval(const QString& interval)
+{
+    if (interval == QLatin1String("15m") || interval == QLatin1String("30m") ||
+        interval == QLatin1String("1h"))
+        return 2 * 86400;
+    if (interval == QLatin1String("1wk")) return 21 * 86400;
+    return 7 * 86400;
+}
+}
+
 QuoteService::QuoteService(QObject* parent)
     : QObject(parent), feed_(new YahooFeed(this))
 {
@@ -160,14 +173,24 @@ void QuoteService::requestChart(int tickerId, const QString& range)
 {
     const auto ticker = store_.ticker(tickerId);
     if (!ticker) return;
-    const QString key = ticker->symbol + QLatin1Char('|') + range;
+    const QString interval = intervalForRange(range);
+    const QString key = ticker->symbol + QLatin1Char('|') + interval;
     if (pendingCharts_.contains(key)) return;
-    if (range == QLatin1String("1y") &&
-        pendingCharts_.contains(ticker->symbol + QLatin1Char('|') +
-                                QStringLiteral("all")))
-        return;
+
+    const QVector<Candle> cached = store_.candles(tickerId, interval);
+    const bool backfilled =
+        !store_.setting(QStringLiteral("backfill:%1").arg(tickerId)).isEmpty();
+    const bool needFullAll = range == QLatin1String("all") &&
+                             (cached.isEmpty() || !backfilled);
+    qint64 since = 0;
+    if (!needFullAll && !cached.isEmpty()) {
+        const qint64 overlap = overlapForInterval(interval);
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        since = qMax(HISTORY_START, cached.last().ts - overlap);
+        if (since >= now) since = qMax(HISTORY_START, now - overlap);
+    }
     pendingCharts_.insert(key);
-    feed_->fetchChart(ticker->symbol, range);
+    feed_->fetchChart(ticker->symbol, range, since);
 }
 
 void QuoteService::refreshEnabledQuotes()
@@ -212,7 +235,7 @@ void QuoteService::onChartReady(const QString& symbol, const QString& range,
                                 const QString& interval,
                                 const QVector<Candle>& candles)
 {
-    const QString key = normalizeSymbol(symbol) + QLatin1Char('|') + range;
+    const QString key = normalizeSymbol(symbol) + QLatin1Char('|') + interval;
     pendingCharts_.remove(key);
     const auto ticker = store_.tickerBySymbol(symbol);
     if (!ticker) return;
@@ -223,7 +246,11 @@ void QuoteService::onChartReady(const QString& symbol, const QString& range,
                               QString::number(QDateTime::currentSecsSinceEpoch()));
         }
     }
-    emit chartUpdated(ticker->id, range);
+    // Ranges that share the same stored interval all see the new candles.
+    for (const QString& candidate : chartRanges()) {
+        if (intervalForRange(candidate) == interval)
+            emit chartUpdated(ticker->id, candidate);
+    }
     emit statusChanged(
         QStringLiteral("%1 %2 history updated").arg(ticker->symbol, range));
 }
@@ -233,8 +260,10 @@ void QuoteService::onFeedError(const QString& context, const QString& message)
     if (context.startsWith(QStringLiteral("chart:"))) {
         const QStringList parts = context.split(QLatin1Char(':'));
         if (parts.size() >= 3) {
-            pendingCharts_.remove(normalizeSymbol(parts.at(1)) + QLatin1Char('|') +
-                                  parts.at(2));
+            const QString symbol = normalizeSymbol(parts.at(1));
+            const QString range = parts.at(2);
+            pendingCharts_.remove(symbol + QLatin1Char('|') +
+                                  intervalForRange(range));
         }
     }
     emit errorOccurred(message);

@@ -22,7 +22,7 @@ public:
     void init();
     bool isBusy() const { return running_; }
     void refreshQuotes(const QStringList& symbols);
-    void fetchChart(const QString& symbol, const QString& range);
+    void fetchChart(const QString& symbol, const QString& range, qint64 since = 0);
 
 signals:
     void quotesReady(const QVector<Quote>& quotes);
@@ -38,6 +38,7 @@ private:
         QStringList symbols;
         QString symbol;
         QString range;
+        qint64 since = 0;
     };
 
     void pump();
