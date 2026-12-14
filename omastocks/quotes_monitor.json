@@ -1,0 +1,30 @@
+{
+  "edges": [],
+  "maxIterations": 64,
+  "nextId": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "x": 60,
+      "y": 80,
+      "type": 1,
+      "title": "Quotes monitor",
+      "pluginType": "",
+      "nIn": 0,
+      "nOut": 2,
+      "inDefaults": [],
+      "inLabels": [],
+      "inTypes": [],
+      "outLabels": [
+        "prices",
+        "quotes"
+      ],
+      "outTypes": [
+        "DataFrame",
+        "DataFrame"
+      ],
+      "script": "// SQLite database written by stockdaemon. Edit DB_PATH to point at another\n// omastocks database; the symbols table is the watchlist.\nconst DB_PATH = \"/home/flavio/.config/omastocks/omastocks.db\"\n\n// One row per daily OHLC candle for each ticker in the SQLite watchlist.\nload DB_PATH as prices, query=\"SELECT s.symbol AS ticker, date(c.ts, 'unixepoch') AS day, c.open AS open, c.high AS high, c.low AS low, c.close AS close, c.volume AS volume FROM symbols s JOIN candles c ON c.symbol = s.symbol AND c.interval = '1d' ORDER BY s.symbol, c.ts\"\n\n// Latest quote snapshot for each ticker in the watchlist.\nload DB_PATH as quotes, query=\"SELECT q.symbol AS ticker, q.name AS name, q.price AS price, q.percent * 100.0 AS pct, CASE WHEN q.change >= 0 THEN 'Up' ELSE 'Down' END AS direction, q.currency AS currency, datetime(q.fetched_at, 'unixepoch') AS fetched FROM quotes q JOIN symbols s ON s.symbol = q.symbol WHERE q.fetched_at = (SELECT MAX(q2.fetched_at) FROM quotes q2 WHERE q2.symbol = q.symbol) ORDER BY s.symbol\"\n\n@OUT[prices, 1, DataFrame] = prices\n@OUT[quotes, 2, DataFrame] = quotes\n\n@GRAPH(prices, backend = \"ggnative\", interactive = true) {\n  aes(x = day, y = close)\n  geom_line(color = \"#0072B2\", linewidth = 1.2)\n  facet_wrap(~ ticker, ncol = 3, scales = \"free_y\")\n  scale_x_date(title = \"Date\")\n  labs(title = \"Watchlist quote history\",\n       subtitle = \"Daily close for every ticker in the SQLite symbols table\",\n       x = \"Date\", y = \"Close\")\n  theme_minimal(base_size = 11)\n}\n\n@GRAPH(quotes, backend = \"ggnative\", interactive = true) {\n  aes(x = ticker, y = pct, fill = direction)\n  geom_col()\n  scale_fill_manual(values = [\"#009E73\", \"#D55E00\"],\n                     limits = [\"Up\", \"Down\"])\n  labs(title = \"Latest quotes\",\n       subtitle = \"Daily change (%) for the watchlist\",\n       x = \"Ticker\", y = \"Change (%)\")\n  theme_minimal(base_size = 11)\n}\n"
+    }
+  ],
+  "tolerance": 1e-06
+}

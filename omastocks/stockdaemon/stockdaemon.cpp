@@ -154,6 +154,22 @@ private:
                 return false;
             }
         }
+        // Older databases created by dbdaemon only had symbols(symbol).
+        bool hasAddedAt = false;
+        {
+            QSqlQuery info(db);
+            if (info.exec(QStringLiteral("PRAGMA table_info(symbols)"))) {
+                while (info.next())
+                    if (info.value(1).toString() == QLatin1String("added_at"))
+                        hasAddedAt = true;
+            }
+        }
+        if (!hasAddedAt &&
+            !q.exec(QStringLiteral(
+                "ALTER TABLE symbols ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"))) {
+            dbError = q.lastError().text();
+            return false;
+        }
         hasDb = true;
         return true;
     }
