@@ -14,9 +14,10 @@ cd quotewatch && ./build.sh && cd ..
 An explicit `--plugins-dir` selects only that plugin set, so this command loads
 quotewatch alone (no haylang-studio, econograph or ggnative).
 
-Open the application from **Tools → Quote Watch** (`Ctrl+Shift+Q`). It opens as
-a single `center` tab; closing the tab keeps the background daemon collecting
-enabled tickers. Opening the menu item again reuses the same tab.
+The application opens automatically as a single `center` **Quote Watch** tab
+when QNesto starts with this plugin loaded. Closing the tab keeps the
+background daemon collecting enabled tickers; **Tools → Quote Watch**
+(`Ctrl+Shift+Q`) reopens or focuses it.
 
 The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
 `QUOTEWATCH_DB` to point at a different file.

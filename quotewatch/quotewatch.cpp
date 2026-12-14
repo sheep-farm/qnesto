@@ -5,6 +5,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QTabWidget>
+#include <QTimer>
 #include <QWidget>
 #include <memory>
 
@@ -119,6 +120,9 @@ public:
         register_daemons(controller_, host, host->shell()->daemonRegistry());
         QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)),
                          this, SLOT(onTabClosed(QWidget*)));
+        // Open the application as soon as the shell's event loop starts; the
+        // Tools menu remains available to reopen it after closing the tab.
+        QTimer::singleShot(0, this, [this]() { controller_.openQuoteWatch(); });
     }
     QList<QObject*> extensions() override { return {}; }
 
