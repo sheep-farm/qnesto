@@ -10,18 +10,13 @@
 #include <QMetaObject>
 #include <QMutexLocker>
 #include <QNetworkCookieJar>
-#include <QRegularExpression>
 #include <QSslCipher>
 #include <QSslConfiguration>
 #include <QSslSocket>
-#include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
-#include <QtMath>
-
-#include <cstring>
 
 namespace {
 static const char USER_AGENT[] =
@@ -85,6 +80,12 @@ YahooFinance::YahooFinance(QObject *parent)
 
 YahooFinance::~YahooFinance() = default;
 
+bool YahooFinance::isBusy()
+{
+    QMutexLocker lock(&m_mutex);
+    return m_busy;
+}
+
 void YahooFinance::init()
 {
     m_manager = new QNetworkAccessManager(this);
@@ -115,82 +116,6 @@ void YahooFinance::refresh(const QStringList &symbols)
     doRefresh(symbols);
 }
 
-void YahooFinance::searchSymbols(const QString &query)
-{
-    const QString cleaned = query.trimmed().left(80);
-    if (!m_manager || cleaned.isEmpty()) {
-        emit symbolSearchFinished(query, {});
-        return;
-    }
-
-    if (m_searchReply) {
-        QNetworkReply *previous = m_searchReply;
-        m_searchReply = nullptr;
-        previous->abort();
-    }
-
-    QUrl url(QStringLiteral("https://query1.finance.yahoo.com/v1/finance/search"));
-    QUrlQuery queryItems;
-    queryItems.addQueryItem(QStringLiteral("q"), cleaned);
-    queryItems.addQueryItem(QStringLiteral("quotesCount"), QStringLiteral("10"));
-    queryItems.addQueryItem(QStringLiteral("newsCount"), QStringLiteral("0"));
-    url.setQuery(queryItems);
-
-    QNetworkRequest request = buildRequest(url);
-    request.setTransferTimeout(8000);
-    QNetworkReply *reply = m_manager->get(request);
-    m_searchReply = reply;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, cleaned]() {
-        if (reply != m_searchReply) {
-            reply->deleteLater();
-            return;
-        }
-        m_searchReply = nullptr;
-
-        QVariantList results;
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray body = reply->readAll();
-        if (reply->error() == QNetworkReply::NoError && status == 200 && body.size() <= 512 * 1024) {
-            const QJsonDocument document = QJsonDocument::fromJson(body);
-            const QJsonArray quotes = document.object().value(QStringLiteral("quotes")).toArray();
-            static const QRegularExpression validSymbol(QStringLiteral("^[A-Z0-9^][A-Z0-9.^=-]{0,19}$"));
-            static const QRegularExpression controls(QStringLiteral("[\\x00-\\x1F\\x7F]"));
-            QSet<QString> seen;
-
-            for (const QJsonValue &value : quotes) {
-                if (results.size() >= 10)
-                    break;
-                const QJsonObject quote = value.toObject();
-                const QString symbol = quote.value(QStringLiteral("symbol")).toString().trimmed().toUpper();
-                if (!validSymbol.match(symbol).hasMatch() || seen.contains(symbol))
-                    continue;
-                seen.insert(symbol);
-
-                QString name = quote.value(QStringLiteral("shortname")).toString();
-                if (name.isEmpty())
-                    name = quote.value(QStringLiteral("longname")).toString();
-                name.remove(controls);
-                name = name.trimmed().left(80);
-
-                QString exchange = quote.value(QStringLiteral("exchDisp")).toString();
-                if (exchange.isEmpty())
-                    exchange = quote.value(QStringLiteral("exchange")).toString();
-                exchange.remove(controls);
-                exchange = exchange.trimmed().left(32);
-
-                QVariantMap result;
-                result.insert(QStringLiteral("symbol"), symbol);
-                result.insert(QStringLiteral("name"), name.isEmpty() ? symbol : name);
-                result.insert(QStringLiteral("exchange"), exchange);
-                results.append(result);
-            }
-        }
-
-        emit symbolSearchFinished(cleaned, results);
-        reply->deleteLater();
-    });
-}
-
 void YahooFinance::fetchChart(const QString &symbol, const QString &range)
 {
     {
@@ -205,50 +130,7 @@ void YahooFinance::fetchChart(const QString &symbol, const QString &range)
         m_pendingChartRange.clear();
     }
     emit busyChanged(true);
-    doFetchChart(symbol, range, -1, false);
-}
-
-void YahooFinance::fetchMiniChart(const QString &symbol)
-{
-    if (symbol.isEmpty())
-        return;
-    {
-        QMutexLocker lock(&m_mutex);
-        if (!m_pendingMiniCharts.contains(symbol))
-            m_pendingMiniCharts.append(symbol);
-    }
-    processNextMiniChart();
-}
-
-void YahooFinance::fetchMiniCharts(const QStringList &symbols)
-{
-    {
-        QMutexLocker lock(&m_mutex);
-        for (const QString &symbol : symbols) {
-            if (!symbol.isEmpty() && !m_pendingMiniCharts.contains(symbol))
-                m_pendingMiniCharts.append(symbol);
-        }
-    }
-    processNextMiniChart();
-}
-
-void YahooFinance::processNextMiniChart()
-{
-    QString symbol;
-    {
-        QMutexLocker lock(&m_mutex);
-        if (m_busy || m_pendingMiniCharts.isEmpty())
-            return;
-        m_busy = true;
-        m_currentMiniChart = m_pendingMiniCharts.takeFirst();
-        symbol = m_currentMiniChart;
-    }
-    emit busyChanged(true);
-    QMetaObject::invokeMethod(this, "doFetchChart", Qt::QueuedConnection,
-                              Q_ARG(QString, symbol),
-                              Q_ARG(QString, QStringLiteral("30d")),
-                              Q_ARG(int, 30),
-                              Q_ARG(bool, true));
+    doFetchChart(symbol, range);
 }
 
 bool YahooFinance::primeSession()
@@ -356,7 +238,7 @@ void YahooFinance::doRefresh(const QStringList &symbols)
     finishSuccess();
 }
 
-void YahooFinance::doFetchChart(const QString &symbol, const QString &range, int maxValues, bool isMini)
+void YahooFinance::doFetchChart(const QString &symbol, const QString &range)
 {
     if (!primeSession()) {
         finishWithError(QStringLiteral("Failed to prime Yahoo session"));
@@ -375,8 +257,6 @@ void YahooFinance::doFetchChart(const QString &symbol, const QString &range, int
     } else if (range == QStringLiteral("1m")) {
         yahooRange = QStringLiteral("1mo");
         interval = QStringLiteral("1h");
-    } else if (range == QStringLiteral("30d")) {
-        yahooRange = QStringLiteral("3mo");
     } else if (range == QStringLiteral("6m")) {
         yahooRange = QStringLiteral("6mo");
     } else if (range == QStringLiteral("ytd")) {
@@ -402,14 +282,7 @@ void YahooFinance::doFetchChart(const QString &symbol, const QString &range, int
         return;
     }
 
-    QVariantList values = parseChart(response.body);
-    if (maxValues > 0 && values.size() > maxValues)
-        values = values.mid(values.size() - maxValues);
-
-    if (isMini)
-        emit miniChartReady(symbol, values);
-    else
-        emit chartReady(symbol, values);
+    emit chartReady(symbol, interval, parseChart(response.body));
     finishSuccess();
 }
 
@@ -447,9 +320,6 @@ QVector<Stock> YahooFinance::parseQuotes(const QByteArray &data)
             stock.name = quote.value(QStringLiteral("shortName")).toString();
         stock.currency = quote.value(QStringLiteral("currency")).toString();
         stock.marketState = quote.value(QStringLiteral("marketState")).toString();
-        stock.quoteType = quote.value(QStringLiteral("quoteType")).toString();
-        stock.sector = quote.value(QStringLiteral("sector")).toString();
-        stock.industry = quote.value(QStringLiteral("industry")).toString();
         stock.fetchedAt = now;
 
         result.append(stock);
@@ -474,28 +344,37 @@ QVariantList YahooFinance::parseChart(const QByteArray &data)
         return result;
 
     const QJsonObject resultObj = results.first().toObject();
+    const QJsonArray timestamps = resultObj.value(QStringLiteral("timestamp")).toArray();
     const QJsonObject indicators = resultObj.value(QStringLiteral("indicators")).toObject();
-
-    const QJsonArray quoteArray = indicators.value(QStringLiteral("quote")).toArray();
-    if (quoteArray.isEmpty())
+    const QJsonArray quotes = indicators.value(QStringLiteral("quote")).toArray();
+    if (timestamps.isEmpty() || quotes.isEmpty())
         return result;
 
-    const QJsonArray adjcloseArray = indicators.value(QStringLiteral("adjclose")).toArray();
-    QJsonArray prices;
-    if (!adjcloseArray.isEmpty()) {
-        const QJsonObject adjcloseObj = adjcloseArray.first().toObject();
-        prices = adjcloseObj.value(QStringLiteral("adjclose")).toArray();
-    }
+    const QJsonObject quote = quotes.first().toObject();
+    const QJsonArray opens = quote.value(QStringLiteral("open")).toArray();
+    const QJsonArray highs = quote.value(QStringLiteral("high")).toArray();
+    const QJsonArray lows = quote.value(QStringLiteral("low")).toArray();
+    const QJsonArray closes = quote.value(QStringLiteral("close")).toArray();
+    const QJsonArray volumes = quote.value(QStringLiteral("volume")).toArray();
 
-    if (prices.isEmpty()) {
-        const QJsonObject quoteObj = quoteArray.first().toObject();
-        prices = quoteObj.value(QStringLiteral("close")).toArray();
-    }
-
-    for (const QJsonValue &value : prices) {
-        if (value.isNull() || !value.isDouble())
+    for (int i = 0; i < timestamps.size(); ++i) {
+        if (!timestamps.at(i).isDouble() || i >= closes.size() || !closes.at(i).isDouble())
             continue;
-        result.append(value.toDouble());
+        const double close = closes.at(i).toDouble();
+        auto valueAt = [](const QJsonArray &array, int index, double fallback) {
+            if (index < array.size() && array.at(index).isDouble())
+                return array.at(index).toDouble();
+            return fallback;
+        };
+
+        QVariantMap candle;
+        candle.insert(QStringLiteral("t"), static_cast<qint64>(timestamps.at(i).toDouble()));
+        candle.insert(QStringLiteral("o"), valueAt(opens, i, close));
+        candle.insert(QStringLiteral("h"), valueAt(highs, i, close));
+        candle.insert(QStringLiteral("l"), valueAt(lows, i, close));
+        candle.insert(QStringLiteral("c"), close);
+        candle.insert(QStringLiteral("v"), valueAt(volumes, i, 0.0));
+        result.append(candle);
     }
 
     return result;
@@ -509,7 +388,6 @@ void YahooFinance::finishWithError(const QString &error)
     {
         QMutexLocker lock(&m_mutex);
         m_busy = false;
-        m_currentMiniChart.clear();
         pending = m_pendingSymbols;
         pendingChart = m_pendingChartSymbol;
         pendingRange = m_pendingChartRange;
@@ -525,7 +403,6 @@ void YahooFinance::finishWithError(const QString &error)
         QMetaObject::invokeMethod(this, "refresh", Qt::QueuedConnection, Q_ARG(QStringList, pending));
     if (!pendingChart.isEmpty())
         QMetaObject::invokeMethod(this, "fetchChart", Qt::QueuedConnection, Q_ARG(QString, pendingChart), Q_ARG(QString, pendingRange));
-    processNextMiniChart();
 }
 
 void YahooFinance::finishSuccess()
@@ -536,7 +413,6 @@ void YahooFinance::finishSuccess()
     {
         QMutexLocker lock(&m_mutex);
         m_busy = false;
-        m_currentMiniChart.clear();
         pending = m_pendingSymbols;
         pendingChart = m_pendingChartSymbol;
         pendingRange = m_pendingChartRange;
@@ -552,7 +428,6 @@ void YahooFinance::finishSuccess()
         QMetaObject::invokeMethod(this, "refresh", Qt::QueuedConnection, Q_ARG(QStringList, pending));
     if (!pendingChart.isEmpty())
         QMetaObject::invokeMethod(this, "fetchChart", Qt::QueuedConnection, Q_ARG(QString, pendingChart), Q_ARG(QString, pendingRange));
-    processNextMiniChart();
 }
 
 QStringList YahooFinance::chunkSymbols(const QStringList &symbols, int chunkSize)

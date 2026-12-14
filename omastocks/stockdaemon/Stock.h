@@ -3,7 +3,6 @@
 
 #include <QMetaType>
 #include <QString>
-#include <QVariantList>
 
 struct Stock {
     QString symbol;
@@ -13,11 +12,7 @@ struct Stock {
     double changePercent = 0.0;
     QString currency;
     QString marketState;
-    QString quoteType;
-    QString sector;
-    QString industry;
     qint64 fetchedAt = 0;
-    QVariantList miniChart;
 
     Stock() = default;
 };
