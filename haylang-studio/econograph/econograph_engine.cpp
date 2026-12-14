@@ -2118,11 +2118,14 @@ void parseGraphSpecs(Node& node) {
         const std::string portSelector = selectorArgs.empty()
             ? selector : selectorArgs.front();
         QString backend;
+        bool interactive = false;
         for (size_t i = 1; i < selectorArgs.size(); ++i) {
             std::string key, raw;
             if (!splitNamedGraphArg(selectorArgs[i], &key, &raw)) continue;
             if (key == "backend")
                 backend = parseGraphValue(raw, &error).toString();
+            else if (key == "interactive" || key == "interaction")
+                interactive = parseGraphValue(raw, &error).toBool();
         }
         const int port = resolveGraphPort(node, portSelector, &error);
         if (port < 0) {
@@ -2135,6 +2138,7 @@ void parseGraphSpecs(Node& node) {
             spec.present = true;
             spec.port = port;
             spec.backend = backend;
+            spec.interactive = interactive;
             parseGraphBody(body, spec);
             if (spec.error.isEmpty() && port < (int)node.outTypes.size() &&
                 node.outTypes[port].kind != PortTypeKind::Any &&
@@ -2218,6 +2222,7 @@ QJsonObject GraphSpec::toJson() const {
     QJsonObject out;
     out[QStringLiteral("present")] = present;
     out[QStringLiteral("port")] = port;
+    out[QStringLiteral("interactive")] = interactive;
     out[QStringLiteral("aes")] = graphAesJson(aes);
     QJsonArray layerArray;
     for (const GraphLayer& layer : layers) {

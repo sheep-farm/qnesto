@@ -1138,8 +1138,19 @@ the window is clipped.
 \chapter{Interaction}
 \label{ch:interaction}
 
-Live \code{@GRAPH} panels support interaction when the backend exposes the
-optional view/hit-test interfaces.
+Interaction is opt-in per graph. By default a graph is static: zoom, pan,
+selection, hover and the interaction keyboard shortcuts are all disabled, and
+the panel explicitly ignores the corresponding events. Enable it with the
+named selector argument:
+
+\begin{lstlisting}
+@GRAPH(df, interactive = true) {
+  ...
+}
+\end{lstlisting}
+
+The style editor and export do not require interaction. When enabled, live
+\code{@GRAPH} panels expose the backend's optional view/hit-test interfaces:
 
 \section{Zoom, pan and reset}
 
@@ -1460,8 +1471,9 @@ end
 
 \section{Selection output}
 
-Open \code{selection\_demo.json}. The node \textsf{Selection demo} has two
-outputs: \code{df} and \code{selection}. \textsf{Selected rows} is wired to
+Open \code{selection\_demo.json}. Its graph declares
+\code{@GRAPH(df, interactive = true)} so brushing is enabled. The node
+\textsf{Selection demo} has two outputs: \code{df} and \code{selection}. \textsf{Selected rows} is wired to
 \code{selection} and passes it through. Run F5, open the graph for \code{df},
 and Shift+drag. The downstream node updates to the selected rows. If you
 build a graph from scratch, right-click the plot node and choose

@@ -1595,8 +1595,16 @@ work.
 
 ## Interaction
 
-Live `@GRAPH` panels support mouse interaction when the backend exposes the
-optional view/hit-test interfaces:
+Interaction is opt-in per graph. Without it the panel is static: no zoom,
+pan, selection, hover or interaction keyboard shortcuts. The style editor and
+export remain available. Enable it explicitly:
+
+```hay
+@GRAPH(df, interactive = true) { ... }
+```
+
+When enabled, live `@GRAPH` panels support mouse interaction through the
+backend's optional view/hit-test interfaces:
 
 - **Wheel** zooms around the cursor on continuous numeric axes.
 - **Drag** pans the visible window.

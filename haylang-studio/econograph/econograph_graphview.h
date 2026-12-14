@@ -78,6 +78,7 @@ private:
     void drawSelectionOverlay(QPainter& painter) const;
     void updateSelectionFromRect();
     void refreshSelectionScreen();
+    void updateInteractionState();
     bool currentViewLimits(double* xMin, double* xMax, double* yMin,
                            double* yMax) const;
     void zoomStep(double factor);
@@ -91,6 +92,7 @@ private:
     qnesto::sdk::PlotBackendInterface* backend_ = nullptr;
     qnesto::sdk::PlotViewInterface* viewBackend_ = nullptr;
     qnesto::sdk::PlotHitTestInterface* hitBackend_ = nullptr;
+    bool interactionEnabled_ = false;
     bool viewActive_ = false;
     double viewXMin_ = 0.0;
     double viewXMax_ = 1.0;

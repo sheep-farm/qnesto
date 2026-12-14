@@ -67,6 +67,8 @@ GrammarPlot::~GrammarPlot() {
 
 void GrammarPlot::setSpec(const GraphSpec& spec) {
     spec_ = spec;
+    interactionEnabled_ = spec.interactive;
+    updateInteractionState();
     const QString title =
         spec.labs.value(QStringLiteral("title")).toString();
     setAccessibleName(title.isEmpty() ? QStringLiteral("Graph") : title);
@@ -99,21 +101,30 @@ void GrammarPlot::setBackend(qnesto::sdk::PlotBackendInterface* backend) {
     backend_ = backend;
     viewBackend_ = dynamic_cast<qnesto::sdk::PlotViewInterface*>(backend);
     hitBackend_ = dynamic_cast<qnesto::sdk::PlotHitTestInterface*>(backend);
-    if (viewBackend_) {
-        setCursor(Qt::OpenHandCursor);
-        setToolTip(QStringLiteral(
-            "Scroll to zoom \u00b7 drag to pan \u00b7 double-click to reset\n"
-            "Shift+drag selects \u00b7 right-click for selection/link actions\n"
-            "Keyboard: +/- zoom, arrows pan, Esc reset"));
-    } else {
-        unsetCursor();
-        setToolTip(QString());
-    }
+    updateInteractionState();
     resetView();
     backendImageValid_ = false;
     backendDataValid_ = false;
     backendError_.clear();
     update();
+}
+
+void GrammarPlot::updateInteractionState() {
+    if (interactionEnabled_ && viewBackend_) {
+        setCursor(Qt::OpenHandCursor);
+        setToolTip(QStringLiteral(
+            "Scroll to zoom \u00b7 drag to pan \u00b7 double-click to reset\n"
+            "Shift+drag selects \u00b7 right-click for selection actions\n"
+            "Keyboard: +/- zoom, arrows pan, Esc reset"));
+    } else {
+        unsetCursor();
+        setToolTip(interactionEnabled_
+                       ? QStringLiteral(
+                             "Interactive graph (backend lacks view support)")
+                       : QStringLiteral(
+                             "Static graph \u00b7 enable interaction with "
+                             "@GRAPH(output, interactive = true)"));
+    }
 }
 
 GraphSpec GrammarPlot::effectiveSpec() const {
@@ -184,6 +195,7 @@ void GrammarPlot::clearSelection() {
 }
 
 void GrammarPlot::setExternalSelection(const QList<int>& rows) {
+    if (!interactionEnabled_) return;
     selectedRows_ = rows;
     refreshSelectionScreen();
     if (focusSelection_) backendImageValid_ = false;
@@ -251,6 +263,10 @@ void GrammarPlot::updateSelectionFromRect() {
 }
 
 void GrammarPlot::wheelEvent(QWheelEvent* event) {
+    if (!interactionEnabled_) {
+        QWidget::wheelEvent(event);
+        return;
+    }
     QJsonObject ranges;
     if (!viewRanges(&ranges)) {
         QWidget::wheelEvent(event);
@@ -302,6 +318,10 @@ void GrammarPlot::wheelEvent(QWheelEvent* event) {
 }
 
 void GrammarPlot::mousePressEvent(QMouseEvent* event) {
+    if (!interactionEnabled_) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
     if (event->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(event);
         return;
@@ -339,6 +359,10 @@ void GrammarPlot::mousePressEvent(QMouseEvent* event) {
 }
 
 void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
+    if (!interactionEnabled_) {
+        QWidget::mouseMoveEvent(event);
+        return;
+    }
     if (brushing_) {
         brushRect_ = QRectF(brushStart_, event->position()).normalized();
         update();
@@ -396,6 +420,10 @@ void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void GrammarPlot::mouseReleaseEvent(QMouseEvent* event) {
+    if (!interactionEnabled_) {
+        QWidget::mouseReleaseEvent(event);
+        return;
+    }
     if (brushing_ && event->button() == Qt::LeftButton) {
         brushing_ = false;
         setCursor(Qt::OpenHandCursor);
@@ -413,6 +441,10 @@ void GrammarPlot::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void GrammarPlot::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (!interactionEnabled_) {
+        QWidget::mouseDoubleClickEvent(event);
+        return;
+    }
     if (event->button() == Qt::LeftButton && viewActive_) {
         resetView();
         update();
@@ -488,6 +520,10 @@ void GrammarPlot::panStep(double dx, double dy) {
 }
 
 void GrammarPlot::keyPressEvent(QKeyEvent* event) {
+    if (!interactionEnabled_) {
+        QWidget::keyPressEvent(event);
+        return;
+    }
     if (event->key() == Qt::Key_Escape) {
         clearSelection();
         if (viewActive_) {
@@ -537,6 +573,10 @@ void GrammarPlot::keyPressEvent(QKeyEvent* event) {
 }
 
 void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
+    if (!interactionEnabled_) {
+        QWidget::contextMenuEvent(event);
+        return;
+    }
     if (selectedRows_.isEmpty() || !value_.hasValue ||
         value_.kind != PortKind::DataFrame) {
         QWidget::contextMenuEvent(event);

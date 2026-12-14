@@ -3113,11 +3113,30 @@ void runGraphSpecTest() {
     Node viewGraph;
     viewGraph.type = NodeType::Script;
     viewGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
-                       "@GRAPH(fit) {\n"
+                       "@GRAPH(fit, interactive = true) {\n"
                        "  aes(x = x, y = y)\n"
                        "  geom_point()\n"
                        "}\n";
     graph.setupHayScriptNode(viewGraph);
+    check(viewGraph.outGraphs.size() == 1 &&
+              viewGraph.outGraphs[0].interactive &&
+              viewGraph.outGraphs[0].toJson()
+                  .value("interactive").toBool(),
+          "@GRAPH enables interaction explicitly");
+
+    Node staticGraph;
+    staticGraph.type = NodeType::Script;
+    staticGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                         "@GRAPH(fit) {\n"
+                         "  aes(x = x, y = y)\n"
+                         "  geom_point()\n"
+                         "}\n";
+    graph.setupHayScriptNode(staticGraph);
+    check(staticGraph.outGraphs.size() == 1 &&
+              !staticGraph.outGraphs[0].interactive &&
+              !staticGraph.outGraphs[0].toJson()
+                   .value("interactive").toBool(),
+          "graphs are static unless interactive = true");
 
     Node advancedStyleGraph;
     advancedStyleGraph.type = NodeType::Script;
@@ -7245,6 +7264,33 @@ void runGraphSpecTest() {
                 std::abs(hitInfo.value("x").toDouble() - 2.0) < 1e-6 &&
                 std::abs(hitInfo.value("y").toDouble() - 4.0) < 1e-6;
     }
+    GrammarPlot staticPlot;
+    staticPlot.setBackend(plotBackend);
+    staticPlot.resize(400, 300);
+    staticPlot.setSpec(staticGraph.outGraphs[0]);
+    staticPlot.setFrame(viewFrame);
+    staticPlot.grab();
+    QWheelEvent staticWheel(QPointF(200, 150), QPointF(200, 150),
+                            QPoint(0, 0), QPoint(0, 120), Qt::NoButton,
+                            Qt::NoModifier, Qt::NoScrollPhase, false);
+    QCoreApplication::sendEvent(&staticPlot, &staticWheel);
+    QMouseEvent staticPress(QEvent::MouseButtonPress, QPointF(120, 120),
+                            QPointF(120, 120), Qt::LeftButton,
+                            Qt::LeftButton, Qt::ShiftModifier);
+    QMouseEvent staticMove(QEvent::MouseMove, QPointF(250, 200),
+                           QPointF(250, 200), Qt::NoButton,
+                           Qt::LeftButton, Qt::ShiftModifier);
+    QMouseEvent staticRelease(QEvent::MouseButtonRelease, QPointF(250, 200),
+                              QPointF(250, 200), Qt::LeftButton,
+                              Qt::NoButton, Qt::ShiftModifier);
+    QCoreApplication::sendEvent(&staticPlot, &staticPress);
+    QCoreApplication::sendEvent(&staticPlot, &staticMove);
+    QCoreApplication::sendEvent(&staticPlot, &staticRelease);
+    staticPlot.grab();
+    check(std::abs(staticPlot.viewScale() - 1.0) < 1e-9 &&
+              staticPlot.selectedRows().isEmpty(),
+          "static graphs ignore zoom, pan and selection gestures");
+
     check(viewInterface && hitInterface &&
               viewInfo.value("enabled").toBool() &&
               viewPanel.value("width").toDouble() > 10.0 &&
