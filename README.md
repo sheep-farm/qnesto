@@ -49,7 +49,8 @@ Requires Qt 6.12+, GCC 16+ with `-freflection`.
 ```
 
 Plugins are discovered in `plugins/` next to the executable, via
-`--plugins-dir`/`--plugin-dir`, or in XDG data dirs.
+`--plugins-dir`/`--plugin-dir` (repeatable; an explicit directory replaces
+the default discovery list), or in XDG data dirs.
 
 ## Model graphs
 

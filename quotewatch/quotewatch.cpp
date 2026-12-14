@@ -57,6 +57,11 @@ struct Controller {
         return service.get();
     }
 
+    // Quote Watch can run as the only loaded plugin; provide the top-level
+    // Tools menu entry so the action is reachable without haylang-menubar.
+    QNESTO_MENU("TOOLS", "&Tools", "", 3)
+    void menuTools() {}
+
     QNESTO_MENU("TOOLS/QUOTEWATCH", "Quote &Watch", "Ctrl+Shift+Q", 2)
     void openQuoteWatch()
     {

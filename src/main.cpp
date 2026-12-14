@@ -23,8 +23,10 @@ int main(int argc, char* argv[]) {
     parser.addHelpOption();
     parser.addVersionOption();
     QCommandLineOption checkPluginsOption("check-plugins", "Check plugins.");
-    QCommandLineOption pluginDirOption("plugin-dir", "Custom plugin dir.", "dir");
-    QCommandLineOption pluginsDirOption("plugins-dir", "Custom plugin dir.", "dir");
+    QCommandLineOption pluginDirOption(
+        "plugin-dir", "Plugin directory (replaces default discovery).", "dir");
+    QCommandLineOption pluginsDirOption(
+        "plugins-dir", "Plugin directory (replaces default discovery).", "dir");
     parser.addOption(checkPluginsOption);
     parser.addOption(pluginDirOption);
     parser.addOption(pluginsDirOption);
@@ -34,11 +36,16 @@ int main(int argc, char* argv[]) {
     auto& kernel = qnesto::HostKernel::instance();
     kernel.boot(project_root);
 
-    std::vector<std::string> wanted = qnesto::default_plugin_dirs(project_root);
+    std::vector<std::string> explicitDirs;
     for (const QString& dir : parser.values(pluginDirOption))
-        if (!dir.isEmpty()) wanted.emplace_back(dir.toStdString());
+        if (!dir.isEmpty()) explicitDirs.emplace_back(dir.toStdString());
     for (const QString& dir : parser.values(pluginsDirOption))
-        if (!dir.isEmpty()) wanted.emplace_back(dir.toStdString());
+        if (!dir.isEmpty()) explicitDirs.emplace_back(dir.toStdString());
+    // An explicit --plugin-dir/--plugins-dir selects the plugin set; discovery
+    // defaults are only used when the caller did not name a directory.
+    std::vector<std::string> wanted =
+        explicitDirs.empty() ? qnesto::default_plugin_dirs(project_root)
+                             : explicitDirs;
 
     qnesto::PluginManager manager(kernel);
     kernel.attach_manager(&manager);

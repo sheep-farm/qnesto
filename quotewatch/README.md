@@ -11,6 +11,9 @@ cd quotewatch && ./build.sh && cd ..
 ./build/qnesto --plugins-dir quotewatch
 ```
 
+An explicit `--plugins-dir` selects only that plugin set, so this command loads
+quotewatch alone (no haylang-studio, econograph or ggnative).
+
 Open the application from **Tools → Quote Watch** (`Ctrl+Shift+Q`). It opens as
 a single `center` tab; closing the tab keeps the background daemon collecting
 enabled tickers. Opening the menu item again reuses the same tab.
