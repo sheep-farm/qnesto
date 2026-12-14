@@ -40,6 +40,7 @@ struct Point {
     bool hasShapeCode = false;
     bool hasShape = false;
     int lineType = -1;
+    QVector<qreal> dashPattern;
     QString lineTypeValue;
     double lineWidthValue = 0.0;
     bool hasLineWidth = false;

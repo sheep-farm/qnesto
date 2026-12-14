@@ -68,6 +68,9 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
     auto labelOf = [&](int pointIndex) { return c.labelOf(pointIndex); };
     auto lineStyle = [&]() { return c.lineStyle(); };
     auto penStyle = [&](int pointIndex) { return c.penStyleFor(pointIndex); };
+    auto styledPen = [&](const QColor& color, double width, int pointIndex) {
+        return c.styledPen(color, width, pointIndex);
+    };
     auto ax = [&](double x) { return c.ax(x); };
     auto ay = [&](double y) { return c.ay(y); };
     auto fx = [&](double x) { return c.fx(x); };
@@ -177,25 +180,64 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
     else if (geom == QLatin1String("line") || geom == QLatin1String("path") || geom == QLatin1String("step")) {
 
         const double width = params.value(QStringLiteral("linewidth")).toDouble(1.6);
+        auto blend = [](const QColor& a, const QColor& b) {
+            return QColor((a.red() + b.red()) / 2,
+                          (a.green() + b.green()) / 2,
+                          (a.blue() + b.blue()) / 2, (a.alpha() + b.alpha()) / 2);
+        };
         for (int group = 0; group < groupedLayer.size(); ++group) {
             QVector<Point> line = groupedLayer[group];
             if (line.size() < 2) continue;
             if (geom != QLatin1String("path"))
                 std::sort(line.begin(), line.end(),
                           [](const Point& a, const Point& b) { return a.x < b.x; });
-            QColor color = fixed.isValid() ? fixed
-                : (continuousColor
-                       ? gradientColor((colorMinimum + colorMaximum) / 2.0,
-                                       colorMinimum, colorMaximum, scale)
-                       : palette[group % palette.size()]);
-            painter.setPen(QPen(color,
-                                lineWidthFor(line[0].index, width),
-                                penStyle(line[0].index), Qt::RoundCap));
-            QPainterPath path;
-            path.moveTo(at(line[0].x, line[0].y));
             const QString direction =
                 params.value(QStringLiteral("direction"))
                     .toString().toLower();
+            auto drawSeg = [&](double x0, double y0, double x1, double y1,
+                               int index, const QColor& color) {
+                QPainterPath segment;
+                segment.moveTo(at(x0, y0));
+                appendSegment(segment, x0, y0, x1, y1);
+                QPen pen = styledPen(color, lineWidthFor(index, width), index);
+                pen.setCapStyle(Qt::RoundCap);
+                painter.setPen(pen);
+                painter.drawPath(segment);
+            };
+            if (continuousColor) {
+                for (int i = 1; i < line.size(); ++i) {
+                    const QColor color = blend(
+                        colorOf(line[i - 1].index), colorOf(line[i].index));
+                    const int index = line[i - 1].index;
+                    if (geom == QLatin1String("step")) {
+                        if (direction == QLatin1String("vh")) {
+                            drawSeg(line[i - 1].x, line[i - 1].y,
+                                    line[i - 1].x, line[i].y, index, color);
+                        } else if (direction == QLatin1String("mid")) {
+                            const double middle =
+                                (line[i - 1].x + line[i].x) / 2.0;
+                            drawSeg(line[i - 1].x, line[i - 1].y, middle,
+                                    line[i - 1].y, index, color);
+                            drawSeg(middle, line[i - 1].y, middle, line[i].y,
+                                    index, color);
+                        } else {
+                            drawSeg(line[i - 1].x, line[i - 1].y, line[i].x,
+                                    line[i - 1].y, index, color);
+                        }
+                    }
+                    drawSeg(line[i - 1].x, line[i - 1].y, line[i].x,
+                            line[i].y, index, color);
+                }
+                continue;
+            }
+            QColor color = fixed.isValid() ? fixed
+                : (palette[group % palette.size()]);
+            QPen pen = styledPen(color, lineWidthFor(line[0].index, width),
+                                 line[0].index);
+            pen.setCapStyle(Qt::RoundCap);
+            painter.setPen(pen);
+            QPainterPath path;
+            path.moveTo(at(line[0].x, line[0].y));
             for (int i = 1; i < line.size(); ++i) {
                 if (geom == QLatin1String("step")) {
                     if (direction == QLatin1String("vh")) {

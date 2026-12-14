@@ -3119,6 +3119,31 @@ void runGraphSpecTest() {
                        "}\n";
     graph.setupHayScriptNode(viewGraph);
 
+    Node advancedStyleGraph;
+    advancedStyleGraph.type = NodeType::Script;
+    advancedStyleGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y, color = z)\n"
+                                "  geom_line(linewidth = 2, linetype = \"dash:8,4\")\n"
+                                "  annotate(\"label\", x = 2, y = 3,\n"
+                                "           label = \"**Bold** normal\")\n"
+                                "  scale_color_gradient(low = \"#0072B2\", high = \"#D55E00\")\n"
+                                "  theme_minimal(base_size = 11,\n"
+                                "                font.family = \"DejaVu Serif\",\n"
+                                "                axis.line.bottom = element_blank(),\n"
+                                "                axis.line.right = element_line(color = \"#D55E00\"))\n"
+                                "}\n";
+    graph.setupHayScriptNode(advancedStyleGraph);
+    check(advancedStyleGraph.outGraphs.size() == 1 &&
+              advancedStyleGraph.outGraphs[0].error.isEmpty() &&
+              advancedStyleGraph.outGraphs[0].labs
+                      .value("font.family").toString() == "DejaVu Serif" &&
+              advancedStyleGraph.outGraphs[0].labs
+                      .value("axis.line.bottom").toBool() == false &&
+              advancedStyleGraph.outGraphs[0].layers[0].params
+                      .value("linetype").toString() == "dash:8,4",
+          "@GRAPH parses fonts, per-side axis lines and dash patterns");
+
     Node themeElementsBaseGraph;
     themeElementsBaseGraph.type = NodeType::Script;
     themeElementsBaseGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -7425,6 +7450,75 @@ void runGraphSpecTest() {
     QCoreApplication::sendEvent(&viewPlot, &brushRelease);
     check(rectHits.size() == 3 && brushedRows.size() == 3,
           "the grammar plot brushes points into a selection");
+
+    QJsonArray uiStyleColumns;
+    uiStyleColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 2, 3, 4, 5, 6}}});
+    uiStyleColumns.append(QJsonObject{{"name", "y"}, {"type", "float"},
+                                       {"values", QJsonArray{2, 4, 3, 6, 5, 7}}});
+    uiStyleColumns.append(QJsonObject{{"name", "z"}, {"type", "float"},
+                                       {"values", QJsonArray{1, 3, 5, 7, 9, 10}}});
+    PortValue uiStyleFrame;
+    uiStyleFrame.kind = PortKind::DataFrame;
+    uiStyleFrame.hasValue = true;
+    uiStyleFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 6},
+                                     {"columns", uiStyleColumns}};
+    GrammarPlot advancedStylePlot;
+    advancedStylePlot.setBackend(plotBackend);
+    advancedStylePlot.resize(480, 360);
+    advancedStylePlot.setSpec(advancedStyleGraph.outGraphs[0]);
+    advancedStylePlot.setFrame(advancedFrame);
+    QTemporaryDir advancedDir;
+    const QString advancedSvg =
+        advancedDir.filePath(QStringLiteral("advanced.svg"));
+    QString advancedError;
+    const bool advancedSaved =
+        advancedStylePlot.saveImage(advancedSvg, &advancedError);
+    QFile advancedFile(advancedSvg);
+    const QByteArray advancedBytes =
+        advancedFile.open(QIODevice::ReadOnly)
+            ? advancedFile.readAll() : QByteArray();
+    check(advancedSaved && !advancedStylePlot.error().isEmpty() == false &&
+              advancedBytes.contains("DejaVu Serif") &&
+              advancedBytes.contains("stroke-dasharray") &&
+              advancedBytes.contains("Bold"),
+          "advanced styles render fonts, dashes and rich labels");
+
+    GraphSpec styleBase = advancedStyleGraph.outGraphs[0];
+    QJsonObject styleOverride{
+        {QStringLiteral("labs"),
+         QJsonObject{{QStringLiteral("title"), QStringLiteral("Styled")}}},
+        {QStringLiteral("theme"),
+         QJsonObject{{QStringLiteral("panel.background"),
+                      QStringLiteral("#101010")}}},
+        {QStringLiteral("layers"),
+         QJsonObject{{QStringLiteral("0"),
+                      QJsonObject{{QStringLiteral("linewidth"), 4.0},
+                                  {QStringLiteral("color"),
+                                   QStringLiteral("#E69F00")}}}}}};
+    const GraphSpec styled = applyStyleOverrides(styleBase, styleOverride);
+    check(styled.labs.value("title").toString() == "Styled" &&
+              styled.labs.value("panel.background").toString() == "#101010" &&
+              styled.layers[0].params.value("linewidth").toDouble() == 4.0 &&
+              styled.layers[0].params.value("color").toString() == "#E69F00",
+          "style overrides merge labs, themes and layer params");
+
+    Graph styleGraph;
+    const int styledNode = styleGraph.addNode(0, 0, NodeType::Script);
+    Node* styledNodePtr = styleGraph.find(styledNode);
+    QJsonObject savedLabs{{QStringLiteral("title"),
+                           QStringLiteral("Saved")}};
+    QJsonObject savedPort{{QStringLiteral("labs"), savedLabs}};
+    QJsonObject savedPorts{{QStringLiteral("0"), savedPort}};
+    styledNodePtr->style = QJsonObject{{QStringLiteral("ports"), savedPorts}};
+    Graph loadedGraph;
+    const bool styleLoaded =
+        loadedGraph.fromJson(styleGraph.toJson()) &&
+        loadedGraph.find(styledNode) &&
+        loadedGraph.find(styledNode)->style.value("ports").toObject()
+                .value("0").toObject().value("labs").toObject()
+                .value("title").toString() == "Saved";
+    check(styleLoaded, "style overrides persist with the project");
 
     GrammarPlot themeElementsBasePlot;
     themeElementsBasePlot.setBackend(plotBackend);

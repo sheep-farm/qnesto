@@ -1575,6 +1575,10 @@ work.
   `label_wrap`.
 - `legend.box` is accepted, but all aesthetics share one legend box.
 - Manual numeric legends need `labels` (or fall back to the data keys).
+- The style editor works per layer/plot; it does not style individual points or
+  vertices. Rich text supports bold/italic/inline HTML, not arbitrary CSS.
+- Per-facet style overrides and custom grobs beyond the SDK extension hooks
+  (annotations and custom guides) are not provided.
 - `geom_sf`/`geom_map` consume already-projected x/y/group rows; no CRS
   transform or sf file parser.
 - `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
@@ -1606,6 +1610,27 @@ optional view/hit-test interfaces:
 Point marker sizes scale with the zoom factor (clamped to 0.25–8x), so a
 zoomed scatter keeps its visual weight; legends and annotations stay at
 screen size. Facet plots support hover/brush but keep a fixed view.
+
+### Visual style editor
+
+Live graph panels have a **Style** button. The dialog edits the title,
+subtitle, axis labels, plot/panel backgrounds, and — per layer — colour, fill,
+line width, line type and alpha. Changes are stored on the node (persisted with
+the project), applied to the live panel, exports and headless renders, and can
+be reset per graph.
+
+### Advanced styling
+
+- **Gradient lines**: when `color` is mapped to a continuous column,
+  `geom_line`/`geom_path` interpolate the colour along every segment.
+- **Custom dashes**: `linetype = "dash:8,4"` (or `custom:6,2,1,2`); named
+  styles (`solid`, `dashed`, `dotted`, `dashdot`) still work.
+- **Fonts**: `font.family` in the theme sets the base family; element objects
+  accept their own `family` (axis text/title, titles, caption, strip).
+- **Per-side axis lines**: `axis.line.bottom/top/left/right` accept
+  `element_blank()` or `element_line(color, linewidth)`.
+- **Rich labels**: `geom_text`/`geom_label`/`annotate()` accept
+  `**bold**`, `*italic*` and inline HTML.
 
 ### Accessibility
 
@@ -1718,6 +1743,7 @@ Examples:
 | `ggnative_size.json` | `aes(size = exper)` plus `scale_size_continuous` |
 | `ggnative_scale_manual.json` | Manual size and alpha values |
 | `ggnative_scale_binned.json` | Binned continuous size |
+| `ggnative_styles_advanced.json` | Gradient line, custom dash, font, axis sides, rich label |
 | `ggnative_alpha.json` | `aes(alpha = exper)` plus `scale_alpha_continuous` |
 | `ggnative_shape_map.json` | `aes(shape = female)` with a shape legend |
 | `ggnative_label_position.json` | `geom_text` with nudge/angle/justification |

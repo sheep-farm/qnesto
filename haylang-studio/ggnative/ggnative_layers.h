@@ -196,6 +196,7 @@ struct LayerPaintContext {
     QString labelOf(int pointIndex) const;
     Qt::PenStyle lineStyle() const;
     Qt::PenStyle penStyleFor(int pointIndex) const;
+    QPen styledPen(const QColor& color, double width, int pointIndex) const;
     double ax(double x) const;
     double ay(double y) const;
     double fx(double x) const;

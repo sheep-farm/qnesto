@@ -143,6 +143,25 @@ Qt::PenStyle LayerPaintContext::penStyleFor(int pointIndex) const {
     return code >= 0 ? Qt::PenStyle(code) : lineStyle();
 }
 
+QPen LayerPaintContext::styledPen(const QColor& color, double width,
+                                  int pointIndex) const {
+    QPen pen(color, width);
+    QVector<qreal> pattern = points.value(pointIndex).dashPattern;
+    if (pattern.isEmpty()) {
+        const QString lineType =
+            params.value(QStringLiteral("linetype")).toString();
+        parseDashPattern(lineType, &pattern);
+    }
+    if (!pattern.isEmpty()) {
+        pen.setStyle(Qt::CustomDashLine);
+        pen.setDashPattern(pattern);
+    } else {
+        pen.setStyle(penStyleFor(pointIndex));
+    }
+    pen.setCapStyle(Qt::RoundCap);
+    return pen;
+}
+
 double LayerPaintContext::ax(double x) const {
     const double tx = coordXKind != 0 ? transform(x, coordXKind) : x;
     const double lo = mapXMax != mapXMin ? mapXMin : xMin;

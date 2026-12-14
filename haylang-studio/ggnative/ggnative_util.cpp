@@ -8,6 +8,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QRegularExpression>
+#include <QTextDocument>
 #include <QJsonArray>
 #include <QStringList>
 #include <QTimeZone>
@@ -188,6 +189,81 @@ bool transDomain(double value, int kind) {
     if (kind == 1 || kind == 3 || kind == 4) return value > 0.0;
     if (kind == 5) return value != 0.0;
     return std::isfinite(value);
+}
+
+bool parseDashPattern(const QString& text, QVector<qreal>* pattern) {
+    if (!pattern) return false;
+    QString body = text.trimmed().toLower();
+    const int colon = body.indexOf(QLatin1Char(':'));
+    if (colon >= 0) {
+        const QString prefix = body.left(colon);
+        if (prefix != QLatin1String("dash") &&
+            prefix != QLatin1String("custom") &&
+            prefix != QLatin1String("pattern"))
+            return false;
+        body = body.mid(colon + 1);
+    }
+    if (body.isEmpty()) return false;
+    QStringList parts = body.split(
+        QRegularExpression(QStringLiteral("[,;\\s]+")), Qt::SkipEmptyParts);
+    if (parts.size() < 2) return false;
+    QVector<qreal> values;
+    for (const QString& part : parts) {
+        bool ok = false;
+        const double value = part.toDouble(&ok);
+        if (!ok || value <= 0.0) return false;
+        values << value;
+    }
+    *pattern = values;
+    return true;
+}
+
+bool hasRichMarkup(const QString& text) {
+    return text.contains(QStringLiteral("**")) ||
+           text.contains(QStringLiteral("<b>")) ||
+           text.contains(QStringLiteral("<i>")) ||
+           text.contains(QStringLiteral("<span")) ||
+           text.contains(QStringLiteral("<br"));
+}
+
+void drawRichText(QPainter& painter, const QRectF& rect, const QString& text,
+                  const QFont& font, const QColor& color,
+                  Qt::Alignment alignment) {
+    if (!hasRichMarkup(text)) {
+        painter.setFont(font);
+        painter.setPen(color);
+        painter.drawText(rect, alignment, text);
+        return;
+    }
+    QString html = text;
+    if (!html.contains(QLatin1Char('<'))) {
+        html = html.toHtmlEscaped();
+        html.replace(QStringLiteral("\n"), QStringLiteral("<br/>"));
+        QRegularExpression bold(QStringLiteral("\\*\\*(.+?)\\*\\*"));
+        html.replace(bold, QStringLiteral("<b>\\1</b>"));
+        QRegularExpression italic(QStringLiteral("\\*(.+?)\\*"));
+        html.replace(italic, QStringLiteral("<i>\\1</i>"));
+    }
+    QString align = QStringLiteral("left");
+    if (alignment & Qt::AlignHCenter) align = QStringLiteral("center");
+    else if (alignment & Qt::AlignRight) align = QStringLiteral("right");
+    html = QStringLiteral("<div style=\"color:%1; text-align:%2\">%3</div>")
+               .arg(color.name(), align, html);
+    QTextDocument document;
+    document.setDefaultFont(font);
+    document.setDocumentMargin(0);
+    document.setHtml(html);
+    document.setTextWidth(std::max(1.0, rect.width()));
+    const double height = document.size().height();
+    double offset = 0.0;
+    if (alignment & Qt::AlignVCenter)
+        offset = (rect.height() - height) / 2.0;
+    else if (alignment & Qt::AlignBottom)
+        offset = rect.height() - height;
+    painter.save();
+    painter.translate(rect.left(), rect.top() + offset);
+    document.drawContents(&painter, QRectF(0, 0, rect.width(), height));
+    painter.restore();
 }
 
 double transform(double value, int kind) {

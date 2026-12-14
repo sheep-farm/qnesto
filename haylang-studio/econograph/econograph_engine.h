@@ -130,6 +130,9 @@ struct GraphSpec {
     QJsonObject toJson() const;
 };
 
+// Merge persisted style overrides (labs/theme/layer params) into a spec.
+GraphSpec applyStyleOverrides(const GraphSpec& spec, const QJsonObject& style);
+
 enum class NodeType { Dedicated = 0, Script = 1, Scope = 2, Mux = 3 };
 
 // Runtime signals produced by graph macros embedded in a script.
@@ -162,6 +165,7 @@ struct Node {
     std::vector<bool> inListPorts;    // @INLIST: the bound value is always a list
     std::string typeError;            // declaration error, empty when valid
     std::string script;
+    QJsonObject style;   // persisted visual overrides from the style editor
     std::string scriptError;
     std::vector<PortValue> initialOutputs;   // @INIT seeds, sized to nOut
     std::vector<GraphSpec> outGraphs;        // @GRAPH views, sized to nOut

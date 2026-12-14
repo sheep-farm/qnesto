@@ -1357,18 +1357,17 @@ DataPrep prepareData(const QJsonObject& spec, const QJsonObject& data,
         QHash<QString, int> index;
         for (int i = 0; i < lineTypeKeys.size(); ++i)
             index[lineTypeKeys[i]] = i;
-        for (Point& point : points) {
-            if (point.lineTypeValue.isEmpty()) continue;
+        auto applyLineStyle = [&](Point& point) {
+            if (point.lineTypeValue.isEmpty()) return;
             const int i = index.value(point.lineTypeValue, 0);
             point.lineType = lineStyleFor(i);
-        }
-        for (LayerAes& layer : layerAes) {
-            for (Point& point : layer.points) {
-                if (point.lineTypeValue.isEmpty()) continue;
-                const int i = index.value(point.lineTypeValue, 0);
-                point.lineType = lineStyleFor(i);
-            }
-        }
+            QVector<qreal> pattern;
+            if (parseDashPattern(point.lineTypeValue, &pattern))
+                point.dashPattern = pattern;
+        };
+        for (Point& point : points) applyLineStyle(point);
+        for (LayerAes& layer : layerAes)
+            for (Point& point : layer.points) applyLineStyle(point);
         lineTypeLabels = lineTypeKeys;
         const QJsonArray labels =
             lineTypeScale.value(QStringLiteral("labels")).toArray();

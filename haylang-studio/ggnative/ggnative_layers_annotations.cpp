@@ -54,6 +54,9 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
     const QString& yName = c.yName;
     const QFont& font = c.font;
     const QColor& ink = c.ink;
+    auto styledPen = [&](const QColor& color, double width, int index) {
+        return c.styledPen(color, width, index);
+    };
     const QVector<BinGrid>& binGrids = c.binGrids;
     const QVector<HexGrid>& hexGrids = c.hexGrids;
     const bool haveBinCount = c.haveBinCount;
@@ -166,8 +169,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, lineWidthFor(point.index, width),
-                                penStyle(point.index), Qt::RoundCap));
+            painter.setPen(styledPen(
+                color, lineWidthFor(point.index, width), point.index));
             const QPointF start = at(point.x, point.y);
             const QPointF end = at(point.xend, point.yend);
             painter.drawLine(start, end);
@@ -190,8 +193,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, lineWidthFor(point.index, width),
-                                penStyle(point.index), Qt::RoundCap));
+            painter.setPen(styledPen(
+                color, lineWidthFor(point.index, width), point.index));
             const QPointF start = at(point.x, point.y);
             const QPointF end = at(point.xend, point.yend);
             painter.drawLine(start, end);
@@ -234,8 +237,7 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             if (!point.hasEnd) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
             color.setAlphaF(std::clamp(alpha, 0.05, 1.0));
-            painter.setPen(QPen(color, width, penStyle(point.index),
-                                Qt::RoundCap));
+            painter.setPen(styledPen(color, width, point.index));
             painter.setBrush(Qt::NoBrush);
             const QPointF start = at(point.x, point.y);
             const QPointF end = at(point.xend, point.yend);
@@ -450,12 +452,12 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
         for (const Point& point : points) {
             if (!point.hasXRange) continue;
             QColor color = fixed.isValid() ? fixed : colorOf(point.index);
-            painter.setPen(QPen(color,
-                                lineWidthFor(point.index, std::clamp(
-                                    params.value(QStringLiteral("linewidth"))
-                                        .toDouble(1.2),
-                                    0.5, 4.0)),
-                                penStyle(point.index), Qt::RoundCap));
+            painter.setPen(styledPen(
+                color,
+                lineWidthFor(point.index, std::clamp(
+                    params.value(QStringLiteral("linewidth")).toDouble(1.2),
+                    0.5, 4.0)),
+                point.index));
             const QPointF left = at(point.xlo, point.y);
             const QPointF right = at(point.xhi, point.y);
             painter.drawLine(left, right);
@@ -482,9 +484,11 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             return true;
         const double value = transform(raw, horizontal ? yTransKind : xTransKind);
         QColor color = fixed.isValid() ? fixed : palette[0];
-        painter.setPen(QPen(color, std::clamp(
-            params.value(QStringLiteral("linewidth")).toDouble(1.2), 0.5, 4.0),
-            lineStyle()));
+        painter.setPen(styledPen(
+            color,
+            std::clamp(params.value(QStringLiteral("linewidth")).toDouble(1.2),
+                       0.5, 4.0),
+            -1));
         if (flip) {
             if (horizontal)
                 painter.drawLine(QPointF(my(value), plot.top()),
@@ -627,12 +631,14 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
             } else {
                 painter.setPen(label.color);
             }
-            painter.setFont(label.font);
-            painter.drawText(
+            drawRichText(
+                painter,
                 QRectF(label.position.x() - label.size.width() / 2.0,
                        label.position.y() - label.size.height() / 2.0,
                        label.size.width(), label.size.height()),
-                Qt::AlignCenter, label.text);
+                label.text, label.font, labelBox ? QColor("#222222")
+                                                 : label.color,
+                Qt::AlignCenter);
         }
         painter.setFont(font);
 
@@ -783,8 +789,8 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                 painter.setPen(QPen(color, labelBorder));
                 painter.setBrush(labelFill);
                 painter.drawRoundedRect(box, labelRadius, labelRadius);
-                painter.setPen(color);
-                painter.drawText(box, Qt::AlignCenter, label);
+                drawRichText(painter, box, label, textFont, color,
+                             Qt::AlignCenter);
             } else {
                 painter.save();
                 painter.translate(anchor);
@@ -798,11 +804,15 @@ bool paintAnnotationLayer(LayerPaintContext& c, QString* error) {
                     painter.setBrush(labelFill);
                     painter.drawRoundedRect(box, labelRadius,
                                             labelRadius);
-                    painter.setPen(color);
-                    painter.drawText(box, Qt::AlignCenter, label);
+                    drawRichText(painter, box, label, textFont, color,
+                                 Qt::AlignCenter);
                 } else {
-                    painter.setPen(color);
-                    painter.drawText(QPointF(shiftX, baselineY), label);
+                    const QRectF textRect(
+                        shiftX, baselineY - textMetrics.ascent(),
+                        textMetrics.horizontalAdvance(label) + 4,
+                        textMetrics.height());
+                    drawRichText(painter, textRect, label, textFont, color,
+                                 Qt::AlignLeft | Qt::AlignVCenter);
                 }
                 painter.restore();
             }

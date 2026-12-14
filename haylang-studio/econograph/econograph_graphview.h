@@ -134,6 +134,7 @@ public:
 private:
     void applyFrame();
     void updateStatus();
+    void openStyleEditor();
     void applyExternalSelection(const QList<int>& rows);
     void exportGraph();
     void exportViaDaemon();

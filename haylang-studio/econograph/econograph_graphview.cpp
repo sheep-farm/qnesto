@@ -9,8 +9,14 @@
 
 #include <QAction>
 #include <QClipboard>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
+#include <QLineEdit>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -881,6 +887,14 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     refreshButton_->setObjectName(QStringLiteral("econographGraphRefresh"));
     header->addWidget(refreshButton_);
 
+    auto* styleButton = new QPushButton(QStringLiteral("Style"), this);
+    styleButton->setObjectName(QStringLiteral("econographGraphStyle"));
+    styleButton->setToolTip(QStringLiteral("Edit colours, lines and labels"));
+    styleButton->setAccessibleName(QStringLiteral("Edit graph style"));
+    header->addWidget(styleButton);
+    connect(styleButton, &QPushButton::clicked, this,
+            [this]() { openStyleEditor(); });
+
     auto* exportButton = new QPushButton(QStringLiteral("Export"), this);
     exportButton->setObjectName(QStringLiteral("econographGraphExport"));
 #if !defined(Q_OS_WASM)
@@ -1244,6 +1258,210 @@ QString LiveGraphView::graphTitle(const GraphSpec& spec) const {
     return QStringLiteral("%1 / %2").arg(nodeTitle, outputTitle);
 }
 
+void LiveGraphView::openStyleEditor() {
+    if (!source_) return;
+    Graph* graph = source_->graph();
+    Node* node = graph ? graph->find(nodeId_) : nullptr;
+    if (!node || port_ < 0 || port_ >= int(node->outGraphs.size()) ||
+        !node->outGraphs[port_].present)
+        return;
+    const GraphSpec base = node->outGraphs[port_];
+    QJsonObject ports = node->style.value(QStringLiteral("ports")).toObject();
+    QJsonObject style = ports.value(QString::number(port_)).toObject();
+    const GraphSpec current = applyStyleOverrides(base, style);
+    auto colorFrom = [](const QJsonValue& value) {
+        if (value.isString()) return QColor(value.toString());
+        if (value.isObject()) {
+            QColor color(value.toObject().value(QStringLiteral("fill"))
+                             .toString());
+            if (!color.isValid())
+                color = QColor(value.toObject().value(QStringLiteral("color"))
+                                   .toString());
+            return color;
+        }
+        return QColor();
+    };
+    auto makeColorButton = [&](const QColor& initial, QWidget* parent) {
+        auto* button = new QPushButton(parent);
+        button->setMinimumWidth(80);
+        button->setProperty("color", initial.isValid() ? initial.name()
+                                                       : QString());
+        auto update = [button](const QColor& color) {
+            button->setText(color.isValid() ? color.name()
+                                            : QStringLiteral("Default"));
+            button->setStyleSheet(
+                color.isValid()
+                    ? QStringLiteral("background:%1; color:%2;")
+                          .arg(color.name(),
+                               color.lightness() > 128 ? QStringLiteral("#111")
+                                                       : QStringLiteral("#fff"))
+                    : QString());
+        };
+        update(initial);
+        QObject::connect(button, &QPushButton::clicked, button,
+                         [button, update, parent]() {
+                             const QColor chosen = QColorDialog::getColor(
+                                 QColor(button->property("color").toString()),
+                                 parent, QStringLiteral("Select colour"));
+                             if (!chosen.isValid()) return;
+                             button->setProperty("color", chosen.name());
+                             update(chosen);
+                         });
+        return button;
+    };
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Graph style"));
+    auto* layout = new QFormLayout(&dialog);
+    auto* titleEdit = new QLineEdit(
+        current.labs.value(QStringLiteral("title")).toString(), &dialog);
+    auto* subtitleEdit = new QLineEdit(
+        current.labs.value(QStringLiteral("subtitle")).toString(), &dialog);
+    auto* xEdit = new QLineEdit(
+        current.labs.value(QStringLiteral("x")).toString(), &dialog);
+    auto* yEdit = new QLineEdit(
+        current.labs.value(QStringLiteral("y")).toString(), &dialog);
+    auto* plotBg = makeColorButton(
+        colorFrom(current.labs.value(QStringLiteral("plot.background"))),
+        &dialog);
+    auto* panelBg = makeColorButton(
+        colorFrom(current.labs.value(QStringLiteral("panel.background"))),
+        &dialog);
+    auto* layerBox = new QComboBox(&dialog);
+    for (int i = 0; i < int(base.layers.size()); ++i)
+        layerBox->addItem(QStringLiteral("%1: %2").arg(i).arg(
+            QString::fromStdString(base.layers[i].geom)));
+    auto* colorButton = makeColorButton(QColor(), &dialog);
+    auto* fillButton = makeColorButton(QColor(), &dialog);
+    auto* lineWidth = new QDoubleSpinBox(&dialog);
+    lineWidth->setRange(0.1, 12.0);
+    lineWidth->setSingleStep(0.2);
+    lineWidth->setValue(1.6);
+    auto* lineType = new QComboBox(&dialog);
+    lineType->addItems({QStringLiteral("solid"), QStringLiteral("dashed"),
+                        QStringLiteral("dotted"),
+                        QStringLiteral("dashdot"),
+                        QStringLiteral("dash:8,4")});
+    auto* alphaSpin = new QDoubleSpinBox(&dialog);
+    alphaSpin->setRange(0.05, 1.0);
+    alphaSpin->setSingleStep(0.05);
+    alphaSpin->setValue(0.85);
+    layout->addRow(QStringLiteral("Title"), titleEdit);
+    layout->addRow(QStringLiteral("Subtitle"), subtitleEdit);
+    layout->addRow(QStringLiteral("X label"), xEdit);
+    layout->addRow(QStringLiteral("Y label"), yEdit);
+    layout->addRow(QStringLiteral("Plot background"), plotBg);
+    layout->addRow(QStringLiteral("Panel background"), panelBg);
+    layout->addRow(QStringLiteral("Layer"), layerBox);
+    layout->addRow(QStringLiteral("Line/point colour"), colorButton);
+    layout->addRow(QStringLiteral("Fill"), fillButton);
+    layout->addRow(QStringLiteral("Line width"), lineWidth);
+    layout->addRow(QStringLiteral("Line type"), lineType);
+    layout->addRow(QStringLiteral("Alpha"), alphaSpin);
+    QHash<int, QJsonObject> layerStyles;
+    const QJsonObject configuredLayers =
+        style.value(QStringLiteral("layers")).toObject();
+    for (auto it = configuredLayers.constBegin();
+         it != configuredLayers.constEnd(); ++it) {
+        bool ok = false;
+        const int index = it.key().toInt(&ok);
+        if (ok) layerStyles[index] = it.value().toObject();
+    }
+    auto loadLayer = [&](int index) {
+        if (index < 0 || index >= int(base.layers.size())) return;
+        QJsonObject params = base.layers[index].params;
+        const QJsonObject overrides = layerStyles.value(index);
+        for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it)
+            params[it.key()] = it.value();
+        auto setColor = [](QPushButton* button, const QString& value) {
+            button->setProperty("color", value);
+            button->setText(value.isEmpty() ? QStringLiteral("Default")
+                                            : value);
+            button->setStyleSheet(
+                value.isEmpty()
+                    ? QString()
+                    : QStringLiteral("background:%1; color:%2;")
+                          .arg(value,
+                               QColor(value).lightness() > 128
+                                   ? QStringLiteral("#111")
+                                   : QStringLiteral("#fff")));
+        };
+        setColor(colorButton,
+                 params.value(QStringLiteral("color")).toString());
+        setColor(fillButton,
+                 params.value(QStringLiteral("fill")).toString());
+        lineWidth->setValue(
+            params.value(QStringLiteral("linewidth")).toDouble(1.6));
+        const QString type =
+            params.value(QStringLiteral("linetype")).toString();
+        const int typeIndex = lineType->findText(
+            type.isEmpty() ? QStringLiteral("solid") : type);
+        lineType->setCurrentIndex(typeIndex < 0 ? 0 : typeIndex);
+        alphaSpin->setValue(params.value(QStringLiteral("alpha"))
+                                .toDouble(0.85));
+    };
+    loadLayer(0);
+    int currentLayer = 0;
+    auto saveLayer = [&](int index) {
+        QJsonObject params;
+        const QString color = colorButton->property("color").toString();
+        const QString fill = fillButton->property("color").toString();
+        if (!color.isEmpty()) params[QStringLiteral("color")] = color;
+        if (!fill.isEmpty()) params[QStringLiteral("fill")] = fill;
+        params[QStringLiteral("linewidth")] = lineWidth->value();
+        params[QStringLiteral("linetype")] = lineType->currentText();
+        params[QStringLiteral("alpha")] = alphaSpin->value();
+        layerStyles[index] = params;
+    };
+    QObject::connect(layerBox, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                     &dialog, [&](int index) {
+                         saveLayer(currentLayer);
+                         currentLayer = index;
+                         loadLayer(index);
+                     });
+    auto* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel |
+            QDialogButtonBox::Reset,
+        &dialog);
+    layout->addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
+                     &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
+                     &QDialog::reject);
+    QObject::connect(buttons->button(QDialogButtonBox::Reset),
+                     &QPushButton::clicked, &dialog, [&]() {
+                         QJsonObject allPorts =
+                             node->style.value(QStringLiteral("ports"))
+                                 .toObject();
+                         allPorts.remove(QString::number(port_));
+                         node->style[QStringLiteral("ports")] = allPorts;
+                         applyFrame();
+                         dialog.reject();
+                     });
+    if (dialog.exec() != QDialog::Accepted) return;
+    saveLayer(currentLayer);
+    QJsonObject labs;
+    labs[QStringLiteral("title")] = titleEdit->text();
+    labs[QStringLiteral("subtitle")] = subtitleEdit->text();
+    labs[QStringLiteral("x")] = xEdit->text();
+    labs[QStringLiteral("y")] = yEdit->text();
+    QJsonObject theme;
+    const QString plotColor = plotBg->property("color").toString();
+    const QString panelColor = panelBg->property("color").toString();
+    if (!plotColor.isEmpty())
+        theme[QStringLiteral("plot.background")] = plotColor;
+    if (!panelColor.isEmpty())
+        theme[QStringLiteral("panel.background")] = panelColor;
+    QJsonObject layersOut;
+    for (auto it = layerStyles.constBegin(); it != layerStyles.constEnd(); ++it)
+        layersOut[QString::number(it.key())] = it.value();
+    style[QStringLiteral("labs")] = labs;
+    style[QStringLiteral("theme")] = theme;
+    style[QStringLiteral("layers")] = layersOut;
+    ports[QString::number(port_)] = style;
+    node->style[QStringLiteral("ports")] = ports;
+    applyFrame();
+}
+
 void LiveGraphView::applyFrame() {
     if (!source_) {
         plot_->setSpec(GraphSpec{});
@@ -1260,6 +1478,10 @@ void LiveGraphView::applyFrame() {
         return;
     }
     const GraphSpec& spec = node->outGraphs[port_];
+    const QJsonObject nodeStyle =
+        node->style.value(QStringLiteral("ports")).toObject()
+            .value(QString::number(port_)).toObject();
+    const GraphSpec styledSpec = applyStyleOverrides(spec, nodeStyle);
     const QString selected = chosenBackend(spec);
     qnesto::sdk::PlotBackendInterface* backend = nullptr;
     backendMissing_ = false;
@@ -1276,8 +1498,8 @@ void LiveGraphView::applyFrame() {
         backendBox_->setCurrentIndex(index);
     }
     plot_->setBackend(backend);
-    plot_->setSpec(spec);
-    heading_->setText(graphTitle(spec));
+    plot_->setSpec(styledSpec);
+    heading_->setText(graphTitle(styledSpec));
     if (!spec.error.isEmpty()) {
         plot_->setDataError(spec.error);
         return;

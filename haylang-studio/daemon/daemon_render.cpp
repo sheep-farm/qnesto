@@ -172,7 +172,10 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
                          .arg(node->id).arg(portNumber);
         return false;
     }
-    const GraphSpec& spec = node->outGraphs[portIndex];
+    const GraphSpec spec = applyStyleOverrides(
+        node->outGraphs[portIndex],
+        node->style.value(QStringLiteral("ports")).toObject()
+            .value(QString::number(portIndex)).toObject());
     const QJsonObject data = portValueEnvelope(node->outputs[portIndex]);
     const QString outputPath = options.outputPath;
     const QString suffix = QFileInfo(outputPath).suffix().toLower();

@@ -781,6 +781,10 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             QStringLiteral("axis.line"),
             QStringLiteral("axis.line.x"),
             QStringLiteral("axis.line.y"),
+            QStringLiteral("axis.line.top"),
+            QStringLiteral("axis.line.bottom"),
+            QStringLiteral("axis.line.left"),
+            QStringLiteral("axis.line.right"),
             QStringLiteral("axis.text"),
             QStringLiteral("axis.text.x"),
             QStringLiteral("axis.text.y"),
@@ -2173,6 +2177,28 @@ QJsonObject graphAesJson(const GraphAes& aes) {
 
 } // namespace
 
+GraphSpec applyStyleOverrides(const GraphSpec& spec,
+                              const QJsonObject& style) {
+    GraphSpec styled = spec;
+    if (style.isEmpty()) return styled;
+    const QJsonObject labs = style.value(QStringLiteral("labs")).toObject();
+    for (auto it = labs.constBegin(); it != labs.constEnd(); ++it)
+        styled.labs[it.key()] = it.value();
+    const QJsonObject theme = style.value(QStringLiteral("theme")).toObject();
+    for (auto it = theme.constBegin(); it != theme.constEnd(); ++it)
+        styled.labs[it.key()] = it.value();
+    const QJsonObject layers = style.value(QStringLiteral("layers")).toObject();
+    for (auto it = layers.constBegin(); it != layers.constEnd(); ++it) {
+        bool ok = false;
+        const int index = it.key().toInt(&ok);
+        if (!ok || index < 0 || index >= int(styled.layers.size())) continue;
+        const QJsonObject params = it.value().toObject();
+        for (auto p = params.constBegin(); p != params.constEnd(); ++p)
+            styled.layers[index].params[p.key()] = p.value();
+    }
+    return styled;
+}
+
 QString graphDescription(const QJsonObject& spec) {
     const QJsonObject labs = spec.value(QStringLiteral("labs")).toObject();
     const QString alt = labs.value(QStringLiteral("alt")).toString().trimmed();
@@ -2764,6 +2790,7 @@ QJsonObject Graph::toJson() const {
         no["nIn"] = n.nIn;
         no["nOut"] = n.nOut;
         no["script"] = QString::fromStdString(n.script);
+        if (!n.style.isEmpty()) no["style"] = n.style;
         // Save labels and defaults
         QJsonArray inLabelsArr;
         for (const auto& l : n.inLabels) inLabelsArr.append(QString::fromStdString(l));
@@ -2819,6 +2846,7 @@ bool Graph::fromJson(const QJsonObject& obj) {
         n.inputs.resize(n.nIn);
         n.outputs.resize(n.nOut);
         n.script = no["script"].toString().toStdString();
+        n.style = no["style"].toObject();
         // Restore labels and defaults
         QJsonArray inLabelsArr = no["inLabels"].toArray();
         for (const auto& v : inLabelsArr) n.inLabels.push_back(v.toString().toStdString());

@@ -527,6 +527,16 @@ public:
         const QColor legendTitleColor = elementColor(
             themeLabs.value(QStringLiteral("legend.title")),
             &haveLegendTitleColor);
+        auto styleFamily = [](const QJsonValue& value) {
+            if (value.isObject())
+                return value.toObject().value(QStringLiteral("family"))
+                    .toString();
+            return value.toString();
+        };
+        QString baseFamily =
+            styleFamily(themeLabs.value(QStringLiteral("font.family")));
+        if (baseFamily.isEmpty())
+            baseFamily = styleFamily(themeLabs.value(QStringLiteral("fontFamily")));
         const QJsonObject axisTicksStyle =
             themeLabs.value(QStringLiteral("axis.ticks")).toObject();
         const int axisTickLength = std::clamp(
@@ -670,6 +680,48 @@ public:
                                value != QLatin1String("false");
             }
         }
+        auto sideAxisLine = [&](const char* side, const char* axis,
+                                bool defaultVisible, QColor* color,
+                                double* width) {
+            QJsonValue setting = themeLabs.value(
+                QStringLiteral("axis.line.") + QString::fromLatin1(side));
+            if (setting.isUndefined())
+                setting = themeLabs.value(
+                    QStringLiteral("axis.line.") + QString::fromLatin1(axis));
+            if (setting.isUndefined()) setting = lineSetting;
+            bool visible = defaultVisible;
+            if (setting.isBool())
+                visible = setting.toBool();
+            else if (setting.isString()) {
+                const QString value = setting.toString().toLower();
+                visible = value != QLatin1String("none") &&
+                          value != QLatin1String("blank") &&
+                          value != QLatin1String("false");
+            } else if (setting.isObject()) {
+                visible = true;
+                bool found = false;
+                const QColor configured = elementColor(setting, &found);
+                if (found) *color = configured;
+                *width = elementWidth(setting, 1.0);
+            }
+            return visible && showAxes;
+        };
+        QColor bottomLineColor = axisLineColor;
+        QColor topLineColor = axisLineColor;
+        QColor leftLineColor = axisLineColor;
+        QColor rightLineColor = axisLineColor;
+        double bottomLineWidth = axisLineWidth;
+        double topLineWidth = axisLineWidth;
+        double leftLineWidth = axisLineWidth;
+        double rightLineWidth = axisLineWidth;
+        const bool showBottomLine = sideAxisLine(
+            "bottom", "x", showAxisLine, &bottomLineColor, &bottomLineWidth);
+        const bool showTopLine = sideAxisLine(
+            "top", "x", false, &topLineColor, &topLineWidth);
+        const bool showLeftLine = sideAxisLine(
+            "left", "y", showAxisLine, &leftLineColor, &leftLineWidth);
+        const bool showRightLine = sideAxisLine(
+            "right", "y", false, &rightLineColor, &rightLineWidth);
         bool showPanelBorder =
             themeLabs.value(QStringLiteral("panelBorder")).toBool(false);
         QColor panelBorderColor;
@@ -711,6 +763,7 @@ public:
         const QColor tickInk = baseTickInk;
         QFont font = painter.font();
         font.setPointSize(int(spec.value(QStringLiteral("baseSize")).toInt(11)));
+        if (!baseFamily.isEmpty()) font.setFamily(baseFamily);
         painter.setFont(font);
         const QFontMetrics metrics(font);
 
@@ -1659,6 +1712,9 @@ public:
         }
         QFont tickFont = font;
         if (axisTextSize > 0) tickFont.setPointSize(axisTextSize);
+        const QString axisTextFamily =
+            styleFamily(themeLabs.value(QStringLiteral("axis.text")));
+        if (!axisTextFamily.isEmpty()) tickFont.setFamily(axisTextFamily);
         if (axisTextStyle.value(QStringLiteral("face")).toString() ==
             QLatin1String("bold"))
             tickFont.setBold(true);
@@ -1797,12 +1853,21 @@ public:
                 }
             }
         }
-        if (showAxisLine) {
-            painter.setPen(QPen(axisLineColor.isValid() ? axisLineColor : ink,
-                                axisLineWidth));
-            painter.drawLine(plot.bottomLeft(), plot.bottomRight());
-            painter.drawLine(plot.topLeft(), plot.bottomLeft());
-        }
+        auto drawAxisSide = [&](bool visible, const QColor& color,
+                                double width, const QPointF& a,
+                                const QPointF& b) {
+            if (!visible) return;
+            painter.setPen(QPen(color.isValid() ? color : ink, width));
+            painter.drawLine(a, b);
+        };
+        drawAxisSide(showBottomLine, bottomLineColor, bottomLineWidth,
+                     plot.bottomLeft(), plot.bottomRight());
+        drawAxisSide(showTopLine, topLineColor, topLineWidth,
+                     plot.topLeft(), plot.topRight());
+        drawAxisSide(showLeftLine, leftLineColor, leftLineWidth,
+                     plot.topLeft(), plot.bottomLeft());
+        drawAxisSide(showRightLine, rightLineColor, rightLineWidth,
+                     plot.topRight(), plot.bottomRight());
 
         if (polar && polarGrid) {
             const QPointF center = plot.center();
@@ -2038,10 +2103,11 @@ public:
                         painter.setPen(color);
                         const QFontMetrics fm(textFont);
                         const double width = fm.horizontalAdvance(label);
-                        painter.drawText(
+                        drawRichText(
+                            painter,
                             QRectF(-width / 2.0, -fm.height() / 2.0,
                                    width, fm.height()),
-                            Qt::AlignCenter, label);
+                            label, textFont, color, Qt::AlignCenter);
                         painter.restore();
                     } else {
                         painter.setFont(textFont);
@@ -2082,7 +2148,8 @@ public:
                                 box.adjusted(-3, -1, 3, 1), 3, 3);
                             painter.setPen(color);
                         }
-                        painter.drawText(box, align, label);
+                        drawRichText(painter, box, label, textFont, color,
+                                     align);
                     }
                 } else if (type == QLatin1String("point")) {
                     const double size = numberAt("size", 4.0);
@@ -2198,6 +2265,10 @@ public:
             titleFont.setBold(true);
             titleFont.setPointSize(plotTitleSize > 0 ? plotTitleSize
                                                      : font.pointSize() + 2);
+            const QString plotTitleFamily =
+                styleFamily(themeLabs.value(QStringLiteral("plot.title")));
+            if (!plotTitleFamily.isEmpty())
+                titleFont.setFamily(plotTitleFamily);
             painter.setFont(titleFont);
             painter.setPen(havePlotTitleColor ? plotTitleColor : ink);
             painter.drawText(

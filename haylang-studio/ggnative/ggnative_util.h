@@ -10,7 +10,12 @@
 #include <QJsonValue>
 #include <QPainter>
 #include <QPointF>
+#include <QColor>
+#include <QFont>
+#include <QPainter>
+#include <QRectF>
 #include <QString>
+#include <QVector>
 #include <QVector>
 
 namespace ggnative {
@@ -26,6 +31,11 @@ QColor gradientColor(double value, double minimum, double maximum,
                      const QJsonObject& scale);
 QString format(double value, double span);
 int transKind(const QJsonObject& scale);
+bool parseDashPattern(const QString& text, QVector<qreal>* pattern);
+bool hasRichMarkup(const QString& text);
+void drawRichText(QPainter& painter, const QRectF& rect, const QString& text,
+                  const QFont& font, const QColor& color,
+                  Qt::Alignment alignment);
 double transform(double value, int kind);
 double untransform(double value, int kind);
 bool transDomain(double value, int kind);
