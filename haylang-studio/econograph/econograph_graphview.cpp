@@ -97,7 +97,9 @@ void GrammarPlot::setBackend(qnesto::sdk::PlotBackendInterface* backend) {
     if (viewBackend_) {
         setCursor(Qt::OpenHandCursor);
         setToolTip(QStringLiteral(
-            "Scroll to zoom \u00b7 drag to pan \u00b7 double-click to reset"));
+            "Scroll to zoom \u00b7 drag to pan \u00b7 double-click to reset\n"
+            "Shift+drag selects \u00b7 right-click for selection/link actions\n"
+            "Keyboard: +/- zoom, arrows pan, Esc reset"));
     } else {
         unsetCursor();
         setToolTip(QString());

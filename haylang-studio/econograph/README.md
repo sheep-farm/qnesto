@@ -1603,7 +1603,10 @@ optional view/hit-test interfaces:
   linked views.
 - **Link selection by** (plot context menu) propagates the selected values of
   a column to other panels linked by the same column, even when their data
-  frames differ.
+  frames differ. To try it, open `link_demo.json`, run it, open the graph for
+  both outputs (right-click an output in the inspector and choose **Open
+  graph**), then in each plot right-click → **Link selection by → id** and
+  brush Dataset A; Dataset B highlights the matching ids.
 - **Keyboard**: `+`/`-` zoom, arrow keys pan, `Esc` clears/reset, `R`/`0`
   resets. Key handling is announced through the plot's accessible name.
 
