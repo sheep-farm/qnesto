@@ -8,7 +8,6 @@
 #include "sdk/qnesto_plot.h"
 
 #include <QAction>
-#include <QActionGroup>
 #include <QClipboard>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -175,7 +174,6 @@ void GrammarPlot::clearSelection() {
     selectedScreen_.clear();
     if (focusSelection_) backendImageValid_ = false;
     if (selectionCallback_) selectionCallback_({});
-    publishSelectionKeys();
     update();
 }
 
@@ -191,61 +189,6 @@ void GrammarPlot::setFocusSelection(bool focus) {
     focusSelection_ = focus;
     backendImageValid_ = false;
     update();
-}
-
-void GrammarPlot::setLinkColumn(const QString& column) {
-    linkColumn_ = column;
-    if (linkColumnCallback_) linkColumnCallback_(column);
-    if (!selectedRows_.isEmpty()) publishSelectionKeys();
-}
-
-void GrammarPlot::setLinkColumnChangedCallback(
-    std::function<void(const QString&)> callback) {
-    linkColumnCallback_ = std::move(callback);
-}
-
-void GrammarPlot::setViewChangedCallback(
-    std::function<void(bool, double, double, double, double)> callback) {
-    viewChangedCallback_ = std::move(callback);
-}
-
-void GrammarPlot::applyView(bool active, double xMin, double xMax,
-                            double yMin, double yMax) {
-    if (!active) {
-        viewActive_ = false;
-        baseXSpan_ = 0.0;
-        baseYSpan_ = 0.0;
-        backendImageValid_ = false;
-        update();
-        return;
-    }
-    if (!viewActive_) {
-        QJsonObject ranges;
-        if (viewRanges(&ranges)) {
-            baseXSpan_ = ranges.value("xMax").toDouble() -
-                         ranges.value("xMin").toDouble();
-            baseYSpan_ = ranges.value("yMax").toDouble() -
-                         ranges.value("yMin").toDouble();
-        }
-    }
-    viewActive_ = true;
-    viewXMin_ = xMin;
-    viewXMax_ = xMax;
-    viewYMin_ = yMin;
-    viewYMax_ = yMax;
-    backendImageValid_ = false;
-    update();
-}
-
-void GrammarPlot::notifyViewChanged() {
-    if (viewChangedCallback_)
-        viewChangedCallback_(viewActive_, viewXMin_, viewXMax_, viewYMin_,
-                             viewYMax_);
-}
-
-void GrammarPlot::setKeySelectionCallback(
-    std::function<void(const QString&, const QStringList&)> callback) {
-    keySelectionCallback_ = std::move(callback);
 }
 
 void GrammarPlot::drawSelectionOverlay(QPainter& painter) const {
@@ -298,29 +241,7 @@ void GrammarPlot::updateSelectionFromRect() {
     }
     if (focusSelection_) backendImageValid_ = false;
     if (selectionCallback_) selectionCallback_(selectedRows_);
-    publishSelectionKeys();
     update();
-}
-
-void GrammarPlot::publishSelectionKeys() {
-    if (!keySelectionCallback_) return;
-    QStringList keys;
-    if (!linkColumn_.isEmpty() && !selectedRows_.isEmpty()) {
-        const QJsonArray columns =
-            value_.rich.value(QStringLiteral("columns")).toArray();
-        for (const QJsonValue& entry : columns) {
-            const QJsonObject column = entry.toObject();
-            if (column.value(QStringLiteral("name")).toString() != linkColumn_)
-                continue;
-            const QJsonArray values =
-                column.value(QStringLiteral("values")).toArray();
-            for (int row : selectedRows_)
-                if (row >= 0 && row < values.size())
-                    keys << values.at(row).toVariant().toString();
-            break;
-        }
-    }
-    keySelectionCallback_(linkColumn_, keys);
 }
 
 void GrammarPlot::wheelEvent(QWheelEvent* event) {
@@ -370,7 +291,6 @@ void GrammarPlot::wheelEvent(QWheelEvent* event) {
     hoverKey_.clear();
     clearSelection();
     QToolTip::hideText();
-    notifyViewChanged();
     update();
     event->accept();
 }
@@ -433,7 +353,6 @@ void GrammarPlot::mouseMoveEvent(QMouseEvent* event) {
         viewActive_ = true;
         backendImageValid_ = false;
         clearSelection();
-        notifyViewChanged();
         update();
         event->accept();
         return;
@@ -490,7 +409,6 @@ void GrammarPlot::mouseReleaseEvent(QMouseEvent* event) {
 void GrammarPlot::mouseDoubleClickEvent(QMouseEvent* event) {
     if (event->button() == Qt::LeftButton && viewActive_) {
         resetView();
-        notifyViewChanged();
         update();
         event->accept();
         return;
@@ -541,7 +459,6 @@ void GrammarPlot::zoomStep(double factor) {
     viewActive_ = true;
     backendImageValid_ = false;
     clearSelection();
-    notifyViewChanged();
     update();
 }
 
@@ -561,7 +478,6 @@ void GrammarPlot::panStep(double dx, double dy) {
     viewActive_ = true;
     backendImageValid_ = false;
     clearSelection();
-    notifyViewChanged();
     update();
 }
 
@@ -570,7 +486,6 @@ void GrammarPlot::keyPressEvent(QKeyEvent* event) {
         clearSelection();
         if (viewActive_) {
             resetView();
-            notifyViewChanged();
             update();
         }
         event->accept();
@@ -578,7 +493,6 @@ void GrammarPlot::keyPressEvent(QKeyEvent* event) {
     }
     if (event->key() == Qt::Key_0 || event->key() == Qt::Key_R) {
         resetView();
-        notifyViewChanged();
         update();
         event->accept();
         return;
@@ -617,42 +531,14 @@ void GrammarPlot::keyPressEvent(QKeyEvent* event) {
 }
 
 void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
-    if (!value_.hasValue || value_.kind != PortKind::DataFrame) {
+    if (selectedRows_.isEmpty() || !value_.hasValue ||
+        value_.kind != PortKind::DataFrame) {
         QWidget::contextMenuEvent(event);
         return;
     }
     const QJsonArray columns =
         value_.rich.value(QStringLiteral("columns")).toArray();
     QMenu menu(this);
-    QMenu* linkMenu = menu.addMenu(QStringLiteral("Link selection by"));
-    QActionGroup* linkGroup = new QActionGroup(linkMenu);
-    QAction* noneLink = linkMenu->addAction(QStringLiteral("(none)"));
-    noneLink->setCheckable(true);
-    noneLink->setChecked(linkColumn_.isEmpty());
-    linkGroup->addAction(noneLink);
-    QStringList columnNames;
-    for (const QJsonValue& entry : columns)
-        columnNames << entry.toObject().value(QStringLiteral("name"))
-                           .toString();
-    QHash<QAction*, QString> linkColumns;
-    linkColumns.insert(noneLink, QString());
-    for (const QString& name : columnNames) {
-        QAction* action = linkMenu->addAction(name);
-        action->setCheckable(true);
-        action->setChecked(name == linkColumn_);
-        linkGroup->addAction(action);
-        linkColumns.insert(action, name);
-    }
-    if (selectedRows_.isEmpty()) {
-        QAction* chosenLink = menu.exec(event->globalPos());
-        if (chosenLink && linkColumns.contains(chosenLink)) {
-            setLinkColumn(linkColumns.value(chosenLink));
-            event->accept();
-            return;
-        }
-        QWidget::contextMenuEvent(event);
-        return;
-    }
     auto tableText = [&](const QString& separator) {
         QStringList names;
         for (const QJsonValue& entry : columns)
@@ -683,7 +569,6 @@ void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
         }
         return lines.join(QLatin1Char('\n'));
     };
-    menu.addSeparator();
     QAction* copyAction =
         menu.addAction(QStringLiteral("Copy selected rows"));
     QAction* exportAction =
@@ -694,11 +579,6 @@ void GrammarPlot::contextMenuEvent(QContextMenuEvent* event) {
     menu.addSeparator();
     QAction* clearAction = menu.addAction(QStringLiteral("Clear selection"));
     QAction* chosen = menu.exec(event->globalPos());
-    if (chosen && linkColumns.contains(chosen)) {
-        setLinkColumn(linkColumns.value(chosen));
-        event->accept();
-        return;
-    }
     if (chosen == copyAction) {
         QGuiApplication::clipboard()->setText(
             tableText(QStringLiteral("\t")));
@@ -935,30 +815,6 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
 
 // ── Live panel ──────────────────────────────────────────────────────────────
 
-QList<int> rowsMatchingKeys(const PortValue& value, const QString& column,
-                            const QStringList& keys) {
-    QList<int> rows;
-    if (column.isEmpty() || keys.isEmpty() || !value.hasValue ||
-        value.kind != PortKind::DataFrame)
-        return rows;
-    QSet<QString> wanted;
-    for (const QString& key : keys) wanted.insert(key);
-    const QJsonArray columns =
-        value.rich.value(QStringLiteral("columns")).toArray();
-    for (const QJsonValue& entry : columns) {
-        const QJsonObject object = entry.toObject();
-        if (object.value(QStringLiteral("name")).toString() != column)
-            continue;
-        const QJsonArray values =
-            object.value(QStringLiteral("values")).toArray();
-        for (int i = 0; i < values.size(); ++i)
-            if (wanted.contains(values.at(i).toVariant().toString()))
-                rows << i;
-        break;
-    }
-    return rows;
-}
-
 QWidget* createLiveGraphView(GraphCanvas* source, int nodeId, int port) {
     return new LiveGraphView(source, nodeId, port);
 }
@@ -1047,44 +903,7 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             status_->setText(QStringLiteral("%1 selected").arg(rows.size()));
     });
     layout->addWidget(plot_, 1);
-    plot_->setKeySelectionCallback(
-        [this](const QString& column, const QStringList& keys) {
-            if (source_ && !column.isEmpty())
-                source_->setSelectionKeys(column, keys);
-        });
-    plot_->setViewChangedCallback(
-        [this](bool active, double xMin, double xMax, double yMin,
-               double yMax) {
-            if (source_ && nodeId_ >= 0)
-                source_->setView(nodeId_, port_, active, xMin, xMax, yMin,
-                                 yMax);
-        });
-    plot_->setLinkColumnChangedCallback([this](const QString& column) {
-        if (column.isEmpty() || !source_ || !frame_.hasValue) return;
-        const QStringList keys = source_->selectionKeys(column);
-        if (keys.isEmpty()) return;
-        const QList<int> rows = rowsMatchingKeys(frame_, column, keys);
-        if (plot_ && plot_->selectedRows() != rows)
-            applyExternalSelection(rows);
-    });
     if (source_) {
-        connect(source_, &GraphCanvas::viewChanged, this,
-                [this](int nodeId, int port, bool active, double xMin,
-                       double xMax, double yMin, double yMax) {
-                    if (nodeId != nodeId_ || port != port_ || !plot_)
-                        return;
-                    plot_->applyView(active, xMin, xMax, yMin, yMax);
-                });
-        connect(source_, &GraphCanvas::keySelectionChanged, this,
-                [this](const QString& column, const QStringList& keys) {
-                    if (!plot_ || column.isEmpty() ||
-                        column != plot_->linkColumn())
-                        return;
-                    const QList<int> rows =
-                        rowsMatchingKeys(frame_, column, keys);
-                    if (plot_->selectedRows() != rows)
-                        applyExternalSelection(rows);
-                });
         connect(source_, &GraphCanvas::selectionChanged, this,
                 [this](int nodeId, int port, const QList<int>& rows) {
                     if (nodeId != nodeId_ || port != port_) return;
@@ -1470,16 +1289,7 @@ void LiveGraphView::applyFrame() {
         return;
     }
     plot_->setDataError(QString());
-    frame_ = node->outputs[port_];
-    plot_->setFrame(frame_);
-    if (source_ && nodeId_ >= 0) {
-        const QJsonObject view = source_->viewFor(nodeId_, port_);
-        if (view.value(QStringLiteral("active")).toBool())
-            plot_->applyView(true, view.value("xMin").toDouble(),
-                             view.value("xMax").toDouble(),
-                             view.value("yMin").toDouble(),
-                             view.value("yMax").toDouble());
-    }
+    plot_->setFrame(node->outputs[port_]);
 }
 
 void LiveGraphView::updateStatus() {

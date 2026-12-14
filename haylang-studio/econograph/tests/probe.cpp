@@ -7270,26 +7270,6 @@ void runGraphSpecTest() {
               std::abs(viewPlot.viewScale() - 1.0) < 1e-6,
           "the grammar plot zooms and resets from the keyboard");
 
-    GrammarPlot peerPlot;
-    peerPlot.setBackend(plotBackend);
-    peerPlot.resize(400, 300);
-    peerPlot.setSpec(viewGraph.outGraphs[0]);
-    peerPlot.setFrame(viewFrame);
-    peerPlot.grab();
-    viewPlot.setViewChangedCallback(
-        [&peerPlot](bool active, double x0, double x1, double y0,
-                    double y1) {
-            peerPlot.applyView(active, x0, x1, y0, y1);
-        });
-    QWheelEvent syncWheel(QPointF(200, 150), QPointF(200, 150),
-                          QPoint(0, 0), QPoint(0, 120), Qt::NoButton,
-                          Qt::NoModifier, Qt::NoScrollPhase, false);
-    QCoreApplication::sendEvent(&viewPlot, &syncWheel);
-    viewPlot.grab();
-    check(peerPlot.viewScale() > 1.05,
-          "zoom changes propagate to a peer panel");
-    viewPlot.setViewChangedCallback(nullptr);
-
     const QImage baseViewImage = viewPlot.grab().toImage();
     GraphSpec scaledSpec = viewGraph.outGraphs[0];
     scaledSpec.labs[QStringLiteral("viewScale")] = 2.0;
@@ -7375,32 +7355,6 @@ void runGraphSpecTest() {
               rerunConsumer->outputs[0].kind == PortKind::DataFrame &&
               rerunConsumer->outputs[0].rich.value("n").toInt() == 2,
           "a full run keeps the selection output alive");
-
-    QJsonArray keyColumns;
-    keyColumns.append(QJsonObject{{"name", "id"}, {"type", "string"},
-                                  {"values", QJsonArray{"a", "b", "c"}}});
-    keyColumns.append(QJsonObject{{"name", "x"}, {"type", "float"},
-                                  {"values", QJsonArray{1, 2, 3}}});
-    PortValue keyFrame;
-    keyFrame.kind = PortKind::DataFrame;
-    keyFrame.hasValue = true;
-    keyFrame.rich = QJsonObject{{"kind", "dataframe"}, {"n", 3},
-                                {"columns", keyColumns}};
-    const QList<int> keyRows =
-        rowsMatchingKeys(keyFrame, "id", {"b", "c"});
-    QString keyColumnSeen;
-    QStringList keyValuesSeen;
-    QObject::connect(selectionCanvas, &GraphCanvas::keySelectionChanged,
-                     [&keyColumnSeen, &keyValuesSeen](
-                         const QString& column, const QStringList& keys) {
-                         keyColumnSeen = column;
-                         keyValuesSeen = keys;
-                     });
-    selectionCanvas->setSelectionKeys("id", {"b", "c"});
-    check(keyRows == QList<int>({1, 2}) && keyColumnSeen == "id" &&
-              keyValuesSeen == QStringList({"b", "c"}),
-          "key-based selection matches rows across datasets");
-    delete selectionCanvas;
 
     const QString demoPath =
         plotBackendLoader

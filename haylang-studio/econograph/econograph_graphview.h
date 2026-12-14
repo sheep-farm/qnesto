@@ -57,16 +57,6 @@ public:
     void clearSelection();
     void setExternalSelection(const QList<int>& rows);
     void setFocusSelection(bool focus);
-    void setLinkColumn(const QString& column);
-    QString linkColumn() const { return linkColumn_; }
-    void setKeySelectionCallback(
-        std::function<void(const QString&, const QStringList&)> callback);
-    void setLinkColumnChangedCallback(
-        std::function<void(const QString&)> callback);
-    void setViewChangedCallback(
-        std::function<void(bool, double, double, double, double)> callback);
-    void applyView(bool active, double xMin, double xMax, double yMin,
-                   double yMax);
     QList<int> selectedRows() const { return selectedRows_; }
     double viewScale() const;
 
@@ -88,8 +78,6 @@ private:
     void drawSelectionOverlay(QPainter& painter) const;
     void updateSelectionFromRect();
     void refreshSelectionScreen();
-    void publishSelectionKeys();
-    void notifyViewChanged();
     bool currentViewLimits(double* xMin, double* xMax, double* yMin,
                            double* yMax) const;
     void zoomStep(double factor);
@@ -124,12 +112,6 @@ private:
     QVector<QPointF> selectedScreen_;
     bool focusSelection_ = false;
     std::function<void(const QList<int>&)> selectionCallback_;
-    std::function<void(const QString&, const QStringList&)>
-        keySelectionCallback_;
-    std::function<void(const QString&)> linkColumnCallback_;
-    std::function<void(bool, double, double, double, double)>
-        viewChangedCallback_;
-    QString linkColumn_;
     QString hoverKey_;
     QImage backendImage_;
     QSize backendImageSize_;
@@ -143,10 +125,6 @@ private:
 // avoids a stale build dependency from allocating a LiveGraphView with an
 // old object size when this header changes.
 QWidget* createLiveGraphView(GraphCanvas* source, int nodeId, int port);
-
-// Rows whose `column` value is in `keys` (used by key-based selection links).
-QList<int> rowsMatchingKeys(const PortValue& value, const QString& column,
-                            const QStringList& keys);
 
 class LiveGraphView : public QWidget {
 public:
@@ -183,7 +161,6 @@ private:
     bool manualPending_ = false;
     QString backendId_;
     QString backendOverride_;
-    PortValue frame_;
     bool backendMissing_ = false;
 
     QLabel* heading_ = nullptr;

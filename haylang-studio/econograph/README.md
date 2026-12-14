@@ -1277,7 +1277,6 @@ The `examples/ggnative_*.json` projects are runnable references:
 | `ggnative_annotation_logticks.json` | `annotation_logticks` on a log axis |
 | `ggnative_interaction.json` | Zoom/pan/hover/brush interaction demo |
 | `selection_demo.json` | Brush → selection DataFrame → downstream node |
-| `link_demo.json` | Two datasets linked by an `id` selection column |
 | `ggnative_after_stat_terms.json` | Histogram density via `stage(density)` |
 | `ggnative_after_stat_prop.json` | Bar heights from `after_stat(prop)` |
 | `ggnative_fill_stat.json` | Histogram bars filled by `after_stat(count)` |
@@ -1582,8 +1581,8 @@ work.
   `coord_sf` and post-stat `coord_trans` cover the core.
 - Interaction covers zoom, pan, reset, hover, rectangle brushing, selection
   copy/export, focus dimming, a selection output port and sync across views of
-  the same output. Cross-dataset key-based selection and facet-panel hit
-  testing are not implemented yet.
+  the same output. Cross-dataset selection linking is not provided; facet
+  panels support hover/brush but keep a fixed view.
 
 ---
 
@@ -1601,19 +1600,12 @@ optional view/hit-test interfaces:
   **copy the rows**, **export them as CSV**, toggle **Focus selection** or
   clear it. `PlotHitTestInterface::hitTestRect` exposes the same selection to
   linked views.
-- **Link selection by** (plot context menu) propagates the selected values of
-  a column to other panels linked by the same column, even when their data
-  frames differ. To try it, open `link_demo.json`, run it, open the graph for
-  both outputs (right-click an output in the inspector and choose **Open
-  graph**), then in each plot right-click → **Link selection by → id** and
-  brush Dataset A; Dataset B highlights the matching ids.
 - **Keyboard**: `+`/`-` zoom, arrow keys pan, `Esc` clears/reset, `R`/`0`
   resets. Key handling is announced through the plot's accessible name.
 
 Point marker sizes scale with the zoom factor (clamped to 0.25–8x), so a
 zoomed scatter keeps its visual weight; legends and annotations stay at
-screen size. Zoom/pan changes propagate to other live views of the same
-output; facet plots support hover/brush but keep a fixed view.
+screen size. Facet plots support hover/brush but keep a fixed view.
 
 ### Accessibility
 

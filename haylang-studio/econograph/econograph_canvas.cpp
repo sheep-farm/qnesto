@@ -706,35 +706,6 @@ QList<int> GraphCanvas::selectionFor(int nodeId, int port) const {
     return selections_.value(selectionHash(nodeId, port));
 }
 
-void GraphCanvas::setSelectionKeys(const QString& column,
-                                   const QStringList& keys) {
-    if (selectionKeyColumn_ == column && selectionKeyValues_ == keys) return;
-    selectionKeyColumn_ = column;
-    selectionKeyValues_ = keys;
-    emit keySelectionChanged(column, keys);
-}
-
-QStringList GraphCanvas::selectionKeys(const QString& column) const {
-    return selectionKeyColumn_ == column ? selectionKeyValues_ : QStringList();
-}
-
-void GraphCanvas::setView(int nodeId, int port, bool active, double xMin,
-                          double xMax, double yMin, double yMax) {
-    const quint64 key = selectionHash(nodeId, port);
-    const QJsonObject state{{QStringLiteral("active"), active},
-                            {QStringLiteral("xMin"), xMin},
-                            {QStringLiteral("xMax"), xMax},
-                            {QStringLiteral("yMin"), yMin},
-                            {QStringLiteral("yMax"), yMax}};
-    if (views_.value(key) == state) return;
-    views_.insert(key, state);
-    emit viewChanged(nodeId, port, active, xMin, xMax, yMin, yMax);
-}
-
-QJsonObject GraphCanvas::viewFor(int nodeId, int port) const {
-    return views_.value(selectionHash(nodeId, port));
-}
-
 void GraphCanvas::addSelectionOutput(int nodeId) {
     if (!graph_) return;
     Node* node = graph_->find(nodeId);
