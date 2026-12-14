@@ -19,6 +19,7 @@
 
 namespace {
 constexpr int REQUEST_TIMEOUT_MS = 30 * 1000;
+constexpr qint64 FULL_HISTORY_START = 946684800; // 2000-01-01T00:00:00Z
 
 const char USER_AGENT[] =
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -56,6 +57,9 @@ void mapRange(const QString& range, QString* yahooRange, QString* interval)
     } else if (range == QLatin1String("5y")) {
         *yahooRange = QStringLiteral("5y");
         *interval = QStringLiteral("1wk");
+    } else if (range == QLatin1String("all")) {
+        *yahooRange = QStringLiteral("max");
+        *interval = QStringLiteral("1d");
     }
 }
 
@@ -245,7 +249,14 @@ void YahooFeed::startNextTask()
         mapRange(current_.range, &yahooRange, &interval);
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("interval"), interval);
-        query.addQueryItem(QStringLiteral("range"), yahooRange);
+        if (current_.range == QLatin1String("all")) {
+            query.addQueryItem(QStringLiteral("period1"),
+                               QString::number(FULL_HISTORY_START));
+            query.addQueryItem(QStringLiteral("period2"),
+                               QString::number(QDateTime::currentSecsSinceEpoch()));
+        } else {
+            query.addQueryItem(QStringLiteral("range"), yahooRange);
+        }
         query.addQueryItem(QStringLiteral("crumb"), crumb_);
         const QString encoded =
             QString::fromLatin1(QUrl::toPercentEncoding(current_.symbol));

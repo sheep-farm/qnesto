@@ -219,8 +219,9 @@ void ChartView::paintEvent(QPaintEvent*)
 
     // Price series.
     if (mode_ == Mode::Candles) {
-        const double bodyWidth = qBound(1.0, slot * 0.66, 16.0);
-        for (int i = begin; i < end; ++i) {
+        const int stride = slot < 1.0 ? int(std::ceil(1.0 / slot)) : 1;
+        const double bodyWidth = qBound(1.0, slot * stride * 0.66, 16.0);
+        for (int i = begin; i < end; i += stride) {
             const Candle& candle = candles_.at(i);
             const double x = xFor(i);
             const QColor color = candle.close >= candle.open ? risingColor() : fallingColor();
@@ -250,8 +251,9 @@ void ChartView::paintEvent(QPaintEvent*)
         painter.drawLine(QPointF(volume.left(), volume.top() - 3),
                          QPointF(volume.right(), volume.top() - 3));
         if (maxVolume > 0.0) {
-            const double barWidth = qBound(1.0, slot * 0.6, 14.0);
-            for (int i = begin; i < end; ++i) {
+            const int stride = slot < 1.0 ? int(std::ceil(1.0 / slot)) : 1;
+            const double barWidth = qBound(1.0, slot * stride * 0.6, 14.0);
+            for (int i = begin; i < end; i += stride) {
                 const Candle& candle = candles_.at(i);
                 const double height =
                     std::max(1.0, (candle.volume / maxVolume) * (volume.height() - 2));

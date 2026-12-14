@@ -34,11 +34,32 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
   note and chart.
 - **Chart widget**: native candlestick/line chart with volume pane, OHLC
   crosshair readout, wheel zoom, drag pan and double-click reset. Ranges:
-  `1D`, `5D`, `1M`, `6M`, `1Y`, `5Y`.
+  `1D`, `5D`, `1M`, `6M`, `1Y`, `5Y` and `All` (daily history from
+  2000-01-01).
 - **Background daemon**: polls enabled tickers every 30 seconds, stores quote
-  snapshots, fetches daily history on add and refreshes the `1Y` series every
-  15 minutes. Network errors keep the last good data and show an error in the
-  status line.
+  snapshots, backfills daily history since 2000 on add (and once for existing
+  tickers after upgrade), and refreshes the `1Y` series every 15 minutes.
+  Network errors keep the last good data and show an error in the status line.
+
+## Persistence
+
+Everything read from the network is persisted in SQLite:
+
+- `quotes`: one row per symbol per poll (`INSERT OR REPLACE` keyed by
+  `(ticker_id, fetched_at)`); snapshots accumulate for as long as the ticker
+  is enabled (at 30 s polling this is about 2,880 rows per ticker per day).
+- `candles`: every OHLCV candle returned by `fetchChart`, keyed by
+  `(ticker_id, interval, ts)`. Ranges share interval tables (`1d/6m/1y/all`
+  use `1d`, `5d` uses `30m`, `1m` uses `1h`, `5y` uses `1wk`), and existing
+  rows are replaced rather than duplicated. A ticker backfilled with `All`
+  keeps the daily series from 2000 onward; the `1Y`/`6M` views filter that
+  series by date, and the 15-minute refresh only adds/replaces recent rows.
+- `tickers` and `settings` (including the `backfill:<id>` marker so the full
+  history is not downloaded on every start).
+
+Changing a ticker's symbol clears its quotes/candles and backfill marker;
+deleting a ticker cascades to its quotes and candles. `quotes` history is
+never pruned automatically.
 
 ## Layout
 

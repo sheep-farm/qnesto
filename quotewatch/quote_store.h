@@ -40,6 +40,7 @@ public:
 
     QString setting(const QString& key, const QString& fallback = {}) const;
     bool setSetting(const QString& key, const QString& value);
+    bool removeSetting(const QString& key);
 
 private:
     bool ensureSchema(QString* error);

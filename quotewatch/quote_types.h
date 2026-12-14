@@ -48,4 +48,5 @@ QString normalizeSymbol(const QString& input);
 bool isValidSymbol(const QString& symbol);
 QStringList chartRanges();
 QString intervalForRange(const QString& range);
+qint64 rangeDurationSeconds(const QString& range);
 QString formatPrice(double value);

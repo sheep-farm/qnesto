@@ -2,6 +2,7 @@
 #include "quote_service.h"
 #include "yahoo_feed.h"
 
+#include <QDateTime>
 #include <QTime>
 #include <QTimer>
 
@@ -71,7 +72,17 @@ QHash<int, Quote> QuoteService::latestQuotes() const
 
 QVector<Candle> QuoteService::candles(int tickerId, const QString& range) const
 {
-    return store_.candles(tickerId, intervalForRange(range));
+    const QVector<Candle> stored = store_.candles(tickerId, intervalForRange(range));
+    const qint64 duration = rangeDurationSeconds(range);
+    if (stored.isEmpty() || duration <= 0) return stored;
+    const qint64 last = stored.last().ts;
+    const qint64 cutoff = last - duration;
+    QVector<Candle> filtered;
+    filtered.reserve(stored.size());
+    for (const Candle& candle : stored) {
+        if (candle.ts >= cutoff) filtered.append(candle);
+    }
+    return filtered;
 }
 
 int QuoteService::addTicker(const QString& symbol, const QString& name,
@@ -87,7 +98,7 @@ int QuoteService::addTicker(const QString& symbol, const QString& name,
     emit tickersChanged();
     if (enabled) {
         refreshEnabledQuotes();
-        requestChart(id, QStringLiteral("1y"));
+        requestChart(id, QStringLiteral("all"));
     }
     emit statusChanged(QStringLiteral("Added %1").arg(ticker.symbol));
     return id;
@@ -104,10 +115,12 @@ bool QuoteService::updateTicker(const Ticker& ticker, QString* error)
         existing->symbol.compare(normalizeSymbol(ticker.symbol), Qt::CaseInsensitive) != 0;
     const bool enabledNow = ticker.enabled;
     if (!store_.updateTicker(ticker, error)) return false;
+    if (symbolChanged)
+        store_.removeSetting(QStringLiteral("backfill:%1").arg(ticker.id));
     emit tickersChanged();
     if (enabledNow && (symbolChanged || !existing->enabled)) {
         refreshEnabledQuotes();
-        requestChart(ticker.id, QStringLiteral("1y"));
+        requestChart(ticker.id, QStringLiteral("all"));
     }
     emit statusChanged(QStringLiteral("Updated %1").arg(normalizeSymbol(ticker.symbol)));
     return true;
@@ -117,6 +130,7 @@ bool QuoteService::deleteTicker(int id, QString* error)
 {
     const auto existing = store_.ticker(id);
     if (!store_.deleteTicker(id, error)) return false;
+    store_.removeSetting(QStringLiteral("backfill:%1").arg(id));
     if (existing) {
         const QString prefix = existing->symbol + QLatin1Char('|');
         for (auto it = pendingCharts_.begin(); it != pendingCharts_.end();) {
@@ -148,6 +162,10 @@ void QuoteService::requestChart(int tickerId, const QString& range)
     if (!ticker) return;
     const QString key = ticker->symbol + QLatin1Char('|') + range;
     if (pendingCharts_.contains(key)) return;
+    if (range == QLatin1String("1y") &&
+        pendingCharts_.contains(ticker->symbol + QLatin1Char('|') +
+                                QStringLiteral("all")))
+        return;
     pendingCharts_.insert(key);
     feed_->fetchChart(ticker->symbol, range);
 }
@@ -166,8 +184,12 @@ void QuoteService::refreshEnabledQuotes()
 void QuoteService::scheduleHistory()
 {
     const auto tickers = store_.tickers(true);
-    for (const Ticker& ticker : tickers)
-        requestChart(ticker.id, QStringLiteral("1y"));
+    for (const Ticker& ticker : tickers) {
+        const bool backfilled =
+            !store_.setting(QStringLiteral("backfill:%1").arg(ticker.id)).isEmpty();
+        requestChart(ticker.id, backfilled ? QStringLiteral("1y")
+                                           : QStringLiteral("all"));
+    }
 }
 
 void QuoteService::poll()
@@ -194,8 +216,13 @@ void QuoteService::onChartReady(const QString& symbol, const QString& range,
     pendingCharts_.remove(key);
     const auto ticker = store_.tickerBySymbol(symbol);
     if (!ticker) return;
-    if (!candles.isEmpty())
+    if (!candles.isEmpty()) {
         store_.saveCandles(ticker->id, interval, candles);
+        if (range == QLatin1String("all")) {
+            store_.setSetting(QStringLiteral("backfill:%1").arg(ticker->id),
+                              QString::number(QDateTime::currentSecsSinceEpoch()));
+        }
+    }
     emit chartUpdated(ticker->id, range);
     emit statusChanged(
         QStringLiteral("%1 %2 history updated").arg(ticker->symbol, range));

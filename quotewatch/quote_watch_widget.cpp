@@ -78,6 +78,7 @@ QString rangeTitle(const QString& range)
     if (range == QLatin1String("6m")) return QStringLiteral("6M");
     if (range == QLatin1String("1y")) return QStringLiteral("1Y");
     if (range == QLatin1String("5y")) return QStringLiteral("5Y");
+    if (range == QLatin1String("all")) return QStringLiteral("All");
     return range.toUpper();
 }
 }

@@ -438,3 +438,12 @@ bool QuoteStore::setSetting(const QString& key, const QString& value)
     query.addBindValue(value);
     return query.exec();
 }
+
+bool QuoteStore::removeSetting(const QString& key)
+{
+    if (!db_.isOpen()) return false;
+    QSqlQuery query(db_);
+    query.prepare(QStringLiteral("DELETE FROM settings WHERE key = ?"));
+    query.addBindValue(key);
+    return query.exec();
+}

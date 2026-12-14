@@ -19,7 +19,8 @@ bool isValidSymbol(const QString& symbol)
 QStringList chartRanges()
 {
     return {QStringLiteral("1d"), QStringLiteral("5d"), QStringLiteral("1m"),
-            QStringLiteral("6m"), QStringLiteral("1y"), QStringLiteral("5y")};
+            QStringLiteral("6m"), QStringLiteral("1y"), QStringLiteral("5y"),
+            QStringLiteral("all")};
 }
 
 QString intervalForRange(const QString& range)
@@ -29,6 +30,17 @@ QString intervalForRange(const QString& range)
     if (range == QLatin1String("1m")) return QStringLiteral("1h");
     if (range == QLatin1String("5y")) return QStringLiteral("1wk");
     return QStringLiteral("1d");
+}
+
+qint64 rangeDurationSeconds(const QString& range)
+{
+    if (range == QLatin1String("1d")) return 86400;
+    if (range == QLatin1String("5d")) return 5 * 86400;
+    if (range == QLatin1String("1m")) return 31 * 86400;
+    if (range == QLatin1String("6m")) return 183 * 86400;
+    if (range == QLatin1String("1y")) return 365 * 86400;
+    if (range == QLatin1String("5y")) return 5 * 365 * 86400;
+    return 0;
 }
 
 QString formatPrice(double value)
