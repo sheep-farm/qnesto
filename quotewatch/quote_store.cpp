@@ -124,6 +124,13 @@ bool QuoteStore::ensureSchema(QString* error)
             return false;
         }
     }
+    int previousVersion = 0;
+    {
+        QSqlQuery versionQuery(db_);
+        if (versionQuery.exec(QStringLiteral("PRAGMA user_version")) &&
+            versionQuery.next())
+            previousVersion = versionQuery.value(0).toInt();
+    }
     // Migrations for databases created before adjusted data / provenance.
     if (!ensureColumn(QStringLiteral("candles"), QStringLiteral("adj_close"),
                       QStringLiteral("REAL"), error) ||
@@ -132,12 +139,24 @@ bool QuoteStore::ensureSchema(QString* error)
         !ensureColumn(QStringLiteral("candles"), QStringLiteral("fetched_at"),
                       QStringLiteral("INTEGER NOT NULL DEFAULT 0"), error))
         return false;
-    if (!query.exec(QStringLiteral(
-            "UPDATE candles SET adj_close = close WHERE adj_close IS NULL"))) {
-        if (error) *error = sqlError(query);
-        return false;
+    if (previousVersion < 3) {
+        // Older databases either lack adjusted closes or (schema v2) filled
+        // them with raw close. Mark those rows as missing adjusted data and
+        // drop backfill markers so the next run downloads real adjclose and
+        // corporate actions once.
+        if (!query.exec(QStringLiteral(
+                "UPDATE candles SET adj_close = NULL "
+                "WHERE adj_close IS NOT NULL AND adj_close = close"))) {
+            if (error) *error = sqlError(query);
+            return false;
+        }
+        if (!query.exec(QStringLiteral(
+                "DELETE FROM settings WHERE key LIKE 'backfill:%'"))) {
+            if (error) *error = sqlError(query);
+            return false;
+        }
     }
-    query.exec(QStringLiteral("PRAGMA user_version = 2"));
+    query.exec(QStringLiteral("PRAGMA user_version = 3"));
     return true;
 }
 

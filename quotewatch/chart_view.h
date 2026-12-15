@@ -8,6 +8,20 @@
 #include <QVector>
 #include <QWidget>
 
+// Price-axis mapping used by ChartView; exposed so the linear/log math can be
+// tested without rendering.
+struct ChartPriceScale {
+    bool logarithmic = false;
+    double low = 0.0;
+    double high = 1.0;
+    double logLow = 0.0;
+    double logHigh = 1.0;
+
+    void fit(double minValue, double maxValue, bool useLog);
+    double fractionOf(double value) const; // 0 at bottom, 1 at top
+    double valueAt(int tick, int tickCount) const;
+};
+
 class ChartView : public QWidget {
     Q_OBJECT
 public:

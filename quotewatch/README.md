@@ -37,7 +37,9 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
   crosshair readout, wheel zoom, drag pan and double-click reset. Ranges:
   `1D`, `5D`, `1M`, `6M`, `1Y`, `5Y` and `All` (daily history from
   2000-01-01). `Adj` toggles adjusted prices (adj close ratio applied to
-  OHLC), `Log` toggles a logarithmic price axis.
+  OHLC); `Log` toggles a logarithmic price axis with geometric ticks and
+  linear fallback for non-positive data. A badge in the chart shows the
+  active mode (`Raw/Adjusted · Linear/Log`).
 - **Adjusted data and corporate actions**: `fetchChart` stores Yahoo's
   `adjclose` alongside OHLCV and persists dividends/splits in
   `corporate_actions`; the detail panel shows coverage, adjusted row count,
@@ -92,7 +94,7 @@ ticker_dialog.*         Add/Edit ticker dialog
 chart_view.*            QPainter candlestick/line chart
 ```
 
-## SQLite schema (version 2)
+## SQLite schema (version 3)
 
 ```sql
 tickers(id, symbol UNIQUE, name, note, enabled, created_at, updated_at)
@@ -104,11 +106,12 @@ corporate_actions(ticker_id, ts, kind, value, PRIMARY KEY (ticker_id, kind, ts))
 settings(key, value)
 ```
 
-Databases created by earlier versions are migrated in place (`ALTER TABLE` +
-backfill of `adj_close = close`, `source = 'yahoo'`); `PRAGMA user_version`
-records schema version 2. Foreign keys are enabled (`ON DELETE CASCADE`), so
-deleting a ticker removes its quotes, candles and actions. The database runs
-in WAL mode.
+Databases created by earlier versions are migrated in place (`ALTER TABLE`,
+synthetic `adj_close = close` rows are invalidated, `backfill:*` markers are
+cleared so one full refresh downloads real adjusted closes and corporate
+actions); `PRAGMA user_version` records schema version 3. Foreign keys are
+enabled (`ON DELETE CASCADE`), so deleting a ticker removes its quotes,
+candles and actions. The database runs in WAL mode.
 
 `settings` keys: `poll_interval` (seconds, default 30, 6–3600),
 `quotes_retention_days` (0 = keep all), and `backfill:<id>` markers.

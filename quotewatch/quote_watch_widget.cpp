@@ -482,8 +482,7 @@ void QuoteWatchWidget::updateDetailLabels()
                                     .toString(QStringLiteral("yyyy-MM-dd")))
                            .arg(QDateTime::fromSecsSinceEpoch(quality.lastTs)
                                     .toString(QStringLiteral("yyyy-MM-dd")));
-        if (quality.adjRows > 0)
-            text += QStringLiteral(" \u00b7 adj %1/%2").arg(quality.adjRows).arg(quality.rows);
+        text += QStringLiteral(" \u00b7 adj %1/%2").arg(quality.adjRows).arg(quality.rows);
         if (quality.actions > 0)
             text += QStringLiteral(" \u00b7 %1 action(s)").arg(quality.actions);
         if (!quality.sources.isEmpty())

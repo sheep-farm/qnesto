@@ -38,6 +38,42 @@ double niceRange(double& minValue, double& maxValue)
 }
 }
 
+void ChartPriceScale::fit(double minValue, double maxValue, bool useLog)
+{
+    logarithmic = useLog && minValue > 0.0 && maxValue > minValue;
+    if (logarithmic) {
+        logLow = std::log10(minValue);
+        logHigh = std::log10(maxValue);
+        const double pad = (logHigh - logLow) * 0.06;
+        logLow -= pad;
+        logHigh += pad;
+        low = std::pow(10.0, logLow);
+        high = std::pow(10.0, logHigh);
+    } else {
+        double lo = minValue;
+        const double span = niceRange(lo, maxValue);
+        low = lo;
+        high = lo + span;
+    }
+}
+
+double ChartPriceScale::fractionOf(double value) const
+{
+    if (logarithmic) {
+        const double clamped = std::max(value, low);
+        return (std::log10(clamped) - logLow) / (logHigh - logLow);
+    }
+    return (value - low) / (high - low);
+}
+
+double ChartPriceScale::valueAt(int tick, int tickCount) const
+{
+    const double ratio = tickCount > 1 ? double(tick) / (tickCount - 1) : 0.0;
+    if (logarithmic)
+        return std::pow(10.0, logLow + (logHigh - logLow) * ratio);
+    return low + (high - low) * ratio;
+}
+
 ChartView::ChartView(QWidget* parent)
     : QWidget(parent)
 {
@@ -210,27 +246,10 @@ void ChartView::paintEvent(QPaintEvent*)
         }
         maxVolume = std::max(maxVolume, candles_.at(i).volume);
     }
-    const bool useLog = logScale_ && minValue > 0.0 && maxValue > minValue;
-    double logMin = 0.0;
-    double logMax = 1.0;
-    double linearMin = minValue;
-    double span = 1.0;
-    if (useLog) {
-        logMin = std::log10(minValue);
-        logMax = std::log10(maxValue);
-        const double pad = (logMax - logMin) * 0.06;
-        logMin -= pad;
-        logMax += pad;
-    } else {
-        span = niceRange(linearMin, maxValue);
-    }
+    ChartPriceScale scale;
+    scale.fit(minValue, maxValue, logScale_);
     auto yFor = [&](double value) {
-        if (useLog) {
-            const double clamped = std::max(value, std::pow(10.0, logMin));
-            return price.bottom() -
-                   ((std::log10(clamped) - logMin) / (logMax - logMin)) * price.height();
-        }
-        return price.bottom() - ((value - linearMin) / span) * price.height();
+        return price.bottom() - scale.fractionOf(value) * price.height();
     };
     const double slot = plot.width() / double(std::max(1, count_));
     auto xFor = [&](int index) {
@@ -243,10 +262,7 @@ void ChartView::paintEvent(QPaintEvent*)
     // Horizontal price grid and labels.
     constexpr int kPriceTicks = 5;
     for (int i = 0; i < kPriceTicks; ++i) {
-        const double ratio = double(i) / (kPriceTicks - 1);
-        const double value = useLog
-                                 ? std::pow(10.0, logMin + (logMax - logMin) * ratio)
-                                 : linearMin + span * ratio;
+        const double value = scale.valueAt(i, kPriceTicks);
         const double y = yFor(value);
         painter.setPen(QPen(faintGrid, 1));
         painter.drawLine(QPointF(price.left(), y), QPointF(price.right(), y));
@@ -361,11 +377,12 @@ void ChartView::paintEvent(QPaintEvent*)
         painter.drawText(box.adjusted(8, 6, -8, -6), Qt::AlignLeft | Qt::AlignVCenter, text);
     }
 
-    if (loading_) {
-        painter.setPen(textColor);
-        painter.drawText(QRectF(price.right() - 120, price.top() + 4, 116, 16),
-                         Qt::AlignRight, QStringLiteral("Updating\u2026"));
-    }
+    QString modeLabel = adjusted_ ? QStringLiteral("Adjusted") : QStringLiteral("Raw");
+    modeLabel += scale.logarithmic ? QStringLiteral(" \u00b7 Log") : QStringLiteral(" \u00b7 Linear");
+    if (loading_) modeLabel += QStringLiteral(" \u00b7 Updating\u2026");
+    painter.setPen(textColor);
+    painter.drawText(QRectF(price.right() - 220, price.top() + 4, 216, 16),
+                     Qt::AlignRight, modeLabel);
 }
 
 void ChartView::mouseMoveEvent(QMouseEvent* event)

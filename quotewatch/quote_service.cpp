@@ -281,8 +281,10 @@ void QuoteService::requestChart(int tickerId, const QString& range)
     const QVector<Candle> cached = store_.candles(tickerId, interval);
     const bool backfilled =
         !store_.setting(QStringLiteral("backfill:%1").arg(tickerId)).isEmpty();
+    const DataQuality quality = store_.quality(tickerId, interval);
+    const bool adjustedMissing = quality.rows > 0 && quality.adjRows < quality.rows;
     const bool needFullAll = range == QLatin1String("all") &&
-                             (cached.isEmpty() || !backfilled);
+                             (cached.isEmpty() || !backfilled || adjustedMissing);
     qint64 since = 0;
     if (!needFullAll && !cached.isEmpty()) {
         const qint64 overlap = overlapForInterval(interval);
@@ -311,8 +313,11 @@ void QuoteService::scheduleHistory()
     for (const Ticker& ticker : tickers) {
         const bool backfilled =
             !store_.setting(QStringLiteral("backfill:%1").arg(ticker.id)).isEmpty();
-        requestChart(ticker.id, backfilled ? QStringLiteral("1y")
-                                           : QStringLiteral("all"));
+        const DataQuality quality = store_.quality(ticker.id, QStringLiteral("1d"));
+        const bool adjustedMissing = quality.rows > 0 && quality.adjRows < quality.rows;
+        requestChart(ticker.id, (backfilled && !adjustedMissing)
+                                    ? QStringLiteral("1y")
+                                    : QStringLiteral("all"));
     }
 }
 
