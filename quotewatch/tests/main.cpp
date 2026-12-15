@@ -344,13 +344,13 @@ int main(int argc, char** argv)
         }();
         CHECK(ibmId > 0 && orclId > 0, "imported tickers present");
         const QString ibmCsv = makeCsv(QStringLiteral("ibm.csv"),
-            "date,close,adj_close,volume\n2020-01-01,10,10,1\n2020-01-02,20,20,1\n2020-01-03,30,30,1\n");
+            "date,close,adj_close,volume\n2020-01-01,10,10,1\n2020-01-02,20,20,1\n2020-01-03,30,30,1\n2020-01-04,33,33,1\n");
         const QString orclCsv = makeCsv(QStringLiteral("orcl.csv"),
-            "date;close;adj_close;volume\n2020-01-02;100;100;1\n2020-01-03;50;50;1\n");
+            "date;close;adj_close;volume\n2020-01-02;100;100;1\n2020-01-03;50;50;1\n2020-01-04;60;60;1\n");
         int imp = 0;
-        CHECK(service.importCandlesCsv(ibmId, ibmCsv, &imp, &skipped, &error) && imp == 3,
+        CHECK(service.importCandlesCsv(ibmId, ibmCsv, &imp, &skipped, &error) && imp == 4,
               "import IBM candles");
-        CHECK(service.importCandlesCsv(orclId, orclCsv, &imp, &skipped, &error) && imp == 2,
+        CHECK(service.importCandlesCsv(orclId, orclCsv, &imp, &skipped, &error) && imp == 3,
               "import ORCL candles with semicolon");
         qint64 cmpStart = 0, cmpEnd = 0;
         const QVector<ComparisonSeries> cmp =
@@ -359,22 +359,39 @@ int main(int argc, char** argv)
         CHECK(cmp.size() == 2, "comparison series count");
         if (cmp.size() == 2) {
             CHECK(cmp.size() == 2 &&
-                      cmp.at(0).points.size() == 2 && cmp.at(1).points.size() == 2 &&
+                      cmp.at(0).points.size() == 3 && cmp.at(1).points.size() == 3 &&
                       std::abs(cmp.at(0).points.first().value - 100.0) < 1e-9 &&
                       std::abs(cmp.at(1).points.first().value - 100.0) < 1e-9,
                   "normalized base 100 at common start");
-            CHECK(std::abs(cmp.at(0).points.last().value - 150.0) < 1e-9 &&
-                      std::abs(cmp.at(1).points.last().value - 50.0) < 1e-9,
+            CHECK(std::abs(cmp.at(0).points.last().value - 165.0) < 1e-9 &&
+                      std::abs(cmp.at(1).points.last().value - 60.0) < 1e-9,
                   "normalized end values align by date");
-            CHECK(std::abs(cmp.at(0).points.last().raw - 30.0) < 1e-9 &&
-                      std::abs(cmp.at(1).points.last().raw - 50.0) < 1e-9,
+            CHECK(std::abs(cmp.at(0).points.last().raw - 33.0) < 1e-9 &&
+                      std::abs(cmp.at(1).points.last().raw - 60.0) < 1e-9,
                   "comparison keeps raw prices alongside normalized index");
         }
         const QString report = service.qualityReport(ibmId);
-        CHECK(report.contains(QStringLiteral("Stored candles: 3")) &&
+        CHECK(report.contains(QStringLiteral("Stored candles: 4")) &&
                   report.contains(QStringLiteral("missing weekdays")) &&
                   report.contains(QStringLiteral("Sources: csv")),
               "quality report contains coverage and gaps");
+        QString benchmark;
+        const QVector<ComparisonStats> stats =
+            service.comparisonStats({QStringLiteral("IBM"), QStringLiteral("ORCL")},
+                                    QStringLiteral("all"), false, &benchmark);
+        CHECK(stats.size() == 2 && benchmark == QLatin1String("IBM") &&
+                  std::abs(stats.at(0).totalReturnPct - 65.0) < 1e-6 &&
+                  std::abs(stats.at(1).totalReturnPct + 40.0) < 1e-6,
+              "comparison stats cumulative returns from common start");
+        CHECK(std::abs(stats.at(0).maxDrawdownPct) < 1e-9 &&
+                  std::abs(stats.at(1).maxDrawdownPct + 50.0) < 1e-6,
+              "comparison stats max drawdown");
+        CHECK(stats.at(0).annualizedVolPct > 0.0 &&
+                  stats.at(1).annualizedVolPct > stats.at(0).annualizedVolPct,
+              "comparison stats annualized volatility");
+        CHECK(stats.at(1).hasBeta && stats.at(1).beta < -2.0 &&
+                  stats.at(1).correlation < -0.99,
+              "comparison stats beta and correlation vs benchmark");
 
         // Widget smoke test (offscreen).
         QuoteWatchWidget widget(&service);

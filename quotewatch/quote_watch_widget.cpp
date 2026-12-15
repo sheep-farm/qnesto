@@ -467,6 +467,7 @@ void QuoteWatchWidget::refreshSelection(bool forceChart)
     }
     comparisonActive_ = false;
     displayedComparisonKey_.clear();
+    comparisonSummaryText_.clear();
     plotStack_->setCurrentWidget(chart_);
     const int id = ids.size() == 1 ? ids.first() : -1;
     updateDetailLabels();
@@ -501,6 +502,32 @@ void QuoteWatchWidget::refreshComparisonChart(bool allowRequest)
     comparisonSeriesCount_ = series.size();
     comparisonChart_->setLogScale(logCheck_->isChecked());
     comparisonChart_->setSeries(series, start, end);
+
+    comparisonSummaryText_.clear();
+    if (!series.isEmpty()) {
+        QString benchmark;
+        const QVector<ComparisonStats> stats =
+            service_->comparisonStats(symbols, currentRange_,
+                                      adjustedCheck_->isChecked(), &benchmark);
+        QStringList lines;
+        for (const ComparisonStats& stat : stats) {
+            QString line = QStringLiteral("%1: %2%3% \u00b7 vol %4% \u00b7 max DD %5%")
+                               .arg(stat.symbol,
+                                    stat.totalReturnPct > 0.0 ? QStringLiteral("+")
+                                                             : QString(),
+                                    QString::number(stat.totalReturnPct, 'f', 2),
+                                    QString::number(stat.annualizedVolPct, 'f', 1),
+                                    QString::number(stat.maxDrawdownPct, 'f', 1));
+            if (stat.hasBeta && stat.symbol != benchmark) {
+                line += QStringLiteral(" \u00b7 \u03b2 %1 \u00b7 \u03c1 %2 vs %3")
+                            .arg(QString::number(stat.beta, 'f', 2),
+                                 QString::number(stat.correlation, 'f', 2),
+                                 benchmark);
+            }
+            lines << line;
+        }
+        comparisonSummaryText_ = lines.join(QLatin1Char('\n'));
+    }
     updateDetailLabels();
 }
 
@@ -532,7 +559,9 @@ void QuoteWatchWidget::updateDetailLabels()
                          logCheck_->isChecked() ? QStringLiteral("log scale")
                                                 : QStringLiteral("linear scale")));
             qualityLabel_->setText(
-                QStringLiteral("Ctrl+Click in the watchlist adds or removes tickers"));
+                comparisonSummaryText_.isEmpty()
+                    ? QStringLiteral("Ctrl+Click in the watchlist adds or removes tickers")
+                    : comparisonSummaryText_);
         } else {
             metaLabel_->setText(QStringLiteral(
                 "No overlapping daily candles for the selected tickers in this range."));

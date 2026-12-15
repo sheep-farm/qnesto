@@ -97,4 +97,5 @@ private:
     qint64 comparisonStart_ = 0;
     qint64 comparisonEnd_ = 0;
     int comparisonSeriesCount_ = 0;
+    QString comparisonSummaryText_;
 };

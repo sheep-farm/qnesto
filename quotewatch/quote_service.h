@@ -58,6 +58,10 @@ public:
                                                bool adjusted,
                                                qint64* startTs = nullptr,
                                                qint64* endTs = nullptr) const;
+    QVector<ComparisonStats> comparisonStats(const QStringList& symbols,
+                                             const QString& range,
+                                             bool adjusted,
+                                             QString* benchmarkSymbol = nullptr) const;
 
 signals:
     void tickersChanged();

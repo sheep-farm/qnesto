@@ -623,3 +623,112 @@ void QuoteService::onFeedError(const QString& context, const QString& message)
     emit errorOccurred(message);
     emit statusChanged(QStringLiteral("Error: %1").arg(message));
 }
+
+
+QVector<ComparisonStats> QuoteService::comparisonStats(const QStringList& symbols,
+                                                       const QString& range,
+                                                       bool adjusted,
+                                                       QString* benchmarkSymbol) const
+{
+    const QVector<ComparisonSeries> series =
+        comparisonSeries(symbols, range, adjusted);
+    QVector<ComparisonStats> stats;
+    if (series.isEmpty()) return stats;
+    if (benchmarkSymbol) *benchmarkSymbol = series.first().symbol;
+
+    struct Returns {
+        QMap<qint64, double> logReturns;
+    };
+    QVector<Returns> returns;
+    returns.reserve(series.size());
+    const double secondsPerYear = 252.0 * 86400.0;
+    for (const ComparisonSeries& item : series) {
+        ComparisonStats stat;
+        stat.symbol = item.symbol;
+        if (item.points.size() >= 2) {
+            const double firstRaw = item.points.first().raw;
+            const double lastRaw = item.points.last().raw;
+            if (firstRaw > 0.0)
+                stat.totalReturnPct = (lastRaw / firstRaw - 1.0) * 100.0;
+            double peak = item.points.first().raw;
+            double maxDrawdown = 0.0;
+            QVector<qint64> deltas;
+            Returns seriesReturns;
+            double prev = item.points.first().raw;
+            for (int i = 0; i < item.points.size(); ++i) {
+                const double raw = item.points.at(i).raw;
+                if (raw > peak) peak = raw;
+                if (peak > 0.0) {
+                    const double drawdown = (raw / peak - 1.0) * 100.0;
+                    if (drawdown < maxDrawdown) maxDrawdown = drawdown;
+                }
+                if (i > 0) {
+                    if (prev > 0.0 && raw > 0.0)
+                        seriesReturns.logReturns.insert(
+                            item.points.at(i).ts, std::log(raw / prev));
+                    deltas.append(item.points.at(i).ts - item.points.at(i - 1).ts);
+                    prev = raw;
+                }
+            }
+            stat.maxDrawdownPct = maxDrawdown;
+            if (seriesReturns.logReturns.size() >= 2 && !deltas.isEmpty()) {
+                std::sort(deltas.begin(), deltas.end());
+                const qint64 medianDelta = deltas.at(deltas.size() / 2);
+                if (medianDelta > 0) {
+                    const double periodsPerYear =
+                        secondsPerYear / double(medianDelta);
+                    double sum = 0.0;
+                    for (double r : seriesReturns.logReturns) sum += r;
+                    const double mean = sum / seriesReturns.logReturns.size();
+                    double variance = 0.0;
+                    for (double r : seriesReturns.logReturns)
+                        variance += (r - mean) * (r - mean);
+                    variance /= double(seriesReturns.logReturns.size() - 1);
+                    stat.annualizedVolPct =
+                        std::sqrt(std::max(0.0, variance * periodsPerYear)) * 100.0;
+                }
+            }
+            returns.append(seriesReturns);
+        } else {
+            returns.append(Returns{});
+        }
+        stats.append(stat);
+    }
+
+    if (!returns.isEmpty()) {
+        const Returns& benchReturns = returns.first();
+        for (int i = 1; i < returns.size(); ++i) {
+            QVector<QPair<double, double>> pairs;
+            for (auto it = benchReturns.logReturns.constBegin();
+                 it != benchReturns.logReturns.constEnd(); ++it) {
+                const auto found = returns.at(i).logReturns.constFind(it.key());
+                if (found != returns.at(i).logReturns.constEnd())
+                    pairs.append({it.value(), found.value()});
+            }
+            if (pairs.size() < 2) continue;
+            double meanX = 0.0;
+            double meanY = 0.0;
+            for (const auto& pair : pairs) {
+                meanX += pair.first;
+                meanY += pair.second;
+            }
+            meanX /= pairs.size();
+            meanY /= pairs.size();
+            double cov = 0.0;
+            double varX = 0.0;
+            double varY = 0.0;
+            for (const auto& pair : pairs) {
+                const double dx = pair.first - meanX;
+                const double dy = pair.second - meanY;
+                cov += dx * dy;
+                varX += dx * dx;
+                varY += dy * dy;
+            }
+            if (varX <= 0.0 || varY <= 0.0) continue;
+            stats[i].hasBeta = true;
+            stats[i].beta = cov / varX;
+            stats[i].correlation = cov / std::sqrt(varX * varY);
+        }
+    }
+    return stats;
+}

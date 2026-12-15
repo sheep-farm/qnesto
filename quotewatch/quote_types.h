@@ -60,6 +60,16 @@ struct ComparisonSeries {
     QVector<ComparisonPoint> points;
 };
 
+struct ComparisonStats {
+    QString symbol;
+    double totalReturnPct = 0.0;
+    double annualizedVolPct = 0.0;
+    double maxDrawdownPct = 0.0;
+    bool hasBeta = false;
+    double beta = 0.0;
+    double correlation = 0.0;
+};
+
 struct DataQuality {
     QString interval;
     int rows = 0;

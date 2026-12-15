@@ -55,7 +55,11 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
 - **Comparison chart**: selecting two or more tickers in the watchlist
   (`Ctrl+Click`) plots them in the main plot area normalized to base 100 from
   the common start date, honoring the range, adjusted/raw and log-scale
-  controls, with legend and hover readout.
+  controls, with legend and hover readout. Below the chart a summary lists
+  per ticker cumulative return, annualized volatility (log-return sample
+  stddev annualized by median timestamp spacing with 252 trading days) and
+  maximum drawdown, plus beta and correlation against the first selected
+  ticker (benchmark) over overlapping dates.
 - **Chart continuity**: refreshing data for the same ticker/range keeps the
   current zoom/pan window; changing range resets to the full series.
 - **Background daemon**: polls enabled tickers every 30 seconds, stores quote
