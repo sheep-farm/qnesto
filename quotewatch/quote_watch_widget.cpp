@@ -523,7 +523,7 @@ void QuoteWatchWidget::updateDetailLabels()
         changeLabel_->setStyleSheet(QString());
         if (comparisonSeriesCount_ > 0 && comparisonStart_ > 0) {
             metaLabel_->setText(
-                QStringLiteral("%1 series \u00b7 base 100 at %2 \u00b7 %3 \u00b7 %4")
+                QStringLiteral("%1 series \u00b7 Index base 100 at %2 \u00b7 %3 \u00b7 %4")
                     .arg(comparisonSeriesCount_)
                     .arg(QDateTime::fromSecsSinceEpoch(comparisonStart_)
                              .toString(QStringLiteral("yyyy-MM-dd")))

@@ -366,6 +366,9 @@ int main(int argc, char** argv)
             CHECK(std::abs(cmp.at(0).points.last().value - 150.0) < 1e-9 &&
                       std::abs(cmp.at(1).points.last().value - 50.0) < 1e-9,
                   "normalized end values align by date");
+            CHECK(std::abs(cmp.at(0).points.last().raw - 30.0) < 1e-9 &&
+                      std::abs(cmp.at(1).points.last().raw - 50.0) < 1e-9,
+                  "comparison keeps raw prices alongside normalized index");
         }
         const QString report = service.qualityReport(ibmId);
         CHECK(report.contains(QStringLiteral("Stored candles: 3")) &&

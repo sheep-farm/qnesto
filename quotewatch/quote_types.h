@@ -51,7 +51,8 @@ struct CorporateAction {
 
 struct ComparisonPoint {
     qint64 ts = 0;
-    double value = 0.0;
+    double value = 0.0; // normalized index (base 100 at common start)
+    double raw = 0.0;   // original price at this date
 };
 
 struct ComparisonSeries {

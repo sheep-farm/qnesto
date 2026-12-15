@@ -499,7 +499,8 @@ QVector<ComparisonSeries> QuoteService::comparisonSeries(const QStringList& symb
         for (int i = firstIndex; i < series.points.size(); ++i) {
             ComparisonPoint point;
             point.ts = series.points.at(i).first;
-            point.value = series.points.at(i).second / base * 100.0;
+            point.raw = series.points.at(i).second;
+            point.value = point.raw / base * 100.0;
             normalized.points.append(point);
         }
         if (normalized.points.isEmpty()) continue;

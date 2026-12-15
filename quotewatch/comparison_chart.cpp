@@ -57,7 +57,7 @@ void ComparisonChart::setLogScale(bool logScale)
 
 QRectF ComparisonChart::plotRect() const
 {
-    return QRectF(64.0, 18.0, std::max<qreal>(10.0, width() - 80.0),
+    return QRectF(82.0, 18.0, std::max<qreal>(10.0, width() - 98.0),
                   std::max<qreal>(10.0, height() - 46.0));
 }
 
@@ -124,6 +124,24 @@ void ComparisonChart::paintEvent(QPaintEvent*)
         painter.drawText(QRectF(0, y - 8, plot.left() - 6, 16),
                          Qt::AlignRight | Qt::AlignVCenter, formatPrice(value));
     }
+    // Reference line at the normalization base (100).
+    if (100.0 >= scale.low && 100.0 <= scale.high) {
+        const double yBase = yFor(100.0);
+        if (yBase >= plot.top() && yBase <= plot.bottom()) {
+            QPen basePen(textColor, 1, Qt::DashLine);
+            basePen.setColor(QColor(textColor.red(), textColor.green(), textColor.blue(), 140));
+            painter.setPen(basePen);
+            painter.drawLine(QPointF(plot.left(), yBase), QPointF(plot.right(), yBase));
+        }
+    }
+    // Axis caption.
+    painter.save();
+    painter.setPen(textColor);
+    painter.translate(14, plot.center().y());
+    painter.rotate(-90);
+    painter.drawText(QRectF(-plot.height() / 2.0, -8, plot.height(), 16),
+                     Qt::AlignCenter, QStringLiteral("Index (base 100)"));
+    painter.restore();
     constexpr int kXTicks = 6;
     for (int i = 0; i < kXTicks; ++i) {
         const qint64 ts = startTs_ + qint64(span * double(i) / (kXTicks - 1));
@@ -189,12 +207,13 @@ void ComparisonChart::paintEvent(QPaintEvent*)
                 else break;
             }
             if (pick) {
-                lines << QStringLiteral("%1  %2").arg(
-                    series.symbol, QString::number(pick->value, 'f', 2));
+                lines << QStringLiteral("%1  %2  (%3)").arg(
+                    series.symbol, QString::number(pick->value, 'f', 2),
+                    formatPrice(pick->raw));
             }
         }
         QFontMetrics metrics(painter.font());
-        const QRect bounds = metrics.boundingRect(QRect(0, 0, 220, 300),
+        const QRect bounds = metrics.boundingRect(QRect(0, 0, 280, 300),
                                                    Qt::AlignLeft, lines.join(QLatin1Char('\n')));
         QRectF box(hoverPos_.x() + 10, plot.top() + 10, bounds.width() + 16,
                    bounds.height() + 12);
