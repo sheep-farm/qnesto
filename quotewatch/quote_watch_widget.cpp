@@ -2,7 +2,7 @@
 #include "quote_watch_widget.h"
 
 #include "chart_view.h"
-#include "comparison_dialog.h"
+#include "comparison_chart.h"
 #include "quote_service.h"
 #include "ticker_dialog.h"
 #include "ticker_model.h"
@@ -31,6 +31,7 @@
 #include <QSortFilterProxyModel>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTableView>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -153,7 +154,6 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     QAction* panelAction = dataMenu->addAction(QStringLiteral("Export watchlist panel (CSV)\u2026"));
     QAction* tickerListAction = dataMenu->addAction(QStringLiteral("Import ticker list (CSV)\u2026"));
     dataMenu->addSeparator();
-    QAction* compareAction = dataMenu->addAction(QStringLiteral("Compare tickers\u2026"));
     QAction* qualityAction = dataMenu->addAction(QStringLiteral("Data quality report\u2026"));
     dataMenu->addSeparator();
     QAction* backupAction = dataMenu->addAction(QStringLiteral("Backup database\u2026"));
@@ -162,7 +162,6 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     connect(exportAction, &QAction::triggered, this, &QuoteWatchWidget::exportCsv);
     connect(panelAction, &QAction::triggered, this, &QuoteWatchWidget::exportPanelCsv);
     connect(tickerListAction, &QAction::triggered, this, &QuoteWatchWidget::importTickerList);
-    connect(compareAction, &QAction::triggered, this, &QuoteWatchWidget::compareTickers);
     connect(qualityAction, &QAction::triggered, this, &QuoteWatchWidget::showQualityReport);
     connect(backupAction, &QAction::triggered, this, &QuoteWatchWidget::backupDatabase);
     connect(settingsAction, &QAction::triggered, this, &QuoteWatchWidget::openSettings);
@@ -199,7 +198,8 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     table_->setSortingEnabled(true);
     table_->sortByColumn(TickerTableModel::SymbolColumn, Qt::AscendingOrder);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setSelectionMode(QAbstractItemView::SingleSelection);
+    table_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    table_->setToolTip(QStringLiteral("Ctrl+Click selects multiple tickers to compare in the chart"));
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setAlternatingRowColors(true);
     table_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -266,7 +266,12 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     metaLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     metaLabel_->setStyleSheet(QStringLiteral("color: palette(mid);"));
 
-    chart_ = new ChartView(detail);
+    plotStack_ = new QStackedWidget(detail);
+    chart_ = new ChartView(plotStack_);
+    comparisonChart_ = new ComparisonChart(plotStack_);
+    plotStack_->addWidget(chart_);
+    plotStack_->addWidget(comparisonChart_);
+    plotStack_->setCurrentWidget(chart_);
     qualityLabel_ = new QLabel(detail);
     qualityLabel_->setWordWrap(true);
     qualityLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -278,7 +283,7 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
 
     detailLayout->addLayout(header);
     detailLayout->addWidget(metaLabel_);
-    detailLayout->addWidget(chart_, 1);
+    detailLayout->addWidget(plotStack_, 1);
     detailLayout->addWidget(qualityLabel_);
     detailLayout->addWidget(noteLabel_);
 
@@ -315,9 +320,12 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
             &QuoteWatchWidget::modeChanged);
     connect(adjustedCheck_, &QCheckBox::toggled, this, [this](bool checked) {
         chart_->setAdjusted(checked);
+        if (comparisonActive_) refreshComparisonChart(false);
     });
     connect(logCheck_, &QCheckBox::toggled, this, [this](bool checked) {
         chart_->setLogScale(checked);
+        comparisonChart_->setLogScale(checked);
+        if (comparisonActive_) updateDetailLabels();
     });
     connect(searchEdit_, &QLineEdit::textChanged, this,
             &QuoteWatchWidget::searchChanged);
@@ -327,8 +335,8 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     connect(table_, &QTableView::customContextMenuRequested, this,
             &QuoteWatchWidget::showContextMenu);
     if (table_->selectionModel()) {
-        connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged,
-                this, [this](const QModelIndex&, const QModelIndex&) {
+        connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged,
+                this, [this](const QItemSelection&, const QItemSelection&) {
                     onSelectionChanged();
                 });
     }
@@ -358,38 +366,66 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     reloadTable();
 }
 
+QList<int> QuoteWatchWidget::selectedTickerIds() const
+{
+    QList<int> ids;
+    if (!table_ || !table_->selectionModel()) return ids;
+    QModelIndexList rows = table_->selectionModel()->selectedRows();
+    if (rows.isEmpty()) {
+        const QModelIndex current = table_->selectionModel()->currentIndex();
+        if (current.isValid()) rows.append(current);
+    }
+    std::sort(rows.begin(), rows.end(), [](const QModelIndex& a, const QModelIndex& b) {
+        return a.row() < b.row();
+    });
+    for (const QModelIndex& index : rows) {
+        const QModelIndex source = proxy_->mapToSource(index);
+        const int id = model_->idAt(source.row());
+        if (id >= 0 && !ids.contains(id)) ids.append(id);
+    }
+    return ids;
+}
+
 int QuoteWatchWidget::selectedTickerId() const
 {
-    if (!table_ || !table_->selectionModel()) return -1;
-    const QModelIndexList rows = table_->selectionModel()->selectedRows();
-    QModelIndex index = table_->selectionModel()->currentIndex();
-    if (!rows.isEmpty()) index = rows.first();
-    if (!index.isValid()) return -1;
-    const QModelIndex source = proxy_->mapToSource(index);
-    return model_->idAt(source.row());
+    const QList<int> ids = selectedTickerIds();
+    return ids.size() == 1 ? ids.first() : -1;
+}
+
+bool QuoteWatchWidget::selectTickers(const QList<int>& tickerIds)
+{
+    if (!table_ || !table_->selectionModel()) return false;
+    QItemSelection selection;
+    QModelIndex first;
+    for (int id : tickerIds) {
+        const int sourceRow = model_->rowForId(id);
+        if (sourceRow < 0) continue;
+        const QModelIndex proxyIndex = proxy_->mapFromSource(model_->index(sourceRow, 0));
+        if (!proxyIndex.isValid()) continue;
+        selection.select(proxyIndex, proxyIndex);
+        if (!first.isValid()) first = proxyIndex;
+    }
+    if (!first.isValid()) return false;
+    table_->selectionModel()->select(
+        selection, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    table_->selectionModel()->setCurrentIndex(first, QItemSelectionModel::NoUpdate);
+    table_->scrollTo(first, QAbstractItemView::PositionAtCenter);
+    return true;
 }
 
 bool QuoteWatchWidget::selectTicker(int tickerId)
 {
-    const int sourceRow = model_->rowForId(tickerId);
-    if (sourceRow < 0) return false;
-    const QModelIndex proxyIndex = proxy_->mapFromSource(model_->index(sourceRow, 0));
-    if (!proxyIndex.isValid()) return false;
-    table_->selectionModel()->setCurrentIndex(
-        proxyIndex, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-    table_->scrollTo(proxyIndex, QAbstractItemView::PositionAtCenter);
-    return true;
+    return selectTickers({tickerId});
 }
 
 void QuoteWatchWidget::reloadTable()
 {
     if (!service_) return;
-    const int keepId = selectedTickerId();
-    const bool hadSelection = keepId >= 0;
+    const QList<int> keepIds = selectedTickerIds();
     suppressSelection_ = true;
     model_->setRows(service_->tickers(), service_->latestQuotes());
     bool restored = false;
-    if (hadSelection) restored = selectTicker(keepId);
+    if (!keepIds.isEmpty()) restored = selectTickers(keepIds);
     if (!restored && proxy_->rowCount() > 0)
         table_->selectRow(0);
     if (proxy_->rowCount() == 0)
@@ -406,7 +442,33 @@ void QuoteWatchWidget::onSelectionChanged()
 
 void QuoteWatchWidget::refreshSelection(bool forceChart)
 {
-    const int id = selectedTickerId();
+    const QList<int> ids = selectedTickerIds();
+    if (ids.size() >= 2) {
+        comparisonActive_ = true;
+        plotStack_->setCurrentWidget(comparisonChart_);
+        displayedTickerId_ = -1;
+        displayedRange_ = currentRange_;
+        QStringList symbols;
+        for (int id : ids) {
+            const auto ticker = service_ ? service_->ticker(id) : std::nullopt;
+            if (ticker) symbols << ticker->symbol;
+        }
+        const QString key = symbols.join(QLatin1Char(',')) + QLatin1Char('|') +
+                            currentRange_ + QLatin1Char('|') +
+                            (adjustedCheck_->isChecked() ? QStringLiteral("adj")
+                                                         : QStringLiteral("raw"));
+        updateDetailLabels();
+        if (forceChart || key != displayedComparisonKey_) {
+            displayedComparisonKey_ = key;
+            refreshComparisonChart(true);
+        }
+        updateActions();
+        return;
+    }
+    comparisonActive_ = false;
+    displayedComparisonKey_.clear();
+    plotStack_->setCurrentWidget(chart_);
+    const int id = ids.size() == 1 ? ids.first() : -1;
     updateDetailLabels();
     if (forceChart || id != displayedTickerId_ || currentRange_ != displayedRange_) {
         displayedTickerId_ = id;
@@ -416,8 +478,69 @@ void QuoteWatchWidget::refreshSelection(bool forceChart)
     updateActions();
 }
 
+void QuoteWatchWidget::refreshComparisonChart(bool allowRequest)
+{
+    if (!service_ || !comparisonActive_) return;
+    const QList<int> ids = selectedTickerIds();
+    QStringList symbols;
+    for (int id : ids) {
+        const auto ticker = service_->ticker(id);
+        if (!ticker) continue;
+        symbols << ticker->symbol;
+        if (allowRequest && ticker->enabled &&
+            service_->candles(id, currentRange_).isEmpty())
+            service_->requestChart(id, currentRange_);
+    }
+    qint64 start = 0;
+    qint64 end = 0;
+    const QVector<ComparisonSeries> series =
+        service_->comparisonSeries(symbols, currentRange_,
+                                   adjustedCheck_->isChecked(), &start, &end);
+    comparisonStart_ = start;
+    comparisonEnd_ = end;
+    comparisonSeriesCount_ = series.size();
+    comparisonChart_->setLogScale(logCheck_->isChecked());
+    comparisonChart_->setSeries(series, start, end);
+    updateDetailLabels();
+}
+
 void QuoteWatchWidget::updateDetailLabels()
 {
+    const QList<int> selectedIds = selectedTickerIds();
+    if (selectedIds.size() >= 2 && service_) {
+        QStringList symbols;
+        for (int tickerId : selectedIds) {
+            const auto ticker = service_->ticker(tickerId);
+            if (ticker) symbols << ticker->symbol;
+        }
+        symbolLabel_->setText(
+            QStringLiteral("%1 tickers selected").arg(selectedIds.size()));
+        const QString joined = symbols.join(QStringLiteral(", "));
+        nameLabel_->setText(joined);
+        nameLabel_->setToolTip(joined);
+        priceLabel_->clear();
+        changeLabel_->clear();
+        changeLabel_->setStyleSheet(QString());
+        if (comparisonSeriesCount_ > 0 && comparisonStart_ > 0) {
+            metaLabel_->setText(
+                QStringLiteral("%1 series \u00b7 base 100 at %2 \u00b7 %3 \u00b7 %4")
+                    .arg(comparisonSeriesCount_)
+                    .arg(QDateTime::fromSecsSinceEpoch(comparisonStart_)
+                             .toString(QStringLiteral("yyyy-MM-dd")))
+                    .arg(adjustedCheck_->isChecked() ? QStringLiteral("adjusted close")
+                                                     : QStringLiteral("raw close"),
+                         logCheck_->isChecked() ? QStringLiteral("log scale")
+                                                : QStringLiteral("linear scale")));
+            qualityLabel_->setText(
+                QStringLiteral("Ctrl+Click in the watchlist adds or removes tickers"));
+        } else {
+            metaLabel_->setText(QStringLiteral(
+                "No overlapping daily candles for the selected tickers in this range."));
+            qualityLabel_->clear();
+        }
+        noteLabel_->clear();
+        return;
+    }
     const int id = selectedTickerId();
     const int sourceRow = model_->rowForId(id);
     const TickerTableModel::Row* row =
@@ -540,15 +663,22 @@ void QuoteWatchWidget::loadChartForSelection(bool allowRequest)
 
 void QuoteWatchWidget::updateActions()
 {
-    const bool hasSelection = selectedTickerId() >= 0;
-    editButton_->setEnabled(hasSelection);
-    deleteButton_->setEnabled(hasSelection);
+    const bool singleSelection = selectedTickerId() >= 0;
+    editButton_->setEnabled(singleSelection);
+    deleteButton_->setEnabled(singleSelection);
+    modeBox_->setEnabled(!comparisonActive_);
     refreshButton_->setEnabled(service_ && service_->isOpen());
 }
 
 void QuoteWatchWidget::onChartUpdated(int tickerId, const QString& range)
 {
-    if (tickerId != selectedTickerId() || range != currentRange_) return;
+    if (range != currentRange_) return;
+    if (comparisonActive_) {
+        if (!selectedTickerIds().contains(tickerId)) return;
+        refreshComparisonChart(false);
+        return;
+    }
+    if (tickerId != selectedTickerId()) return;
     displayedTickerId_ = tickerId;
     displayedRange_ = range;
     loadChartForSelection(false);
@@ -654,11 +784,11 @@ void QuoteWatchWidget::refreshNow()
 {
     if (!service_) return;
     service_->refreshNow();
-    const int id = selectedTickerId();
-    if (id >= 0) {
+    const QList<int> ids = selectedTickerIds();
+    for (int id : ids) {
         const auto ticker = service_->ticker(id);
         if (ticker && ticker->enabled) {
-            chart_->setLoading(true);
+            if (ids.size() == 1) chart_->setLoading(true);
             service_->requestChart(id, currentRange_);
         }
     }
@@ -684,8 +814,7 @@ void QuoteWatchWidget::searchChanged(const QString& text)
 {
     auto* filter = static_cast<TickerFilterProxy*>(proxy_);
     filter->setNeedle(text);
-    const int id = selectedTickerId();
-    if (id < 0 && proxy_->rowCount() > 0)
+    if (selectedTickerIds().isEmpty() && proxy_->rowCount() > 0)
         table_->selectRow(0);
     refreshSelection(false);
 }
@@ -693,7 +822,7 @@ void QuoteWatchWidget::searchChanged(const QString& text)
 void QuoteWatchWidget::showContextMenu(const QPoint& pos)
 {
     const QModelIndex index = table_->indexAt(pos);
-    if (index.isValid())
+    if (index.isValid() && !table_->selectionModel()->isSelected(index))
         table_->selectionModel()->setCurrentIndex(
             index, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     QMenu menu(this);
@@ -830,13 +959,6 @@ void QuoteWatchWidget::openSettings()
     updateDetailLabels();
 }
 
-
-void QuoteWatchWidget::compareTickers()
-{
-    if (!service_) return;
-    ComparisonDialog dialog(service_, this);
-    dialog.exec();
-}
 
 void QuoteWatchWidget::showQualityReport()
 {

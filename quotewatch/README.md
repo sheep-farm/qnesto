@@ -29,8 +29,11 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
   Symbols are normalized to uppercase and validated; changing a symbol clears
   that ticker's stored quotes and history after confirmation.
 - **Watchlist table**: symbol, name, price, change, change %, last update.
-  Sortable columns, live search (symbol/name/note) and paused tickers shown
-  dimmed in italics.
+  Sortable columns, live search (symbol/name/note), paused tickers shown
+  dimmed in italics. Multi-selection uses the standard extended model:
+  `Ctrl+Click` (or `Shift+Click`) selects several tickers; with two or more
+  selected the plot area switches to a normalized comparison overlay and
+  Edit/Delete apply only to a single selection.
 - **Detail panel**: latest quote, day range, volume, market state, currency,
   note and chart.
 - **Chart widget**: native candlestick/line chart with volume pane, OHLC
@@ -46,13 +49,13 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
   action count, sources and last fetch time.
 - **Data menu** (toolbar button or right-click): export the current range as
   CSV, import daily candles from CSV, export the whole watchlist as an aligned
-  wide panel (raw or adjusted close), import a ticker list from CSV, compare
-  tickers normalized to 100 at a common start date, inspect a detailed data
-  quality report, backup the SQLite database and configure polling interval
-  and quote-snapshot retention.
-- **Comparison chart**: multi-ticker overlay normalized to base 100 from the
-  common start date, with adjusted/raw selector, range selector, log-scale
-  option, legend and hover readout.
+  wide panel (raw or adjusted close), import a ticker list from CSV, inspect a
+  detailed data quality report, backup the SQLite database and configure
+  polling interval and quote-snapshot retention.
+- **Comparison chart**: selecting two or more tickers in the watchlist
+  (`Ctrl+Click`) plots them in the main plot area normalized to base 100 from
+  the common start date, honoring the range, adjusted/raw and log-scale
+  controls, with legend and hover readout.
 - **Chart continuity**: refreshing data for the same ticker/range keeps the
   current zoom/pan window; changing range resets to the full series.
 - **Background daemon**: polls enabled tickers every 30 seconds, stores quote
@@ -95,7 +98,6 @@ quote_service.*         polling, CRUD orchestration, feed/store wiring
 quote_store.*           SQLite schema, migrations and queries
 csv_io.*                CSV import/export (candles, panels, ticker lists)
 comparison_chart.*      normalized multi-ticker overlay chart
-comparison_dialog.*     Compare tickers dialog
 yahoo_feed.*            asynchronous Yahoo Finance client (quotes + charts)
 quote_types.*           Ticker/Quote/Candle/action/quality structs
 quote_watch_widget.*    main widget (toolbar, table, detail panel)
@@ -149,5 +151,6 @@ cd quotewatch/tests && ./run.sh
 Covers schema migrations (legacy and v2), CRUD/cascade, adjusted data and
 corporate actions, quality reports, quote retention, backup, CSV
 roundtrip/import/export, wide panel export, ticker-list import, normalized
-comparison series, chart zoom preservation, linear/log scale math and
-offscreen widget/dialog smoke tests.
+comparison series, watchlist multi-selection switching the plot to the
+comparison chart, chart zoom preservation, linear/log scale math and
+offscreen widget smoke tests.

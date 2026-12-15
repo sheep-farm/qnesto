@@ -2,6 +2,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDateTime>
+#include <QItemSelectionModel>
+#include <QTableView>
 #include <QDir>
 #include <QFileInfo>
 #include <QTextStream>
@@ -14,11 +16,12 @@
 #include <cstdio>
 
 #include "chart_view.h"
-#include "comparison_dialog.h"
+#include "comparison_chart.h"
 #include "csv_io.h"
 #include "quote_service.h"
 #include "quote_store.h"
 #include "quote_watch_widget.h"
+#include "ticker_model.h"
 
 #define CHECK(cond, msg)                                                        \
     do {                                                                        \
@@ -364,11 +367,6 @@ int main(int argc, char** argv)
                       std::abs(cmp.at(1).points.last().value - 50.0) < 1e-9,
                   "normalized end values align by date");
         }
-        ComparisonDialog cmpDialog(&service);
-        cmpDialog.show();
-        app.processEvents();
-        cmpDialog.close();
-        CHECK(true, "comparison dialog smoke");
         const QString report = service.qualityReport(ibmId);
         CHECK(report.contains(QStringLiteral("Stored candles: 3")) &&
                   report.contains(QStringLiteral("missing weekdays")) &&
@@ -408,6 +406,31 @@ int main(int argc, char** argv)
         CHECK(chart->visibleCount() == zoomCount, "same-range update preserves zoom");
         chart->setCandles(many, QStringLiteral("1y"));
         CHECK(chart->visibleCount() == many.size(), "range change resets chart view");
+        auto* table = widget.findChild<QTableView*>();
+        CHECK(table != nullptr, "widget contains watchlist table");
+        CHECK(table->selectionMode() == QAbstractItemView::ExtendedSelection,
+              "watchlist supports multi-selection");
+        QAbstractItemModel* tableModel = table->model();
+        int ibmRow = -1;
+        int orclRow = -1;
+        for (int r = 0; r < tableModel->rowCount(); ++r) {
+            const QString symbol = tableModel->index(r, TickerTableModel::SymbolColumn).data().toString();
+            if (symbol == QLatin1String("IBM")) ibmRow = r;
+            if (symbol == QLatin1String("ORCL")) orclRow = r;
+        }
+        CHECK(ibmRow >= 0 && orclRow >= 0, "multi-selection rows found");
+        table->selectionModel()->setCurrentIndex(
+            tableModel->index(ibmRow, 0),
+            QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        table->selectionModel()->select(
+            tableModel->index(orclRow, 0),
+            QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        app.processEvents();
+        auto* comparison = widget.findChild<ComparisonChart*>();
+        CHECK(comparison != nullptr && comparison->isVisible(),
+              "multi-selection switches plot to comparison chart");
+        CHECK(comparison && comparison->seriesCount() == 2,
+              "comparison chart plots the selected tickers");
         for (QCheckBox* box : widget.findChildren<QCheckBox*>()) {
             if (box->text() == QLatin1String("Adj")) box->setChecked(true);
             if (box->text() == QLatin1String("Log")) box->setChecked(true);

@@ -15,6 +15,7 @@ public:
                    qint64 endTs);
     void setLogScale(bool logScale);
     bool logScale() const { return logScale_; }
+    int seriesCount() const { return series_.size(); }
 
     QSize minimumSizeHint() const override { return QSize(460, 300); }
     QSize sizeHint() const override { return QSize(700, 460); }

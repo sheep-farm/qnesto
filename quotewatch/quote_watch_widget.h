@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
+#include <QList>
 #include <QPointer>
 #include <QString>
 #include <QWidget>
 
 class QuoteService;
 class ChartView;
+class ComparisonChart;
+class QStackedWidget;
 class TickerTableModel;
 class QSortFilterProxyModel;
 class QTableView;
@@ -23,7 +26,9 @@ public:
     explicit QuoteWatchWidget(QuoteService* service, QWidget* parent = nullptr);
 
     int selectedTickerId() const;
+    QList<int> selectedTickerIds() const;
     bool selectTicker(int tickerId);
+    bool selectTickers(const QList<int>& tickerIds);
 
 private slots:
     void reloadTable();
@@ -43,13 +48,13 @@ private slots:
     void exportCsv();
     void backupDatabase();
     void openSettings();
-    void compareTickers();
     void showQualityReport();
     void exportPanelCsv();
     void importTickerList();
 
 private:
     void refreshSelection(bool forceChart);
+    void refreshComparisonChart(bool allowRequest = true);
     void updateDetailLabels();
     void loadChartForSelection(bool allowRequest = true);
     void updateActions();
@@ -79,10 +84,17 @@ private:
     QLabel* qualityLabel_ = nullptr;
     QLabel* noteLabel_ = nullptr;
     QLabel* statusLabel_ = nullptr;
+    QStackedWidget* plotStack_ = nullptr;
     ChartView* chart_ = nullptr;
+    ComparisonChart* comparisonChart_ = nullptr;
 
     QString currentRange_ = QStringLiteral("1y");
     int displayedTickerId_ = -1;
     QString displayedRange_;
     bool suppressSelection_ = false;
+    bool comparisonActive_ = false;
+    QString displayedComparisonKey_;
+    qint64 comparisonStart_ = 0;
+    qint64 comparisonEnd_ = 0;
+    int comparisonSeriesCount_ = 0;
 };
