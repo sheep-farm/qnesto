@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QItemSelectionModel>
 #include <QTableView>
+#include <QTableWidget>
 #include <QDir>
 #include <QFileInfo>
 #include <QTextStream>
@@ -451,6 +452,11 @@ int main(int argc, char** argv)
               "multi-selection switches plot to comparison chart");
         CHECK(comparison && comparison->seriesCount() == 2,
               "comparison chart plots the selected tickers");
+        auto* summary = widget.findChild<QTableWidget*>(QStringLiteral("comparisonSummaryTable"));
+        CHECK(summary != nullptr && summary->isVisible() && summary->rowCount() == 2 &&
+                  summary->columnCount() == 6 &&
+                  summary->item(0, 1)->text().contains(QLatin1Char('%')),
+              "multi-selection shows comparison summary table");
         for (QCheckBox* box : widget.findChildren<QCheckBox*>()) {
             if (box->text() == QLatin1String("Adj")) box->setChecked(true);
             if (box->text() == QLatin1String("Log")) box->setChecked(true);

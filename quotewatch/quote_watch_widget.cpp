@@ -29,9 +29,11 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
+#include <QFrame>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTableWidget>
 #include <QTableView>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -272,6 +274,31 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     plotStack_->addWidget(chart_);
     plotStack_->addWidget(comparisonChart_);
     plotStack_->setCurrentWidget(chart_);
+
+    comparisonPanel_ = new QFrame(detail);
+    comparisonPanel_->setObjectName(QStringLiteral("comparisonSummaryPanel"));
+    auto* summaryLayout = new QVBoxLayout(comparisonPanel_);
+    summaryLayout->setContentsMargins(0, 2, 0, 0);
+    summaryLayout->setSpacing(2);
+    comparisonTitleLabel_ = new QLabel(comparisonPanel_);
+    QFont titleFont = comparisonTitleLabel_->font();
+    titleFont.setBold(true);
+    comparisonTitleLabel_->setFont(titleFont);
+    comparisonTable_ = new QTableWidget(comparisonPanel_);
+    comparisonTable_->setObjectName(QStringLiteral("comparisonSummaryTable"));
+    comparisonTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    comparisonTable_->setSelectionMode(QAbstractItemView::NoSelection);
+    comparisonTable_->setFocusPolicy(Qt::NoFocus);
+    comparisonTable_->setAlternatingRowColors(true);
+    comparisonTable_->verticalHeader()->setVisible(false);
+    comparisonTable_->verticalHeader()->setDefaultSectionSize(22);
+    comparisonTable_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    comparisonTable_->setMaximumHeight(150);
+    comparisonTable_->setAccessibleName(QStringLiteral("Comparison summary statistics"));
+    summaryLayout->addWidget(comparisonTitleLabel_);
+    summaryLayout->addWidget(comparisonTable_);
+    comparisonPanel_->hide();
+
     qualityLabel_ = new QLabel(detail);
     qualityLabel_->setWordWrap(true);
     qualityLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -284,6 +311,7 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     detailLayout->addLayout(header);
     detailLayout->addWidget(metaLabel_);
     detailLayout->addWidget(plotStack_, 1);
+    detailLayout->addWidget(comparisonPanel_);
     detailLayout->addWidget(qualityLabel_);
     detailLayout->addWidget(noteLabel_);
 
@@ -467,7 +495,6 @@ void QuoteWatchWidget::refreshSelection(bool forceChart)
     }
     comparisonActive_ = false;
     displayedComparisonKey_.clear();
-    comparisonSummaryText_.clear();
     plotStack_->setCurrentWidget(chart_);
     const int id = ids.size() == 1 ? ids.first() : -1;
     updateDetailLabels();
@@ -503,36 +530,80 @@ void QuoteWatchWidget::refreshComparisonChart(bool allowRequest)
     comparisonChart_->setLogScale(logCheck_->isChecked());
     comparisonChart_->setSeries(series, start, end);
 
-    comparisonSummaryText_.clear();
+    comparisonTable_->clearContents();
+    comparisonTable_->setRowCount(0);
     if (!series.isEmpty()) {
         QString benchmark;
         const QVector<ComparisonStats> stats =
             service_->comparisonStats(symbols, currentRange_,
                                       adjustedCheck_->isChecked(), &benchmark);
-        QStringList lines;
-        for (const ComparisonStats& stat : stats) {
-            QString line = QStringLiteral("%1: %2%3% \u00b7 vol %4% \u00b7 max DD %5%")
-                               .arg(stat.symbol,
-                                    stat.totalReturnPct > 0.0 ? QStringLiteral("+")
-                                                             : QString(),
-                                    QString::number(stat.totalReturnPct, 'f', 2),
-                                    QString::number(stat.annualizedVolPct, 'f', 1),
-                                    QString::number(stat.maxDrawdownPct, 'f', 1));
-            if (stat.hasBeta && stat.symbol != benchmark) {
-                line += QStringLiteral(" \u00b7 \u03b2 %1 \u00b7 \u03c1 %2 vs %3")
-                            .arg(QString::number(stat.beta, 'f', 2),
-                                 QString::number(stat.correlation, 'f', 2),
-                                 benchmark);
-            }
-            lines << line;
+        comparisonTitleLabel_->setText(
+            QStringLiteral("Comparison summary \u00b7 Index base 100 at %1 \u00b7 %2 ticker(s) \u00b7 %3")
+                .arg(QDateTime::fromSecsSinceEpoch(start)
+                         .toString(QStringLiteral("yyyy-MM-dd")))
+                .arg(stats.size())
+                .arg(adjustedCheck_->isChecked() ? QStringLiteral("adjusted close")
+                                                 : QStringLiteral("raw close")));
+        comparisonTable_->setColumnCount(6);
+        comparisonTable_->setHorizontalHeaderLabels(
+            {QStringLiteral("Ticker"), QStringLiteral("Return"),
+             QStringLiteral("Vol (ann.)"), QStringLiteral("Max DD"),
+             QStringLiteral("\u03b2 vs %1").arg(benchmark),
+             QStringLiteral("\u03c1 vs %1").arg(benchmark)});
+        comparisonTable_->setRowCount(stats.size());
+        for (int row = 0; row < stats.size(); ++row) {
+            const ComparisonStats& stat = stats.at(row);
+            auto* tickerItem = new QTableWidgetItem(stat.symbol);
+            tickerItem->setTextAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+            comparisonTable_->setItem(row, 0, tickerItem);
+
+            auto* returnItem = new QTableWidgetItem(
+                QStringLiteral("%1%2%")
+                    .arg(stat.totalReturnPct > 0.0 ? QStringLiteral("+") : QString(),
+                         QString::number(stat.totalReturnPct, 'f', 2)));
+            returnItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            if (stat.totalReturnPct > 0.0)
+                returnItem->setForeground(QColor(QStringLiteral("#2e9e6b")));
+            else if (stat.totalReturnPct < 0.0)
+                returnItem->setForeground(QColor(QStringLiteral("#e05252")));
+            comparisonTable_->setItem(row, 1, returnItem);
+
+            auto* volItem = new QTableWidgetItem(
+                QStringLiteral("%1%").arg(stat.annualizedVolPct, 0, 'f', 1));
+            volItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            comparisonTable_->setItem(row, 2, volItem);
+
+            auto* ddItem = new QTableWidgetItem(
+                QStringLiteral("%1%").arg(stat.maxDrawdownPct, 0, 'f', 1));
+            ddItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            if (stat.maxDrawdownPct < 0.0)
+                ddItem->setForeground(QColor(QStringLiteral("#e05252")));
+            comparisonTable_->setItem(row, 3, ddItem);
+
+            const bool showBeta = stat.hasBeta && stat.symbol != benchmark;
+            auto* betaItem = new QTableWidgetItem(
+                showBeta ? QString::number(stat.beta, 'f', 2)
+                         : QStringLiteral("\u2014"));
+            betaItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            comparisonTable_->setItem(row, 4, betaItem);
+
+            auto* corrItem = new QTableWidgetItem(
+                showBeta ? QString::number(stat.correlation, 'f', 2)
+                         : QStringLiteral("\u2014"));
+            corrItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            comparisonTable_->setItem(row, 5, corrItem);
         }
-        comparisonSummaryText_ = lines.join(QLatin1Char('\n'));
+        comparisonTable_->setFixedHeight(
+            26 + comparisonTable_->horizontalHeader()->height() +
+            qMin(stats.size(), 5) * 22 + 4);
     }
     updateDetailLabels();
 }
 
 void QuoteWatchWidget::updateDetailLabels()
 {
+    if (comparisonPanel_) comparisonPanel_->hide();
+    if (qualityLabel_) qualityLabel_->show();
     const QList<int> selectedIds = selectedTickerIds();
     if (selectedIds.size() >= 2 && service_) {
         QStringList symbols;
@@ -558,14 +629,14 @@ void QuoteWatchWidget::updateDetailLabels()
                                                      : QStringLiteral("raw close"),
                          logCheck_->isChecked() ? QStringLiteral("log scale")
                                                 : QStringLiteral("linear scale")));
-            qualityLabel_->setText(
-                comparisonSummaryText_.isEmpty()
-                    ? QStringLiteral("Ctrl+Click in the watchlist adds or removes tickers")
-                    : comparisonSummaryText_);
+            comparisonPanel_->show();
+            qualityLabel_->hide();
         } else {
             metaLabel_->setText(QStringLiteral(
                 "No overlapping daily candles for the selected tickers in this range."));
             qualityLabel_->clear();
+            comparisonPanel_->hide();
+            qualityLabel_->show();
         }
         noteLabel_->clear();
         return;

@@ -19,6 +19,7 @@ class QComboBox;
 class QPushButton;
 class QCheckBox;
 class QToolButton;
+class QTableWidget;
 
 class QuoteWatchWidget : public QWidget {
     Q_OBJECT
@@ -81,6 +82,9 @@ private:
     QLabel* priceLabel_ = nullptr;
     QLabel* changeLabel_ = nullptr;
     QLabel* metaLabel_ = nullptr;
+    QWidget* comparisonPanel_ = nullptr;
+    QLabel* comparisonTitleLabel_ = nullptr;
+    QTableWidget* comparisonTable_ = nullptr;
     QLabel* qualityLabel_ = nullptr;
     QLabel* noteLabel_ = nullptr;
     QLabel* statusLabel_ = nullptr;
@@ -97,5 +101,4 @@ private:
     qint64 comparisonStart_ = 0;
     qint64 comparisonEnd_ = 0;
     int comparisonSeriesCount_ = 0;
-    QString comparisonSummaryText_;
 };
