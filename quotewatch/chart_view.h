@@ -20,6 +20,10 @@ public:
     Mode mode() const { return mode_; }
     void setLoading(bool loading);
     void setSymbol(const QString& symbol);
+    void setAdjusted(bool adjusted);
+    void setLogScale(bool logScale);
+    bool adjusted() const { return adjusted_; }
+    bool logScale() const { return logScale_; }
     void resetView();
 
     QSize minimumSizeHint() const override { return QSize(320, 220); }
@@ -47,6 +51,8 @@ private:
     QString symbol_;
     Mode mode_ = Mode::Candles;
     bool loading_ = false;
+    bool adjusted_ = false;
+    bool logScale_ = false;
 
     int first_ = 0;
     int count_ = 0;

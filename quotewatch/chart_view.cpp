@@ -78,6 +78,20 @@ void ChartView::setSymbol(const QString& symbol)
     update();
 }
 
+void ChartView::setAdjusted(bool adjusted)
+{
+    if (adjusted_ == adjusted) return;
+    adjusted_ = adjusted;
+    update();
+}
+
+void ChartView::setLogScale(bool logScale)
+{
+    if (logScale_ == logScale) return;
+    logScale_ = logScale;
+    update();
+}
+
 void ChartView::resetView()
 {
     first_ = 0;
@@ -170,17 +184,53 @@ void ChartView::paintEvent(QPaintEvent*)
 
     const int begin = qBound(0, first_, candles_.size() - 1);
     const int end = qBound(begin + 1, begin + count_, candles_.size());
-    double minValue = candles_.at(begin).low;
-    double maxValue = candles_.at(begin).high;
+    auto valuesAt = [this](int index, double* open, double* high, double* low,
+                           double* close) {
+        const Candle& candle = candles_.at(index);
+        double factor = 1.0;
+        if (adjusted_ && candle.close > 0.0 && candle.adjClose > 0.0)
+            factor = candle.adjClose / candle.close;
+        *open = candle.open * factor;
+        *high = candle.high * factor;
+        *low = candle.low * factor;
+        *close = candle.close * factor;
+    };
+    double minValue = 0.0;
+    double maxValue = 0.0;
     double maxVolume = 0.0;
     for (int i = begin; i < end; ++i) {
-        minValue = std::min(minValue, candles_.at(i).low);
-        maxValue = std::max(maxValue, candles_.at(i).high);
+        double open, high, low, close;
+        valuesAt(i, &open, &high, &low, &close);
+        if (i == begin) {
+            minValue = low;
+            maxValue = high;
+        } else {
+            minValue = std::min(minValue, low);
+            maxValue = std::max(maxValue, high);
+        }
         maxVolume = std::max(maxVolume, candles_.at(i).volume);
     }
-    const double span = niceRange(minValue, maxValue);
+    const bool useLog = logScale_ && minValue > 0.0 && maxValue > minValue;
+    double logMin = 0.0;
+    double logMax = 1.0;
+    double linearMin = minValue;
+    double span = 1.0;
+    if (useLog) {
+        logMin = std::log10(minValue);
+        logMax = std::log10(maxValue);
+        const double pad = (logMax - logMin) * 0.06;
+        logMin -= pad;
+        logMax += pad;
+    } else {
+        span = niceRange(linearMin, maxValue);
+    }
     auto yFor = [&](double value) {
-        return price.bottom() - ((value - minValue) / span) * price.height();
+        if (useLog) {
+            const double clamped = std::max(value, std::pow(10.0, logMin));
+            return price.bottom() -
+                   ((std::log10(clamped) - logMin) / (logMax - logMin)) * price.height();
+        }
+        return price.bottom() - ((value - linearMin) / span) * price.height();
     };
     const double slot = plot.width() / double(std::max(1, count_));
     auto xFor = [&](int index) {
@@ -193,7 +243,10 @@ void ChartView::paintEvent(QPaintEvent*)
     // Horizontal price grid and labels.
     constexpr int kPriceTicks = 5;
     for (int i = 0; i < kPriceTicks; ++i) {
-        const double value = minValue + span * i / (kPriceTicks - 1);
+        const double ratio = double(i) / (kPriceTicks - 1);
+        const double value = useLog
+                                 ? std::pow(10.0, logMin + (logMax - logMin) * ratio)
+                                 : linearMin + span * ratio;
         const double y = yFor(value);
         painter.setPen(QPen(faintGrid, 1));
         painter.drawLine(QPointF(price.left(), y), QPointF(price.right(), y));
@@ -222,13 +275,14 @@ void ChartView::paintEvent(QPaintEvent*)
         const int stride = slot < 1.0 ? int(std::ceil(1.0 / slot)) : 1;
         const double bodyWidth = qBound(1.0, slot * stride * 0.66, 16.0);
         for (int i = begin; i < end; i += stride) {
-            const Candle& candle = candles_.at(i);
+            double open, high, low, close;
+            valuesAt(i, &open, &high, &low, &close);
             const double x = xFor(i);
-            const QColor color = candle.close >= candle.open ? risingColor() : fallingColor();
+            const QColor color = close >= open ? risingColor() : fallingColor();
             painter.setPen(QPen(color, 1));
-            painter.drawLine(QPointF(x, yFor(candle.high)), QPointF(x, yFor(candle.low)));
-            const double openY = yFor(candle.open);
-            const double closeY = yFor(candle.close);
+            painter.drawLine(QPointF(x, yFor(high)), QPointF(x, yFor(low)));
+            const double openY = yFor(open);
+            const double closeY = yFor(close);
             QRectF body(x - bodyWidth / 2.0, std::min(openY, closeY), bodyWidth,
                         std::max(1.0, std::abs(closeY - openY)));
             painter.fillRect(body, color);
@@ -236,7 +290,9 @@ void ChartView::paintEvent(QPaintEvent*)
     } else {
         QPainterPath path;
         for (int i = begin; i < end; ++i) {
-            const QPointF point(xFor(i), yFor(candles_.at(i).close));
+            double open, high, low, close;
+            valuesAt(i, &open, &high, &low, &close);
+            const QPointF point(xFor(i), yFor(close));
             if (i == begin) path.moveTo(point);
             else path.lineTo(point);
         }
@@ -273,8 +329,10 @@ void ChartView::paintEvent(QPaintEvent*)
     // Hover crosshair and readout.
     if (hoverIndex_ >= begin && hoverIndex_ < end) {
         const Candle& candle = candles_.at(hoverIndex_);
+        double open, high, low, close;
+        valuesAt(hoverIndex_, &open, &high, &low, &close);
         const double x = xFor(hoverIndex_);
-        const double y = yFor(candle.close);
+        const double y = yFor(close);
         QPen dashed(textColor, 1, Qt::DashLine);
         dashed.setColor(QColor(textColor.red(), textColor.green(), textColor.blue(), 150));
         painter.setPen(dashed);
@@ -285,9 +343,9 @@ void ChartView::paintEvent(QPaintEvent*)
             QStringLiteral("%1  %2\nO %3  H %4\nL %5  C %6\nVol %7")
                 .arg(QDateTime::fromSecsSinceEpoch(candle.ts)
                          .toString(QStringLiteral("yyyy-MM-dd HH:mm")))
-                .arg(candle.close >= candle.open ? QStringLiteral("+") : QStringLiteral("-"))
-                .arg(formatPrice(candle.open), formatPrice(candle.high),
-                     formatPrice(candle.low), formatPrice(candle.close))
+                .arg(close >= open ? QStringLiteral("+") : QStringLiteral("-"))
+                .arg(formatPrice(open), formatPrice(high),
+                     formatPrice(low), formatPrice(close))
                 .arg(candle.volume, 0, 'f', 0);
         QFontMetrics metrics(painter.font());
         const QRect textBounds = metrics.boundingRect(QRect(0, 0, 260, 200),

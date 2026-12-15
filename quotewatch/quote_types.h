@@ -37,12 +37,33 @@ struct Candle {
     double high = 0.0;
     double low = 0.0;
     double close = 0.0;
+    double adjClose = 0.0;
     double volume = 0.0;
+    QString source;
+    qint64 fetchedAt = 0;
+};
+
+struct CorporateAction {
+    qint64 ts = 0;
+    QString kind;       // "dividend" or "split"
+    double value = 0.0; // dividend amount or split ratio (numerator / denominator)
+};
+
+struct DataQuality {
+    QString interval;
+    int rows = 0;
+    int adjRows = 0;
+    int actions = 0;
+    qint64 firstTs = 0;
+    qint64 lastTs = 0;
+    qint64 lastFetched = 0;
+    QStringList sources;
 };
 
 Q_DECLARE_METATYPE(Ticker)
 Q_DECLARE_METATYPE(Quote)
 Q_DECLARE_METATYPE(Candle)
+Q_DECLARE_METATYPE(CorporateAction)
 
 QString normalizeSymbol(const QString& input);
 bool isValidSymbol(const QString& symbol);

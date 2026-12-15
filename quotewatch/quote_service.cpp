@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "quote_service.h"
+#include "csv_io.h"
 #include "yahoo_feed.h"
 
 #include <QDateTime>
@@ -39,13 +40,13 @@ bool QuoteService::start(const QString& dbPath, QString* error)
     feed_->init();
     pollTimer_ = new QTimer(this);
     connect(pollTimer_, &QTimer::timeout, this, &QuoteService::poll);
-    const int seconds = qBound(6, store_.setting(QStringLiteral("poll_interval"), QStringLiteral("30")).toInt(), 3600);
-    pollTimer_->start(seconds * 1000);
+    pollTimer_->start(pollIntervalSeconds() * 1000);
 
     historyTimer_ = new QTimer(this);
     connect(historyTimer_, &QTimer::timeout, this, &QuoteService::scheduleHistory);
     historyTimer_->start(15 * 60 * 1000);
 
+    pruneQuotesIfNeeded();
     refreshEnabledQuotes();
     scheduleHistory();
     emit tickersChanged();
@@ -166,7 +167,107 @@ void QuoteService::refreshNow()
 
 int QuoteService::pollIntervalSeconds() const
 {
-    return qMax(6, store_.setting(QStringLiteral("poll_interval"), QStringLiteral("30")).toInt());
+    return qBound(6, store_.setting(QStringLiteral("poll_interval"),
+                                    QStringLiteral("30")).toInt(),
+                  3600);
+}
+
+void QuoteService::setPollIntervalSeconds(int seconds)
+{
+    seconds = qBound(6, seconds, 3600);
+    store_.setSetting(QStringLiteral("poll_interval"), QString::number(seconds));
+    if (pollTimer_) pollTimer_->start(seconds * 1000);
+    emit statusChanged(QStringLiteral("Polling every %1 s").arg(seconds));
+}
+
+int QuoteService::quoteRetentionDays() const
+{
+    return qBound(0, store_.setting(QStringLiteral("quotes_retention_days"),
+                                    QStringLiteral("0")).toInt(),
+                  3650);
+}
+
+void QuoteService::setQuoteRetentionDays(int days)
+{
+    days = qBound(0, days, 3650);
+    store_.setSetting(QStringLiteral("quotes_retention_days"), QString::number(days));
+    pruneQuotesIfNeeded();
+    emit statusChanged(days == 0
+                           ? QStringLiteral("Keeping all quote snapshots")
+                           : QStringLiteral("Keeping quote snapshots for %1 day(s)").arg(days));
+}
+
+void QuoteService::pruneQuotesIfNeeded()
+{
+    const int days = quoteRetentionDays();
+    if (days <= 0) return;
+    const qint64 cutoff = QDateTime::currentSecsSinceEpoch() - qint64(days) * 86400;
+    store_.pruneQuotes(cutoff);
+}
+
+DataQuality QuoteService::quality(int tickerId, const QString& range) const
+{
+    return store_.quality(tickerId, intervalForRange(range));
+}
+
+bool QuoteService::exportCandlesCsv(int tickerId, const QString& range,
+                                    const QString& path, QString* error)
+{
+    const auto ticker = store_.ticker(tickerId);
+    if (!ticker) {
+        if (error) *error = QStringLiteral("Ticker no longer exists");
+        return false;
+    }
+    const QVector<Candle> rows = candles(tickerId, range);
+    if (rows.isEmpty()) {
+        if (error) *error = QStringLiteral("No candles stored for this range");
+        return false;
+    }
+    if (!writeCandlesCsv(path, rows, error)) return false;
+    emit statusChanged(QStringLiteral("Exported %1 %2 candle(s) for %3")
+                           .arg(rows.size())
+                           .arg(range, ticker->symbol));
+    return true;
+}
+
+bool QuoteService::importCandlesCsv(int tickerId, const QString& path,
+                                    int* importedCount, int* skippedCount,
+                                    QString* error)
+{
+    const auto ticker = store_.ticker(tickerId);
+    if (!ticker) {
+        if (error) *error = QStringLiteral("Ticker no longer exists");
+        return false;
+    }
+    QVector<Candle> rows;
+    int skippedRows = 0;
+    if (!readCandlesCsv(path, &rows, &skippedRows, error)) return false;
+    if (!store_.saveCandles(tickerId, QStringLiteral("1d"), rows, QStringLiteral("csv"))) {
+        if (error) *error = QStringLiteral("Could not store imported candles");
+        return false;
+    }
+    // Imported history is treated as a completed backfill so a full Yahoo
+    // download does not overwrite it; later refreshes only touch recent rows.
+    store_.setSetting(QStringLiteral("backfill:%1").arg(tickerId),
+                      QString::number(QDateTime::currentSecsSinceEpoch()));
+    for (const QString& candidate : chartRanges()) {
+        if (intervalForRange(candidate) == QLatin1String("1d"))
+            emit chartUpdated(tickerId, candidate);
+    }
+    if (importedCount) *importedCount = rows.size();
+    if (skippedCount) *skippedCount = skippedRows;
+    emit statusChanged(QStringLiteral("Imported %1 candle(s) for %2 (%3 skipped)")
+                           .arg(rows.size())
+                           .arg(ticker->symbol)
+                           .arg(skippedRows));
+    return true;
+}
+
+bool QuoteService::backupDatabase(const QString& path, QString* error)
+{
+    if (!store_.backupDatabase(path, error)) return false;
+    emit statusChanged(QStringLiteral("Database backed up to %1").arg(path));
+    return true;
 }
 
 void QuoteService::requestChart(int tickerId, const QString& range)
@@ -223,6 +324,7 @@ void QuoteService::poll()
 void QuoteService::onQuotesReady(const QVector<Quote>& quotes)
 {
     const bool namesFilled = store_.saveQuotes(quotes);
+    pruneQuotesIfNeeded();
     if (namesFilled) emit tickersChanged();
     emit quotesUpdated();
     emit statusChanged(
@@ -233,14 +335,16 @@ void QuoteService::onQuotesReady(const QVector<Quote>& quotes)
 
 void QuoteService::onChartReady(const QString& symbol, const QString& range,
                                 const QString& interval,
-                                const QVector<Candle>& candles)
+                                const QVector<Candle>& candles,
+                                const QVector<CorporateAction>& actions)
 {
     const QString key = normalizeSymbol(symbol) + QLatin1Char('|') + interval;
     pendingCharts_.remove(key);
     const auto ticker = store_.tickerBySymbol(symbol);
     if (!ticker) return;
     if (!candles.isEmpty()) {
-        store_.saveCandles(ticker->id, interval, candles);
+        store_.saveCandles(ticker->id, interval, candles, QStringLiteral("yahoo"));
+        store_.saveCorporateActions(ticker->id, actions);
         if (range == QLatin1String("all")) {
             store_.setSetting(QStringLiteral("backfill:%1").arg(ticker->id),
                               QString::number(QDateTime::currentSecsSinceEpoch()));

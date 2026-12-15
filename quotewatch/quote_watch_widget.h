@@ -14,6 +14,8 @@ class QLabel;
 class QLineEdit;
 class QComboBox;
 class QPushButton;
+class QCheckBox;
+class QToolButton;
 
 class QuoteWatchWidget : public QWidget {
     Q_OBJECT
@@ -37,6 +39,10 @@ private slots:
     void modeChanged();
     void searchChanged(const QString& text);
     void showContextMenu(const QPoint& pos);
+    void importCsv();
+    void exportCsv();
+    void backupDatabase();
+    void openSettings();
 
 private:
     void refreshSelection(bool forceChart);
@@ -56,6 +62,9 @@ private:
     QPushButton* refreshButton_ = nullptr;
     QComboBox* rangeBox_ = nullptr;
     QComboBox* modeBox_ = nullptr;
+    QCheckBox* adjustedCheck_ = nullptr;
+    QCheckBox* logCheck_ = nullptr;
+    QToolButton* optionsButton_ = nullptr;
     QLineEdit* searchEdit_ = nullptr;
 
     QLabel* symbolLabel_ = nullptr;
@@ -63,6 +72,7 @@ private:
     QLabel* priceLabel_ = nullptr;
     QLabel* changeLabel_ = nullptr;
     QLabel* metaLabel_ = nullptr;
+    QLabel* qualityLabel_ = nullptr;
     QLabel* noteLabel_ = nullptr;
     QLabel* statusLabel_ = nullptr;
     ChartView* chart_ = nullptr;

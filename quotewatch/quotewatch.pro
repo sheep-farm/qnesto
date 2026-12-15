@@ -9,6 +9,7 @@ DESTDIR = $$PWD
 SOURCES += \
     quotewatch.cpp \
     quote_types.cpp \
+    csv_io.cpp \
     quote_store.cpp \
     yahoo_feed.cpp \
     quote_service.cpp \
@@ -18,6 +19,7 @@ SOURCES += \
     quote_watch_widget.cpp
 HEADERS += \
     quote_types.h \
+    csv_io.h \
     quote_store.h \
     yahoo_feed.h \
     quote_service.h \

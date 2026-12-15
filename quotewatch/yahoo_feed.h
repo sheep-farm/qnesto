@@ -27,7 +27,8 @@ public:
 signals:
     void quotesReady(const QVector<Quote>& quotes);
     void chartReady(const QString& symbol, const QString& range,
-                    const QString& interval, const QVector<Candle>& candles);
+                    const QString& interval, const QVector<Candle>& candles,
+                    const QVector<CorporateAction>& actions);
     void errorOccurred(const QString& context, const QString& message);
     void busyChanged(bool busy);
 
@@ -39,6 +40,7 @@ private:
         QString symbol;
         QString range;
         qint64 since = 0;
+        int attempts = 0;
     };
 
     void pump();
@@ -49,8 +51,9 @@ private:
     void failQueue(const QString& context, const QString& message);
     QNetworkRequest buildRequest(const QUrl& url, const QString& accept) const;
     QNetworkReply* send(const QUrl& url, const QString& accept = {});
-    void handleQuotesReply(QNetworkReply* reply);
+    void handleQuotesReply(QNetworkReply* reply, const Task& task);
     void handleChartReply(QNetworkReply* reply, const Task& task);
+    bool retryTask(const Task& task, int status, bool networkError);
 
     QNetworkAccessManager* manager_ = nullptr;
     QList<Task> queue_;

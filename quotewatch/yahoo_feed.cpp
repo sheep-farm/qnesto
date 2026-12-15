@@ -240,9 +240,10 @@ void YahooFeed::startNextTask()
         query.addQueryItem(QStringLiteral("crumb"), crumb_);
         QUrl url(QStringLiteral("https://query1.finance.yahoo.com/v7/finance/quote"));
         url.setQuery(query);
+        const Task task = current_;
         QNetworkReply* reply = send(url);
-        connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-            handleQuotesReply(reply);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, task]() {
+            handleQuotesReply(reply, task);
         });
     } else {
         QString yahooRange;
@@ -265,6 +266,7 @@ void YahooFeed::startNextTask()
         } else {
             query.addQueryItem(QStringLiteral("range"), yahooRange);
         }
+        query.addQueryItem(QStringLiteral("events"), QStringLiteral("div,splits"));
         query.addQueryItem(QStringLiteral("crumb"), crumb_);
         const QString encoded =
             QString::fromLatin1(QUrl::toPercentEncoding(current_.symbol));
@@ -299,13 +301,33 @@ void YahooFeed::failQueue(const QString& context, const QString& message)
     emit errorOccurred(context, message);
 }
 
-void YahooFeed::handleQuotesReply(QNetworkReply* reply)
+bool YahooFeed::retryTask(const Task& task, int status, bool networkError)
+{
+    if (status == 401 || status == 403) primed_ = false;
+    const bool retryable = networkError || status == 401 || status == 403 ||
+                           status == 429 || status >= 500;
+    if (!retryable || task.attempts >= 2) return false;
+    Task retry = task;
+    retry.attempts++;
+    queue_.prepend(retry);
+    hasCurrent_ = false;
+    const int delayMs = 800 * retry.attempts;
+    QTimer::singleShot(delayMs, this, [this]() {
+        if (!primed_) startPrime();
+        else startNextTask();
+    });
+    return true;
+}
+
+void YahooFeed::handleQuotesReply(QNetworkReply* reply, const Task& task)
 {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray body = reply->readAll();
     const QString error = describeReplyError(reply, status);
+    const bool networkError = reply->error() != QNetworkReply::NoError && status <= 0;
     reply->deleteLater();
     if (!error.isEmpty()) {
+        if (retryTask(task, status, networkError)) return;
         emit errorOccurred(QStringLiteral("quotes"), error);
         finishTask();
         return;
@@ -349,8 +371,10 @@ void YahooFeed::handleChartReply(QNetworkReply* reply, const Task& task)
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QByteArray body = reply->readAll();
     const QString error = describeReplyError(reply, status);
+    const bool networkError = reply->error() != QNetworkReply::NoError && status <= 0;
     reply->deleteLater();
     if (!error.isEmpty()) {
+        if (retryTask(task, status, networkError)) return;
         emit errorOccurred(QStringLiteral("chart:%1:%2").arg(task.symbol, task.range),
                            error);
         finishTask();
@@ -367,16 +391,25 @@ void YahooFeed::handleChartReply(QNetworkReply* reply, const Task& task)
                                    .value(QStringLiteral("result"))
                                    .toArray();
     QVector<Candle> candles;
+    QVector<CorporateAction> actions;
     if (!results.isEmpty()) {
         const QJsonObject result = results.first().toObject();
         const QJsonArray timestamps =
             result.value(QStringLiteral("timestamp")).toArray();
-        const QJsonObject quote = result.value(QStringLiteral("indicators"))
-                                      .toObject()
-                                      .value(QStringLiteral("quote"))
+        const QJsonObject indicators = result.value(QStringLiteral("indicators")).toObject();
+        const QJsonObject quote = indicators.value(QStringLiteral("quote"))
                                       .toArray()
                                       .first()
                                       .toObject();
+        const QJsonArray adjCloses =
+            indicators.value(QStringLiteral("adjclose")).toArray().isEmpty()
+                ? QJsonArray()
+                : indicators.value(QStringLiteral("adjclose"))
+                      .toArray()
+                      .first()
+                      .toObject()
+                      .value(QStringLiteral("adjclose"))
+                      .toArray();
         const QJsonArray opens = quote.value(QStringLiteral("open")).toArray();
         const QJsonArray highs = quote.value(QStringLiteral("high")).toArray();
         const QJsonArray lows = quote.value(QStringLiteral("low")).toArray();
@@ -387,6 +420,7 @@ void YahooFeed::handleChartReply(QNetworkReply* reply, const Task& task)
                 return array.at(index).toDouble();
             return fallback;
         };
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
         for (int i = 0; i < timestamps.size(); ++i) {
             if (!timestamps.at(i).isDouble() || i >= closes.size() ||
                 !closes.at(i).isDouble())
@@ -398,10 +432,45 @@ void YahooFeed::handleChartReply(QNetworkReply* reply, const Task& task)
             candle.high = valueAt(highs, i, close);
             candle.low = valueAt(lows, i, close);
             candle.close = close;
+            const double adjusted = valueAt(adjCloses, i, close);
+            candle.adjClose = adjusted > 0.0 ? adjusted : close;
             candle.volume = valueAt(volumes, i, 0.0);
+            candle.source = QStringLiteral("yahoo");
+            candle.fetchedAt = now;
             candles.append(candle);
         }
+
+        const QJsonObject events = result.value(QStringLiteral("events")).toObject();
+        auto parseActions = [&actions](const QJsonObject& map, const QString& kind) {
+            for (auto it = map.begin(); it != map.end(); ++it) {
+                bool ok = false;
+                double tsValue = it.key().toDouble(&ok);
+                if (!ok || tsValue <= 0.0) continue;
+                if (tsValue > 1e12) tsValue /= 1000.0;
+                const QJsonObject object = it.value().toObject();
+                double value = 0.0;
+                if (kind == QLatin1String("dividend")) {
+                    value = object.value(QStringLiteral("amount")).toDouble();
+                } else {
+                    const double numerator = object.value(QStringLiteral("numerator")).toDouble();
+                    const double denominator = object.value(QStringLiteral("denominator")).toDouble();
+                    if (numerator > 0.0 && denominator > 0.0)
+                        value = numerator / denominator;
+                }
+                if (value > 0.0) {
+                    CorporateAction action;
+                    action.ts = static_cast<qint64>(tsValue);
+                    action.kind = kind;
+                    action.value = value;
+                    actions.append(action);
+                }
+            }
+        };
+        parseActions(events.value(QStringLiteral("dividends")).toObject(),
+                     QStringLiteral("dividend"));
+        parseActions(events.value(QStringLiteral("splits")).toObject(),
+                     QStringLiteral("split"));
     }
-    emit chartReady(task.symbol, task.range, interval, candles);
+    emit chartReady(task.symbol, task.range, interval, candles, actions);
     finishTask();
 }

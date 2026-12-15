@@ -7,8 +7,14 @@
 #include "ticker_model.h"
 
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
@@ -20,8 +26,10 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
+#include <QSpinBox>
 #include <QSplitter>
 #include <QTableView>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <cmath>
@@ -88,7 +96,7 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
 {
     setObjectName(QStringLiteral("quoteWatchWidget"));
     setProperty("quoteWatchPage", true);
-    setMinimumSize(720, 460);
+    setMinimumSize(880, 480);
     setAccessibleName(QStringLiteral("Quote Watch"));
 
     model_ = new TickerTableModel(this);
@@ -125,6 +133,29 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     modeBox_->addItem(QStringLiteral("Candles"), int(ChartView::Mode::Candles));
     modeBox_->addItem(QStringLiteral("Line"), int(ChartView::Mode::Line));
 
+    adjustedCheck_ = new QCheckBox(QStringLiteral("Adj"), this);
+    adjustedCheck_->setToolTip(QStringLiteral("Use adjusted close / corporate-action adjusted prices"));
+    adjustedCheck_->setAccessibleName(QStringLiteral("Adjusted prices"));
+    logCheck_ = new QCheckBox(QStringLiteral("Log"), this);
+    logCheck_->setToolTip(QStringLiteral("Logarithmic price axis"));
+    logCheck_->setAccessibleName(QStringLiteral("Logarithmic price axis"));
+
+    optionsButton_ = new QToolButton(this);
+    optionsButton_->setText(QStringLiteral("Data"));
+    optionsButton_->setPopupMode(QToolButton::InstantPopup);
+    optionsButton_->setAccessibleName(QStringLiteral("Data and settings menu"));
+    auto* dataMenu = new QMenu(this);
+    QAction* importAction = dataMenu->addAction(QStringLiteral("Import candles (CSV)\u2026"));
+    QAction* exportAction = dataMenu->addAction(QStringLiteral("Export current range (CSV)\u2026"));
+    dataMenu->addSeparator();
+    QAction* backupAction = dataMenu->addAction(QStringLiteral("Backup database\u2026"));
+    QAction* settingsAction = dataMenu->addAction(QStringLiteral("Settings\u2026"));
+    connect(importAction, &QAction::triggered, this, &QuoteWatchWidget::importCsv);
+    connect(exportAction, &QAction::triggered, this, &QuoteWatchWidget::exportCsv);
+    connect(backupAction, &QAction::triggered, this, &QuoteWatchWidget::backupDatabase);
+    connect(settingsAction, &QAction::triggered, this, &QuoteWatchWidget::openSettings);
+    optionsButton_->setMenu(dataMenu);
+
     searchEdit_ = new QLineEdit(this);
     searchEdit_->setPlaceholderText(QStringLiteral("Search tickers\u2026"));
     searchEdit_->setClearButtonEnabled(true);
@@ -143,7 +174,11 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     toolbar->addWidget(rangeBox_);
     toolbar->addWidget(new QLabel(QStringLiteral("Style:"), this));
     toolbar->addWidget(modeBox_);
+    toolbar->addSpacing(6);
+    toolbar->addWidget(adjustedCheck_);
+    toolbar->addWidget(logCheck_);
     toolbar->addStretch(1);
+    toolbar->addWidget(optionsButton_);
     toolbar->addWidget(searchEdit_);
 
     // Watchlist table.
@@ -220,6 +255,10 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     metaLabel_->setStyleSheet(QStringLiteral("color: palette(mid);"));
 
     chart_ = new ChartView(detail);
+    qualityLabel_ = new QLabel(detail);
+    qualityLabel_->setWordWrap(true);
+    qualityLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    qualityLabel_->setStyleSheet(QStringLiteral("color: palette(mid);"));
     noteLabel_ = new QLabel(detail);
     noteLabel_->setWordWrap(true);
     noteLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -228,6 +267,7 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     detailLayout->addLayout(header);
     detailLayout->addWidget(metaLabel_);
     detailLayout->addWidget(chart_, 1);
+    detailLayout->addWidget(qualityLabel_);
     detailLayout->addWidget(noteLabel_);
 
     auto* splitter = new QSplitter(Qt::Horizontal, this);
@@ -261,6 +301,12 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
             &QuoteWatchWidget::rangeChanged);
     connect(modeBox_, &QComboBox::currentIndexChanged, this,
             &QuoteWatchWidget::modeChanged);
+    connect(adjustedCheck_, &QCheckBox::toggled, this, [this](bool checked) {
+        chart_->setAdjusted(checked);
+    });
+    connect(logCheck_, &QCheckBox::toggled, this, [this](bool checked) {
+        chart_->setLogScale(checked);
+    });
     connect(searchEdit_, &QLineEdit::textChanged, this,
             &QuoteWatchWidget::searchChanged);
     connect(table_, &QTableView::doubleClicked, this, [this](const QModelIndex&) {
@@ -376,6 +422,7 @@ void QuoteWatchWidget::updateDetailLabels()
                                 ? QStringLiteral("Use Add to track your first ticker.")
                                 : QString());
         noteLabel_->clear();
+        qualityLabel_->clear();
         return;
     }
 
@@ -425,6 +472,29 @@ void QuoteWatchWidget::updateDetailLabels()
         meta << QStringLiteral("No quote yet");
     }
     metaLabel_->setText(meta.join(QStringLiteral("   \u00b7   ")));
+    const DataQuality quality = service_->quality(id, currentRange_);
+    if (quality.rows == 0) {
+        qualityLabel_->setText(QStringLiteral("No stored candles for this range"));
+    } else {
+        QString text = QStringLiteral("%1 candles \u00b7 %2 \u2192 %3")
+                           .arg(quality.rows)
+                           .arg(QDateTime::fromSecsSinceEpoch(quality.firstTs)
+                                    .toString(QStringLiteral("yyyy-MM-dd")))
+                           .arg(QDateTime::fromSecsSinceEpoch(quality.lastTs)
+                                    .toString(QStringLiteral("yyyy-MM-dd")));
+        if (quality.adjRows > 0)
+            text += QStringLiteral(" \u00b7 adj %1/%2").arg(quality.adjRows).arg(quality.rows);
+        if (quality.actions > 0)
+            text += QStringLiteral(" \u00b7 %1 action(s)").arg(quality.actions);
+        if (!quality.sources.isEmpty())
+            text += QStringLiteral(" \u00b7 source: %1").arg(quality.sources.join(QLatin1Char('+')));
+        if (quality.lastFetched > 0) {
+            text += QStringLiteral(" \u00b7 fetched %1")
+                        .arg(QDateTime::fromSecsSinceEpoch(quality.lastFetched)
+                                 .toString(QStringLiteral("yyyy-MM-dd HH:mm")));
+        }
+        qualityLabel_->setText(text);
+    }
     noteLabel_->setText(ticker.note.isEmpty()
                             ? QString()
                             : QStringLiteral("Note: %1").arg(ticker.note));
@@ -621,12 +691,130 @@ void QuoteWatchWidget::showContextMenu(const QPoint& pos)
     QAction* deleteAction = menu.addAction(QStringLiteral("Delete ticker"));
     menu.addSeparator();
     QAction* refreshAction = menu.addAction(QStringLiteral("Refresh"));
+    QAction* exportAction = menu.addAction(QStringLiteral("Export current range (CSV)\u2026"));
+    QAction* importAction = menu.addAction(QStringLiteral("Import candles (CSV)\u2026"));
+    QAction* backupAction = menu.addAction(QStringLiteral("Backup database\u2026"));
+    QAction* settingsAction = menu.addAction(QStringLiteral("Settings\u2026"));
     const bool hasSelection = selectedTickerId() >= 0;
     editAction->setEnabled(hasSelection);
     deleteAction->setEnabled(hasSelection);
+    exportAction->setEnabled(hasSelection);
+    importAction->setEnabled(hasSelection);
     QAction* chosen = menu.exec(table_->viewport()->mapToGlobal(pos));
     if (chosen == addAction) addTicker();
     else if (chosen == editAction) editTicker();
     else if (chosen == deleteAction) deleteTicker();
     else if (chosen == refreshAction) refreshNow();
+    else if (chosen == exportAction) exportCsv();
+    else if (chosen == importAction) importCsv();
+    else if (chosen == backupAction) backupDatabase();
+    else if (chosen == settingsAction) openSettings();
+}
+
+void QuoteWatchWidget::exportCsv()
+{
+    if (!service_) return;
+    const int id = selectedTickerId();
+    if (id < 0) return;
+    const auto ticker = service_->ticker(id);
+    if (!ticker) return;
+    const QString suggested = QDir::home().filePath(
+        QStringLiteral("%1_%2.csv").arg(ticker->symbol, currentRange_));
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Export candles"), suggested,
+        QStringLiteral("CSV files (*.csv)"));
+    if (path.isEmpty()) return;
+    QString error;
+    if (!service_->exportCandlesCsv(id, currentRange_, path, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Export CSV"), error);
+        return;
+    }
+    QMessageBox::information(
+        this, QStringLiteral("Export CSV"),
+        QStringLiteral("Exported %1 %2 candles to\n%3")
+            .arg(ticker->symbol, currentRange_, path));
+}
+
+void QuoteWatchWidget::importCsv()
+{
+    if (!service_) return;
+    const int id = selectedTickerId();
+    if (id < 0) {
+        QMessageBox::information(
+            this, QStringLiteral("Import CSV"),
+            QStringLiteral("Select or add a ticker before importing candles."));
+        return;
+    }
+    const auto ticker = service_->ticker(id);
+    if (!ticker) return;
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Import candles"),
+        QDir::homePath(), QStringLiteral("CSV files (*.csv);;All files (*)"));
+    if (path.isEmpty()) return;
+    QString error;
+    int imported = 0;
+    int skipped = 0;
+    if (!service_->importCandlesCsv(id, path, &imported, &skipped, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Import CSV"), error);
+        return;
+    }
+    displayedTickerId_ = -1;
+    refreshSelection(true);
+    QMessageBox::information(
+        this, QStringLiteral("Import CSV"),
+        QStringLiteral("Imported %1 daily candles for %2 (%3 rows skipped).")
+            .arg(imported)
+            .arg(ticker->symbol)
+            .arg(skipped));
+}
+
+void QuoteWatchWidget::backupDatabase()
+{
+    if (!service_) return;
+    const QString suggested = QDir::home().filePath(
+        QStringLiteral("quotewatch-%1.db")
+            .arg(QDate::currentDate().toString(QStringLiteral("yyyyMMdd"))));
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Backup database"), suggested,
+        QStringLiteral("SQLite database (*.db);;All files (*)"));
+    if (path.isEmpty()) return;
+    QString error;
+    if (!service_->backupDatabase(path, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Backup database"), error);
+        return;
+    }
+    QMessageBox::information(
+        this, QStringLiteral("Backup database"),
+        QStringLiteral("Database backed up to\n%1").arg(path));
+}
+
+void QuoteWatchWidget::openSettings()
+{
+    if (!service_) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Quote Watch Settings"));
+    auto* pollSpin = new QSpinBox(&dialog);
+    pollSpin->setRange(6, 3600);
+    pollSpin->setSuffix(QStringLiteral(" s"));
+    pollSpin->setValue(service_->pollIntervalSeconds());
+    auto* retentionSpin = new QSpinBox(&dialog);
+    retentionSpin->setRange(0, 3650);
+    retentionSpin->setSuffix(QStringLiteral(" days"));
+    retentionSpin->setSpecialValueText(QStringLiteral("Keep all"));
+    retentionSpin->setValue(service_->quoteRetentionDays());
+
+    auto* form = new QFormLayout;
+    form->addRow(QStringLiteral("Quote poll interval:"), pollSpin);
+    form->addRow(QStringLiteral("Keep quote snapshots for:"), retentionSpin);
+    auto* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addLayout(form);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) return;
+    service_->setPollIntervalSeconds(pollSpin->value());
+    service_->setQuoteRetentionDays(retentionSpin->value());
+    updateDetailLabels();
 }

@@ -36,7 +36,15 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
 - **Chart widget**: native candlestick/line chart with volume pane, OHLC
   crosshair readout, wheel zoom, drag pan and double-click reset. Ranges:
   `1D`, `5D`, `1M`, `6M`, `1Y`, `5Y` and `All` (daily history from
-  2000-01-01).
+  2000-01-01). `Adj` toggles adjusted prices (adj close ratio applied to
+  OHLC), `Log` toggles a logarithmic price axis.
+- **Adjusted data and corporate actions**: `fetchChart` stores Yahoo's
+  `adjclose` alongside OHLCV and persists dividends/splits in
+  `corporate_actions`; the detail panel shows coverage, adjusted row count,
+  action count, sources and last fetch time.
+- **Data menu** (toolbar button or right-click): export the current range as
+  CSV, import daily candles from CSV, backup the SQLite database and configure
+  polling interval and quote-snapshot retention.
 - **Background daemon**: polls enabled tickers every 30 seconds, stores quote
   snapshots, backfills daily history since 2000 on add (and once for existing
   tickers after upgrade), and refreshes the `1Y` series every 15 minutes.
@@ -74,26 +82,57 @@ never pruned automatically.
 ```text
 quotewatch.cpp          plugin root, menu action, singleton center tab, daemon
 quote_service.*         polling, CRUD orchestration, feed/store wiring
-quote_store.*           SQLite schema and queries
+quote_store.*           SQLite schema, migrations and queries
+csv_io.*                CSV import/export for daily candles
 yahoo_feed.*            asynchronous Yahoo Finance client (quotes + charts)
-quote_types.*           Ticker/Quote/Candle structs and helpers
+quote_types.*           Ticker/Quote/Candle/action/quality structs
 quote_watch_widget.*    main widget (toolbar, table, detail panel)
 ticker_model.*          QAbstractTableModel for the watchlist
 ticker_dialog.*         Add/Edit ticker dialog
 chart_view.*            QPainter candlestick/line chart
 ```
 
-## SQLite schema
+## SQLite schema (version 2)
 
 ```sql
 tickers(id, symbol UNIQUE, name, note, enabled, created_at, updated_at)
 quotes(ticker_id, fetched_at, name, price, change, percent, currency, state,
        day_high, day_low, volume, PRIMARY KEY (ticker_id, fetched_at))
-candles(ticker_id, interval, ts, open, high, low, close, volume,
-        PRIMARY KEY (ticker_id, interval, ts))
+candles(ticker_id, interval, ts, open, high, low, close, adj_close, volume,
+        source, fetched_at, PRIMARY KEY (ticker_id, interval, ts))
+corporate_actions(ticker_id, ts, kind, value, PRIMARY KEY (ticker_id, kind, ts))
 settings(key, value)
 ```
 
-Foreign keys are enabled (`ON DELETE CASCADE`), so deleting a ticker removes
-its quotes and candles. `poll_interval` in `settings` controls the poll
-cadence in seconds (default 30, clamped to 6–3600).
+Databases created by earlier versions are migrated in place (`ALTER TABLE` +
+backfill of `adj_close = close`, `source = 'yahoo'`); `PRAGMA user_version`
+records schema version 2. Foreign keys are enabled (`ON DELETE CASCADE`), so
+deleting a ticker removes its quotes, candles and actions. The database runs
+in WAL mode.
+
+`settings` keys: `poll_interval` (seconds, default 30, 6–3600),
+`quotes_retention_days` (0 = keep all), and `backfill:<id>` markers.
+
+## CSV format
+
+Exports/imports daily candles with the header:
+
+```text
+ts,date,open,high,low,close,adj_close,volume,source,fetched_at
+```
+
+Import also accepts common aliases (`date`/`datetime`/`ts`, `o/h/l/c`,
+`adj_close`, `vol`), comma or semicolon delimiters and ISO dates or epoch
+timestamps. Invalid rows are skipped and reported. Imported data is stored
+as interval `1d` with per-row `source` and marks the ticker as backfilled so
+a full Yahoo download does not overwrite it.
+
+## Tests
+
+```bash
+cd quotewatch/tests && ./run.sh
+```
+
+Covers legacy-schema migration, CRUD/cascade, adjusted data and corporate
+actions, quality reports, quote retention, backup, CSV roundtrip/import/export
+and an offscreen widget smoke test.

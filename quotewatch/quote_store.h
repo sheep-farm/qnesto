@@ -35,8 +35,19 @@ public:
     QHash<int, Quote> latestQuotes() const;
 
     bool saveCandles(int tickerId, const QString& interval,
-                     const QVector<Candle>& candles);
+                     const QVector<Candle>& candles,
+                     const QString& defaultSource = QStringLiteral("yahoo"));
     QVector<Candle> candles(int tickerId, const QString& interval) const;
+
+    bool saveCorporateActions(int tickerId, const QVector<CorporateAction>& actions);
+    QVector<CorporateAction> corporateActions(int tickerId) const;
+
+    DataQuality quality(int tickerId, const QString& interval) const;
+
+    int pruneQuotes(qint64 olderThanTs);
+    bool backupDatabase(const QString& path, QString* error = nullptr);
+
+    int schemaVersion() const;
 
     QString setting(const QString& key, const QString& fallback = {}) const;
     bool setSetting(const QString& key, const QString& value);
@@ -44,6 +55,8 @@ public:
 
 private:
     bool ensureSchema(QString* error);
+    bool ensureColumn(const QString& table, const QString& column,
+                      const QString& definition, QString* error);
     bool validateTicker(const Ticker& ticker, QString* error) const;
 
     QSqlDatabase db_;

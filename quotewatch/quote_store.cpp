@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -57,6 +58,7 @@ bool QuoteStore::open(const QString& path, QString* error)
     QSqlQuery pragma(db_);
     pragma.exec(QStringLiteral("PRAGMA foreign_keys = ON"));
     pragma.exec(QStringLiteral("PRAGMA busy_timeout = 5000"));
+    pragma.exec(QStringLiteral("PRAGMA journal_mode = WAL"));
     if (!ensureSchema(error)) {
         close();
         return false;
@@ -100,11 +102,20 @@ bool QuoteStore::ensureSchema(QString* error)
             "CREATE TABLE IF NOT EXISTS candles ("
             "ticker_id INTEGER NOT NULL REFERENCES tickers(id) ON DELETE CASCADE,"
             "interval TEXT NOT NULL, ts INTEGER NOT NULL,"
-            "open REAL, high REAL, low REAL, close REAL, volume REAL,"
+            "open REAL, high REAL, low REAL, close REAL, adj_close REAL,"
+            "volume REAL, source TEXT NOT NULL DEFAULT 'yahoo',"
+            "fetched_at INTEGER NOT NULL DEFAULT 0,"
             "PRIMARY KEY (ticker_id, interval, ts))"),
         QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS corporate_actions ("
+            "ticker_id INTEGER NOT NULL REFERENCES tickers(id) ON DELETE CASCADE,"
+            "ts INTEGER NOT NULL, kind TEXT NOT NULL, value REAL NOT NULL,"
+            "PRIMARY KEY (ticker_id, kind, ts))"),
+        QStringLiteral(
             "CREATE TABLE IF NOT EXISTS settings ("
-            "key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            "key TEXT PRIMARY KEY, value TEXT NOT NULL)"),
+        QStringLiteral(
+            "CREATE INDEX IF NOT EXISTS idx_quotes_fetched ON quotes(fetched_at)")
     };
     QSqlQuery query(db_);
     for (const QString& sql : schema) {
@@ -113,7 +124,50 @@ bool QuoteStore::ensureSchema(QString* error)
             return false;
         }
     }
+    // Migrations for databases created before adjusted data / provenance.
+    if (!ensureColumn(QStringLiteral("candles"), QStringLiteral("adj_close"),
+                      QStringLiteral("REAL"), error) ||
+        !ensureColumn(QStringLiteral("candles"), QStringLiteral("source"),
+                      QStringLiteral("TEXT NOT NULL DEFAULT 'yahoo'"), error) ||
+        !ensureColumn(QStringLiteral("candles"), QStringLiteral("fetched_at"),
+                      QStringLiteral("INTEGER NOT NULL DEFAULT 0"), error))
+        return false;
+    if (!query.exec(QStringLiteral(
+            "UPDATE candles SET adj_close = close WHERE adj_close IS NULL"))) {
+        if (error) *error = sqlError(query);
+        return false;
+    }
+    query.exec(QStringLiteral("PRAGMA user_version = 2"));
     return true;
+}
+
+bool QuoteStore::ensureColumn(const QString& table, const QString& column,
+                              const QString& definition, QString* error)
+{
+    QSqlQuery info(db_);
+    if (!info.exec(QStringLiteral("PRAGMA table_info(%1)").arg(table))) {
+        if (error) *error = sqlError(info);
+        return false;
+    }
+    while (info.next()) {
+        if (info.value(1).toString() == column) return true;
+    }
+    QSqlQuery alter(db_);
+    if (!alter.exec(QStringLiteral("ALTER TABLE %1 ADD COLUMN %2 %3")
+                        .arg(table, column, definition))) {
+        if (error) *error = sqlError(alter);
+        return false;
+    }
+    return true;
+}
+
+int QuoteStore::schemaVersion() const
+{
+    if (!db_.isOpen()) return 0;
+    QSqlQuery query(db_);
+    if (!query.exec(QStringLiteral("PRAGMA user_version")) || !query.next())
+        return 0;
+    return query.value(0).toInt();
 }
 
 bool QuoteStore::validateTicker(const Ticker& ticker, QString* error) const
@@ -246,6 +300,13 @@ bool QuoteStore::updateTicker(const Ticker& input, QString* error)
             db_.rollback();
             return false;
         }
+        clear.prepare(QStringLiteral("DELETE FROM corporate_actions WHERE ticker_id = ?"));
+        clear.addBindValue(ticker.id);
+        if (!clear.exec()) {
+            if (error) *error = sqlError(clear);
+            db_.rollback();
+            return false;
+        }
     }
     QSqlQuery query(db_);
     query.prepare(QStringLiteral(
@@ -368,15 +429,17 @@ QHash<int, Quote> QuoteStore::latestQuotes() const
 }
 
 bool QuoteStore::saveCandles(int tickerId, const QString& interval,
-                             const QVector<Candle>& candles)
+                             const QVector<Candle>& candles,
+                             const QString& defaultSource)
 {
     if (!db_.isOpen() || candles.isEmpty()) return false;
     if (!db_.transaction()) return false;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
     QSqlQuery query(db_);
     query.prepare(QStringLiteral(
         "INSERT OR REPLACE INTO candles "
-        "(ticker_id, interval, ts, open, high, low, close, volume) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"));
+        "(ticker_id, interval, ts, open, high, low, close, adj_close, "
+        " volume, source, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
     for (const Candle& candle : candles) {
         query.bindValue(0, tickerId);
         query.bindValue(1, interval);
@@ -385,7 +448,10 @@ bool QuoteStore::saveCandles(int tickerId, const QString& interval,
         query.bindValue(4, candle.high);
         query.bindValue(5, candle.low);
         query.bindValue(6, candle.close);
-        query.bindValue(7, candle.volume);
+        query.bindValue(7, candle.adjClose > 0.0 ? candle.adjClose : candle.close);
+        query.bindValue(8, candle.volume);
+        query.bindValue(9, candle.source.isEmpty() ? defaultSource : candle.source);
+        query.bindValue(10, candle.fetchedAt > 0 ? candle.fetchedAt : now);
         if (!query.exec()) {
             db_.rollback();
             return false;
@@ -400,8 +466,8 @@ QVector<Candle> QuoteStore::candles(int tickerId, const QString& interval) const
     if (!db_.isOpen()) return result;
     QSqlQuery query(db_);
     query.prepare(QStringLiteral(
-        "SELECT ts, open, high, low, close, volume FROM candles "
-        "WHERE ticker_id = ? AND interval = ? ORDER BY ts"));
+        "SELECT ts, open, high, low, close, adj_close, volume, source, fetched_at "
+        "FROM candles WHERE ticker_id = ? AND interval = ? ORDER BY ts"));
     query.addBindValue(tickerId);
     query.addBindValue(interval);
     if (!query.exec()) return result;
@@ -412,10 +478,134 @@ QVector<Candle> QuoteStore::candles(int tickerId, const QString& interval) const
         candle.high = query.value(2).toDouble();
         candle.low = query.value(3).toDouble();
         candle.close = query.value(4).toDouble();
-        candle.volume = query.value(5).toDouble();
+        candle.adjClose = query.value(5).isNull() ? candle.close : query.value(5).toDouble();
+        candle.volume = query.value(6).toDouble();
+        candle.source = query.value(7).toString();
+        candle.fetchedAt = query.value(8).toLongLong();
         result.append(candle);
     }
     return result;
+}
+
+bool QuoteStore::saveCorporateActions(int tickerId,
+                                      const QVector<CorporateAction>& actions)
+{
+    if (!db_.isOpen() || actions.isEmpty()) return true;
+    if (!db_.transaction()) return false;
+    QSqlQuery query(db_);
+    query.prepare(QStringLiteral(
+        "INSERT OR REPLACE INTO corporate_actions (ticker_id, ts, kind, value) "
+        "VALUES (?, ?, ?, ?)"));
+    for (const CorporateAction& action : actions) {
+        query.bindValue(0, tickerId);
+        query.bindValue(1, action.ts);
+        query.bindValue(2, action.kind);
+        query.bindValue(3, action.value);
+        if (!query.exec()) {
+            db_.rollback();
+            return false;
+        }
+    }
+    return db_.commit();
+}
+
+QVector<CorporateAction> QuoteStore::corporateActions(int tickerId) const
+{
+    QVector<CorporateAction> result;
+    if (!db_.isOpen()) return result;
+    QSqlQuery query(db_);
+    query.prepare(QStringLiteral(
+        "SELECT ts, kind, value FROM corporate_actions "
+        "WHERE ticker_id = ? ORDER BY ts"));
+    query.addBindValue(tickerId);
+    if (!query.exec()) return result;
+    while (query.next()) {
+        CorporateAction action;
+        action.ts = query.value(0).toLongLong();
+        action.kind = query.value(1).toString();
+        action.value = query.value(2).toDouble();
+        result.append(action);
+    }
+    return result;
+}
+
+DataQuality QuoteStore::quality(int tickerId, const QString& interval) const
+{
+    DataQuality quality;
+    quality.interval = interval;
+    if (!db_.isOpen()) return quality;
+    {
+        QSqlQuery query(db_);
+        query.prepare(QStringLiteral(
+            "SELECT COUNT(*), MIN(ts), MAX(ts), "
+            "SUM(CASE WHEN adj_close IS NOT NULL AND adj_close > 0 THEN 1 ELSE 0 END), "
+            "MAX(fetched_at) FROM candles WHERE ticker_id = ? AND interval = ?"));
+        query.addBindValue(tickerId);
+        query.addBindValue(interval);
+        if (query.exec() && query.next()) {
+            quality.rows = query.value(0).toInt();
+            quality.firstTs = query.value(1).toLongLong();
+            quality.lastTs = query.value(2).toLongLong();
+            quality.adjRows = query.value(3).toInt();
+            quality.lastFetched = query.value(4).toLongLong();
+        }
+    }
+    {
+        QSqlQuery query(db_);
+        query.prepare(QStringLiteral(
+            "SELECT DISTINCT source FROM candles "
+            "WHERE ticker_id = ? AND interval = ? AND source <> '' ORDER BY source"));
+        query.addBindValue(tickerId);
+        query.addBindValue(interval);
+        if (query.exec()) {
+            while (query.next())
+                quality.sources << query.value(0).toString();
+        }
+    }
+    {
+        QSqlQuery query(db_);
+        query.prepare(QStringLiteral(
+            "SELECT COUNT(*) FROM corporate_actions WHERE ticker_id = ?"));
+        query.addBindValue(tickerId);
+        if (query.exec() && query.next())
+            quality.actions = query.value(0).toInt();
+    }
+    return quality;
+}
+
+int QuoteStore::pruneQuotes(qint64 olderThanTs)
+{
+    if (!db_.isOpen() || olderThanTs <= 0) return 0;
+    QSqlQuery query(db_);
+    query.prepare(QStringLiteral("DELETE FROM quotes WHERE fetched_at < ?"));
+    query.addBindValue(olderThanTs);
+    if (!query.exec()) return 0;
+    return query.numRowsAffected();
+}
+
+bool QuoteStore::backupDatabase(const QString& path, QString* error)
+{
+    if (!db_.isOpen()) {
+        if (error) *error = QStringLiteral("Database is not open");
+        return false;
+    }
+    const QString target = QFileInfo(path).absoluteFilePath();
+    if (!QDir().mkpath(QFileInfo(target).absolutePath())) {
+        if (error) *error = QStringLiteral("Cannot create destination directory");
+        return false;
+    }
+    if (QFile::exists(target) && !QFile::remove(target)) {
+        if (error) *error = QStringLiteral("Cannot overwrite %1").arg(target);
+        return false;
+    }
+    QString escaped = target;
+    escaped.replace(QLatin1Char('\''), QStringLiteral("''"));
+    QSqlQuery query(db_);
+    if (!query.exec(QStringLiteral("VACUUM INTO '%1'").arg(escaped))) {
+        if (error) *error = sqlError(query);
+        return false;
+    }
+    return true;
 }
 
 QString QuoteStore::setting(const QString& key, const QString& fallback) const

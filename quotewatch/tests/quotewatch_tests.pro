@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+TEMPLATE = app
+QT += widgets network sql
+QMAKE_CXXFLAGS += -std=c++26 -freflection
+INCLUDEPATH += $$PWD/../../src $$PWD/..
+SOURCES += main.cpp \
+  ../quote_types.cpp \
+  ../csv_io.cpp \
+  ../quote_store.cpp \
+  ../yahoo_feed.cpp \
+  ../quote_service.cpp \
+  ../chart_view.cpp \
+  ../ticker_dialog.cpp \
+  ../ticker_model.cpp \
+  ../quote_watch_widget.cpp
+HEADERS += \
+  ../quote_types.h \
+  ../csv_io.h \
+  ../quote_store.h \
+  ../yahoo_feed.h \
+  ../quote_service.h \
+  ../chart_view.h \
+  ../ticker_dialog.h \
+  ../ticker_model.h \
+  ../quote_watch_widget.h

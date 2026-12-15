@@ -36,6 +36,17 @@ public:
     void refreshNow();
     void requestChart(int tickerId, const QString& range);
     int pollIntervalSeconds() const;
+    void setPollIntervalSeconds(int seconds);
+    int quoteRetentionDays() const;
+    void setQuoteRetentionDays(int days);
+
+    DataQuality quality(int tickerId, const QString& range) const;
+    bool exportCandlesCsv(int tickerId, const QString& range, const QString& path,
+                          QString* error = nullptr);
+    bool importCandlesCsv(int tickerId, const QString& path,
+                          int* importedCount = nullptr, int* skippedCount = nullptr,
+                          QString* error = nullptr);
+    bool backupDatabase(const QString& path, QString* error = nullptr);
 
 signals:
     void tickersChanged();
@@ -47,13 +58,15 @@ signals:
 private slots:
     void onQuotesReady(const QVector<Quote>& quotes);
     void onChartReady(const QString& symbol, const QString& range,
-                      const QString& interval, const QVector<Candle>& candles);
+                      const QString& interval, const QVector<Candle>& candles,
+                      const QVector<CorporateAction>& actions);
     void onFeedError(const QString& context, const QString& message);
     void poll();
 
 private:
     void refreshEnabledQuotes();
     void scheduleHistory();
+    void pruneQuotesIfNeeded();
 
     QuoteStore store_;
     YahooFeed* feed_ = nullptr;
