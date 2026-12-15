@@ -38,6 +38,8 @@ public:
     void setLogScale(bool logScale);
     bool adjusted() const { return adjusted_; }
     bool logScale() const { return logScale_; }
+    int firstVisibleIndex() const { return first_; }
+    int visibleCount() const { return count_; }
     void resetView();
 
     QSize minimumSizeHint() const override { return QSize(320, 220); }
@@ -63,6 +65,7 @@ private:
     QVector<Candle> candles_;
     QString range_ = QStringLiteral("1y");
     QString symbol_;
+    QString candlesSymbol_;
     Mode mode_ = Mode::Candles;
     bool loading_ = false;
     bool adjusted_ = false;

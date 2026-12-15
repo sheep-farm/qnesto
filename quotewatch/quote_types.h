@@ -49,6 +49,16 @@ struct CorporateAction {
     double value = 0.0; // dividend amount or split ratio (numerator / denominator)
 };
 
+struct ComparisonPoint {
+    qint64 ts = 0;
+    double value = 0.0;
+};
+
+struct ComparisonSeries {
+    QString symbol;
+    QVector<ComparisonPoint> points;
+};
+
 struct DataQuality {
     QString interval;
     int rows = 0;

@@ -47,6 +47,17 @@ public:
                           int* importedCount = nullptr, int* skippedCount = nullptr,
                           QString* error = nullptr);
     bool backupDatabase(const QString& path, QString* error = nullptr);
+    bool importWatchlistCsv(const QString& path, bool enable = true,
+                            int* addedCount = nullptr,
+                            int* skippedCount = nullptr, QString* error = nullptr);
+    bool exportPanelCsv(const QString& path, bool adjusted,
+                        QString* error = nullptr);
+    QString qualityReport(int tickerId) const;
+    QVector<ComparisonSeries> comparisonSeries(const QStringList& symbols,
+                                               const QString& range,
+                                               bool adjusted,
+                                               qint64* startTs = nullptr,
+                                               qint64* endTs = nullptr) const;
 
 signals:
     void tickersChanged();

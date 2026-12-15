@@ -2,6 +2,7 @@
 #include "quote_watch_widget.h"
 
 #include "chart_view.h"
+#include "comparison_dialog.h"
 #include "quote_service.h"
 #include "ticker_dialog.h"
 #include "ticker_model.h"
@@ -14,6 +15,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QFontDatabase>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -23,6 +25,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QShortcut>
 #include <QSortFilterProxyModel>
@@ -147,11 +150,20 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     auto* dataMenu = new QMenu(this);
     QAction* importAction = dataMenu->addAction(QStringLiteral("Import candles (CSV)\u2026"));
     QAction* exportAction = dataMenu->addAction(QStringLiteral("Export current range (CSV)\u2026"));
+    QAction* panelAction = dataMenu->addAction(QStringLiteral("Export watchlist panel (CSV)\u2026"));
+    QAction* tickerListAction = dataMenu->addAction(QStringLiteral("Import ticker list (CSV)\u2026"));
+    dataMenu->addSeparator();
+    QAction* compareAction = dataMenu->addAction(QStringLiteral("Compare tickers\u2026"));
+    QAction* qualityAction = dataMenu->addAction(QStringLiteral("Data quality report\u2026"));
     dataMenu->addSeparator();
     QAction* backupAction = dataMenu->addAction(QStringLiteral("Backup database\u2026"));
     QAction* settingsAction = dataMenu->addAction(QStringLiteral("Settings\u2026"));
     connect(importAction, &QAction::triggered, this, &QuoteWatchWidget::importCsv);
     connect(exportAction, &QAction::triggered, this, &QuoteWatchWidget::exportCsv);
+    connect(panelAction, &QAction::triggered, this, &QuoteWatchWidget::exportPanelCsv);
+    connect(tickerListAction, &QAction::triggered, this, &QuoteWatchWidget::importTickerList);
+    connect(compareAction, &QAction::triggered, this, &QuoteWatchWidget::compareTickers);
+    connect(qualityAction, &QAction::triggered, this, &QuoteWatchWidget::showQualityReport);
     connect(backupAction, &QAction::triggered, this, &QuoteWatchWidget::backupDatabase);
     connect(settingsAction, &QAction::triggered, this, &QuoteWatchWidget::openSettings);
     optionsButton_->setMenu(dataMenu);
@@ -816,4 +828,96 @@ void QuoteWatchWidget::openSettings()
     service_->setPollIntervalSeconds(pollSpin->value());
     service_->setQuoteRetentionDays(retentionSpin->value());
     updateDetailLabels();
+}
+
+
+void QuoteWatchWidget::compareTickers()
+{
+    if (!service_) return;
+    ComparisonDialog dialog(service_, this);
+    dialog.exec();
+}
+
+void QuoteWatchWidget::showQualityReport()
+{
+    if (!service_) return;
+    const int id = selectedTickerId();
+    if (id < 0) {
+        QMessageBox::information(
+            this, QStringLiteral("Data quality"),
+            QStringLiteral("Select a ticker to inspect its data quality."));
+        return;
+    }
+    const auto ticker = service_->ticker(id);
+    if (!ticker) return;
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Data quality \u2014 %1").arg(ticker->symbol));
+    dialog.resize(640, 440);
+    auto* text = new QPlainTextEdit(&dialog);
+    text->setReadOnly(true);
+    text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    text->setPlainText(service_->qualityReport(id));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    auto* layout = new QVBoxLayout(&dialog);
+    layout->addWidget(text);
+    layout->addWidget(buttons);
+    dialog.exec();
+}
+
+void QuoteWatchWidget::exportPanelCsv()
+{
+    if (!service_) return;
+    QDialog options(this);
+    options.setWindowTitle(QStringLiteral("Export watchlist panel"));
+    auto* fieldBox = new QComboBox(&options);
+    fieldBox->addItem(QStringLiteral("Adjusted close"), true);
+    fieldBox->addItem(QStringLiteral("Raw close"), false);
+    auto* form = new QFormLayout;
+    form->addRow(QStringLiteral("Price field:"), fieldBox);
+    auto* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &options);
+    connect(buttons, &QDialogButtonBox::accepted, &options, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &options, &QDialog::reject);
+    auto* optionsLayout = new QVBoxLayout(&options);
+    optionsLayout->addLayout(form);
+    optionsLayout->addWidget(buttons);
+    if (options.exec() != QDialog::Accepted) return;
+    const bool adjusted = fieldBox->currentData().toBool();
+    const QString suggested = QDir::home().filePath(
+        adjusted ? QStringLiteral("quotewatch_panel_adjusted.csv")
+                 : QStringLiteral("quotewatch_panel_close.csv"));
+    const QString path = QFileDialog::getSaveFileName(
+        this, QStringLiteral("Exported aligned panel"), suggested,
+        QStringLiteral("CSV files (*.csv)"));
+    if (path.isEmpty()) return;
+    QString error;
+    if (!service_->exportPanelCsv(path, adjusted, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Export panel"), error);
+        return;
+    }
+    QMessageBox::information(
+        this, QStringLiteral("Export panel"),
+        QStringLiteral("Watchlist panel exported to\n%1").arg(path));
+}
+
+void QuoteWatchWidget::importTickerList()
+{
+    if (!service_) return;
+    const QString path = QFileDialog::getOpenFileName(
+        this, QStringLiteral("Import ticker list"), QDir::homePath(),
+        QStringLiteral("CSV files (*.csv);;All files (*)"));
+    if (path.isEmpty()) return;
+    QString error;
+    int added = 0;
+    int skipped = 0;
+    if (!service_->importWatchlistCsv(path, true, &added, &skipped, &error)) {
+        QMessageBox::warning(this, QStringLiteral("Import ticker list"), error);
+        return;
+    }
+    QMessageBox::information(
+        this, QStringLiteral("Import ticker list"),
+        QStringLiteral("Added %1 ticker(s); %2 row(s) skipped (duplicates or invalid).")
+            .arg(added).arg(skipped));
 }

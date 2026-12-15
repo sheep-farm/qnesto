@@ -3,9 +3,16 @@
 #include "csv_io.h"
 #include "yahoo_feed.h"
 
+#include <QDate>
 #include <QDateTime>
+#include <QFile>
+#include <QMap>
+#include <QSet>
 #include <QTime>
+#include <QTimeZone>
 #include <QTimer>
+#include <cmath>
+#include <limits>
 
 namespace {
 constexpr qint64 HISTORY_START = 946684800; // 2000-01-01T00:00:00Z
@@ -268,6 +275,243 @@ bool QuoteService::backupDatabase(const QString& path, QString* error)
     if (!store_.backupDatabase(path, error)) return false;
     emit statusChanged(QStringLiteral("Database backed up to %1").arg(path));
     return true;
+}
+
+bool QuoteService::importWatchlistCsv(const QString& path, bool enable,
+                                      int* addedCount, int* skippedCount,
+                                      QString* error)
+{
+    QStringList symbols;
+    int skipped = 0;
+    if (!readTickerSymbolsCsv(path, &symbols, &skipped, error)) return false;
+    int added = 0;
+    QVector<int> newIds;
+    for (const QString& symbol : symbols) {
+        if (store_.tickerBySymbol(symbol)) {
+            ++skipped;
+            continue;
+        }
+        Ticker ticker;
+        ticker.symbol = symbol;
+        ticker.enabled = enable;
+        QString addError;
+        const int id = store_.addTicker(ticker, &addError);
+        if (id < 0) {
+            ++skipped;
+            continue;
+        }
+        ++added;
+        newIds.append(id);
+    }
+    if (added > 0) {
+        emit tickersChanged();
+        if (enable) {
+            refreshEnabledQuotes();
+            for (int id : newIds)
+                requestChart(id, QStringLiteral("all"));
+        }
+    }
+    if (addedCount) *addedCount = added;
+    if (skippedCount) *skippedCount = skipped;
+    emit statusChanged(QStringLiteral("Imported %1 ticker(s) (%2 skipped)")
+                           .arg(added).arg(skipped));
+    return true;
+}
+
+bool QuoteService::exportPanelCsv(const QString& path, bool adjusted, QString* error)
+{
+    const QVector<Ticker> tickers = store_.tickers();
+    QStringList columns;
+    QVector<QHash<QString, double>> maps;
+    QSet<QString> dateSet;
+    for (const Ticker& ticker : tickers) {
+        const QVector<Candle> rows = store_.candles(ticker.id, QStringLiteral("1d"));
+        if (rows.isEmpty()) continue;
+        QHash<QString, double> values;
+        for (const Candle& candle : rows) {
+            const QString date = QDateTime::fromSecsSinceEpoch(candle.ts, QTimeZone::UTC)
+                                     .date().toString(Qt::ISODate);
+            const double value = adjusted
+                                     ? (candle.adjClose > 0.0 ? candle.adjClose : candle.close)
+                                     : candle.close;
+            values.insert(date, value);
+            dateSet.insert(date);
+        }
+        columns.append(ticker.symbol);
+        maps.append(values);
+    }
+    if (columns.isEmpty()) {
+        if (error) *error = QStringLiteral("No daily candles stored to export");
+        return false;
+    }
+    QStringList dates = dateSet.values();
+    std::sort(dates.begin(), dates.end());
+    QVector<QVector<double>> rows;
+    rows.reserve(dates.size());
+    const double missing = std::numeric_limits<double>::quiet_NaN();
+    for (const QString& date : dates) {
+        QVector<double> row;
+        row.reserve(columns.size());
+        for (const QHash<QString, double>& values : maps)
+            row.append(values.contains(date) ? values.value(date) : missing);
+        rows.append(row);
+    }
+    if (!writePanelCsv(path, columns, dates, rows, error)) return false;
+    emit statusChanged(QStringLiteral("Exported panel: %1 dates x %2 ticker(s)")
+                           .arg(dates.size())
+                           .arg(columns.size()));
+    return true;
+}
+
+QString QuoteService::qualityReport(int tickerId) const
+{
+    const auto ticker = store_.ticker(tickerId);
+    if (!ticker) return QStringLiteral("Ticker no longer exists.");
+    const QVector<Candle> rows = store_.candles(tickerId, QStringLiteral("1d"));
+    const DataQuality quality = store_.quality(tickerId, QStringLiteral("1d"));
+    const QVector<CorporateAction> actions = store_.corporateActions(tickerId);
+    QStringList lines;
+    lines << QStringLiteral("Ticker: %1%2")
+                 .arg(ticker->symbol,
+                      ticker->name.isEmpty() ? QString()
+                                             : QStringLiteral(" \u2014 ") + ticker->name);
+    lines << QStringLiteral("Interval: 1d (daily)");
+    lines << QStringLiteral("Stored candles: %1").arg(quality.rows);
+    if (quality.rows > 0) {
+        lines << QStringLiteral("Coverage: %1 \u2192 %2")
+                     .arg(QDateTime::fromSecsSinceEpoch(quality.firstTs)
+                              .toString(QStringLiteral("yyyy-MM-dd")))
+                     .arg(QDateTime::fromSecsSinceEpoch(quality.lastTs)
+                              .toString(QStringLiteral("yyyy-MM-dd")));
+    }
+    lines << QStringLiteral("Adjusted rows: %1 / %2")
+                 .arg(quality.adjRows).arg(quality.rows);
+    if (quality.lastFetched > 0) {
+        lines << QStringLiteral("Last fetched: %1")
+                     .arg(QDateTime::fromSecsSinceEpoch(quality.lastFetched)
+                              .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+    }
+
+    QMap<QString, int> sourceCounts;
+    QSet<QString> dates;
+    int duplicateDates = 0;
+    int invalidOhlc = 0;
+    int nonPositive = 0;
+    for (const Candle& candle : rows) {
+        sourceCounts[candle.source.isEmpty() ? QStringLiteral("unknown") : candle.source]++;
+        const QString date = QDateTime::fromSecsSinceEpoch(candle.ts, QTimeZone::UTC)
+                                 .date().toString(Qt::ISODate);
+        if (dates.contains(date)) ++duplicateDates;
+        dates.insert(date);
+        if (!qIsFinite(candle.open) || !qIsFinite(candle.high) ||
+            !qIsFinite(candle.low) || !qIsFinite(candle.close) ||
+            candle.high + 1e-9 < candle.low || candle.high + 1e-9 < candle.open ||
+            candle.high + 1e-9 < candle.close || candle.low - 1e-9 > candle.open ||
+            candle.low - 1e-9 > candle.close)
+            ++invalidOhlc;
+        if (candle.close <= 0.0) ++nonPositive;
+    }
+    QStringList sourceParts;
+    for (auto it = sourceCounts.constBegin(); it != sourceCounts.constEnd(); ++it)
+        sourceParts << QStringLiteral("%1 (%2)").arg(it.key()).arg(it.value());
+    lines << QStringLiteral("Sources: %1")
+                 .arg(sourceParts.isEmpty() ? QStringLiteral("none")
+                                            : sourceParts.join(QStringLiteral(", ")));
+    int dividends = 0;
+    int splits = 0;
+    for (const CorporateAction& action : actions) {
+        if (action.kind == QLatin1String("dividend")) ++dividends;
+        else if (action.kind == QLatin1String("split")) ++splits;
+    }
+    lines << QStringLiteral("Corporate actions: %1 dividend(s), %2 split(s)")
+                 .arg(dividends).arg(splits);
+
+    if (!rows.isEmpty()) {
+        const QDate first = QDateTime::fromSecsSinceEpoch(rows.first().ts, QTimeZone::UTC).date();
+        const QDate last = QDateTime::fromSecsSinceEpoch(rows.last().ts, QTimeZone::UTC).date();
+        int expectedWeekdays = 0;
+        int missingWeekdays = 0;
+        QStringList missing;
+        for (QDate date = first; date <= last; date = date.addDays(1)) {
+            if (date.dayOfWeek() >= 6) continue;
+            ++expectedWeekdays;
+            if (!dates.contains(date.toString(Qt::ISODate))) {
+                ++missingWeekdays;
+                if (missing.size() < 15) missing << date.toString(Qt::ISODate);
+                else if (missing.size() == 15) missing << QStringLiteral("...");
+            }
+        }
+        lines << QStringLiteral("Weekdays in span: %1; missing weekdays: %2")
+                     .arg(expectedWeekdays).arg(missingWeekdays);
+        if (!missing.isEmpty())
+            lines << QStringLiteral("First missing weekdays: %1")
+                         .arg(missing.join(QStringLiteral(", ")));
+    }
+    lines << QStringLiteral("Rows with duplicate dates: %1").arg(duplicateDates);
+    lines << QStringLiteral("Rows with invalid OHLC: %1").arg(invalidOhlc);
+    lines << QStringLiteral("Rows with non-positive close: %1").arg(nonPositive);
+    lines << QStringLiteral("Schema version: %1").arg(store_.schemaVersion());
+    return lines.join(QLatin1Char('\n'));
+}
+
+QVector<ComparisonSeries> QuoteService::comparisonSeries(const QStringList& symbols,
+                                                         const QString& range,
+                                                         bool adjusted,
+                                                         qint64* startTs,
+                                                         qint64* endTs) const
+{
+    struct RawSeries {
+        QString symbol;
+        QVector<QPair<qint64, double>> points;
+    };
+    QVector<RawSeries> raw;
+    qint64 commonStart = -1;
+    for (const QString& symbol : symbols) {
+        const auto ticker = store_.tickerBySymbol(symbol);
+        if (!ticker) continue;
+        const QVector<Candle> rows = candles(ticker->id, range);
+        RawSeries series;
+        series.symbol = ticker->symbol;
+        for (const Candle& candle : rows) {
+            const double value = adjusted
+                                     ? (candle.adjClose > 0.0 ? candle.adjClose : candle.close)
+                                     : candle.close;
+            if (value > 0.0 && qIsFinite(value))
+                series.points.append({candle.ts, value});
+        }
+        if (series.points.size() < 2) continue;
+        commonStart = qMax(commonStart, series.points.first().first);
+        raw.append(series);
+    }
+    QVector<ComparisonSeries> result;
+    qint64 overallStart = 0;
+    qint64 overallEnd = 0;
+    for (const RawSeries& series : raw) {
+        int firstIndex = 0;
+        while (firstIndex < series.points.size() &&
+               series.points.at(firstIndex).first < commonStart)
+            ++firstIndex;
+        if (series.points.size() - firstIndex < 2) continue;
+        const double base = series.points.at(firstIndex).second;
+        if (!(base > 0.0)) continue;
+        ComparisonSeries normalized;
+        normalized.symbol = series.symbol;
+        for (int i = firstIndex; i < series.points.size(); ++i) {
+            ComparisonPoint point;
+            point.ts = series.points.at(i).first;
+            point.value = series.points.at(i).second / base * 100.0;
+            normalized.points.append(point);
+        }
+        if (normalized.points.isEmpty()) continue;
+        if (overallStart == 0 || normalized.points.first().ts < overallStart)
+            overallStart = normalized.points.first().ts;
+        if (normalized.points.last().ts > overallEnd)
+            overallEnd = normalized.points.last().ts;
+        result.append(normalized);
+    }
+    if (startTs) *startTs = overallStart;
+    if (endTs) *endTs = overallEnd;
+    return result;
 }
 
 void QuoteService::requestChart(int tickerId, const QString& range)

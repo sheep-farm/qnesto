@@ -16,6 +16,8 @@ SOURCES += \
     chart_view.cpp \
     ticker_dialog.cpp \
     ticker_model.cpp \
+    comparison_chart.cpp \
+    comparison_dialog.cpp \
     quote_watch_widget.cpp
 HEADERS += \
     quote_types.h \
@@ -26,5 +28,7 @@ HEADERS += \
     chart_view.h \
     ticker_dialog.h \
     ticker_model.h \
+    comparison_chart.h \
+    comparison_dialog.h \
     quote_watch_widget.h
 DISTFILES += quotewatch.json

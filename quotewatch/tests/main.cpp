@@ -3,6 +3,9 @@
 #include <QCheckBox>
 #include <QDateTime>
 #include <QDir>
+#include <QFileInfo>
+#include <QTextStream>
+#include <QWheelEvent>
 #include <QFile>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -11,6 +14,7 @@
 #include <cstdio>
 
 #include "chart_view.h"
+#include "comparison_dialog.h"
 #include "csv_io.h"
 #include "quote_service.h"
 #include "quote_store.h"
@@ -290,6 +294,87 @@ int main(int argc, char** argv)
         service.setQuoteRetentionDays(7);
         CHECK(service.quoteRetentionDays() == 7, "quote retention updated");
 
+        // Panel export (wide aligned) and ticker-list import.
+        const QString panelPath = temp.filePath(QStringLiteral("panel.csv"));
+        CHECK(service.exportPanelCsv(panelPath, true, &error), "export aligned panel");
+        QFile panelFile(panelPath);
+        CHECK(panelFile.open(QIODevice::ReadOnly), "panel file exists");
+        const QString panelText = QString::fromUtf8(panelFile.readAll());
+        CHECK(panelText.startsWith(QStringLiteral("date,MSFT\n")) &&
+                  panelText.contains(QStringLiteral("2000-01-01")),
+              "panel header and aligned dates");
+        panelFile.close();
+
+        const QString tickerListPath = temp.filePath(QStringLiteral("tickers.csv"));
+        QFile tickerList(tickerListPath);
+        CHECK(tickerList.open(QIODevice::WriteOnly | QIODevice::Truncate),
+              "write ticker list");
+        tickerList.write("symbol\nIBM\nBAD SYM\nIBM\nORCL\n");
+        tickerList.close();
+        int listAdded = 0;
+        int listSkipped = 0;
+        CHECK(service.importWatchlistCsv(tickerListPath, false, &listAdded, &listSkipped,
+                                         &error),
+              "import ticker list");
+        CHECK(listAdded == 2 && listSkipped == 2, "ticker list counts");
+
+        // Comparison series normalized to 100 at a common start date.
+        const auto makeCsv = [&](const QString& name, const QString& content) {
+            const QString path = temp.filePath(name);
+            QFile f(path);
+            f.open(QIODevice::WriteOnly | QIODevice::Truncate);
+            f.write(content.toUtf8());
+            f.close();
+            return path;
+        };
+        const int ibmId = service.tickers().isEmpty()
+                              ? -1
+                              : [&]() {
+                                    for (const Ticker& t : service.tickers())
+                                        if (t.symbol == QLatin1String("IBM")) return t.id;
+                                    return -1;
+                                }();
+        const int orclId = [&]() {
+            for (const Ticker& t : service.tickers())
+                if (t.symbol == QLatin1String("ORCL")) return t.id;
+            return -1;
+        }();
+        CHECK(ibmId > 0 && orclId > 0, "imported tickers present");
+        const QString ibmCsv = makeCsv(QStringLiteral("ibm.csv"),
+            "date,close,adj_close,volume\n2020-01-01,10,10,1\n2020-01-02,20,20,1\n2020-01-03,30,30,1\n");
+        const QString orclCsv = makeCsv(QStringLiteral("orcl.csv"),
+            "date;close;adj_close;volume\n2020-01-02;100;100;1\n2020-01-03;50;50;1\n");
+        int imp = 0;
+        CHECK(service.importCandlesCsv(ibmId, ibmCsv, &imp, &skipped, &error) && imp == 3,
+              "import IBM candles");
+        CHECK(service.importCandlesCsv(orclId, orclCsv, &imp, &skipped, &error) && imp == 2,
+              "import ORCL candles with semicolon");
+        qint64 cmpStart = 0, cmpEnd = 0;
+        const QVector<ComparisonSeries> cmp =
+            service.comparisonSeries({QStringLiteral("IBM"), QStringLiteral("ORCL")},
+                                     QStringLiteral("all"), false, &cmpStart, &cmpEnd);
+        CHECK(cmp.size() == 2, "comparison series count");
+        if (cmp.size() == 2) {
+            CHECK(cmp.size() == 2 &&
+                      cmp.at(0).points.size() == 2 && cmp.at(1).points.size() == 2 &&
+                      std::abs(cmp.at(0).points.first().value - 100.0) < 1e-9 &&
+                      std::abs(cmp.at(1).points.first().value - 100.0) < 1e-9,
+                  "normalized base 100 at common start");
+            CHECK(std::abs(cmp.at(0).points.last().value - 150.0) < 1e-9 &&
+                      std::abs(cmp.at(1).points.last().value - 50.0) < 1e-9,
+                  "normalized end values align by date");
+        }
+        ComparisonDialog cmpDialog(&service);
+        cmpDialog.show();
+        app.processEvents();
+        cmpDialog.close();
+        CHECK(true, "comparison dialog smoke");
+        const QString report = service.qualityReport(ibmId);
+        CHECK(report.contains(QStringLiteral("Stored candles: 3")) &&
+                  report.contains(QStringLiteral("missing weekdays")) &&
+                  report.contains(QStringLiteral("Sources: csv")),
+              "quality report contains coverage and gaps");
+
         // Widget smoke test (offscreen).
         QuoteWatchWidget widget(&service);
         widget.resize(1000, 600);
@@ -299,6 +384,30 @@ int main(int argc, char** argv)
         app.processEvents();
         auto* chart = widget.findChild<ChartView*>();
         CHECK(chart != nullptr, "widget contains chart view");
+        // Zoom preservation across same-context updates.
+        QVector<Candle> many;
+        for (int i = 0; i < 120; ++i) {
+            Candle row;
+            row.ts = 1000000 + i * 86400;
+            row.open = row.low = 100.0 + i;
+            row.high = row.open + 1.0;
+            row.close = row.open + 0.5;
+            row.adjClose = row.close;
+            many.append(row);
+        }
+        chart->setCandles(many, QStringLiteral("all"));
+        chart->resize(600, 400);
+        QWheelEvent wheel(QPointF(300, 200), QPointF(300, 200), QPoint(0, 0),
+                          QPoint(0, 480), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(chart, &wheel);
+        const int zoomCount = chart->visibleCount();
+        CHECK(zoomCount < many.size(), "wheel zooms chart view");
+        many.append(many.last());
+        chart->setCandles(many, QStringLiteral("all"));
+        CHECK(chart->visibleCount() == zoomCount, "same-range update preserves zoom");
+        chart->setCandles(many, QStringLiteral("1y"));
+        CHECK(chart->visibleCount() == many.size(), "range change resets chart view");
         for (QCheckBox* box : widget.findChildren<QCheckBox*>()) {
             if (box->text() == QLatin1String("Adj")) box->setChecked(true);
             if (box->text() == QLatin1String("Log")) box->setChecked(true);

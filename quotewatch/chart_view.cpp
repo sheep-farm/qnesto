@@ -86,9 +86,38 @@ ChartView::ChartView(QWidget* parent)
 
 void ChartView::setCandles(const QVector<Candle>& candles, const QString& range)
 {
+    const bool sameContext = range == range_ && symbol_ == candlesSymbol_ &&
+                             !candles_.isEmpty() && !candles.isEmpty();
+    const bool wasFullyZoomed = first_ == 0 && count_ >= candles_.size();
+    qint64 oldFirstTs = 0;
+    qint64 oldLastTs = 0;
+    if (sameContext && !wasFullyZoomed) {
+        oldFirstTs = candles_.at(qBound(0, first_, candles_.size() - 1)).ts;
+        oldLastTs = candles_.at(qBound(0, first_ + count_ - 1, candles_.size() - 1)).ts;
+    }
     candles_ = candles;
     range_ = range;
-    resetView();
+    candlesSymbol_ = symbol_;
+    if (sameContext && !wasFullyZoomed) {
+        int newFirst = -1;
+        int newLast = -1;
+        for (int i = 0; i < candles_.size(); ++i) {
+            const qint64 ts = candles_.at(i).ts;
+            if (ts >= oldFirstTs && newFirst < 0) newFirst = i;
+            if (ts <= oldLastTs) newLast = i;
+        }
+        if (newFirst >= 0 && newLast >= newFirst) {
+            first_ = newFirst;
+            count_ = newLast - newFirst + 1;
+            hoverIndex_ = -1;
+            dragging_ = false;
+            clampView();
+        } else {
+            resetView();
+        }
+    } else {
+        resetView();
+    }
     update();
 }
 

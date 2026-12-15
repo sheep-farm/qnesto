@@ -43,6 +43,10 @@ private slots:
     void exportCsv();
     void backupDatabase();
     void openSettings();
+    void compareTickers();
+    void showQualityReport();
+    void exportPanelCsv();
+    void importTickerList();
 
 private:
     void refreshSelection(bool forceChart);

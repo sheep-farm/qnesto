@@ -133,6 +133,96 @@ bool writeCandlesCsv(const QString& path, const QVector<Candle>& candles, QStrin
     return true;
 }
 
+bool writePanelCsv(const QString& path, const QStringList& columns,
+                   const QStringList& dates,
+                   const QVector<QVector<double>>& rows, QString* error)
+{
+    if (dates.size() != rows.size()) {
+        if (error) *error = QStringLiteral("Panel dates and rows differ in size");
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    QTextStream out(&file);
+    out << "date";
+    for (const QString& column : columns)
+        out << ',' << csvField(column);
+    out << '\n';
+    for (int r = 0; r < rows.size(); ++r) {
+        out << csvField(dates.at(r));
+        for (double value : rows.at(r)) {
+            out << ',';
+            if (qIsFinite(value)) out << QString::number(value, 'g', 17);
+        }
+        out << '\n';
+    }
+    out.flush();
+    if (file.error() != QFile::NoError) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    return true;
+}
+
+bool readTickerSymbolsCsv(const QString& path, QStringList* symbols, int* skipped,
+                          QString* error)
+{
+    if (!symbols) return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    QString text = QString::fromUtf8(file.readAll());
+    if (text.startsWith(QChar(0xFEFF))) text.remove(0, 1);
+    const QStringList lines = text.split(QRegularExpression(QStringLiteral("\r?\n")),
+                                         Qt::SkipEmptyParts);
+    if (lines.isEmpty()) {
+        if (error) *error = QStringLiteral("CSV file is empty");
+        return false;
+    }
+    const QString headerLine = lines.first();
+    const QChar separator = headerLine.count(QLatin1Char(';')) > headerLine.count(QLatin1Char(','))
+                                ? QLatin1Char(';')
+                                : QLatin1Char(',');
+    QStringList header = parseLine(headerLine, separator);
+    int column = -1;
+    int startLine = 0;
+    for (int i = 0; i < header.size(); ++i) {
+        const QString key = normalizedHeader(header.at(i));
+        if (key == QLatin1String("symbol") || key == QLatin1String("ticker") ||
+            key == QLatin1String("ticker_symbol") || key == QLatin1String("tickersymbol") ||
+            key == QLatin1String("code")) {
+            column = i;
+            startLine = 1;
+            break;
+        }
+    }
+    if (column < 0) column = 0;
+    int skippedRows = 0;
+    symbols->clear();
+    for (int i = startLine; i < lines.size(); ++i) {
+        const QStringList fields = parseLine(lines.at(i), separator);
+        if (fields.isEmpty()) continue;
+        const QString symbol = fields.at(column).trimmed();
+        if (symbol.isEmpty()) continue;
+        if (!isValidSymbol(normalizeSymbol(symbol))) {
+            ++skippedRows;
+            continue;
+        }
+        symbols->append(normalizeSymbol(symbol));
+    }
+    if (skipped) *skipped = skippedRows;
+    if (symbols->isEmpty()) {
+        if (error) *error = QStringLiteral("CSV has no valid ticker symbols");
+        return false;
+    }
+    return true;
+}
+
 bool readCandlesCsv(const QString& path, QVector<Candle>* candles, int* skipped,
                     QString* error)
 {
