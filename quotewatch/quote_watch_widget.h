@@ -31,6 +31,9 @@ public:
     bool selectTicker(int tickerId);
     bool selectTickers(const QList<int>& tickerIds);
 
+signals:
+    void hayashiRequested();
+
 private slots:
     void reloadTable();
     void onSelectionChanged();

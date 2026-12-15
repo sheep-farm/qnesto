@@ -3,22 +3,29 @@
 #include <QCheckBox>
 #include <QDateTime>
 #include <QItemSelectionModel>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QTableView>
 #include <QTableWidget>
 #include <QDir>
 #include <QFileInfo>
+#include <QPlainTextEdit>
 #include <QTextStream>
 #include <QWheelEvent>
 #include <QFile>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <cmath>
 #include <cstdio>
 
 #include "chart_view.h"
 #include "comparison_chart.h"
 #include "csv_io.h"
+#include "hay_client.h"
+#include "hayashi_widget.h"
+#include "load_directive.h"
 #include "quote_service.h"
 #include "quote_store.h"
 #include "quote_watch_widget.h"
@@ -393,6 +400,157 @@ int main(int argc, char** argv)
         CHECK(stats.at(1).hasBeta && stats.at(1).beta < -2.0 &&
                   stats.at(1).correlation < -0.99,
               "comparison stats beta and correlation vs benchmark");
+
+        // @LOAD directive preprocessing.
+        {
+            const HayashiLoadResult r = preprocessHayashiLoads(
+                QStringLiteral("df = @LOAD(MSFT)"), &service);
+            CHECK(r.ok && r.script == QLatin1String("df = __qw_load_1") &&
+                      r.inputs.contains(QStringLiteral("__qw_load_1")) &&
+                      !r.info.isEmpty(),
+                  "@LOAD single ticker preprocessed");
+            const QJsonObject envelope =
+                r.inputs.value(QStringLiteral("__qw_load_1")).toObject()
+                    .value(QStringLiteral("value")).toObject();
+            CHECK(envelope.value(QStringLiteral("kind")).toString() ==
+                          QLatin1String("dataframe") &&
+                      envelope.value(QStringLiteral("n")).toInt() == 2,
+                  "@LOAD envelope has stored rows");
+            const QJsonArray cols = envelope.value(QStringLiteral("columns")).toArray();
+            CHECK(cols.size() == 7 &&
+                      cols.at(0).toObject().value(QStringLiteral("name")).toString() ==
+                          QLatin1String("date") &&
+                      cols.at(4).toObject().value(QStringLiteral("name")).toString() ==
+                          QLatin1String("close") &&
+                      cols.at(5).toObject().value(QStringLiteral("name")).toString() ==
+                          QLatin1String("adj_close"),
+                  "@LOAD default columns");
+            const QJsonArray adjValues =
+                cols.at(5).toObject().value(QStringLiteral("values")).toArray();
+            CHECK(std::abs(adjValues.at(0).toDouble() - 9.75) < 1e-9,
+                  "@LOAD uses adjusted close values");
+
+            const HayashiLoadResult window = preprocessHayashiLoads(
+                QStringLiteral("x = @LOAD(IBM, start=2020-01-02, end=2020-01-03, "
+                               "fields=[date, adj_close])"), &service);
+            CHECK(window.ok, "@LOAD date/fields options accepted");
+            const QJsonObject winEnv =
+                window.inputs.value(QStringLiteral("__qw_load_1")).toObject()
+                    .value(QStringLiteral("value")).toObject();
+            CHECK(winEnv.value(QStringLiteral("n")).toInt() == 2 &&
+                      winEnv.value(QStringLiteral("columns")).toArray().size() == 2 &&
+                      winEnv.value(QStringLiteral("columns")).toArray().at(1)
+                              .toObject().value(QStringLiteral("values")).toArray()
+                              .at(0).toDouble() == 20.0,
+                  "@LOAD filters dates and projects fields");
+
+            const HayashiLoadResult mid = preprocessHayashiLoads(
+                QStringLiteral("f(@LOAD(MSFT))"), &service);
+            CHECK(mid.ok && mid.script == QLatin1String("f(__qw_load_1)") &&
+                      mid.inputs.size() == 1,
+                  "@LOAD works inside expressions");
+
+            const HayashiLoadResult untouched = preprocessHayashiLoads(
+                QStringLiteral("print(\"@LOAD(MSFT)\")\n// @LOAD(MSFT)\n"), &service);
+            CHECK(untouched.ok && untouched.inputs.isEmpty() &&
+                      untouched.script.contains(QStringLiteral("@LOAD(MSFT)")),
+                  "@LOAD ignored in strings and comments");
+
+            const HayashiLoadResult multi = preprocessHayashiLoads(
+                QStringLiteral("d = @LOAD([IBM, ORCL], fields=[date, close])"),
+                &service);
+            CHECK(multi.ok, "@LOAD multiple tickers long form");
+            const QJsonObject multiEnv =
+                multi.inputs.value(QStringLiteral("__qw_load_1")).toObject()
+                    .value(QStringLiteral("value")).toObject();
+            const QJsonArray multiCols =
+                multiEnv.value(QStringLiteral("columns")).toArray();
+            CHECK(multiEnv.value(QStringLiteral("n")).toInt() == 7 &&
+                      multiCols.size() == 3 &&
+                      multiCols.at(0).toObject().value(QStringLiteral("name")).toString() ==
+                          QLatin1String("ticker"),
+                  "@LOAD multiple tickers adds ticker column");
+
+            const HayashiLoadResult wideRes = preprocessHayashiLoads(
+                QStringLiteral("p = @LOAD([IBM, ORCL], wide=true, fields=[close])"),
+                &service);
+            CHECK(wideRes.ok, "@LOAD wide panel");
+            const QJsonObject wideEnv =
+                wideRes.inputs.value(QStringLiteral("__qw_load_1")).toObject()
+                    .value(QStringLiteral("value")).toObject();
+            const QJsonArray wideCols = wideEnv.value(QStringLiteral("columns")).toArray();
+            CHECK(wideEnv.value(QStringLiteral("n")).toInt() == 3 &&
+                      wideCols.size() == 3 &&
+                      wideCols.at(1).toObject().value(QStringLiteral("name")).toString() ==
+                          QLatin1String("IBM_close") &&
+                      wideCols.at(2).toObject().value(QStringLiteral("name")).toString() ==
+                          QLatin1String("ORCL_close"),
+                  "@LOAD wide aligns common dates with ticker_field columns");
+
+            const HayashiLoadResult badTicker =
+                preprocessHayashiLoads(QStringLiteral("@LOAD(NOPE)"), &service);
+            CHECK(!badTicker.ok &&
+                      badTicker.error.contains(QStringLiteral("not in the watchlist")),
+                  "@LOAD rejects unknown ticker");
+            const HayashiLoadResult badWide =
+                preprocessHayashiLoads(QStringLiteral("@LOAD(MSFT, wide=true)"), &service);
+            CHECK(!badWide.ok, "@LOAD wide requires multiple tickers");
+            const HayashiLoadResult badDate = preprocessHayashiLoads(
+                QStringLiteral("@LOAD(MSFT, start=2020-99-01)"), &service);
+            CHECK(!badDate.ok, "@LOAD rejects invalid dates");
+        }
+
+        // Hayashi runtime integration (skipped if hay-server is unavailable).
+        if (HayClient::isAvailable()) {
+            HayClient hc;
+            CHECK(hc.start(), "start hay-server client");
+            auto runSync = [&hc](const QString& source, const QJsonObject& inputs,
+                                 QJsonObject* result, QString* error) {
+                QEventLoop loop;
+                QTimer guard;
+                guard.setSingleShot(true);
+                QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+                hc.execute(source, inputs, {},
+                           [&](const QJsonObject& r, const QString& e) {
+                               *result = r;
+                               *error = e;
+                               loop.quit();
+                           });
+                guard.start(15000);
+                loop.exec();
+            };
+            QJsonObject result;
+            QString error;
+            runSync(QStringLiteral("let z = 41\nprint(z + 1)"), {}, &result, &error);
+            CHECK(error.isEmpty() &&
+                      result.value(QStringLiteral("output")).toString().contains(
+                          QLatin1String("42")) &&
+                      result.value(QStringLiteral("error")).toString().isEmpty(),
+                  "hay-server runs script and captures output");
+            runSync(QStringLiteral("print(z + 2)"), {}, &result, &error);
+            CHECK(error.isEmpty() &&
+                      result.value(QStringLiteral("output")).toString().contains(
+                          QLatin1String("43")),
+                  "hay-server session persists variables");
+            const HayashiLoadResult loaded = preprocessHayashiLoads(
+                QStringLiteral("df = @LOAD(MSFT)\nprint(df)"), &service);
+            CHECK(loaded.ok, "preprocess @LOAD for hay-server");
+            runSync(loaded.script, loaded.inputs, &result, &error);
+            CHECK(error.isEmpty() &&
+                      result.value(QStringLiteral("error")).toString().isEmpty() &&
+                      result.value(QStringLiteral("output")).toString().contains(
+                          QLatin1String("10.50")),
+                  "@LOAD dataframe executes inside hay-server");
+            hc.stop();
+        }
+
+        HayashiWidget hayashi(&service);
+        hayashi.resize(900, 500);
+        hayashi.show();
+        app.processEvents();
+        CHECK(hayashi.findChild<QPlainTextEdit*>() != nullptr,
+              "Hayashi tab widget smoke");
+        hayashi.close();
 
         // Widget smoke test (offscreen).
         QuoteWatchWidget widget(&service);

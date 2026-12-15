@@ -6,6 +6,9 @@ INCLUDEPATH += $$PWD/../../src $$PWD/..
 SOURCES += main.cpp \
   ../quote_types.cpp \
   ../csv_io.cpp \
+  ../load_directive.cpp \
+  ../hay_client.cpp \
+  ../hayashi_widget.cpp \
   ../quote_store.cpp \
   ../yahoo_feed.cpp \
   ../quote_service.cpp \
@@ -17,6 +20,9 @@ SOURCES += main.cpp \
 HEADERS += \
   ../quote_types.h \
   ../csv_io.h \
+  ../load_directive.h \
+  ../hay_client.h \
+  ../hayashi_widget.h \
   ../quote_store.h \
   ../yahoo_feed.h \
   ../quote_service.h \

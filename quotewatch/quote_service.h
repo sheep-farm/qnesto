@@ -25,6 +25,8 @@ public:
 
     QVector<Ticker> tickers(bool enabledOnly = false) const;
     std::optional<Ticker> ticker(int id) const;
+    std::optional<Ticker> tickerBySymbol(const QString& symbol) const;
+    QVector<Candle> storedCandles(int tickerId, const QString& interval) const;
     QHash<int, Quote> latestQuotes() const;
     QVector<Candle> candles(int tickerId, const QString& range) const;
 

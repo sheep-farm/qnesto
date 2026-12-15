@@ -9,6 +9,7 @@
 #include <QWidget>
 #include <memory>
 
+#include "hayashi_widget.h"
 #include "quote_service.h"
 #include "quote_watch_widget.h"
 
@@ -32,6 +33,7 @@ struct Controller {
     HostContext* host = nullptr;
     std::unique_ptr<QuoteService> service;
     QPointer<QWidget> page;
+    QPointer<QWidget> hayashiPage;
 
     QString databasePath() const
     {
@@ -80,8 +82,32 @@ struct Controller {
         if (!quoteService) return;
         auto* widget = new QuoteWatchWidget(quoteService);
         page = widget;
+        QObject::connect(widget, &QuoteWatchWidget::hayashiRequested, widget,
+                         [this]() { openHayashi(); });
         host->shell()->addTopComponent(QStringLiteral("center"), widget,
                                        QStringLiteral("Quote Watch"),
+                                       caps::Closeable);
+    }
+
+    QNESTO_MENU("TOOLS/QUOTEWATCH_HAYASHI", "Quote Watch &Hayashi", "Ctrl+Shift+H", 3)
+    void openHayashi()
+    {
+        if (!host || !host->shell()) return;
+        if (hayashiPage) {
+            if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
+                const int index = tabs->indexOf(hayashiPage);
+                if (index >= 0) tabs->setCurrentIndex(index);
+            }
+            hayashiPage->show();
+            hayashiPage->raise();
+            return;
+        }
+        QuoteService* quoteService = ensureService(true);
+        if (!quoteService) return;
+        auto* widget = new HayashiWidget(quoteService);
+        hayashiPage = widget;
+        host->shell()->addTopComponent(QStringLiteral("center"), widget,
+                                       QStringLiteral("Hayashi"),
                                        caps::Closeable);
     }
 
@@ -103,6 +129,11 @@ struct Controller {
     void forgetPage(QWidget* closing)
     {
         if (closing && page == closing) page = nullptr;
+    }
+
+    void forgetHayashi(QWidget* closing)
+    {
+        if (closing && hayashiPage == closing) hayashiPage = nullptr;
     }
 };
 
@@ -130,6 +161,9 @@ public slots:
     void onTabClosed(QWidget* widget) {
         if (widget && widget->property("quoteWatchPage").toBool()) {
             controller_.forgetPage(widget);
+            widget->deleteLater();
+        } else if (widget && widget->property("hayashiPage").toBool()) {
+            controller_.forgetHayashi(widget);
             widget->deleteLater();
         }
     }

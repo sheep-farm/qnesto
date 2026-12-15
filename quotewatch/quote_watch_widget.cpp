@@ -182,6 +182,11 @@ QuoteWatchWidget::QuoteWatchWidget(QuoteService* service, QWidget* parent)
     toolbar->addWidget(deleteButton_);
     toolbar->addSpacing(8);
     toolbar->addWidget(refreshButton_);
+    auto* hayashiButton = new QPushButton(QStringLiteral("Hayashi"), this);
+    hayashiButton->setToolTip(QStringLiteral("Open the Hayashi script tab (Ctrl+Shift+H)"));
+    hayashiButton->setAccessibleName(QStringLiteral("Open Hayashi tab"));
+    connect(hayashiButton, &QPushButton::clicked, this, &QuoteWatchWidget::hayashiRequested);
+    toolbar->addWidget(hayashiButton);
     toolbar->addSpacing(12);
     toolbar->addWidget(new QLabel(QStringLiteral("Range:"), this));
     toolbar->addWidget(rangeBox_);

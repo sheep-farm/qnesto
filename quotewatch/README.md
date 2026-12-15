@@ -47,6 +47,28 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
   `adjclose` alongside OHLCV and persists dividends/splits in
   `corporate_actions`; the detail panel shows coverage, adjusted row count,
   action count, sources and last fetch time.
+- **Hayashi tab**: a singleton `center` tab opened from the **Hayashi**
+  toolbar button or **Tools → Quote Watch Hayashi** (`Ctrl+Shift+H`) with a
+  script editor, `Run` (`Ctrl+Enter`/`F5`), session reset, open/save `.hay`
+  files and a console output. It talks to a persistent `hay-server` session
+  (requires Hayashi in `PATH` or `HAY_SERVER`); variables and models persist
+  across runs until the session is reset.
+- **`@LOAD` directive**: inside Hayashi scripts, `@LOAD(...)` reads stored
+  candles directly from the SQLite buffer as a Hayashi DataFrame (read-only;
+  scripts never modify the database). It works anywhere an expression is
+  allowed and is resolved by quotewatch before sending the script:
+  - `@LOAD(AAPL)` — all stored daily rows; default fields
+    `date,open,high,low,close,adj_close,volume`.
+  - `@LOAD(AAPL, start=2015-01-01, end=2025-12-31, interval=1d,
+    fields=[date, adj_close, volume])`
+  - `@LOAD([SPY, SQQQ], fields=[date, close])` — long format with a `ticker`
+    column.
+  - `@LOAD([SPY, SQQQ], wide=true, fields=[adj_close])` — aligned wide panel
+    over common dates with columns `SPY_adj_close`, `SQQQ_adj_close`, etc.
+  Allowed intervals: `15m`, `30m`, `1h`, `1d`, `1wk`; allowed fields: `date`,
+  `ts`, `open`, `high`, `low`, `close`, `adj_close`, `volume`, `source`.
+  Directives inside strings/comments are left untouched; errors report the
+  original script line.
 - **Data menu** (toolbar button or right-click): export the current range as
   CSV, import daily candles from CSV, export the whole watchlist as an aligned
   wide panel (raw or adjusted close), import a ticker list from CSV, inspect a
@@ -98,10 +120,13 @@ never pruned automatically.
 ## Layout
 
 ```text
-quotewatch.cpp          plugin root, menu action, singleton center tab, daemon
+quotewatch.cpp          plugin root, menu actions, singleton tabs, daemon
 quote_service.*         polling, CRUD orchestration, feed/store wiring
 quote_store.*           SQLite schema, migrations and queries
 csv_io.*                CSV import/export (candles, panels, ticker lists)
+load_directive.*        @LOAD parser and SQLite-to-Hayashi DataFrame builder
+hay_client.*            persistent hay-server JSON-lines client
+hayashi_widget.*        Hayashi script tab (editor, run, session, output)
 comparison_chart.*      normalized multi-ticker overlay chart
 yahoo_feed.*            asynchronous Yahoo Finance client (quotes + charts)
 quote_types.*           Ticker/Quote/Candle/action/quality structs
@@ -157,5 +182,6 @@ Covers schema migrations (legacy and v2), CRUD/cascade, adjusted data and
 corporate actions, quality reports, quote retention, backup, CSV
 roundtrip/import/export, wide panel export, ticker-list import, normalized
 comparison series, watchlist multi-selection switching the plot to the
-comparison chart, chart zoom preservation, linear/log scale math and
-offscreen widget smoke tests.
+comparison chart, chart zoom preservation, linear/log scale math, @LOAD
+directive parsing/data frames, hay-server session execution and offscreen
+widget smoke tests.

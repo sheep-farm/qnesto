@@ -86,6 +86,16 @@ std::optional<Ticker> QuoteService::ticker(int id) const
     return store_.ticker(id);
 }
 
+std::optional<Ticker> QuoteService::tickerBySymbol(const QString& symbol) const
+{
+    return store_.tickerBySymbol(symbol);
+}
+
+QVector<Candle> QuoteService::storedCandles(int tickerId, const QString& interval) const
+{
+    return store_.candles(tickerId, interval);
+}
+
 QHash<int, Quote> QuoteService::latestQuotes() const
 {
     return store_.latestQuotes();
