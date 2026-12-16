@@ -161,14 +161,17 @@ void HayashiWidget::runScript()
     runButton_->setEnabled(false);
     setStatus(QStringLiteral("Running\u2026"));
     const QStringList info = processed.info;
-    client_->execute(processed.script, processed.inputs, {},
-                     [this, info](const QJsonObject& result, const QString& error) {
-                         finishRun(result, error, info);
+    const QVector<HayashiAppendSpec> appends = processed.appends;
+    client_->execute(processed.script, processed.inputs, processed.outputs,
+                     [this, info, appends](const QJsonObject& result,
+                                           const QString& error) {
+                         finishRun(result, error, info, appends);
                      });
 }
 
 void HayashiWidget::finishRun(const QJsonObject& result, const QString& error,
-                              const QStringList& info)
+                              const QStringList& info,
+                              const QVector<HayashiAppendSpec>& appends)
 {
     running_ = false;
     runButton_->setEnabled(true);
@@ -187,10 +190,41 @@ void HayashiWidget::finishRun(const QJsonObject& result, const QString& error,
     const QString scriptError = result.value(QStringLiteral("error")).toString();
     if (!scriptError.isEmpty())
         blocks << QStringLiteral("Error: %1").arg(scriptError);
+    bool appendFailed = false;
+    if (scriptError.isEmpty() && !appends.isEmpty() && service_) {
+        const QJsonObject produced = result.value(QStringLiteral("outputs")).toObject();
+        for (const HayashiAppendSpec& spec : appends) {
+            if (!produced.contains(spec.variable)) {
+                blocks << QStringLiteral(
+                    "[store] @APPEND %1: output variable was not produced")
+                              .arg(spec.ticker);
+                appendFailed = true;
+                continue;
+            }
+            const QJsonObject envelope =
+                produced.value(spec.variable).toObject();
+            int inserted = 0;
+            int skippedRows = 0;
+            QString appendError;
+            if (!service_->appendScriptDataFrame(envelope, spec.ticker,
+                                                 spec.interval, spec.source,
+                                                 &inserted, &skippedRows,
+                                                 &appendError)) {
+                blocks << QStringLiteral("[store] @APPEND %1 %2 failed: %3")
+                              .arg(spec.ticker, spec.interval, appendError);
+                appendFailed = true;
+            } else {
+                blocks << QStringLiteral("[store] @APPEND %1 %2: %3 inserted, %4 skipped")
+                              .arg(spec.ticker, spec.interval)
+                              .arg(inserted)
+                              .arg(skippedRows);
+            }
+        }
+    }
     if (blocks.isEmpty())
         blocks << QStringLiteral("(script finished with no output)");
     appendOutput(blocks.join(QLatin1Char('\n')));
-    if (!scriptError.isEmpty()) {
+    if (!scriptError.isEmpty() || appendFailed) {
         setStatus(QStringLiteral("Error"), true);
     } else {
         setStatus(QStringLiteral("OK \u00b7 %1")

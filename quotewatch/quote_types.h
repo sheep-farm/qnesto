@@ -12,6 +12,7 @@ struct Ticker {
     QString name;
     QString note;
     bool enabled = true;
+    bool watched = true; // false: exists in the database but not in the watchlist
     qint64 createdAt = 0;
     qint64 updatedAt = 0;
 };

@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonValue>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTimeZone>
 
@@ -394,6 +395,18 @@ int lineAt(const QString& text, int position)
     return text.left(position).count(QLatin1Char('\n')) + 1;
 }
 
+QString renameLoadVariables(const QString& script, const QHash<QString, QString>& mapping)
+{
+    QString out = script;
+    QStringList oldNames = mapping.keys();
+    std::sort(oldNames.begin(), oldNames.end(), [](const QString& a, const QString& b) {
+        return a.size() > b.size();
+    });
+    for (const QString& oldName : oldNames)
+        out.replace(oldName, mapping.value(oldName));
+    return out;
+}
+
 } // namespace
 
 HayashiLoadResult preprocessHayashiLoads(const QString& script,
@@ -404,6 +417,7 @@ HayashiLoadResult preprocessHayashiLoads(const QString& script,
     out.reserve(script.size());
     int i = 0;
     int loadIndex = 0;
+    int appendIndex = 0;
     while (i < script.size()) {
         const QChar c = script.at(i);
         if (c == QLatin1Char('"') || c == QLatin1Char('\'')) {
@@ -429,6 +443,154 @@ HayashiLoadResult preprocessHayashiLoads(const QString& script,
             const int endPos = newline < 0 ? script.size() : newline;
             out += script.mid(i, endPos - i);
             i = endPos;
+            continue;
+        }
+        if (c == QLatin1Char('@') && script.mid(i, 7) == QLatin1String("@APPEND")) {
+            const int line = lineAt(script, i);
+            // @APPEND must be a standalone statement.
+            const int lineStart = script.lastIndexOf(QLatin1Char('\n'), i);
+            const QString prefix =
+                script.mid(lineStart + 1, i - (lineStart + 1)).trimmed();
+            if (!prefix.isEmpty()) {
+                result.error = QStringLiteral(
+                    "line %1: @APPEND must be a standalone statement").arg(line);
+                return result;
+            }
+            int pos = i + 7;
+            while (pos < script.size() && script.at(pos).isSpace()) ++pos;
+            if (pos >= script.size() || script.at(pos) != QLatin1Char('(')) {
+                result.error = QStringLiteral("line %1: @APPEND expects '('").arg(line);
+                return result;
+            }
+            const int openPos = pos;
+            int depth = 0;
+            QChar quote;
+            int closePos = -1;
+            for (int p = openPos; p < script.size(); ++p) {
+                const QChar ch = script.at(p);
+                if (!quote.isNull()) {
+                    if (ch == quote && script.at(p - 1) != QLatin1Char('\\'))
+                        quote = QChar();
+                    continue;
+                }
+                if (ch == QLatin1Char('"') || ch == QLatin1Char('\'')) {
+                    quote = ch;
+                } else if (ch == QLatin1Char('(')) {
+                    ++depth;
+                } else if (ch == QLatin1Char(')')) {
+                    --depth;
+                    if (depth == 0) {
+                        closePos = p;
+                        break;
+                    }
+                }
+            }
+            if (closePos < 0) {
+                result.error = QStringLiteral("line %1: @APPEND is not closed").arg(line);
+                return result;
+            }
+            const QString rawArgs =
+                script.mid(openPos + 1, closePos - openPos - 1);
+            const QStringList args = splitTopLevel(rawArgs, QLatin1Char(','));
+            if (args.isEmpty() || args.first().trimmed().isEmpty()) {
+                result.error = QStringLiteral(
+                    "line %1: @APPEND expects an expression").arg(line);
+                return result;
+            }
+            QString expression = args.first().trimmed();
+            if (expression.contains(QLatin1String("@LOAD")) ||
+                expression.contains(QLatin1String("@APPEND"))) {
+                const HayashiLoadResult nested =
+                    preprocessHayashiLoads(expression, service);
+                if (!nested.ok) {
+                    result.error = nested.error;
+                    return result;
+                }
+                if (!nested.appends.isEmpty()) {
+                    result.error = QStringLiteral(
+                        "line %1: nested @APPEND is not supported").arg(line);
+                    return result;
+                }
+                QHash<QString, QString> renames;
+                for (auto it = nested.inputs.constBegin(); it != nested.inputs.constEnd(); ++it) {
+                    const QString newName =
+                        QStringLiteral("__qw_load_%1").arg(++loadIndex);
+                    renames.insert(it.key(), newName);
+                    result.inputs.insert(newName, it.value());
+                }
+                expression = renameLoadVariables(nested.script, renames);
+                result.info.append(nested.info);
+            }
+            QString tickerText;
+            QString interval = QStringLiteral("1d");
+            QString source = QStringLiteral("hay");
+            QStringList seen;
+            for (int a = 1; a < args.size(); ++a) {
+                const QString arg = args.at(a).trimmed();
+                if (arg.isEmpty()) continue;
+                const int equals = arg.indexOf(QLatin1Char('='));
+                if (equals < 0) {
+                    result.error = QStringLiteral(
+                        "line %1: @APPEND: unexpected argument '%2'").arg(line).arg(arg);
+                    return result;
+                }
+                const QString key = arg.left(equals).trimmed().toLower();
+                const QString value = arg.mid(equals + 1).trimmed();
+                if (key != QLatin1String("ticker") && key != QLatin1String("interval") &&
+                    key != QLatin1String("source")) {
+                    result.error = QStringLiteral(
+                        "line %1: @APPEND: unknown option '%2'").arg(line).arg(key);
+                    return result;
+                }
+                if (seen.contains(key)) {
+                    result.error = QStringLiteral(
+                        "line %1: @APPEND: option '%2' repeated").arg(line).arg(key);
+                    return result;
+                }
+                seen.append(key);
+                if (key == QLatin1String("ticker")) {
+                    tickerText = stripQuotes(value);
+                } else if (key == QLatin1String("interval")) {
+                    interval = stripQuotes(value).toLower();
+                    if (!kAllowedIntervals.contains(interval)) {
+                        result.error = QStringLiteral(
+                            "line %1: @APPEND: unsupported interval '%2'")
+                                           .arg(line).arg(interval);
+                        return result;
+                    }
+                } else {
+                    source = stripQuotes(value);
+                    if (source.isEmpty()) source = QStringLiteral("hay");
+                    if (source.size() > 64) source = source.left(64);
+                }
+            }
+            const QString symbol = normalizeSymbol(tickerText);
+            if (symbol.isEmpty()) {
+                result.error = QStringLiteral(
+                    "line %1: @APPEND requires ticker=SYMBOL").arg(line);
+                return result;
+            }
+            if (!isValidSymbol(symbol)) {
+                result.error = QStringLiteral(
+                    "line %1: @APPEND: invalid ticker '%2'").arg(line).arg(tickerText);
+                return result;
+            }
+            HayashiAppendSpec spec;
+            spec.variable = QStringLiteral("__qw_append_%1").arg(++appendIndex);
+            spec.ticker = symbol;
+            spec.interval = interval;
+            spec.source = source;
+            result.outputs.append(spec.variable);
+            result.appends.append(spec);
+            result.info.append(QStringLiteral("@APPEND %1 [%2] scheduled")
+                                   .arg(symbol, interval));
+            const QString directive = script.mid(i, closePos - i + 1);
+            const int originalNewlines = directive.count(QLatin1Char('\n'));
+            const int expressionNewlines = expression.count(QLatin1Char('\n'));
+            out += spec.variable + QStringLiteral(" = (") + expression + QLatin1Char(')');
+            if (originalNewlines > expressionNewlines)
+                out += QString(originalNewlines - expressionNewlines, QLatin1Char('\n'));
+            i = closePos + 1;
             continue;
         }
         if (c == QLatin1Char('@') && script.mid(i, 5) == QLatin1String("@LOAD")) {

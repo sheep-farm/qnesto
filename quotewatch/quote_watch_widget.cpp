@@ -456,7 +456,7 @@ void QuoteWatchWidget::reloadTable()
     if (!service_) return;
     const QList<int> keepIds = selectedTickerIds();
     suppressSelection_ = true;
-    model_->setRows(service_->tickers(), service_->latestQuotes());
+    model_->setRows(service_->tickers(false, true), service_->latestQuotes());
     bool restored = false;
     if (!keepIds.isEmpty()) restored = selectTickers(keepIds);
     if (!restored && proxy_->rowCount() > 0)

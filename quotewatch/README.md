@@ -69,6 +69,23 @@ The SQLite database lives at `~/.config/quotewatch/quotewatch.db`. Set
   `ts`, `open`, `high`, `low`, `close`, `adj_close`, `volume`, `source`.
   Directives inside strings/comments are left untouched; errors report the
   original script line.
+- **`@APPEND` directive (additive writes)**: a standalone statement that
+  persists a Hayashi DataFrame back to the SQLite store without ever
+  overwriting or deleting existing rows:
+  ```hay
+  res = some_transform(@LOAD(AAPL))
+  @APPEND(res, ticker=AAPL, interval=1d)
+  ```
+  `ticker` is required; `interval` defaults to `1d`; `source` defaults to
+  `hay`. Columns accept `date`/`ts`, `open, high, low, close, adj_close,
+  volume` (missing OHLC/adj_close fall back to close; invalid rows are
+  skipped). Writes use `INSERT OR IGNORE` keyed by `(ticker, interval, ts)`,
+  so existing candles are never replaced. If the ticker does not exist it is
+  created as a base-only ticker (`watched = 0`, not polled, hidden from the
+  watchlist) and can still be read with `@LOAD`; adding the same symbol via
+  **Add ticker** promotes it into the watchlist while keeping its stored data.
+  The console reports `[store] @APPEND SYMBOL interval: N inserted, M
+  skipped`; after inserts the chart/quality views refresh.
 - **Data menu** (toolbar button or right-click): export the current range as
   CSV, import daily candles from CSV, export the whole watchlist as an aligned
   wide panel (raw or adjusted close), import a ticker list from CSV, inspect a
@@ -136,10 +153,10 @@ ticker_dialog.*         Add/Edit ticker dialog
 chart_view.*            QPainter candlestick/line chart
 ```
 
-## SQLite schema (version 3)
+## SQLite schema (version 4)
 
 ```sql
-tickers(id, symbol UNIQUE, name, note, enabled, created_at, updated_at)
+tickers(id, symbol UNIQUE, name, note, enabled, watched, created_at, updated_at)
 quotes(ticker_id, fetched_at, name, price, change, percent, currency, state,
        day_high, day_low, volume, PRIMARY KEY (ticker_id, fetched_at))
 candles(ticker_id, interval, ts, open, high, low, close, adj_close, volume,
@@ -151,8 +168,10 @@ settings(key, value)
 Databases created by earlier versions are migrated in place (`ALTER TABLE`,
 synthetic `adj_close = close` rows are invalidated, `backfill:*` markers are
 cleared so one full refresh downloads real adjusted closes and corporate
-actions); `PRAGMA user_version` records schema version 3. Foreign keys are
-enabled (`ON DELETE CASCADE`), so deleting a ticker removes its quotes,
+actions, `tickers.watched` defaults to 1); `PRAGMA user_version` records
+schema version 4. `watched = 0` marks data-only tickers created by `@APPEND`
+that exist in the database but are not part of the watchlist. Foreign keys
+are enabled (`ON DELETE CASCADE`), so deleting a ticker removes its quotes,
 candles and actions. The database runs in WAL mode.
 
 `settings` keys: `poll_interval` (seconds, default 30, 6–3600),
@@ -183,5 +202,6 @@ corporate actions, quality reports, quote retention, backup, CSV
 roundtrip/import/export, wide panel export, ticker-list import, normalized
 comparison series, watchlist multi-selection switching the plot to the
 comparison chart, chart zoom preservation, linear/log scale math, @LOAD
-directive parsing/data frames, hay-server session execution and offscreen
-widget smoke tests.
+directive parsing/data frames, @APPEND additive writes/collision rules/base
+ticker promotion, hay-server session execution and offscreen widget smoke
+tests.

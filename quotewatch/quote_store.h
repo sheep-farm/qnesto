@@ -22,9 +22,11 @@ public:
     bool isOpen() const { return db_.isOpen(); }
     QString path() const { return path_; }
 
-    QVector<Ticker> tickers(bool enabledOnly = false) const;
+    QVector<Ticker> tickers(bool enabledOnly = false,
+                            bool watchlistOnly = false) const;
     std::optional<Ticker> ticker(int id) const;
     std::optional<Ticker> tickerBySymbol(const QString& symbol) const;
+    int ensureTicker(const QString& symbol, QString* error = nullptr);
 
     int addTicker(const Ticker& ticker, QString* error = nullptr);
     bool updateTicker(const Ticker& ticker, QString* error = nullptr);
@@ -37,6 +39,10 @@ public:
     bool saveCandles(int tickerId, const QString& interval,
                      const QVector<Candle>& candles,
                      const QString& defaultSource = QStringLiteral("yahoo"));
+    bool appendCandles(int tickerId, const QString& interval,
+                       const QVector<Candle>& candles,
+                       const QString& defaultSource, int* inserted = nullptr,
+                       int* skipped = nullptr, QString* error = nullptr);
     QVector<Candle> candles(int tickerId, const QString& interval) const;
 
     bool saveCorporateActions(int tickerId, const QVector<CorporateAction>& actions);

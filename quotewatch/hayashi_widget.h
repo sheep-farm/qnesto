@@ -4,7 +4,10 @@
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <QWidget>
+
+#include "load_directive.h"
 
 class QPlainTextEdit;
 class QLabel;
@@ -26,7 +29,8 @@ private slots:
 
 private:
     void finishRun(const QJsonObject& result, const QString& error,
-                   const QStringList& info);
+                   const QStringList& info,
+                   const QVector<HayashiAppendSpec>& appends);
     void appendOutput(const QString& text);
     void setStatus(const QString& text, bool error = false);
 

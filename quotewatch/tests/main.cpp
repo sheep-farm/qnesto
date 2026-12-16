@@ -139,7 +139,7 @@ int main(int argc, char** argv)
         QuoteStore store;
         QString error;
         CHECK(store.open(legacyPath, &error), "open legacy database");
-        CHECK(store.schemaVersion() == 3, "migration sets schema version");
+        CHECK(store.schemaVersion() == 4, "migration sets schema version");
         const QVector<Candle> migrated = store.candles(1, QStringLiteral("1d"));
         CHECK(migrated.size() == 1 && migrated.first().adjClose == 11.0 &&
                   migrated.first().source == QLatin1String("yahoo"),
@@ -157,7 +157,7 @@ int main(int argc, char** argv)
         QuoteStore store;
         QString error;
         CHECK(store.open(v2Path, &error), "open v2 database");
-        CHECK(store.schemaVersion() == 3, "v2 migrated to v3");
+        CHECK(store.schemaVersion() == 4, "v2 migrated to v4");
         const DataQuality quality = store.quality(1, QStringLiteral("1d"));
         CHECK(quality.rows == 1 && quality.adjRows == 0,
               "fake v2 adjusted close marked missing");
@@ -500,17 +500,146 @@ int main(int argc, char** argv)
             CHECK(!badDate.ok, "@LOAD rejects invalid dates");
         }
 
+        // @APPEND preprocessing and additive persistence.
+        {
+            const HayashiLoadResult appendPre = preprocessHayashiLoads(
+                QStringLiteral("res = @LOAD(MSFT)\n@APPEND(res, ticker=NEWX)"),
+                &service);
+            CHECK(appendPre.ok &&
+                      appendPre.outputs == QStringList{QStringLiteral("__qw_append_1")} &&
+                      appendPre.appends.size() == 1 &&
+                      appendPre.appends.first().ticker == QLatin1String("NEWX") &&
+                      appendPre.appends.first().interval == QLatin1String("1d") &&
+                      appendPre.appends.first().source == QLatin1String("hay") &&
+                      appendPre.script.contains(
+                          QStringLiteral("__qw_append_1 = (res)")),
+                  "@APPEND preprocessed into output variable");
+
+            const HayashiLoadResult appendNested = preprocessHayashiLoads(
+                QStringLiteral("@APPEND(@LOAD(MSFT), ticker=NEST)"), &service);
+            CHECK(appendNested.ok && appendNested.appends.size() == 1 &&
+                      appendNested.inputs.size() == 1 &&
+                      appendNested.script.contains(
+                          QStringLiteral("__qw_append_1 = (__qw_load_1)")),
+                  "@APPEND supports nested @LOAD expression");
+
+            const HayashiLoadResult appendBad = preprocessHayashiLoads(
+                QStringLiteral("@APPEND(res)"), &service);
+            CHECK(!appendBad.ok && appendBad.error.contains(QStringLiteral("ticker=")),
+                  "@APPEND requires ticker");
+            const HayashiLoadResult appendBadInterval = preprocessHayashiLoads(
+                QStringLiteral("@APPEND(res, ticker=X, interval=2m)"), &service);
+            CHECK(!appendBadInterval.ok, "@APPEND rejects invalid interval");
+            const HayashiLoadResult appendEmbedded = preprocessHayashiLoads(
+                QStringLiteral("x = @APPEND(res, ticker=X)"), &service);
+            CHECK(!appendEmbedded.ok, "@APPEND must be standalone");
+
+            auto makeAppendEnvelope = [](const QJsonArray& dates,
+                                         const QJsonArray& closes,
+                                         const QJsonArray& highs,
+                                         const QJsonArray& lows) {
+                QJsonArray cols;
+                cols.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("date")},
+                                        {QStringLiteral("type"), QStringLiteral("string")},
+                                        {QStringLiteral("values"), dates}});
+                cols.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("close")},
+                                        {QStringLiteral("type"), QStringLiteral("float")},
+                                        {QStringLiteral("values"), closes}});
+                cols.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("high")},
+                                        {QStringLiteral("type"), QStringLiteral("float")},
+                                        {QStringLiteral("values"), highs}});
+                cols.append(QJsonObject{{QStringLiteral("name"), QStringLiteral("low")},
+                                        {QStringLiteral("type"), QStringLiteral("float")},
+                                        {QStringLiteral("values"), lows}});
+                return QJsonObject{{QStringLiteral("kind"), QStringLiteral("dataframe")},
+                                   {QStringLiteral("n"), dates.size()},
+                                   {QStringLiteral("columns"), cols}};
+            };
+            const QJsonObject firstEnvelope = makeAppendEnvelope(
+                QJsonArray{QStringLiteral("2024-01-02"), QStringLiteral("2024-01-03")},
+                QJsonArray{10.0, 11.0}, QJsonArray{12.0, 12.0},
+                QJsonArray{9.0, 10.0});
+            int inserted = 0;
+            int skippedRows = 0;
+            CHECK(service.appendScriptDataFrame(firstEnvelope, QStringLiteral("NEWX"),
+                                                QStringLiteral("1d"), QStringLiteral("hay"),
+                                                &inserted, &skippedRows, &error),
+                  "@APPEND persists script DataFrame");
+            CHECK(inserted == 2 && skippedRows == 0, "@APPEND inserted new rows");
+            const auto newx = service.tickerBySymbol(QStringLiteral("NEWX"));
+            CHECK(newx && !newx->watched &&
+                      service.tickers(false, true).size() > 0 &&
+                      [&]() {
+                          for (const Ticker& t : service.tickers(false, true))
+                              if (t.symbol == QLatin1String("NEWX")) return false;
+                          return true;
+                      }(),
+                  "@APPEND creates base ticker outside watchlist");
+            const QVector<Candle> appended = service.storedCandles(newx->id, QStringLiteral("1d"));
+            CHECK(appended.size() == 2 && appended.first().close == 10.0 &&
+                      appended.first().source == QLatin1String("hay"),
+                  "@APPEND rows stored with source provenance");
+            CHECK(service.quality(newx->id, QStringLiteral("all")).sources.contains(
+                      QStringLiteral("hay")),
+                  "@APPEND appears in quality report sources");
+
+            // Existing timestamps are never overwritten.
+            const QJsonObject overwriteEnvelope = makeAppendEnvelope(
+                QJsonArray{QStringLiteral("2024-01-02"), QStringLiteral("2024-01-04")},
+                QJsonArray{999.0, 12.0}, QJsonArray{1000.0, 13.0},
+                QJsonArray{998.0, 11.0});
+            inserted = 0;
+            skippedRows = 0;
+            CHECK(service.appendScriptDataFrame(overwriteEnvelope, QStringLiteral("NEWX"),
+                                                QStringLiteral("1d"), QStringLiteral("hay"),
+                                                &inserted, &skippedRows, &error),
+                  "@APPEND second batch");
+            CHECK(inserted == 1 && skippedRows == 1,
+                  "@APPEND skips existing timestamp");
+            CHECK(service.storedCandles(newx->id, QStringLiteral("1d")).first().close == 10.0,
+                  "@APPEND never overwrites existing rows");
+
+            // Invalid OHLC rows are skipped.
+            const QJsonObject invalidEnvelope = makeAppendEnvelope(
+                QJsonArray{QStringLiteral("2024-01-05"), QStringLiteral("2024-01-08")},
+                QJsonArray{20.0, 21.0}, QJsonArray{19.0, 22.0},
+                QJsonArray{18.0, 20.0});
+            inserted = 0;
+            skippedRows = 0;
+            CHECK(service.appendScriptDataFrame(invalidEnvelope, QStringLiteral("NEWX"),
+                                                QStringLiteral("1d"), QStringLiteral("hay"),
+                                                &inserted, &skippedRows, &error),
+                  "@APPEND skips invalid rows");
+            CHECK(inserted == 1 && skippedRows == 1, "@APPEND invalid row counted");
+
+            // @LOAD can read a base-only ticker too.
+            const HayashiLoadResult readHidden = preprocessHayashiLoads(
+                QStringLiteral("h = @LOAD(NEWX)"), &service);
+            CHECK(readHidden.ok, "@/LOAD reads tickers outside watchlist");
+
+            // Promoting via Add ticker keeps stored data and adds to watchlist.
+            const int promotedId = service.addTicker(QStringLiteral("NEWX"),
+                                                     QStringLiteral("New X"), QString(),
+                                                     false, &error);
+            CHECK(promotedId == newx->id, "Add promotes base ticker");
+            const auto watched = service.tickerBySymbol(QStringLiteral("NEWX"));
+            CHECK(watched && watched->watched && watched->name == QLatin1String("New X") &&
+                      service.storedCandles(promotedId, QStringLiteral("1d")).size() == 4,
+                  "promoted ticker keeps candles and enters watchlist");
+        }
+
         // Hayashi runtime integration (skipped if hay-server is unavailable).
         if (HayClient::isAvailable()) {
             HayClient hc;
             CHECK(hc.start(), "start hay-server client");
             auto runSync = [&hc](const QString& source, const QJsonObject& inputs,
-                                 QJsonObject* result, QString* error) {
+                                 const QStringList& outputs, QJsonObject* result,
+                                 QString* error) {
                 QEventLoop loop;
                 QTimer guard;
                 guard.setSingleShot(true);
                 QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
-                hc.execute(source, inputs, {},
+                hc.execute(source, inputs, outputs,
                            [&](const QJsonObject& r, const QString& e) {
                                *result = r;
                                *error = e;
@@ -521,13 +650,13 @@ int main(int argc, char** argv)
             };
             QJsonObject result;
             QString error;
-            runSync(QStringLiteral("let z = 41\nprint(z + 1)"), {}, &result, &error);
+            runSync(QStringLiteral("let z = 41\nprint(z + 1)"), {}, {}, &result, &error);
             CHECK(error.isEmpty() &&
                       result.value(QStringLiteral("output")).toString().contains(
                           QLatin1String("42")) &&
                       result.value(QStringLiteral("error")).toString().isEmpty(),
                   "hay-server runs script and captures output");
-            runSync(QStringLiteral("print(z + 2)"), {}, &result, &error);
+            runSync(QStringLiteral("print(z + 2)"), {}, {}, &result, &error);
             CHECK(error.isEmpty() &&
                       result.value(QStringLiteral("output")).toString().contains(
                           QLatin1String("43")),
@@ -535,12 +664,33 @@ int main(int argc, char** argv)
             const HayashiLoadResult loaded = preprocessHayashiLoads(
                 QStringLiteral("df = @LOAD(MSFT)\nprint(df)"), &service);
             CHECK(loaded.ok, "preprocess @LOAD for hay-server");
-            runSync(loaded.script, loaded.inputs, &result, &error);
+            runSync(loaded.script, loaded.inputs, loaded.outputs, &result, &error);
             CHECK(error.isEmpty() &&
                       result.value(QStringLiteral("error")).toString().isEmpty() &&
                       result.value(QStringLiteral("output")).toString().contains(
                           QLatin1String("10.50")),
                   "@LOAD dataframe executes inside hay-server");
+            const HayashiLoadResult appendLoaded = preprocessHayashiLoads(
+                QStringLiteral("res = @LOAD(MSFT)\n@APPEND(res, ticker=HPIPE)"),
+                &service);
+            CHECK(appendLoaded.ok, "preprocess @APPEND for hay-server");
+            runSync(appendLoaded.script, appendLoaded.inputs, appendLoaded.outputs,
+                    &result, &error);
+            CHECK(error.isEmpty() &&
+                      result.value(QStringLiteral("error")).toString().isEmpty() &&
+                      result.value(QStringLiteral("outputs")).toObject().contains(
+                          QStringLiteral("__qw_append_1")),
+                  "hay-server returns @APPEND output DataFrame");
+            const QJsonObject appendEnvelope =
+                result.value(QStringLiteral("outputs")).toObject()
+                    .value(QStringLiteral("__qw_append_1")).toObject();
+            int pipeInserted = 0;
+            int pipeSkipped = 0;
+            CHECK(service.appendScriptDataFrame(appendEnvelope, QStringLiteral("HPIPE"),
+                                                QStringLiteral("1d"), QStringLiteral("hay"),
+                                                &pipeInserted, &pipeSkipped, &error) &&
+                      pipeInserted == 2,
+                  "@APPEND output persisted end-to-end");
             hc.stop();
         }
 

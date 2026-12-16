@@ -6,6 +6,9 @@
 #include <QDate>
 #include <QDateTime>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QMap>
 #include <QSet>
 #include <QTime>
@@ -76,9 +79,9 @@ void QuoteService::stop()
     store_.close();
 }
 
-QVector<Ticker> QuoteService::tickers(bool enabledOnly) const
+QVector<Ticker> QuoteService::tickers(bool enabledOnly, bool watchlistOnly) const
 {
-    return store_.tickers(enabledOnly);
+    return store_.tickers(enabledOnly, watchlistOnly);
 }
 
 std::optional<Ticker> QuoteService::ticker(int id) const
@@ -124,6 +127,23 @@ int QuoteService::addTicker(const QString& symbol, const QString& name,
     ticker.name = name;
     ticker.note = note;
     ticker.enabled = enabled;
+    const auto existing = store_.tickerBySymbol(ticker.symbol);
+    if (existing && !existing->watched) {
+        // Promote a base-only ticker (e.g. created by @APPEND) into the watchlist.
+        Ticker promoted = *existing;
+        promoted.watched = true;
+        promoted.enabled = enabled;
+        if (!ticker.name.trimmed().isEmpty()) promoted.name = ticker.name;
+        if (!ticker.note.trimmed().isEmpty()) promoted.note = ticker.note;
+        if (!store_.updateTicker(promoted, error)) return -1;
+        emit tickersChanged();
+        if (enabled) {
+            refreshEnabledQuotes();
+            requestChart(existing->id, QStringLiteral("all"));
+        }
+        emit statusChanged(QStringLiteral("Added %1").arg(promoted.symbol));
+        return existing->id;
+    }
     const int id = store_.addTicker(ticker, error);
     if (id < 0) return -1;
     emit tickersChanged();
@@ -297,8 +317,21 @@ bool QuoteService::importWatchlistCsv(const QString& path, bool enable,
     int added = 0;
     QVector<int> newIds;
     for (const QString& symbol : symbols) {
-        if (store_.tickerBySymbol(symbol)) {
-            ++skipped;
+        if (const auto existing = store_.tickerBySymbol(symbol)) {
+            if (existing->watched) {
+                ++skipped;
+                continue;
+            }
+            Ticker promoted = *existing;
+            promoted.watched = true;
+            promoted.enabled = enable;
+            QString addError;
+            if (!store_.updateTicker(promoted, &addError)) {
+                ++skipped;
+                continue;
+            }
+            ++added;
+            if (enable) newIds.append(existing->id);
             continue;
         }
         Ticker ticker;
@@ -311,7 +344,7 @@ bool QuoteService::importWatchlistCsv(const QString& path, bool enable,
             continue;
         }
         ++added;
-        newIds.append(id);
+        if (enable) newIds.append(id);
     }
     if (added > 0) {
         emit tickersChanged();
@@ -741,4 +774,225 @@ QVector<ComparisonStats> QuoteService::comparisonStats(const QStringList& symbol
         }
     }
     return stats;
+}
+
+
+bool QuoteService::appendScriptDataFrame(const QJsonObject& envelope,
+                                         const QString& tickerSymbol,
+                                         const QString& interval,
+                                         const QString& source,
+                                         int* insertedCount, int* skippedCount,
+                                         QString* error)
+{
+    if (insertedCount) *insertedCount = 0;
+    if (skippedCount) *skippedCount = 0;
+    const QString symbol = normalizeSymbol(tickerSymbol);
+    if (!isValidSymbol(symbol)) {
+        if (error) *error = QStringLiteral("invalid ticker symbol '%1'").arg(tickerSymbol);
+        return false;
+    }
+    const QStringList allowedIntervals = {
+        QStringLiteral("15m"), QStringLiteral("30m"), QStringLiteral("1h"),
+        QStringLiteral("1d"), QStringLiteral("1wk")
+    };
+    if (!allowedIntervals.contains(interval)) {
+        if (error) *error = QStringLiteral("unsupported interval '%1'").arg(interval);
+        return false;
+    }
+    if (envelope.value(QStringLiteral("kind")).toString() != QLatin1String("dataframe")) {
+        if (error) *error = QStringLiteral("@APPEND expected a DataFrame value");
+        return false;
+    }
+    const QJsonArray columns = envelope.value(QStringLiteral("columns")).toArray();
+    if (columns.isEmpty()) {
+        if (error) *error = QStringLiteral("@APPEND DataFrame has no columns");
+        return false;
+    }
+    int rowCount = envelope.value(QStringLiteral("n")).toInt();
+    QHash<QString, QJsonArray> arrays;
+    for (const QJsonValue& value : columns) {
+        const QJsonObject column = value.toObject();
+        const QString name = column.value(QStringLiteral("name")).toString()
+                                 .trimmed().toLower();
+        if (name.isEmpty()) continue;
+        const QJsonArray values = column.value(QStringLiteral("values")).toArray();
+        arrays.insert(name, values);
+        rowCount = qMax(rowCount, values.size());
+    }
+    if (rowCount <= 0 || rowCount > 2000000) {
+        if (error) *error = QStringLiteral("@APPEND DataFrame has an invalid row count");
+        return false;
+    }
+    auto columnArray = [&](std::initializer_list<const char*> names) -> QJsonArray {
+        for (const char* name : names) {
+            const auto it = arrays.constFind(QString::fromLatin1(name));
+            if (it != arrays.constEnd()) return it.value();
+        }
+        return {};
+    };
+    const QJsonArray dateCol = columnArray({"date", "datetime", "day"});
+    const QJsonArray tsCol = columnArray({"ts", "timestamp", "t", "epoch"});
+    const QJsonArray openCol = columnArray({"open", "o"});
+    const QJsonArray highCol = columnArray({"high", "h"});
+    const QJsonArray lowCol = columnArray({"low", "l"});
+    const QJsonArray closeCol = columnArray({"close", "c", "price"});
+    const QJsonArray adjCol = columnArray({"adj_close", "adjclose", "adjusted_close", "adj"});
+    const QJsonArray volumeCol = columnArray({"volume", "vol", "v"});
+    if (dateCol.isEmpty() && tsCol.isEmpty()) {
+        if (error) *error = QStringLiteral("@APPEND DataFrame needs a date or ts column");
+        return false;
+    }
+    if (closeCol.isEmpty()) {
+        if (error) *error = QStringLiteral("@APPEND DataFrame needs a close column");
+        return false;
+    }
+
+    auto numeric = [](const QJsonValue& value, double* out) {
+        if (value.isDouble()) {
+            const double v = value.toDouble();
+            if (!qIsFinite(v)) return false;
+            *out = v;
+            return true;
+        }
+        if (value.isString()) {
+            bool ok = false;
+            const double v = value.toString().trimmed().toDouble(&ok);
+            if (!ok || !qIsFinite(v)) return false;
+            *out = v;
+            return true;
+        }
+        return false;
+    };
+    auto parseDate = [](const QJsonValue& value, qint64* out) {
+        if (value.isDouble()) {
+            const double v = value.toDouble();
+            if (!qIsFinite(v)) return false;
+            *out = static_cast<qint64>(v);
+            return true;
+        }
+        if (!value.isString()) return false;
+        const QString text = value.toString().trimmed();
+        if (text.isEmpty()) return false;
+        bool ok = false;
+        const double numericValue = text.toDouble(&ok);
+        if (ok && qIsFinite(numericValue)) {
+            *out = static_cast<qint64>(numericValue);
+            return true;
+        }
+        if (text.size() == 10) {
+            const QDate date = QDate::fromString(text, QStringLiteral("yyyy-MM-dd"));
+            if (date.isValid()) {
+                *out = QDateTime(date, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
+                return true;
+            }
+        }
+        QDateTime dt = QDateTime::fromString(text, Qt::ISODate);
+        if (!dt.isValid())
+            dt = QDateTime::fromString(text, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        if (!dt.isValid()) return false;
+        if (dt.timeSpec() == Qt::LocalTime) dt.setTimeZone(QTimeZone::UTC);
+        *out = dt.toSecsSinceEpoch();
+        return true;
+    };
+
+    int invalidRows = 0;
+    QVector<Candle> rows;
+    rows.reserve(rowCount);
+    const QString sourceTag = source.trimmed().isEmpty() ? QStringLiteral("hay")
+                                                         : source.trimmed();
+    for (int row = 0; row < rowCount; ++row) {
+        auto valueAt = [&](const QJsonArray& array) -> QJsonValue {
+            return row < array.size() ? array.at(row) : QJsonValue(QJsonValue::Undefined);
+        };
+        qint64 ts = 0;
+        bool haveTs = false;
+        if (!tsCol.isEmpty()) haveTs = parseDate(valueAt(tsCol), &ts);
+        if (!haveTs && !dateCol.isEmpty()) haveTs = parseDate(valueAt(dateCol), &ts);
+        if (!haveTs || ts <= 0) {
+            ++invalidRows;
+            continue;
+        }
+        double close = 0.0;
+        if (!numeric(valueAt(closeCol), &close) || close <= 0.0) {
+            ++invalidRows;
+            continue;
+        }
+        auto optionalValue = [&](const QJsonArray& array, double fallback,
+                                 bool* ok) {
+            if (array.isEmpty()) return fallback;
+            const QJsonValue value = valueAt(array);
+            if (value.isUndefined() || value.isNull()) return fallback;
+            double parsed = 0.0;
+            if (!numeric(value, &parsed) || parsed <= 0.0) {
+                *ok = false;
+                return fallback;
+            }
+            return parsed;
+        };
+        bool ok = true;
+        const double open = optionalValue(openCol, close, &ok);
+        const double high = optionalValue(highCol, close, &ok);
+        const double low = optionalValue(lowCol, close, &ok);
+        double adj = optionalValue(adjCol, close, &ok);
+        if (!ok) {
+            ++invalidRows;
+            continue;
+        }
+        double volume = 0.0;
+        if (!volumeCol.isEmpty()) {
+            const QJsonValue value = valueAt(volumeCol);
+            if (!value.isUndefined() && !value.isNull() &&
+                !numeric(value, &volume)) {
+                ++invalidRows;
+                continue;
+            }
+        }
+        if (high + 1e-9 < low || high + 1e-9 < open || high + 1e-9 < close ||
+            low - 1e-9 > open || low - 1e-9 > close) {
+            ++invalidRows;
+            continue;
+        }
+        Candle candle;
+        candle.ts = ts;
+        candle.open = open;
+        candle.high = high;
+        candle.low = low;
+        candle.close = close;
+        candle.adjClose = adj > 0.0 ? adj : close;
+        candle.volume = qMax(0.0, volume);
+        candle.source = sourceTag;
+        rows.append(candle);
+    }
+    if (rows.isEmpty()) {
+        if (error) *error = QStringLiteral("@APPEND DataFrame has no valid candle rows");
+        if (skippedCount) *skippedCount = invalidRows;
+        return false;
+    }
+
+    QString ensureError;
+    const int tickerId = store_.ensureTicker(symbol, &ensureError);
+    if (tickerId < 0) {
+        if (error) *error = ensureError.isEmpty()
+                                ? QStringLiteral("could not resolve ticker '%1'").arg(symbol)
+                                : ensureError;
+        return false;
+    }
+    int inserted = 0;
+    int conflicts = 0;
+    if (!store_.appendCandles(tickerId, interval, rows, sourceTag,
+                              &inserted, &conflicts, error))
+        return false;
+    if (insertedCount) *insertedCount = inserted;
+    if (skippedCount) *skippedCount = invalidRows + conflicts;
+    if (inserted > 0) {
+        for (const QString& candidate : chartRanges()) {
+            if (intervalForRange(candidate) == interval)
+                emit chartUpdated(tickerId, candidate);
+        }
+    }
+    emit statusChanged(QStringLiteral("@APPEND %1 %2: %3 inserted, %4 skipped")
+                           .arg(symbol, interval)
+                           .arg(inserted)
+                           .arg(invalidRows + conflicts));
+    return true;
 }

@@ -4,14 +4,24 @@
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 class QuoteService;
+
+struct HayashiAppendSpec {
+    QString variable;
+    QString ticker;
+    QString interval = QStringLiteral("1d");
+    QString source = QStringLiteral("hay");
+};
 
 struct HayashiLoadResult {
     bool ok = false;
     QString error;
     QString script;
     QJsonObject inputs;
+    QStringList outputs;
+    QVector<HayashiAppendSpec> appends;
     QStringList info;
 };
 

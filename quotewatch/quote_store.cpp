@@ -26,6 +26,7 @@ Ticker readTicker(const QSqlQuery& query)
     ticker.enabled = query.value(4).toInt() != 0;
     ticker.createdAt = query.value(5).toLongLong();
     ticker.updatedAt = query.value(6).toLongLong();
+    ticker.watched = query.value(7).toInt() != 0;
     return ticker;
 }
 }
@@ -89,6 +90,7 @@ bool QuoteStore::ensureSchema(QString* error)
             "name TEXT DEFAULT '',"
             "note TEXT DEFAULT '',"
             "enabled INTEGER NOT NULL DEFAULT 1,"
+            "watched INTEGER NOT NULL DEFAULT 1,"
             "created_at INTEGER NOT NULL,"
             "updated_at INTEGER NOT NULL)"),
         QStringLiteral(
@@ -139,6 +141,9 @@ bool QuoteStore::ensureSchema(QString* error)
         !ensureColumn(QStringLiteral("candles"), QStringLiteral("fetched_at"),
                       QStringLiteral("INTEGER NOT NULL DEFAULT 0"), error))
         return false;
+    if (!ensureColumn(QStringLiteral("tickers"), QStringLiteral("watched"),
+                      QStringLiteral("INTEGER NOT NULL DEFAULT 1"), error))
+        return false;
     if (previousVersion < 3) {
         // Older databases either lack adjusted closes or (schema v2) filled
         // them with raw close. Mark those rows as missing adjusted data and
@@ -156,7 +161,7 @@ bool QuoteStore::ensureSchema(QString* error)
             return false;
         }
     }
-    query.exec(QStringLiteral("PRAGMA user_version = 3"));
+    query.exec(QStringLiteral("PRAGMA user_version = 4"));
     return true;
 }
 
@@ -200,16 +205,20 @@ bool QuoteStore::validateTicker(const Ticker& ticker, QString* error) const
     return true;
 }
 
-QVector<Ticker> QuoteStore::tickers(bool enabledOnly) const
+QVector<Ticker> QuoteStore::tickers(bool enabledOnly, bool watchlistOnly) const
 {
     QVector<Ticker> result;
     if (!db_.isOpen()) return result;
+    QStringList conditions;
+    if (enabledOnly) conditions << QStringLiteral("enabled = 1");
+    if (watchlistOnly) conditions << QStringLiteral("watched = 1");
+    QString sql = QStringLiteral(
+        "SELECT id, symbol, name, note, enabled, created_at, updated_at, watched "
+        "FROM tickers");
+    if (!conditions.isEmpty())
+        sql += QStringLiteral(" WHERE ") + conditions.join(QStringLiteral(" AND "));
+    sql += QStringLiteral(" ORDER BY symbol COLLATE NOCASE");
     QSqlQuery query(db_);
-    const QString sql = enabledOnly
-        ? QStringLiteral("SELECT id, symbol, name, note, enabled, created_at, updated_at "
-                         "FROM tickers WHERE enabled = 1 ORDER BY symbol COLLATE NOCASE")
-        : QStringLiteral("SELECT id, symbol, name, note, enabled, created_at, updated_at "
-                         "FROM tickers ORDER BY symbol COLLATE NOCASE");
     if (!query.exec(sql)) return result;
     while (query.next())
         result.append(readTicker(query));
@@ -221,7 +230,7 @@ std::optional<Ticker> QuoteStore::ticker(int id) const
     if (!db_.isOpen()) return std::nullopt;
     QSqlQuery query(db_);
     query.prepare(QStringLiteral(
-        "SELECT id, symbol, name, note, enabled, created_at, updated_at "
+        "SELECT id, symbol, name, note, enabled, created_at, updated_at, watched "
         "FROM tickers WHERE id = ?"));
     query.addBindValue(id);
     if (!query.exec() || !query.next()) return std::nullopt;
@@ -233,11 +242,40 @@ std::optional<Ticker> QuoteStore::tickerBySymbol(const QString& symbol) const
     if (!db_.isOpen()) return std::nullopt;
     QSqlQuery query(db_);
     query.prepare(QStringLiteral(
-        "SELECT id, symbol, name, note, enabled, created_at, updated_at "
+        "SELECT id, symbol, name, note, enabled, created_at, updated_at, watched "
         "FROM tickers WHERE symbol = ? COLLATE NOCASE"));
     query.addBindValue(normalizeSymbol(symbol));
     if (!query.exec() || !query.next()) return std::nullopt;
     return readTicker(query);
+}
+
+int QuoteStore::ensureTicker(const QString& inputSymbol, QString* error)
+{
+    if (!db_.isOpen()) {
+        if (error) *error = QStringLiteral("Database is not open");
+        return -1;
+    }
+    const QString symbol = normalizeSymbol(inputSymbol);
+    if (error) error->clear();
+    if (!isValidSymbol(symbol)) {
+        if (error) *error = QStringLiteral("Invalid ticker symbol");
+        return -1;
+    }
+    if (const auto existing = tickerBySymbol(symbol))
+        return existing->id;
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    QSqlQuery query(db_);
+    query.prepare(QStringLiteral(
+        "INSERT INTO tickers (symbol, name, note, enabled, watched, created_at, updated_at) "
+        "VALUES (?, '', '', 0, 0, ?, ?)"));
+    query.addBindValue(symbol);
+    query.addBindValue(now);
+    query.addBindValue(now);
+    if (!query.exec()) {
+        if (error) *error = sqlError(query);
+        return -1;
+    }
+    return query.lastInsertId().toInt();
 }
 
 int QuoteStore::addTicker(const Ticker& input, QString* error)
@@ -258,12 +296,13 @@ int QuoteStore::addTicker(const Ticker& input, QString* error)
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     QSqlQuery query(db_);
     query.prepare(QStringLiteral(
-        "INSERT INTO tickers (symbol, name, note, enabled, created_at, updated_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)"));
+        "INSERT INTO tickers (symbol, name, note, enabled, watched, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)"));
     query.addBindValue(ticker.symbol);
     query.addBindValue(ticker.name);
     query.addBindValue(ticker.note);
     query.addBindValue(ticker.enabled ? 1 : 0);
+    query.addBindValue(ticker.watched ? 1 : 0);
     query.addBindValue(now);
     query.addBindValue(now);
     if (!query.exec()) {
@@ -329,12 +368,13 @@ bool QuoteStore::updateTicker(const Ticker& input, QString* error)
     }
     QSqlQuery query(db_);
     query.prepare(QStringLiteral(
-        "UPDATE tickers SET symbol = ?, name = ?, note = ?, enabled = ?, updated_at = ? "
-        "WHERE id = ?"));
+        "UPDATE tickers SET symbol = ?, name = ?, note = ?, enabled = ?, watched = ?, "
+        "updated_at = ? WHERE id = ?"));
     query.addBindValue(ticker.symbol);
     query.addBindValue(ticker.name);
     query.addBindValue(ticker.note);
     query.addBindValue(ticker.enabled ? 1 : 0);
+    query.addBindValue(ticker.watched ? 1 : 0);
     query.addBindValue(QDateTime::currentSecsSinceEpoch());
     query.addBindValue(ticker.id);
     if (!query.exec()) {
@@ -477,6 +517,57 @@ bool QuoteStore::saveCandles(int tickerId, const QString& interval,
         }
     }
     return db_.commit();
+}
+
+bool QuoteStore::appendCandles(int tickerId, const QString& interval,
+                               const QVector<Candle>& candles,
+                               const QString& defaultSource, int* inserted,
+                               int* skipped, QString* error)
+{
+    if (inserted) *inserted = 0;
+    if (skipped) *skipped = 0;
+    if (!db_.isOpen()) {
+        if (error) *error = QStringLiteral("Database is not open");
+        return false;
+    }
+    if (candles.isEmpty()) return true;
+    if (!db_.transaction()) {
+        if (error) *error = db_.lastError().text();
+        return false;
+    }
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    int insertedRows = 0;
+    QSqlQuery query(db_);
+    query.prepare(QStringLiteral(
+        "INSERT OR IGNORE INTO candles "
+        "(ticker_id, interval, ts, open, high, low, close, adj_close, "
+        " volume, source, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+    for (const Candle& candle : candles) {
+        query.bindValue(0, tickerId);
+        query.bindValue(1, interval);
+        query.bindValue(2, candle.ts);
+        query.bindValue(3, candle.open);
+        query.bindValue(4, candle.high);
+        query.bindValue(5, candle.low);
+        query.bindValue(6, candle.close);
+        query.bindValue(7, candle.adjClose > 0.0 ? candle.adjClose : candle.close);
+        query.bindValue(8, candle.volume);
+        query.bindValue(9, candle.source.isEmpty() ? defaultSource : candle.source);
+        query.bindValue(10, candle.fetchedAt > 0 ? candle.fetchedAt : now);
+        if (!query.exec()) {
+            if (error) *error = sqlError(query);
+            db_.rollback();
+            return false;
+        }
+        insertedRows += query.numRowsAffected();
+    }
+    if (!db_.commit()) {
+        if (error) *error = db_.lastError().text();
+        return false;
+    }
+    if (inserted) *inserted = insertedRows;
+    if (skipped) *skipped = candles.size() - insertedRows;
+    return true;
 }
 
 QVector<Candle> QuoteStore::candles(int tickerId, const QString& interval) const

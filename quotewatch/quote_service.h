@@ -23,7 +23,8 @@ public:
     bool isOpen() const { return store_.isOpen(); }
     QString databasePath() const { return store_.path(); }
 
-    QVector<Ticker> tickers(bool enabledOnly = false) const;
+    QVector<Ticker> tickers(bool enabledOnly = false,
+                            bool watchlistOnly = false) const;
     std::optional<Ticker> ticker(int id) const;
     std::optional<Ticker> tickerBySymbol(const QString& symbol) const;
     QVector<Candle> storedCandles(int tickerId, const QString& interval) const;
@@ -52,6 +53,11 @@ public:
     bool importWatchlistCsv(const QString& path, bool enable = true,
                             int* addedCount = nullptr,
                             int* skippedCount = nullptr, QString* error = nullptr);
+    bool appendScriptDataFrame(const QJsonObject& envelope, const QString& ticker,
+                               const QString& interval, const QString& source,
+                               int* insertedCount = nullptr,
+                               int* skippedCount = nullptr,
+                               QString* error = nullptr);
     bool exportPanelCsv(const QString& path, bool adjusted,
                         QString* error = nullptr);
     QString qualityReport(int tickerId) const;
