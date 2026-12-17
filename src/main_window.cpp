@@ -24,9 +24,27 @@
 #include <QWidget>
 #include <QTimer>
 
+#include "host/host_api.h"
+#include "sdk/qnesto_shell.h"
+
 namespace qnesto {
 
 namespace {
+
+class LayoutIntentSubscriber : public sdk::Subscriber {
+public:
+    explicit LayoutIntentSubscriber(std::function<void(const std::string&)> handler)
+        : handler_(std::move(handler)) {}
+    void on_message(void*, int event, const std::any& payload) override {
+        if (event != 0 || !payload.has_value() || !handler_) return;
+        try {
+            const std::string text = std::any_cast<std::string>(payload);
+            if (qnesto::shell::is_intent(text)) handler_(text);
+        } catch (const std::bad_any_cast&) {}
+    }
+private:
+    std::function<void(const std::string&)> handler_;
+};
 
 const QString& centerTabMime() {
     static const QString format = QStringLiteral("application/x-qnesto-center-tab");
@@ -389,9 +407,10 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     horizontalSplit_ = hSplit;
     verticalSplit_ = vSplit;
 
-    auto* left = new QStackedWidget(hSplit);
-    left->setMinimumWidth(120);
-    left->setObjectName("leftStack");
+    leftStack_ = new QStackedWidget(hSplit);
+    leftStack_->setMinimumWidth(120);
+    leftStack_->setObjectName("leftStack");
+    QStackedWidget* left = leftStack_;
     centerArea_ = new QWidget(hSplit);
     centerArea_->setObjectName("centerArea");
     auto* centerLayout = new QVBoxLayout(centerArea_);
@@ -404,11 +423,11 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     rightTabs_ = new QTabWidget(hSplit);
     rightTabs_->setMinimumWidth(120);
     rightTabs_->setTabsClosable(true);
-    connect(rightTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = rightTabs_->widget(idx); emit tabClosed(w); rightTabs_->removeTab(idx); if (rightTabs_->count()==0) { rememberPanelSizes(); rightTabs_->hide(); } });
+    connect(rightTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = rightTabs_->widget(idx); emit tabClosed(w); rightTabs_->removeTab(idx); if (rightTabs_->count()==0) { rememberPanelSizes(); rightTabs_->hide(); } publishLayoutState(); });
     bottomTabs_ = new QTabWidget(vSplit);
     bottomTabs_->setMinimumHeight(100);
     bottomTabs_->setTabsClosable(true);
-    connect(bottomTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = bottomTabs_->widget(idx); emit tabClosed(w); bottomTabs_->removeTab(idx); if (bottomTabs_->count()==0) { rememberPanelSizes(); bottomTabs_->hide(); } });
+    connect(bottomTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = bottomTabs_->widget(idx); emit tabClosed(w); bottomTabs_->removeTab(idx); if (bottomTabs_->count()==0) { rememberPanelSizes(); bottomTabs_->hide(); } publishLayoutState(); });
     bottomTabs_->hide();
     rightTabs_->hide();
     left->hide();
@@ -432,6 +451,8 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
         QStringLiteral("layout/bottomHeight"), 0).toInt();
     savedRightWidth_ = layoutSettings.value(
         QStringLiteral("layout/debugWidth"), 0).toInt();
+    savedSidebarWidth_ = layoutSettings.value(
+        QStringLiteral("layout/sidebarWidth"), 0).toInt();
     panelSizeSaveTimer_ = new QTimer(this);
     panelSizeSaveTimer_->setSingleShot(true);
     panelSizeSaveTimer_->setInterval(400);
@@ -448,6 +469,47 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
 
     themeObject_ = new ThemeObject(this);
     updatePaneActivity();
+
+    // Layout intents: app.console (bottom panel) and app.view (left sidebar).
+    // The shell owns visibility and broadcasts state back on the same channel.
+    if (auto* bus = HostKernel::instance().bus()) {
+        HostKernel::instance().ensure_channel(qnesto::shell::kConsole);
+        HostKernel::instance().ensure_channel(qnesto::shell::kView);
+        auto consoleSub = std::make_shared<LayoutIntentSubscriber>(
+            [this](const std::string& payload) {
+                const std::string cmd = qnesto::shell::field(payload, "cmd");
+                if (cmd == "toggle") setConsoleVisible(!consoleVisible());
+                else if (cmd == "show") setConsoleVisible(true);
+                else if (cmd == "hide") setConsoleVisible(false);
+            });
+        consoleIntentConn_ =
+            bus->subscribe(qnesto::shell::kConsole, consoleSub);
+        auto viewSub = std::make_shared<LayoutIntentSubscriber>(
+            [this](const std::string& payload) {
+                const std::string cmd = qnesto::shell::field(payload, "cmd");
+                if (cmd == "toggle") setSidebarVisible(!sidebarVisible());
+                else if (cmd == "show") setSidebarVisible(true);
+                else if (cmd == "hide") setSidebarVisible(false);
+                else if (cmd == "select") {
+                    const QString view =
+                        QString::fromStdString(qnesto::shell::field(payload, "view"));
+                    if (leftStack_ && !view.isEmpty()) {
+                        for (int i = 0; i < leftStack_->count(); ++i) {
+                            QWidget* page = leftStack_->widget(i);
+                            if (page && (page->objectName() == view ||
+                                         page->property("viewId").toString() == view)) {
+                                leftStack_->setCurrentIndex(i);
+                                sidebarView_ = view;
+                                break;
+                            }
+                        }
+                    }
+                    setSidebarVisible(true);
+                }
+            });
+        viewIntentConn_ = bus->subscribe(qnesto::shell::kView, viewSub);
+        publishLayoutState();
+    }
     statusBar()->showMessage("QNesto ready");
 
     // The active pane follows keyboard focus; plugins keep using center()
@@ -462,6 +524,72 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
             }
         }
     });
+}
+
+bool MainApplicationWindow::consoleVisible() const
+{
+    return bottomTabs_ && !bottomTabs_->isHidden();
+}
+
+bool MainApplicationWindow::sidebarVisible() const
+{
+    return leftStack_ && !leftStack_->isHidden();
+}
+
+void MainApplicationWindow::publishLayoutState()
+{
+    if (!HostKernel::instance().bus()) return;
+    if (auto* channel = HostKernel::instance().ensure_channel(qnesto::shell::kConsole)) {
+        const std::string state =
+            std::string("visible=") + (consoleVisible() ? "1" : "0") +
+            " maximized=0";
+        if (!channel->content().has_value() ||
+            channel->content().type() != typeid(std::string) ||
+            std::any_cast<std::string>(channel->content()) != state)
+            channel->set_content(state);
+    }
+    if (auto* channel = HostKernel::instance().ensure_channel(qnesto::shell::kView)) {
+        const std::string view = sidebarView_.toStdString();
+        const std::string state =
+            std::string("visible=") + (sidebarVisible() ? "1" : "0") +
+            " view=" + view;
+        if (!channel->content().has_value() ||
+            channel->content().type() != typeid(std::string) ||
+            std::any_cast<std::string>(channel->content()) != state)
+            channel->set_content(state);
+    }
+}
+
+void MainApplicationWindow::setConsoleVisible(bool visible)
+{
+    if (!bottomTabs_) return;
+    const bool currently = !bottomTabs_->isHidden();
+    if (visible) {
+        const bool wasHidden = bottomTabs_->isHidden();
+        bottomTabs_->show();
+        if (wasHidden)
+            QTimer::singleShot(50, this, [this]() { applyBottomPanelHeight(); });
+    } else {
+        if (currently) rememberPanelSizes();
+        bottomTabs_->hide();
+    }
+    publishLayoutState();
+}
+
+void MainApplicationWindow::setSidebarVisible(bool visible)
+{
+    if (!leftStack_) return;
+    const bool currently = !leftStack_->isHidden();
+    if (visible) {
+        const bool wasHidden = leftStack_->isHidden();
+        leftStack_->show();
+        if (wasHidden)
+            QTimer::singleShot(50, this, [this]() { applySidebarWidth(); });
+    } else {
+        if (currently) rememberPanelSizes();
+        leftStack_->hide();
+    }
+    publishLayoutState();
 }
 
 CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
@@ -805,6 +933,28 @@ void MainApplicationWindow::applyRightPanelWidth() {
     horizontalSplit_->setSizes(sizes);
 }
 
+void MainApplicationWindow::applySidebarWidth() {
+    if (!horizontalSplit_ || !leftStack_ || leftStack_->isHidden() ||
+        horizontalSplit_->count() != 3)
+        return;
+    int total = horizontalSplit_->width();
+    if (total <= 0) total = width();
+    if (total <= 0) return;
+    QList<int> sizes = horizontalSplit_->sizes();
+    if (sizes.size() < 3) return;
+    const int minimum = qMax(120, leftStack_->minimumWidth());
+    const int centerMinimum = centerArea_ ? qMax(120, centerArea_->minimumWidth()) : 120;
+    const int rightWidth = (rightTabs_ && !rightTabs_->isHidden()) ? sizes.value(2, 0) : 0;
+    const int maximum = qMax(minimum, total - centerMinimum - rightWidth);
+    int left = savedSidebarWidth_ > 0
+        ? savedSidebarWidth_ : qBound(180, total / 5, 260);
+    left = qBound(minimum, left, maximum);
+    sizes[0] = left;
+    sizes[1] = qMax(centerMinimum, total - left - rightWidth);
+    sizes[2] = rightWidth;
+    horizontalSplit_->setSizes(sizes);
+}
+
 void MainApplicationWindow::rememberPanelSizes() {
     if (verticalSplit_ && bottomTabs_ && bottomTabs_->isVisible() &&
         bottomTabs_->count() > 0 && verticalSplit_->count() == 2) {
@@ -815,6 +965,11 @@ void MainApplicationWindow::rememberPanelSizes() {
         rightTabs_->count() > 0 && horizontalSplit_->count() == 3) {
         const int width = horizontalSplit_->sizes().value(2, 0);
         if (width > 0) savedRightWidth_ = width;
+    }
+    if (horizontalSplit_ && leftStack_ && leftStack_->isVisible() &&
+        horizontalSplit_->count() == 3) {
+        const int width = horizontalSplit_->sizes().value(0, 0);
+        if (width > 0) savedSidebarWidth_ = width;
     }
 }
 
@@ -830,6 +985,9 @@ void MainApplicationWindow::savePanelSizes() {
     if (savedRightWidth_ > 0)
         settings.setValue(QStringLiteral("layout/debugWidth"),
                           savedRightWidth_);
+    if (savedSidebarWidth_ > 0)
+        settings.setValue(QStringLiteral("layout/sidebarWidth"),
+                          savedSidebarWidth_);
 }
 
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {
@@ -841,6 +999,7 @@ void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, in
         // The splitter has its final geometry only after the first layout.
         QTimer::singleShot(50, this, [this]() { applyBottomPanelHeight(); });
     }
+    publishLayoutState();
 }
 
 void MainApplicationWindow::addRightWidget(QWidget* w, const QString& title, int caps) {
@@ -874,6 +1033,7 @@ void MainApplicationWindow::closeTab(QWidget* widget) {
                     tabs->hide();
                 }
             }
+            publishLayoutState();
             return;
         }
     }
@@ -895,6 +1055,7 @@ void MainApplicationWindow::addTopComponent(const QString& area, QWidget* widget
         if (auto* stack = findChild<QStackedWidget*>("leftStack")) {
             stack->addWidget(widget);
             stack->show();
+            publishLayoutState();
         }
     } else if (area == "center") {
         CenterTabs* target = activeCenterPane_ ? activeCenterPane_ : centerTabs_;
@@ -914,6 +1075,7 @@ void MainApplicationWindow::add_plugin_top_component(sdk::TopComponentInterface*
         if (auto* stack = findChild<QStackedWidget*>("leftStack")) {
             stack->addWidget(widget);
             stack->show();
+            publishLayoutState();
         }
     } else if (area == "center") {
         CenterTabs* target = activeCenterPane_ ? activeCenterPane_ : centerTabs_;

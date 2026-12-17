@@ -9,6 +9,7 @@
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_menu.h"
 #include "sdk/qnesto_plugin.h"
+#include "sdk/qnesto_shell.h"
 
 using qnesto::sdk::HostContext;
 using qnesto::sdk::MenuAction;
@@ -74,10 +75,18 @@ struct Controller {
     }
 
     QNESTO_MENU("VIEW/SIDEBAR", "Toggle &Sidebar", "", 4, true)
-    void toggleSidebar() { /* placeholder */ }
+    void toggleSidebar() {
+        if (host)
+            host->ensure_channel(qnesto::shell::kView)
+                ->set_content(std::string("cmd=toggle"));
+    }
 
     QNESTO_MENU("VIEW/CONSOLE", "Toggle &Console", "", 5)
-    void toggleConsole() { /* placeholder */ }
+    void toggleConsole() {
+        if (host)
+            host->ensure_channel(qnesto::shell::kConsole)
+                ->set_content(std::string("cmd=toggle"));
+    }
 
     QNESTO_MENU("VIEW/SPLIT_BELOW", "Split &Below", "Ctrl+\\", 6, true)
     void splitBelow() {

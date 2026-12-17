@@ -111,6 +111,12 @@ returns the focused center pane, so plugins
 continue to use the same calls; plugin-level menu state connected to the
 original center tab widget is forwarded automatically.
 
+`View → Toggle Sidebar` and `View → Toggle Console` control the left sidebar
+and the bottom console; both start hidden. The menu actions publish
+`cmd=toggle` intents on `app.view` and `app.console` (also accepting
+`cmd=show|hide` and `cmd=select view=<name>` for the sidebar), and the shell
+broadcasts the resulting visibility state on the same channels.
+
 ## Writing a plugin
 
 A plugin is a native Qt plugin (`.so`) with three files: `.pro`, `.cpp`,

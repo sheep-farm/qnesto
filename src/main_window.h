@@ -117,6 +117,11 @@ public:
     }
     void splitCenterDown() override;
     void splitCenterRight() override;
+    bool consoleVisible() const;
+    bool sidebarVisible() const;
+    void setConsoleVisible(bool visible);
+    void setSidebarVisible(bool visible);
+    void publishLayoutState();
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
@@ -147,6 +152,7 @@ private:
     void detachClosedTab(QWidget* widget);
     void applyBottomPanelHeight();
     void applyRightPanelWidth();
+    void applySidebarWidth();
     void rememberPanelSizes();
     void schedulePanelSizeSave();
     void savePanelSizes();
@@ -167,6 +173,7 @@ private:
     QList<SavedSplitter> savedSplitters_;
     QList<HiddenPane> hiddenPanes_;
     bool forwardingCenterChange_ = false;
+    QStackedWidget* leftStack_ = nullptr;
     QTabWidget* bottomTabs_ = nullptr;
     QTabWidget* rightTabs_ = nullptr;
     QSplitter* horizontalSplit_ = nullptr;
@@ -174,6 +181,10 @@ private:
     QTimer* panelSizeSaveTimer_ = nullptr;
     int savedBottomHeight_ = 0;
     int savedRightWidth_ = 0;
+    int savedSidebarWidth_ = 0;
+    QString sidebarView_;
+    sdk::Connection consoleIntentConn_;
+    sdk::Connection viewIntentConn_;
     sdk::MenuRegistry menuRegistry_;
     sdk::DaemonRegistry daemonRegistry_;
     sdk::PlotBackendRegistry plotBackends_;

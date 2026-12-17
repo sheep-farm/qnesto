@@ -31,8 +31,9 @@ namespace qnesto::shell {
 // ---------------------------------------------------------------------------
 
 /// Left sidebar views: which view is showing, is the sidebar visible.
+/// Intents: `cmd=toggle|show|hide` and `cmd=select view=<name>`.
 constexpr char kView[] = "app.view";
-/// Bottom panel: visible / maximized.
+/// Bottom panel: visible / maximized. Intents: `cmd=toggle|show|hide`.
 constexpr char kConsole[] = "app.console";
 /// Right panel: visible.
 constexpr char kVariables[] = "app.variables";
