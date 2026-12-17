@@ -144,6 +144,7 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
 
 private:
     void updateGutterWidth();
@@ -249,6 +250,45 @@ void CodeEditor::resizeEvent(QResizeEvent* event) {
     QPlainTextEdit::resizeEvent(event);
     const QRect cr = contentsRect();
     gutter_->setGeometry(cr.left(), cr.top(), gutterWidth(), cr.height());
+}
+
+void CodeEditor::paintEvent(QPaintEvent* event) {
+    QPlainTextEdit::paintEvent(event);
+    static const QRegularExpression quoted(QStringLiteral("\"([^\"]*)\""));
+    static const QRegularExpression hex(
+        QStringLiteral("^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"));
+    QPainter painter(viewport());
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const QRect viewportRect = viewport()->rect();
+    QTextBlock block = firstVisibleBlock();
+    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+    while (block.isValid() && top <= viewportRect.bottom()) {
+        const int bottom = top + qRound(blockBoundingRect(block).height());
+        if (block.isVisible() && bottom >= viewportRect.top()) {
+            const QString text = block.text();
+            auto it = quoted.globalMatch(text);
+            while (it.hasNext()) {
+                const auto match = it.next();
+                const QString colorText = match.captured(1);
+                if (!hex.match(colorText).hasMatch()) continue;
+                const QColor color(colorText);
+                if (!color.isValid()) continue;
+                QTextCursor cursor(block);
+                cursor.setPosition(block.position() + match.capturedEnd(0));
+                const QRect rect = cursorRect(cursor);
+                const int side = qBound(8, rect.height() - 4, 13);
+                const int x = rect.left() + 4;
+                const int y = rect.top() + (rect.height() - side) / 2;
+                const QRectF swatch(x, y, side, side);
+                if (!viewportRect.contains(swatch.toRect())) continue;
+                painter.setPen(QPen(QColor(255, 255, 255, 90), 1));
+                painter.setBrush(color);
+                painter.drawRoundedRect(swatch, 2, 2);
+            }
+        }
+        block = block.next();
+        top = bottom;
+    }
 }
 
 void CodeEditor::updateGutterWidth() {
