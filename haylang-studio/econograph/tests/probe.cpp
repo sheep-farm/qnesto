@@ -4168,8 +4168,8 @@ void runGraphSpecTest() {
     thresholdLineGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
                                 "@GRAPH(fit) {\n"
                                 "  aes(x = x, y = y)\n"
-                                "  geom_line(threshold = 3, color = \"#e15759\",\n"
-                                "            color_below = \"#0072B2\")\n"
+                                "  geom_line(threshold = 3, color.above = \"#e15759\",\n"
+                                "            color.below = \"#0072B2\")\n"
                                 "  theme_minimal()\n"
                                 "  theme(line.threshold = 3,\n"
                                 "        line.below = element_line(color = \"#00ff00\"),\n"
@@ -4181,7 +4181,9 @@ void runGraphSpecTest() {
               thresholdLineGraph.outGraphs[0].layers[0].params
                       .value("threshold").toDouble() == 3.0 &&
               thresholdLineGraph.outGraphs[0].layers[0].params
-                      .value("color_below").toString() == "#0072B2" &&
+                      .value("color").toString() == "#e15759" &&
+              thresholdLineGraph.outGraphs[0].layers[0].params
+                      .value("color.below").toString() == "#0072B2" &&
               thresholdLineGraph.outGraphs[0].labs
                       .value("line.threshold").toDouble() == 3.0 &&
               thresholdLineGraph.outGraphs[0].labs

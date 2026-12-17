@@ -1761,6 +1761,18 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
                 continue;
             }
             if (!splitNamedGraphArg(arg, &key, &raw)) continue;
+            // On line-like geoms, color.below sets the under-threshold
+            // color and color.above is a shortcut for color= (the base
+            // line color, which applies above the threshold as well).
+            if (layer.geom == "line" || layer.geom == "path" ||
+                layer.geom == "step") {
+                if (key == "color.above" || key == "color_above" ||
+                    key == "above_color")
+                    key = "color";
+                else if (key == "color.below" || key == "color_below" ||
+                         key == "below_color")
+                    key = "color.below";
+            }
             if (key == "position") {
                 const std::string positionText = trimCopy(raw);
                 if (positionText.rfind("position_", 0) == 0 &&

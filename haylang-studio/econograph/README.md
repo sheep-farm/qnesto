@@ -769,13 +769,16 @@ interpolated crossing point):
 ```hay
 geom_line(linewidth = 1.6,
           threshold = 6,
-          color_below = "#0072B2", color_above = "#e15759")
+          color.below = "#0072B2", color.above = "#e15759")
 ```
 
-`color_below` / `color_above` (aliases `below_color` / `above_color`) override
-the base layer color on their side. `threshold` is in data units (before any
-scale transform) and also accepts `yintercept` as an alias. A side without an
-explicit color keeps the layer's normal color/mapping.
+`color.above` is a shortcut for `color =` (the regular line color): it applies
+to the whole line when no threshold is used, and to the above-threshold side
+when splitting. `color.below` sets the under-threshold color. Aliases:
+`color_below`/`below_color` for below and `color_above`/`above_color` for the
+base `color`. `threshold` is in data units (before any scale transform) and
+also accepts `yintercept` as an alias. A side without an explicit color keeps
+the layer's normal color/mapping.
 
 For a plot-wide rule, set the theme keys once; every line layer inherits the
 threshold and side colors unless it overrides them locally:

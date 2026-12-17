@@ -205,15 +205,6 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             }
             return false;
         };
-        auto readLineColor = [&](std::initializer_list<const char*> keys,
-                                 const char* themeKey, QColor* out) {
-            for (const char* key : keys) {
-                const QString name = QString::fromLatin1(key);
-                if (params.contains(name))
-                    return parseLineColor(params.value(name), out);
-            }
-            return parseLineColor(theme.value(QString::fromLatin1(themeKey)), out);
-        };
         bool haveThreshold = false;
         double rawThreshold = 0.0;
         for (const char* key : {"threshold", "yintercept"}) {
@@ -245,16 +236,24 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
         } else {
             haveThreshold = false;
         }
-        QColor belowColor;
-        QColor aboveColor;
-        bool splitActive = false;
-        if (haveThreshold) {
-            const bool haveBelow = readLineColor(
-                {"color_below", "below_color"}, "line.below", &belowColor);
-            const bool haveAbove = readLineColor(
-                {"color_above", "above_color"}, "line.above", &aboveColor);
-            splitActive = haveBelow || haveAbove;
+        QColor layerBelowColor;
+        bool layerBelowSet = false;
+        for (const char* key : {"color.below", "color_below", "below_color"}) {
+            const QString name = QString::fromLatin1(key);
+            if (!params.contains(name)) continue;
+            layerBelowSet = true;
+            parseLineColor(params.value(name), &layerBelowColor);
+            break;
         }
+        QColor themeBelowColor;
+        const bool themeBelowSet = parseLineColor(
+            theme.value(QStringLiteral("line.below")), &themeBelowColor);
+        QColor themeAboveColor;
+        const bool themeAboveSet = parseLineColor(
+            theme.value(QStringLiteral("line.above")), &themeAboveColor);
+        const bool splitActive = haveThreshold &&
+            (layerBelowColor.isValid() || themeBelowSet || themeAboveSet ||
+             layerBelowSet);
         for (int group = 0; group < groupedLayer.size(); ++group) {
             QVector<Point> line = groupedLayer[group];
             if (line.size() < 2) continue;
@@ -277,9 +276,17 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
             if (splitActive) {
                 const QColor groupBase = fixed.isValid()
                     ? fixed : palette[group % palette.size()];
+                // color= / color.above is the base line color; theme defaults
+                // apply only on the side not explicitly set on the layer.
+                const QColor aboveColor = fixed.isValid()
+                    ? fixed
+                    : (themeAboveSet ? themeAboveColor : groupBase);
+                const QColor belowColor = layerBelowColor.isValid()
+                    ? layerBelowColor
+                    : (themeBelowSet ? themeBelowColor : groupBase);
                 auto sideColor = [&](bool below, const QColor& base) {
-                    if (below && belowColor.isValid()) return belowColor;
-                    if (!below && aboveColor.isValid()) return aboveColor;
+                    if (below) return belowColor.isValid() ? belowColor : base;
+                    if (fixed.isValid() || themeAboveSet) return aboveColor;
                     return base;
                 };
                 auto drawPiece = [&](double x0, double y0, double x1, double y1,

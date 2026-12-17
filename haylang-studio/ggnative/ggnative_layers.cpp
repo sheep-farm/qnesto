@@ -34,6 +34,15 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     geom = layer.value(QStringLiteral("geom")).toString();
     params = layer.value(QStringLiteral("params")).toObject();
     fixedColor = QColor(params.value(QStringLiteral("color")).toString());
+    if (!fixedColor.isValid()) {
+        for (const char* key : {"color.above", "color_above", "above_color"}) {
+            const QColor color(params.value(QString::fromLatin1(key)).toString());
+            if (color.isValid()) {
+                fixedColor = color;
+                break;
+            }
+        }
+    }
     fixedFill = QColor(params.value(QStringLiteral("fill")).toString());
     fixed = fixedColor.isValid() ? fixedColor : fixedFill;
     alpha = params.value(QStringLiteral("alpha")).toDouble(0.85);
