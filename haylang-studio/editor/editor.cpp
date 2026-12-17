@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFont>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QHash>
@@ -112,6 +113,21 @@ protected:
                 const auto match = it.next();
                 setFormat(match.capturedStart(0), match.capturedLength(0), rule.format);
             }
+        }
+        // Reserve a small inline gap before a quoted hex color so the
+        // painted swatch never covers the preceding character.
+        static const QRegularExpression colorString(QStringLiteral(
+            "\"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\""));
+        auto colors = colorString.globalMatch(text);
+        while (colors.hasNext()) {
+            const auto match = colors.next();
+            const int start = match.capturedStart(0);
+            if (start <= 0) continue;
+            if (text.at(start - 1).isSpace()) continue;
+            QTextCharFormat gap;
+            gap.setFontLetterSpacingType(QFont::AbsoluteSpacing);
+            gap.setFontLetterSpacing(10);
+            setFormat(start - 1, 1, gap);
         }
     }
 
@@ -276,8 +292,9 @@ void CodeEditor::paintEvent(QPaintEvent* event) {
                 QTextCursor cursor(block);
                 cursor.setPosition(block.position() + match.capturedStart(0));
                 const QRect rect = cursorRect(cursor);
-                const int side = qBound(6, rect.height() - 8, 9);
-                const int x = rect.left() - side - 3;
+                const int spaceWidth = fontMetrics().horizontalAdvance(QLatin1Char(' '));
+                const int side = std::clamp(spaceWidth - 3, 5, 6);
+                const int x = rect.left() - side - 2;
                 const int y = rect.top() + (rect.height() - side) / 2;
                 const QRectF swatch(x, y, side, side);
                 if (x < 0 || !viewportRect.contains(swatch.toRect())) continue;
