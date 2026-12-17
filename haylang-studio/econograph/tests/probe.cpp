@@ -4201,9 +4201,10 @@ void runGraphSpecTest() {
                             "@OUT[fit,1,DataFrame] = 1\n"
                             "@GRAPH(fit) {\n"
                             "  aes(x = x, y = y)\n"
-                            "  geom_line(threshold = ts, color.above = \"#59a14f\",\n"
-                            "            color.below = below)\n"
-                            "  geom_hline(yintercept = cut, linetype = \"dashed\")\n"
+                            "  geom_line(threshold = $ts, color.above = \"#59a14f\",\n"
+                            "            color.below = $below)\n"
+                            "  geom_hline(yintercept = $cut, linetype = \"dashed\")\n"
+                            "  labs(x = ts, y = urate)\n"
                             "}\n";
     graph.setupHayScriptNode(constLineGraph);
     check(constLineGraph.outGraphs.size() == 1 &&
@@ -4216,8 +4217,10 @@ void runGraphSpecTest() {
               constLineGraph.outGraphs[0].layers[0].params
                       .value("color.below").toString() == "#0072B2" &&
               std::abs(constLineGraph.outGraphs[0].layers[1].params
-                      .value("yintercept").toDouble() - 8.5) < 1e-9,
-          "@GRAPH resolves const script values in graph parameters");
+                      .value("yintercept").toDouble() - 8.5) < 1e-9 &&
+              constLineGraph.outGraphs[0].labs.value("x").toString() ==
+                  QLatin1String("ts"),
+          "@GRAPH resolves $const script values without touching bare names");
 
     Node stackedDensityGraph;
     stackedDensityGraph.type = NodeType::Script;

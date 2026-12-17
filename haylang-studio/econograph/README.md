@@ -795,16 +795,18 @@ renderer (including vector exports).
 
 `@GRAPH` metadata can reference `const` values declared in the same script
 (numeric, boolean, string, and simple constant arithmetic; definitions may
-appear before or after the `@GRAPH` block). They are resolved into literals
-when the graph block is parsed, so script variables drive thresholds, colors
-and other parameters without hardcoding them twice:
+appear before or after the `@GRAPH` block). External values use an explicit
+`$name` prefix so they never collide with DataFrame column names or grammar
+identifiers (`aes(x = ts)` remains a column named `ts`, while `threshold = $ts`
+reads the script constant). They are resolved into literals when the graph
+block is parsed:
 
 ```hay
 const ts = 8.3
 const below = "#e15759"
 
 @GRAPH(fit) {
-  geom_line(threshold = ts, color.below = below, color.above = "#59a14f")
+  geom_line(threshold = $ts, color.below = $below, color.above = "#59a14f")
 }
 ```
 

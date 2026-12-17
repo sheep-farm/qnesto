@@ -679,20 +679,20 @@ std::string substituteGraphConstants(
             i = stop;
             continue;
         }
-        if (std::isalpha((unsigned char)c) || c == '_') {
-            const size_t start = i;
-            while (i < body.size() &&
-                   (std::isalnum((unsigned char)body[i]) || body[i] == '_'))
-                ++i;
-            const std::string token = body.substr(start, i - start);
-            const bool property =
-                (start > 0 && body[start - 1] == '.') ||
-                (i < body.size() && body[i] == '.');
+        if (c == '$' && i + 1 < body.size() &&
+            (std::isalpha((unsigned char)body[i + 1]) ||
+             body[i + 1] == '_')) {
+            size_t end = i + 1;
+            while (end < body.size() &&
+                   (std::isalnum((unsigned char)body[end]) || body[end] == '_'))
+                ++end;
+            const std::string token = body.substr(i + 1, end - i - 1);
             const auto it = constants.find(token);
-            if (!property && it != constants.end())
+            if (it != constants.end())
                 out += it->second.literal();
             else
-                out += token;
+                out.append(body, i, end - i);
+            i = end;
             continue;
         }
         out += c;
