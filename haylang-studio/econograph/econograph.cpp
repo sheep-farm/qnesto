@@ -195,20 +195,48 @@ struct EconographController {
                                        qnesto::sdk::caps::Closeable);
     }
 
-    void openGraphView(int nodeId, int port) {
-        if (!host || !host->shell() || !debugSource) return;
-        auto* graph = debugSource->graph();
+    void openGraphView(econograph::GraphCanvas* source, int nodeId, int port) {
+        if (!host || !host->shell() || !source) return;
+        auto* graph = source->graph();
         auto* node = graph ? graph->find(nodeId) : nullptr;
         if (!node || port < 0 || port >= (int)node->outGraphs.size() ||
             !node->outGraphs[port].present)
             return;
+        // One graph tab per (canvas, node, output): focus an existing tab
+        // instead of opening duplicates.
+        if (auto* window = host->shell()->window()) {
+            for (QTabWidget* owner : window->findChildren<QTabWidget*>()) {
+                for (int i = 0; i < owner->count(); ++i) {
+                    QWidget* page = owner->widget(i);
+                    if (!page || !page->property("econographGraphView").toBool())
+                        continue;
+                    if (page->property("econographCanvas").value<QObject*>() == source &&
+                        page->property("econographGraphNode").toInt() == nodeId &&
+                        page->property("econographGraphPort").toInt() == port) {
+                        owner->setCurrentIndex(i);
+                        page->setFocus(Qt::OtherFocusReason);
+                        return;
+                    }
+                }
+            }
+        }
         const econograph::GraphSpec& spec = node->outGraphs[port];
         QString title = spec.labs.value(QStringLiteral("title")).toString();
         if (title.isEmpty()) title = outputTitle(*node, port);
-        auto* page = econograph::createLiveGraphView(debugSource, nodeId, port);
+        auto* page = econograph::createLiveGraphView(source, nodeId, port);
         host->shell()->addTopComponent("center", page,
                                        title + QStringLiteral(" (graph)"),
                                        qnesto::sdk::caps::Closeable);
+    }
+
+    void openGraphTabsFor(econograph::GraphCanvas* source) {
+        if (!source || !source->graph() || !host || !host->shell()) return;
+        for (const econograph::Node& node : source->graph()->nodes) {
+            for (int port = 0; port < (int)node.outGraphs.size(); ++port) {
+                if (node.outGraphs[port].present)
+                    openGraphView(source, node.id, port);
+            }
+        }
     }
 
     void ensureDebugPanel() {
@@ -288,7 +316,7 @@ struct EconographController {
                     menu->addAction(QStringLiteral("Open graph"));
                 QObject::connect(graphAction, &QAction::triggered, tree,
                                  [this, nodeId, port]() {
-                    openGraphView(nodeId, port);
+                    openGraphView(debugSource, nodeId, port);
                 });
             }
             if (hasTable) {
@@ -304,7 +332,8 @@ struct EconographController {
         QObject::connect(tree, &QTreeWidget::itemDoubleClicked, tree,
                          [this](QTreeWidgetItem* item, int) {
             if (graphSpecFor(item)) {
-                openGraphView(item->data(0, Qt::UserRole).toInt(),
+                openGraphView(debugSource,
+                              item->data(0, Qt::UserRole).toInt(),
                               item->data(0, Qt::UserRole + 1).toInt());
                 return;
             }
@@ -698,6 +727,7 @@ public:
         canvas->rebuildFromGraph();
         canvas->undoStack()->clear();
         renameTab(canvas, path);
+        openGraphTabsFor(canvas);
         updateMenuState();
     }
 

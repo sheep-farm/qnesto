@@ -869,6 +869,8 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
                              QWidget* parent)
     : QWidget(parent), source_(source), nodeId_(nodeId), port_(port) {
     setProperty("econographGraphView", true);
+    setProperty("econographGraphNode", nodeId_);
+    setProperty("econographGraphPort", port_);
     if (source_) setProperty("econographCanvas", QVariant::fromValue<QObject*>(source_));
 
     auto* layout = new QVBoxLayout(this);
@@ -1050,6 +1052,16 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     loadInterval();
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
+    if (runtime_ && source_ && source_->graph()) {
+        const Node* node = source_->graph()->find(nodeId_);
+        const bool hasFrame =
+            node && port_ >= 0 && port_ < (int)node->outputs.size() &&
+            node->outputs[port_].hasValue &&
+            node->outputs[port_].kind == PortKind::DataFrame;
+        // A graph tab opened before the first run applies that first
+        // publication automatically; later manual panels keep snapshots.
+        if (!hasFrame) manualPending_ = true;
+    }
     updateStatus();
 }
 

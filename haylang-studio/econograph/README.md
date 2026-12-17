@@ -70,7 +70,9 @@ Open `examples/graph_macro.json` from `haylang-studio/econograph/examples/`
 
 1. Press **F5** to run the graph.
 2. Open the **Graph Debug** panel on the right.
-3. Double-click the `fit` output to open its declared `@GRAPH` view.
+3. The project's `@GRAPH` outputs open automatically as graph tabs. If a
+   graph tab was closed, double-click the output (or use **Open graph**) to
+   reopen it.
 4. Choose a refresh policy in the graph header: `Off`, `1 s`, `2 s`, etc.
 5. Press **Refresh** after a manual run, or set an interval to make the view
    live.
@@ -250,7 +252,9 @@ The right-hand **Graph Debug** panel has outputs and an inspector.
 - **Outputs** lists each node output with summary and execution status.
 - **Inspector** shows the selected value below it.
 - **DataFrame** outputs can open a read-only table.
-- Outputs with an `@GRAPH` spec open their graph on double-click.
+- Outputs with an `@GRAPH` spec open their graph tab automatically when the
+  project is loaded; double-clicking (or **Open graph**) focuses/opens it when
+  closed.
 - The inspector is lazy: sections load on expansion and long values page
   through 200 rows at a time.
 
