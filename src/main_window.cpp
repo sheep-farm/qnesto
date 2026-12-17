@@ -451,8 +451,6 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
         QStringLiteral("layout/bottomHeight"), 0).toInt();
     savedRightWidth_ = layoutSettings.value(
         QStringLiteral("layout/debugWidth"), 0).toInt();
-    savedSidebarWidth_ = layoutSettings.value(
-        QStringLiteral("layout/sidebarWidth"), 0).toInt();
     panelSizeSaveTimer_ = new QTimer(this);
     panelSizeSaveTimer_->setSingleShot(true);
     panelSizeSaveTimer_->setInterval(400);
@@ -470,11 +468,11 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     themeObject_ = new ThemeObject(this);
     updatePaneActivity();
 
-    // Layout intents: app.console (bottom panel) and app.view (left sidebar).
-    // The shell owns visibility and broadcasts state back on the same channel.
+    // Layout intents: app.console (bottom panel) and app.variables (right
+    // Debug sidebar). The shell owns visibility and broadcasts state back.
     if (auto* bus = HostKernel::instance().bus()) {
         HostKernel::instance().ensure_channel(qnesto::shell::kConsole);
-        HostKernel::instance().ensure_channel(qnesto::shell::kView);
+        HostKernel::instance().ensure_channel(qnesto::shell::kVariables);
         auto consoleSub = std::make_shared<LayoutIntentSubscriber>(
             [this](const std::string& payload) {
                 const std::string cmd = qnesto::shell::field(payload, "cmd");
@@ -493,12 +491,12 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
                 else if (cmd == "select") {
                     const QString view =
                         QString::fromStdString(qnesto::shell::field(payload, "view"));
-                    if (leftStack_ && !view.isEmpty()) {
-                        for (int i = 0; i < leftStack_->count(); ++i) {
-                            QWidget* page = leftStack_->widget(i);
+                    if (rightTabs_ && !view.isEmpty()) {
+                        for (int i = 0; i < rightTabs_->count(); ++i) {
+                            QWidget* page = rightTabs_->widget(i);
                             if (page && (page->objectName() == view ||
                                          page->property("viewId").toString() == view)) {
-                                leftStack_->setCurrentIndex(i);
+                                rightTabs_->setCurrentIndex(i);
                                 sidebarView_ = view;
                                 break;
                             }
@@ -507,7 +505,7 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
                     setSidebarVisible(true);
                 }
             });
-        viewIntentConn_ = bus->subscribe(qnesto::shell::kView, viewSub);
+        variablesIntentConn_ = bus->subscribe(qnesto::shell::kVariables, viewSub);
         publishLayoutState();
     }
     statusBar()->showMessage("QNesto ready");
@@ -533,7 +531,7 @@ bool MainApplicationWindow::consoleVisible() const
 
 bool MainApplicationWindow::sidebarVisible() const
 {
-    return leftStack_ && !leftStack_->isHidden();
+    return rightTabs_ && !rightTabs_->isHidden();
 }
 
 void MainApplicationWindow::publishLayoutState()
@@ -548,7 +546,7 @@ void MainApplicationWindow::publishLayoutState()
             std::any_cast<std::string>(channel->content()) != state)
             channel->set_content(state);
     }
-    if (auto* channel = HostKernel::instance().ensure_channel(qnesto::shell::kView)) {
+    if (auto* channel = HostKernel::instance().ensure_channel(qnesto::shell::kVariables)) {
         const std::string view = sidebarView_.toStdString();
         const std::string state =
             std::string("visible=") + (sidebarVisible() ? "1" : "0") +
@@ -578,16 +576,16 @@ void MainApplicationWindow::setConsoleVisible(bool visible)
 
 void MainApplicationWindow::setSidebarVisible(bool visible)
 {
-    if (!leftStack_) return;
-    const bool currently = !leftStack_->isHidden();
+    if (!rightTabs_) return;
+    const bool currently = !rightTabs_->isHidden();
     if (visible) {
-        const bool wasHidden = leftStack_->isHidden();
-        leftStack_->show();
+        const bool wasHidden = rightTabs_->isHidden();
+        rightTabs_->show();
         if (wasHidden)
-            QTimer::singleShot(50, this, [this]() { applySidebarWidth(); });
+            QTimer::singleShot(50, this, [this]() { applyRightPanelWidth(); });
     } else {
         if (currently) rememberPanelSizes();
-        leftStack_->hide();
+        rightTabs_->hide();
     }
     publishLayoutState();
 }
@@ -933,27 +931,6 @@ void MainApplicationWindow::applyRightPanelWidth() {
     horizontalSplit_->setSizes(sizes);
 }
 
-void MainApplicationWindow::applySidebarWidth() {
-    if (!horizontalSplit_ || !leftStack_ || leftStack_->isHidden() ||
-        horizontalSplit_->count() != 3)
-        return;
-    int total = horizontalSplit_->width();
-    if (total <= 0) total = width();
-    if (total <= 0) return;
-    QList<int> sizes = horizontalSplit_->sizes();
-    if (sizes.size() < 3) return;
-    const int minimum = qMax(120, leftStack_->minimumWidth());
-    const int centerMinimum = centerArea_ ? qMax(120, centerArea_->minimumWidth()) : 120;
-    const int rightWidth = (rightTabs_ && !rightTabs_->isHidden()) ? sizes.value(2, 0) : 0;
-    const int maximum = qMax(minimum, total - centerMinimum - rightWidth);
-    int left = savedSidebarWidth_ > 0
-        ? savedSidebarWidth_ : qBound(180, total / 5, 260);
-    left = qBound(minimum, left, maximum);
-    sizes[0] = left;
-    sizes[1] = qMax(centerMinimum, total - left - rightWidth);
-    sizes[2] = rightWidth;
-    horizontalSplit_->setSizes(sizes);
-}
 
 void MainApplicationWindow::rememberPanelSizes() {
     if (verticalSplit_ && bottomTabs_ && bottomTabs_->isVisible() &&
@@ -965,11 +942,6 @@ void MainApplicationWindow::rememberPanelSizes() {
         rightTabs_->count() > 0 && horizontalSplit_->count() == 3) {
         const int width = horizontalSplit_->sizes().value(2, 0);
         if (width > 0) savedRightWidth_ = width;
-    }
-    if (horizontalSplit_ && leftStack_ && leftStack_->isVisible() &&
-        horizontalSplit_->count() == 3) {
-        const int width = horizontalSplit_->sizes().value(0, 0);
-        if (width > 0) savedSidebarWidth_ = width;
     }
 }
 
@@ -985,32 +957,21 @@ void MainApplicationWindow::savePanelSizes() {
     if (savedRightWidth_ > 0)
         settings.setValue(QStringLiteral("layout/debugWidth"),
                           savedRightWidth_);
-    if (savedSidebarWidth_ > 0)
-        settings.setValue(QStringLiteral("layout/sidebarWidth"),
-                          savedSidebarWidth_);
 }
 
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {
     Q_UNUSED(caps);
-    const bool wasHidden = bottomTabs_->isHidden();
     bottomTabs_->addTab(w, title);
-    bottomTabs_->show();
-    if (wasHidden) {
-        // The splitter has its final geometry only after the first layout.
-        QTimer::singleShot(50, this, [this]() { applyBottomPanelHeight(); });
-    }
+    // The console starts hidden and is opened by the user via View > Toggle
+    // Console; adding a plugin widget must not force it visible.
     publishLayoutState();
 }
 
 void MainApplicationWindow::addRightWidget(QWidget* w, const QString& title, int caps) {
     Q_UNUSED(caps);
-    const bool wasHidden = rightTabs_->isHidden();
     rightTabs_->addTab(w, title);
-    rightTabs_->show();
-    // A side panel is a helper, not an equal half of the window. Apply the
-    // saved width once the freshly shown panel has been laid out.
-    if (wasHidden)
-        QTimer::singleShot(50, this, [this]() { applyRightPanelWidth(); });
+    // The right Debug sidebar starts hidden and is opened on user demand via
+    // View > Toggle Sidebar; adding content must not force it visible.
 }
 
 void MainApplicationWindow::closeTab(QWidget* widget) {
@@ -1054,7 +1015,6 @@ void MainApplicationWindow::addTopComponent(const QString& area, QWidget* widget
     if (area == "left") {
         if (auto* stack = findChild<QStackedWidget*>("leftStack")) {
             stack->addWidget(widget);
-            stack->show();
             publishLayoutState();
         }
     } else if (area == "center") {
@@ -1074,7 +1034,6 @@ void MainApplicationWindow::add_plugin_top_component(sdk::TopComponentInterface*
     if (area == "left") {
         if (auto* stack = findChild<QStackedWidget*>("leftStack")) {
             stack->addWidget(widget);
-            stack->show();
             publishLayoutState();
         }
     } else if (area == "center") {

@@ -152,7 +152,6 @@ private:
     void detachClosedTab(QWidget* widget);
     void applyBottomPanelHeight();
     void applyRightPanelWidth();
-    void applySidebarWidth();
     void rememberPanelSizes();
     void schedulePanelSizeSave();
     void savePanelSizes();
@@ -181,10 +180,9 @@ private:
     QTimer* panelSizeSaveTimer_ = nullptr;
     int savedBottomHeight_ = 0;
     int savedRightWidth_ = 0;
-    int savedSidebarWidth_ = 0;
     QString sidebarView_;
     sdk::Connection consoleIntentConn_;
-    sdk::Connection viewIntentConn_;
+    sdk::Connection variablesIntentConn_;
     sdk::MenuRegistry menuRegistry_;
     sdk::DaemonRegistry daemonRegistry_;
     sdk::PlotBackendRegistry plotBackends_;

@@ -77,7 +77,7 @@ struct Controller {
     QNESTO_MENU("VIEW/SIDEBAR", "Toggle &Sidebar", "", 4, true)
     void toggleSidebar() {
         if (host)
-            host->ensure_channel(qnesto::shell::kView)
+            host->ensure_channel(qnesto::shell::kVariables)
                 ->set_content(std::string("cmd=toggle"));
     }
 
