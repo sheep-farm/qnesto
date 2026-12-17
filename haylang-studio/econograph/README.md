@@ -456,7 +456,7 @@ density, summaries) still derive their groupings from the global mapping.
 | `geom_rug` | Marginal ticks for x/y (`sides`, `length`) | `x`, `y` |
 | `geom_smooth` | OLS fit, optional CI band | `x`, `y` |
 | `geom_summary` | Point plus error bar per x group (`fun`, `error`) | `x`, `y` |
-| `geom_hline` | Horizontal reference line | `yintercept` |
+| `geom_hline` | Horizontal reference line; optional shaded region via `below_fill`/`below_alpha` (also `above_fill`/`above_alpha`) | `yintercept` |
 | `geom_vline` | Vertical reference line | `xintercept` |
 | `geom_abline` | Line with a slope and intercept | `x`, `y` (for the range) |
 | `geom_text` | Text labels (`stat`, `position`, automatic labels) | `x`, `y`, `label` optional |
@@ -759,6 +759,35 @@ facet_null()                       // remove faceting
   text before the labeller runs. Multiple `+`-joined variables are combined
   into one strip, joined with ` / `.
 - `facet_wrap`/`facet_grid` require the named columns to exist.
+
+### Shaded reference regions
+
+`geom_hline` and `geom_vline` can tint one or both sides of the reference
+line behind the grid and data:
+
+```hay
+geom_hline(yintercept = 6, linetype = "dashed", color = "#e15759",
+           below_fill = "#fde0dd", below_alpha = 0.45)
+geom_vline(xintercept = 0, left_fill = "#eef7fa", right_fill = "#fff7e6")
+```
+
+Per-layer parameters are `below_fill` / `below_alpha`, `above_fill` /
+`above_alpha` (hline) and `left_fill` / `left_alpha`, `right_fill` /
+`right_alpha` (vline). `alpha` defaults to 1 and `below_fill = "none"`
+disables a global default on that layer.
+
+For a plot-wide default, set the theme elements once; every matching geometry
+inherits the fill/alpha unless it overrides locally:
+
+```hay
+theme(hline.below = element_rect(fill = "#fde0dd", alpha = 0.35),
+      hline.above = element_rect(fill = "#eef7fa", alpha = 0.2),
+      vline.left = element_rect(fill = "#f0f0f0"),
+      vline.right = element_rect(fill = "#fff7e6"))
+```
+
+The shaded regions are painted under the panel grid and data layers (and in
+vector PDF/SVG exports), so they do not obscure lines or points.
 
 ### Labels, themes, coordinates
 

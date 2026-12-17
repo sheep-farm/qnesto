@@ -1456,6 +1456,154 @@ public:
             return flip ? QPointF(fy(ty), fx(tx))
                         : QPointF(ax(tx), ay(ty));
         };
+
+        // Shaded reference regions under/above geom_hline and left/right of
+        // geom_vline. Global defaults live in theme(hline.below/above,
+        // vline.left/right); a layer can override with below_fill/below_alpha
+        // (or above_fill/above_alpha, left_fill/left_alpha, right_fill/
+        // right_alpha). Drawn before the grid and data layers.
+        if (!polar) {
+            auto readRegionStyle = [&](const QJsonValue& value, QColor* color,
+                                       double* alpha) {
+                if (value.isUndefined() || value.isNull()) return false;
+                bool found = false;
+                const QColor c = elementColor(value, &found);
+                if (!found) return false;
+                *color = c;
+                *alpha = 1.0;
+                if (value.isObject()) {
+                    const QJsonObject object = value.toObject();
+                    if (object.contains(QStringLiteral("alpha")))
+                        *alpha = std::clamp(
+                            object.value(QStringLiteral("alpha")).toDouble(1.0),
+                            0.0, 1.0);
+                }
+                return true;
+            };
+            auto resolveRegion = [&](const QJsonObject& params,
+                                     const QString& fillKey,
+                                     const QString& alphaKey,
+                                     const QString& themeKey,
+                                     QColor* color, double* alpha) {
+                QColor themeColor;
+                double themeAlpha = 1.0;
+                const bool haveTheme = readRegionStyle(
+                    themeLabs.value(themeKey), &themeColor, &themeAlpha);
+                const QString fillText =
+                    params.value(fillKey).toString().trimmed();
+                if (params.contains(fillKey)) {
+                    if (fillText.isEmpty() ||
+                        fillText.compare(QLatin1String("none"),
+                                         Qt::CaseInsensitive) == 0)
+                        return false;
+                    const QColor local(fillText);
+                    if (!local.isValid()) return false;
+                    *color = local;
+                    *alpha = params.contains(alphaKey)
+                                 ? std::clamp(
+                                       params.value(alphaKey).toDouble(1.0),
+                                       0.0, 1.0)
+                                 : (haveTheme ? themeAlpha : 1.0);
+                    return *alpha > 0.0;
+                }
+                if (!haveTheme) return false;
+                *color = themeColor;
+                *alpha = params.contains(alphaKey)
+                             ? std::clamp(params.value(alphaKey).toDouble(themeAlpha),
+                                          0.0, 1.0)
+                             : themeAlpha;
+                return *alpha > 0.0;
+            };
+            auto addShade = [&](const QRectF& rect, const QColor& color,
+                                double alpha) {
+                if (!(alpha > 0.0) || !color.isValid()) return;
+                QColor fill = color;
+                fill.setAlphaF(std::clamp(alpha, 0.0, 1.0));
+                painter.fillRect(rect.intersected(plot), fill);
+            };
+            painter.save();
+            painter.setClipRect(plot);
+            const QJsonArray shadeLayers = spec.value(QStringLiteral("layers")).toArray();
+            for (const QJsonValue& entry : shadeLayers) {
+                const QJsonObject layer = entry.toObject();
+                const QString geom = layer.value(QStringLiteral("geom")).toString();
+                const QJsonObject params = layer.value(QStringLiteral("params")).toObject();
+                if (geom == QLatin1String("hline")) {
+                    const double raw = params.value(QStringLiteral("yintercept")).toDouble();
+                    if ((yTransKind == 1 || yTransKind == 2) && raw <= 0.0) continue;
+                    const double value = transform(raw, yTransKind);
+                    const double ty = coordYKind != 0 ? transform(value, coordYKind) : value;
+                    if (!(mapYMax != mapYMin)) continue;
+                    const double t = (ty - mapYMin) / (mapYMax - mapYMin);
+                    const double linePixel = flip
+                        ? (yReverse ? plot.right() - t * plot.width()
+                                    : plot.left() + t * plot.width())
+                        : (yReverse ? plot.top() + t * plot.height()
+                                    : plot.bottom() - t * plot.height());
+                    QColor color;
+                    double alpha = 1.0;
+                    const QRectF belowRect = flip
+                        ? QRectF(yReverse ? linePixel : plot.left(), plot.top(),
+                                 yReverse ? plot.right() - linePixel
+                                          : linePixel - plot.left(),
+                                 plot.height())
+                        : QRectF(plot.left(), linePixel, plot.width(),
+                                 plot.bottom() - linePixel);
+                    const QRectF aboveRect = flip
+                        ? QRectF(yReverse ? plot.left() : linePixel, plot.top(),
+                                 yReverse ? linePixel - plot.left()
+                                          : plot.right() - linePixel,
+                                 plot.height())
+                        : QRectF(plot.left(), plot.top(), plot.width(),
+                                 linePixel - plot.top());
+                    if (resolveRegion(params, QStringLiteral("below_fill"),
+                                      QStringLiteral("below_alpha"),
+                                      QStringLiteral("hline.below"),
+                                      &color, &alpha))
+                        addShade(belowRect, color, alpha);
+                    if (resolveRegion(params, QStringLiteral("above_fill"),
+                                      QStringLiteral("above_alpha"),
+                                      QStringLiteral("hline.above"),
+                                      &color, &alpha))
+                        addShade(aboveRect, color, alpha);
+                } else if (geom == QLatin1String("vline")) {
+                    const double raw = params.value(QStringLiteral("xintercept")).toDouble();
+                    if ((xTransKind == 1 || xTransKind == 2) && raw <= 0.0) continue;
+                    const double value = transform(raw, xTransKind);
+                    const double tx = coordXKind != 0 ? transform(value, coordXKind) : value;
+                    if (!(mapXMax != mapXMin)) continue;
+                    const double t = (tx - mapXMin) / (mapXMax - mapXMin);
+                    const double linePixel = flip
+                        ? (xReverse ? plot.bottom() - t * plot.height()
+                                    : plot.top() + t * plot.height())
+                        : (xReverse ? plot.right() - t * plot.width()
+                                    : plot.left() + t * plot.width());
+                    QColor color;
+                    double alpha = 1.0;
+                    const QRectF leftRect = flip
+                        ? QRectF(plot.left(), linePixel, plot.width(),
+                                 plot.bottom() - linePixel)
+                        : QRectF(plot.left(), plot.top(),
+                                 linePixel - plot.left(), plot.height());
+                    const QRectF rightRect = flip
+                        ? QRectF(plot.left(), plot.top(), plot.width(),
+                                 linePixel - plot.top())
+                        : QRectF(linePixel, plot.top(),
+                                 plot.right() - linePixel, plot.height());
+                    if (resolveRegion(params, QStringLiteral("left_fill"),
+                                      QStringLiteral("left_alpha"),
+                                      QStringLiteral("vline.left"),
+                                      &color, &alpha))
+                        addShade(leftRect, color, alpha);
+                    if (resolveRegion(params, QStringLiteral("right_fill"),
+                                      QStringLiteral("right_alpha"),
+                                      QStringLiteral("vline.right"),
+                                      &color, &alpha))
+                        addShade(rightRect, color, alpha);
+                }
+            }
+            painter.restore();
+        }
         lastHitPoints_.clear();
         if (!polar) {
             for (const Point& point : prepared.points) {

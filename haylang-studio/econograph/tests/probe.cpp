@@ -2902,6 +2902,33 @@ void runGraphSpecTest() {
                       .value("color").toString() == "#d0d0d0",
           "@GRAPH parses theme elements");
 
+    Node hlineRegionGraph;
+    hlineRegionGraph.type = NodeType::Script;
+    hlineRegionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_line()\n"
+                              "  geom_hline(yintercept = 6, linetype = \"dashed\",\n"
+                              "             below_fill = \"#ff0000\", below_alpha = 0.5)\n"
+                              "  theme_minimal()\n"
+                              "  theme(hline.below = element_rect(fill = \"#00ff00\", alpha = 0.4))\n"
+                              "}\n";
+    graph.setupHayScriptNode(hlineRegionGraph);
+    check(hlineRegionGraph.outGraphs.size() == 1 &&
+              hlineRegionGraph.outGraphs[0].error.isEmpty() &&
+              hlineRegionGraph.outGraphs[0].layers.size() == 2 &&
+              hlineRegionGraph.outGraphs[0].layers[1].params
+                      .value("below_fill").toString() == "#ff0000" &&
+              std::abs(hlineRegionGraph.outGraphs[0].layers[1].params
+                      .value("below_alpha").toDouble() - 0.5) < 1e-9 &&
+              hlineRegionGraph.outGraphs[0].labs
+                      .value("hline.below").toObject()
+                      .value("fill").toString() == "#00ff00" &&
+              std::abs(hlineRegionGraph.outGraphs[0].labs
+                      .value("hline.below").toObject()
+                      .value("alpha").toDouble() - 0.4) < 1e-9,
+          "@GRAPH parses hline below-region layer and theme options");
+
     Node relThemeGraph;
     relThemeGraph.type = NodeType::Script;
     relThemeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
