@@ -811,10 +811,9 @@ void parseGraphCall(const std::string& rawLine, GraphSpec& spec, QString* error,
             QStringLiteral("legend.box"),
             QStringLiteral("strip.background"),
             QStringLiteral("strip.text"),
-            QStringLiteral("hline.below"),
-            QStringLiteral("hline.above"),
-            QStringLiteral("vline.left"),
-            QStringLiteral("vline.right"),
+            QStringLiteral("line.threshold"),
+            QStringLiteral("line.below"),
+            QStringLiteral("line.above"),
             QStringLiteral("theme.extension")};
         for (const std::string& arg : args) {
             std::string key, raw;

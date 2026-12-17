@@ -2902,33 +2902,6 @@ void runGraphSpecTest() {
                       .value("color").toString() == "#d0d0d0",
           "@GRAPH parses theme elements");
 
-    Node hlineRegionGraph;
-    hlineRegionGraph.type = NodeType::Script;
-    hlineRegionGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
-                              "@GRAPH(fit) {\n"
-                              "  aes(x = x, y = y)\n"
-                              "  geom_line()\n"
-                              "  geom_hline(yintercept = 6, linetype = \"dashed\",\n"
-                              "             below_fill = \"#ff0000\", below_alpha = 0.5)\n"
-                              "  theme_minimal()\n"
-                              "  theme(hline.below = element_rect(fill = \"#00ff00\", alpha = 0.4))\n"
-                              "}\n";
-    graph.setupHayScriptNode(hlineRegionGraph);
-    check(hlineRegionGraph.outGraphs.size() == 1 &&
-              hlineRegionGraph.outGraphs[0].error.isEmpty() &&
-              hlineRegionGraph.outGraphs[0].layers.size() == 2 &&
-              hlineRegionGraph.outGraphs[0].layers[1].params
-                      .value("below_fill").toString() == "#ff0000" &&
-              std::abs(hlineRegionGraph.outGraphs[0].layers[1].params
-                      .value("below_alpha").toDouble() - 0.5) < 1e-9 &&
-              hlineRegionGraph.outGraphs[0].labs
-                      .value("hline.below").toObject()
-                      .value("fill").toString() == "#00ff00" &&
-              std::abs(hlineRegionGraph.outGraphs[0].labs
-                      .value("hline.below").toObject()
-                      .value("alpha").toDouble() - 0.4) < 1e-9,
-          "@GRAPH parses hline below-region layer and theme options");
-
     Node relThemeGraph;
     relThemeGraph.type = NodeType::Script;
     relThemeGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -4189,6 +4162,34 @@ void runGraphSpecTest() {
               ablineGraph.outGraphs[0].error.isEmpty() &&
               ablineGraph.outGraphs[0].layers[1].geom == "abline",
           "@GRAPH parses geom_abline");
+
+    Node thresholdLineGraph;
+    thresholdLineGraph.type = NodeType::Script;
+    thresholdLineGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
+                                "@GRAPH(fit) {\n"
+                                "  aes(x = x, y = y)\n"
+                                "  geom_line(threshold = 3, color = \"#e15759\",\n"
+                                "            color_below = \"#0072B2\")\n"
+                                "  theme_minimal()\n"
+                                "  theme(line.threshold = 3,\n"
+                                "        line.below = element_line(color = \"#00ff00\"),\n"
+                                "        line.above = \"#ff00ff\")\n"
+                                "}\n";
+    graph.setupHayScriptNode(thresholdLineGraph);
+    check(thresholdLineGraph.outGraphs.size() == 1 &&
+              thresholdLineGraph.outGraphs[0].error.isEmpty() &&
+              thresholdLineGraph.outGraphs[0].layers[0].params
+                      .value("threshold").toDouble() == 3.0 &&
+              thresholdLineGraph.outGraphs[0].layers[0].params
+                      .value("color_below").toString() == "#0072B2" &&
+              thresholdLineGraph.outGraphs[0].labs
+                      .value("line.threshold").toDouble() == 3.0 &&
+              thresholdLineGraph.outGraphs[0].labs
+                      .value("line.below").toObject()
+                      .value("color").toString() == "#00ff00" &&
+              thresholdLineGraph.outGraphs[0].labs
+                      .value("line.above").toString() == "#ff00ff",
+          "@GRAPH parses threshold line colors (layer and theme)");
 
     Node stackedDensityGraph;
     stackedDensityGraph.type = NodeType::Script;
@@ -7691,6 +7692,15 @@ void runGraphSpecTest() {
     ablinePlot.grab();
     check(ablinePlot.error().isEmpty(),
           "ggnative renders slope/intercept lines");
+
+    GrammarPlot thresholdLinePlot;
+    thresholdLinePlot.setBackend(plotBackend);
+    thresholdLinePlot.resize(420, 320);
+    thresholdLinePlot.setSpec(thresholdLineGraph.outGraphs[0]);
+    thresholdLinePlot.setFrame(gradientFacetFrame);
+    const QImage thresholdLineImage = thresholdLinePlot.grab().toImage();
+    check(!thresholdLineImage.isNull() && thresholdLinePlot.error().isEmpty(),
+          "ggnative renders threshold-colored line segments");
 
     GrammarPlot stackedDensityPlot;
     stackedDensityPlot.setBackend(plotBackend);

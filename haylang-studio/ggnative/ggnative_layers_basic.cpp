@@ -185,6 +185,76 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                           (a.green() + b.green()) / 2,
                           (a.blue() + b.blue()) / 2, (a.alpha() + b.alpha()) / 2);
         };
+        const QJsonObject& theme = c.themeLabs;
+        auto parseLineColor = [](const QJsonValue& value, QColor* out) {
+            if (value.isString()) {
+                const QColor color(value.toString());
+                if (!color.isValid()) return false;
+                *out = color;
+                return true;
+            }
+            if (value.isObject()) {
+                const QJsonObject object = value.toObject();
+                for (const char* key : {"color", "colour", "fill"}) {
+                    const QColor color(object.value(QString::fromLatin1(key)).toString());
+                    if (color.isValid()) {
+                        *out = color;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        auto readLineColor = [&](std::initializer_list<const char*> keys,
+                                 const char* themeKey, QColor* out) {
+            for (const char* key : keys) {
+                const QString name = QString::fromLatin1(key);
+                if (params.contains(name))
+                    return parseLineColor(params.value(name), out);
+            }
+            return parseLineColor(theme.value(QString::fromLatin1(themeKey)), out);
+        };
+        bool haveThreshold = false;
+        double rawThreshold = 0.0;
+        for (const char* key : {"threshold", "yintercept"}) {
+            const QString name = QString::fromLatin1(key);
+            if (!params.contains(name)) continue;
+            const QJsonValue value = params.value(name);
+            bool ok = value.isDouble();
+            const double parsed = value.isString() ? value.toString().toDouble(&ok)
+                                                   : value.toDouble();
+            if (ok && std::isfinite(parsed)) {
+                rawThreshold = parsed;
+                haveThreshold = true;
+            }
+            break;
+        }
+        if (!haveThreshold) {
+            const QJsonValue value = theme.value(QStringLiteral("line.threshold"));
+            bool ok = value.isDouble();
+            const double parsed = value.isString() ? value.toString().toDouble(&ok)
+                                                   : value.toDouble();
+            if (ok && std::isfinite(parsed)) {
+                rawThreshold = parsed;
+                haveThreshold = true;
+            }
+        }
+        double thresholdValue = 0.0;
+        if (haveThreshold && transDomain(rawThreshold, yTransKind)) {
+            thresholdValue = transform(rawThreshold, yTransKind);
+        } else {
+            haveThreshold = false;
+        }
+        QColor belowColor;
+        QColor aboveColor;
+        bool splitActive = false;
+        if (haveThreshold) {
+            const bool haveBelow = readLineColor(
+                {"color_below", "below_color"}, "line.below", &belowColor);
+            const bool haveAbove = readLineColor(
+                {"color_above", "above_color"}, "line.above", &aboveColor);
+            splitActive = haveBelow || haveAbove;
+        }
         for (int group = 0; group < groupedLayer.size(); ++group) {
             QVector<Point> line = groupedLayer[group];
             if (line.size() < 2) continue;
@@ -204,6 +274,58 @@ bool paintBasicLayer(LayerPaintContext& c, QString* error) {
                 painter.setPen(pen);
                 painter.drawPath(segment);
             };
+            if (splitActive) {
+                const QColor groupBase = fixed.isValid()
+                    ? fixed : palette[group % palette.size()];
+                auto sideColor = [&](bool below, const QColor& base) {
+                    if (below && belowColor.isValid()) return belowColor;
+                    if (!below && aboveColor.isValid()) return aboveColor;
+                    return base;
+                };
+                auto drawPiece = [&](double x0, double y0, double x1, double y1,
+                                     int index, const QColor& base) {
+                    const bool below0 = y0 < thresholdValue;
+                    const bool below1 = y1 < thresholdValue;
+                    if (below0 == below1) {
+                        drawSeg(x0, y0, x1, y1, index, sideColor(below0, base));
+                        return;
+                    }
+                    const double dy = y1 - y0;
+                    double t = dy != 0.0 ? (thresholdValue - y0) / dy : 0.0;
+                    t = std::clamp(t, 0.0, 1.0);
+                    const double xm = x0 + (x1 - x0) * t;
+                    if (t > 1e-9)
+                        drawSeg(x0, y0, xm, thresholdValue, index,
+                                sideColor(below0, base));
+                    if (t < 1.0 - 1e-9)
+                        drawSeg(xm, thresholdValue, x1, y1, index,
+                                sideColor(below1, base));
+                };
+                for (int i = 1; i < line.size(); ++i) {
+                    const Point& a = line[i - 1];
+                    const Point& b = line[i];
+                    const int index = a.index;
+                    const QColor base = continuousColor
+                        ? blend(colorOf(a.index), colorOf(b.index)) : groupBase;
+                    if (geom == QLatin1String("step")) {
+                        if (direction == QLatin1String("vh")) {
+                            drawPiece(a.x, a.y, a.x, b.y, index, base);
+                            drawPiece(a.x, b.y, b.x, b.y, index, base);
+                        } else if (direction == QLatin1String("mid")) {
+                            const double middle = (a.x + b.x) / 2.0;
+                            drawPiece(a.x, a.y, middle, a.y, index, base);
+                            drawPiece(middle, a.y, middle, b.y, index, base);
+                            drawPiece(middle, b.y, b.x, b.y, index, base);
+                        } else {
+                            drawPiece(a.x, a.y, b.x, a.y, index, base);
+                            drawPiece(b.x, a.y, b.x, b.y, index, base);
+                        }
+                    } else {
+                        drawPiece(a.x, a.y, b.x, b.y, index, base);
+                    }
+                }
+                continue;
+            }
             if (continuousColor) {
                 for (int i = 1; i < line.size(); ++i) {
                     const QColor color = blend(

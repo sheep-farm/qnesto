@@ -104,6 +104,7 @@ struct LayerRenderState {
     double binCountMinimum = 0.0;
     double binCountMaximum = 0.0;
     QJsonObject binColorScale;
+    QJsonObject themeLabs;
     QFont font;
     QColor ink;
     bool surfaceDark = false;
@@ -190,6 +191,7 @@ struct LayerPaintContext {
     double binCountMinimum = 0.0;
     double binCountMaximum = 0.0;
     QJsonObject binColorScale;
+    QJsonObject themeLabs;
 
     int groupOf(int pointIndex) const;
     QColor colorOf(int pointIndex) const;

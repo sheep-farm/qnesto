@@ -88,6 +88,7 @@ LayerPaintContext::LayerPaintContext(LayerRenderState& renderState, int index)
     binCountMinimum = state.binCountMinimum;
     binCountMaximum = state.binCountMaximum;
     binColorScale = state.binColorScale;
+    themeLabs = state.themeLabs;
 
     layerGroupCount = la.hasOverride && la.names.size() > 1
         ? int(la.names.size()) : int(groups.size());
