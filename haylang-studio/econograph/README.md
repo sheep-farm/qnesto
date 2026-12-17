@@ -68,11 +68,12 @@ Run:
 Open `examples/graph_macro.json` from `haylang-studio/econograph/examples/`
 (`File → Open Project...`), then:
 
-1. Press **F5** to run the graph.
-2. Open the **Graph Debug** panel on the right.
-3. The project's `@GRAPH` outputs open automatically as graph tabs. If a
-   graph tab was closed, double-click the output (or use **Open graph**) to
-   reopen it.
+1. The project opens on its node canvas.
+2. Press **F5** to run the graph. As each node with a declared `@GRAPH`
+   output executes, its graph tab opens in the background (debug runs open
+   them step by step as nodes execute) without stealing focus from the canvas.
+3. If a graph tab was closed, open the **Graph Debug** panel and double-click
+   the output (or right-click and choose **Open graph**) to reopen/focus it.
 4. Choose a refresh policy in the graph header: `Off`, `1 s`, `2 s`, etc.
 5. Press **Refresh** after a manual run, or set an interval to make the view
    live.
@@ -253,8 +254,8 @@ The right-hand **Graph Debug** panel has outputs and an inspector.
 - **Inspector** shows the selected value below it.
 - **DataFrame** outputs can open a read-only table.
 - Outputs with an `@GRAPH` spec open their graph tab automatically when the
-  project is loaded; double-clicking (or **Open graph**) focuses/opens it when
-  closed.
+  owning node executes; double-clicking (or **Open graph**) focuses/opens it
+  when closed.
 - The inspector is lazy: sections load on expansion and long values page
   through 200 rows at a time.
 

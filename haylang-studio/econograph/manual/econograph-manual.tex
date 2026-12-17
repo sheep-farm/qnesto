@@ -247,11 +247,12 @@ graphs fall back to full runs.
 
 \begin{enumerate}
   \item Open a project, for example
-        \code{ggnative\_interaction.json}. Every output with a declared
-        \code{@GRAPH} block opens automatically as a graph tab.
-  \item Press \textbf{F5} to run it. A graph tab opened before the first run
-        applies that first publication automatically; later manual panels keep
-        snapshots until refreshed.
+        \code{ggnative\_interaction.json}. The project opens on its node
+        canvas.
+  \item Press \textbf{F5} to run it. As each node with a declared
+        \code{@GRAPH} block executes, its graph tab opens automatically in
+        the background (the canvas stays active). In a debug run the tabs open
+        step by step as nodes execute.
   \item If a graph tab was closed, open the \textbf{Graph Debug} panel,
         double-click the output (or right-click and choose
         \textbf{Open graph}); this focuses/opens the tab without duplicating it.
