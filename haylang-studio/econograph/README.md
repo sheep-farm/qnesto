@@ -793,6 +793,21 @@ theme(line.threshold = 6,
 `element_line(color = ...)`. This applies to line, path and step layers in the
 renderer (including vector exports).
 
+`@GRAPH` metadata can reference `const` values declared in the same script
+(numeric, boolean, string, and simple constant arithmetic; definitions may
+appear before or after the `@GRAPH` block). They are resolved into literals
+when the graph block is parsed, so script variables drive thresholds, colors
+and other parameters without hardcoding them twice:
+
+```hay
+const ts = 8.3
+const below = "#e15759"
+
+@GRAPH(fit) {
+  geom_line(threshold = ts, color.below = below, color.above = "#59a14f")
+}
+```
+
 ### Labels, themes, coordinates
 
 ```hay

@@ -368,6 +368,339 @@ std::string stripGraphBlocks(std::string text) {
     return text;
 }
 
+struct GraphConstant {
+    enum class Kind { Number, Text, Bool };
+    Kind kind = Kind::Number;
+    double number = 0.0;
+    std::string text;
+    bool boolean = false;
+
+    std::string literal() const {
+        if (kind == Kind::Number) {
+            return QString::number(number, 'g', 17).toStdString();
+        }
+        if (kind == Kind::Bool) return boolean ? "true" : "false";
+        std::string escaped;
+        for (char c : text) {
+            if (c == '\\' || c == '"') escaped += '\\';
+            if (c == '\n') { escaped += "\\n"; continue; }
+            if (c == '\t') { escaped += "\\t"; continue; }
+            if (c == '\r') { escaped += "\\r"; continue; }
+            escaped += c;
+        }
+        return "\"" + escaped + "\"";
+    }
+};
+
+class GraphConstantExpr {
+public:
+    GraphConstantExpr(const std::string& text,
+                      const std::map<std::string, GraphConstant>& constants)
+        : text_(text), constants_(constants) {}
+
+    bool parse(GraphConstant* out) {
+        GraphConstant value = parseAdd();
+        skipSpace();
+        if (!ok_ || pos_ != text_.size()) return false;
+        if (out) *out = value;
+        return true;
+    }
+
+private:
+    void skipSpace() {
+        while (pos_ < text_.size() &&
+               std::isspace((unsigned char)text_[pos_]))
+            ++pos_;
+    }
+
+    GraphConstant parseAdd() {
+        GraphConstant left = parseMul();
+        while (ok_) {
+            skipSpace();
+            if (pos_ >= text_.size() ||
+                (text_[pos_] != '+' && text_[pos_] != '-'))
+                break;
+            const char op = text_[pos_++];
+            const GraphConstant right = parseMul();
+            if (!ok_ || left.kind != GraphConstant::Kind::Number ||
+                right.kind != GraphConstant::Kind::Number) {
+                ok_ = false;
+                return left;
+            }
+            left.number = op == '+' ? left.number + right.number
+                                    : left.number - right.number;
+        }
+        return left;
+    }
+
+    GraphConstant parseMul() {
+        GraphConstant left = parseUnary();
+        while (ok_) {
+            skipSpace();
+            if (pos_ >= text_.size() ||
+                (text_[pos_] != '*' && text_[pos_] != '/'))
+                break;
+            const char op = text_[pos_++];
+            const GraphConstant right = parseUnary();
+            if (!ok_ || left.kind != GraphConstant::Kind::Number ||
+                right.kind != GraphConstant::Kind::Number) {
+                ok_ = false;
+                return left;
+            }
+            if (op == '/' && right.number == 0.0) {
+                ok_ = false;
+                return left;
+            }
+            left.number = op == '*' ? left.number * right.number
+                                    : left.number / right.number;
+        }
+        return left;
+    }
+
+    GraphConstant parseUnary() {
+        skipSpace();
+        if (pos_ < text_.size() && (text_[pos_] == '+' || text_[pos_] == '-')) {
+            const char op = text_[pos_++];
+            GraphConstant value = parseUnary();
+            if (!ok_ || value.kind != GraphConstant::Kind::Number) {
+                ok_ = false;
+                return value;
+            }
+            if (op == '-') value.number = -value.number;
+            return value;
+        }
+        return parsePrimary();
+    }
+
+    GraphConstant parsePrimary() {
+        skipSpace();
+        GraphConstant value;
+        if (pos_ >= text_.size()) {
+            ok_ = false;
+            return value;
+        }
+        if (text_[pos_] == '(') {
+            ++pos_;
+            value = parseAdd();
+            skipSpace();
+            if (pos_ >= text_.size() || text_[pos_] != ')') {
+                ok_ = false;
+                return value;
+            }
+            ++pos_;
+            return value;
+        }
+        if (text_[pos_] == '"' || text_[pos_] == '\'') {
+            const char quote = text_[pos_++];
+            std::string text;
+            while (pos_ < text_.size() && text_[pos_] != quote) {
+                char c = text_[pos_++];
+                if (c == '\\' && pos_ < text_.size()) {
+                    const char next = text_[pos_++];
+                    if (next == 'n') text += '\n';
+                    else if (next == 't') text += '\t';
+                    else if (next == 'r') text += '\r';
+                    else text += next;
+                } else {
+                    text += c;
+                }
+            }
+            if (pos_ >= text_.size() || text_[pos_] != quote) {
+                ok_ = false;
+                return value;
+            }
+            ++pos_;
+            value.kind = GraphConstant::Kind::Text;
+            value.text = text;
+            return value;
+        }
+        if (std::isdigit((unsigned char)text_[pos_]) ||
+            (text_[pos_] == '.' && pos_ + 1 < text_.size() &&
+             std::isdigit((unsigned char)text_[pos_ + 1]))) {
+            const size_t start = pos_;
+            while (pos_ < text_.size() &&
+                   std::isdigit((unsigned char)text_[pos_]))
+                ++pos_;
+            if (pos_ < text_.size() && text_[pos_] == '.') {
+                ++pos_;
+                while (pos_ < text_.size() &&
+                       std::isdigit((unsigned char)text_[pos_]))
+                    ++pos_;
+            }
+            if (pos_ < text_.size() &&
+                (text_[pos_] == 'e' || text_[pos_] == 'E')) {
+                const size_t exponentStart = pos_;
+                ++pos_;
+                if (pos_ < text_.size() &&
+                    (text_[pos_] == '+' || text_[pos_] == '-'))
+                    ++pos_;
+                const size_t digitsStart = pos_;
+                while (pos_ < text_.size() &&
+                       std::isdigit((unsigned char)text_[pos_]))
+                    ++pos_;
+                if (digitsStart == pos_) pos_ = exponentStart;
+            }
+            bool numeric = false;
+            const double parsed = QString::fromStdString(
+                                      text_.substr(start, pos_ - start))
+                                      .toDouble(&numeric);
+            if (!numeric || !std::isfinite(parsed)) {
+                ok_ = false;
+                return value;
+            }
+            value.kind = GraphConstant::Kind::Number;
+            value.number = parsed;
+            return value;
+        }
+        if (std::isalpha((unsigned char)text_[pos_]) || text_[pos_] == '_') {
+            const size_t start = pos_;
+            while (pos_ < text_.size() &&
+                   (std::isalnum((unsigned char)text_[pos_]) ||
+                    text_[pos_] == '_'))
+                ++pos_;
+            const std::string name = text_.substr(start, pos_ - start);
+            if (name == "true" || name == "false") {
+                value.kind = GraphConstant::Kind::Bool;
+                value.boolean = name == "true";
+                return value;
+            }
+            const auto it = constants_.find(name);
+            if (it != constants_.end()) return it->second;
+        }
+        ok_ = false;
+        return value;
+    }
+
+    const std::string& text_;
+    const std::map<std::string, GraphConstant>& constants_;
+    size_t pos_ = 0;
+    bool ok_ = true;
+};
+
+std::string stripGraphLineComment(const std::string& line) {
+    bool quoted = false;
+    char quote = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (quoted) {
+            if (c == '\\') ++i;
+            else if (c == quote) quoted = false;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            quoted = true;
+            quote = c;
+        } else if (c == '/' && i + 1 < line.size() && line[i + 1] == '/') {
+            return line.substr(0, i);
+        }
+    }
+    return line;
+}
+
+std::map<std::string, GraphConstant> extractGraphConstants(
+    const std::string& script) {
+    std::map<std::string, GraphConstant> constants;
+    const std::string masked = stripGraphBlocks(script);
+    size_t lineStart = 0;
+    while (lineStart <= masked.size()) {
+        size_t lineEnd = masked.find('\n', lineStart);
+        if (lineEnd == std::string::npos) lineEnd = masked.size();
+        std::string line = trimCopy(stripGraphLineComment(
+            masked.substr(lineStart, lineEnd - lineStart)));
+        if (line.rfind("const", 0) == 0 &&
+            (line.size() == 5 ||
+             std::isspace((unsigned char)line[5]))) {
+            size_t pos = 5;
+            while (pos < line.size() &&
+                   std::isspace((unsigned char)line[pos]))
+                ++pos;
+            const size_t nameStart = pos;
+            if (pos < line.size() &&
+                (std::isalpha((unsigned char)line[pos]) || line[pos] == '_')) {
+                while (pos < line.size() &&
+                       (std::isalnum((unsigned char)line[pos]) ||
+                        line[pos] == '_'))
+                    ++pos;
+                const std::string name = line.substr(nameStart, pos - nameStart);
+                while (pos < line.size() &&
+                       std::isspace((unsigned char)line[pos]))
+                    ++pos;
+                if (pos < line.size() && line[pos] == '=') {
+                    ++pos;
+                    std::string rhs = trimCopy(line.substr(pos));
+                    while (!rhs.empty() &&
+                           (rhs.back() == ';' || rhs.back() == '\r'))
+                        rhs.pop_back();
+                    rhs = trimCopy(rhs);
+                    if (!rhs.empty()) {
+                        GraphConstant value;
+                        GraphConstantExpr parser(rhs, constants);
+                        if (parser.parse(&value)) constants[name] = value;
+                    }
+                }
+            }
+        }
+        if (lineEnd >= masked.size()) break;
+        lineStart = lineEnd + 1;
+    }
+    return constants;
+}
+
+std::string substituteGraphConstants(
+    const std::string& body,
+    const std::map<std::string, GraphConstant>& constants) {
+    if (constants.empty()) return body;
+    std::string out;
+    out.reserve(body.size());
+    size_t i = 0;
+    while (i < body.size()) {
+        const char c = body[i];
+        if (c == '"' || c == '\'') {
+            const char quote = c;
+            out += c;
+            ++i;
+            while (i < body.size()) {
+                const char q = body[i];
+                out += q;
+                if (q == '\\' && i + 1 < body.size()) {
+                    out += body[i + 1];
+                    i += 2;
+                    continue;
+                }
+                ++i;
+                if (q == quote) break;
+            }
+            continue;
+        }
+        if (c == '/' && i + 1 < body.size() && body[i + 1] == '/') {
+            const size_t end = body.find('\n', i);
+            const size_t stop = end == std::string::npos ? body.size() : end;
+            out.append(body, i, stop - i);
+            i = stop;
+            continue;
+        }
+        if (std::isalpha((unsigned char)c) || c == '_') {
+            const size_t start = i;
+            while (i < body.size() &&
+                   (std::isalnum((unsigned char)body[i]) || body[i] == '_'))
+                ++i;
+            const std::string token = body.substr(start, i - start);
+            const bool property =
+                (start > 0 && body[start - 1] == '.') ||
+                (i < body.size() && body[i] == '.');
+            const auto it = constants.find(token);
+            if (!property && it != constants.end())
+                out += it->second.literal();
+            else
+                out += token;
+            continue;
+        }
+        out += c;
+        ++i;
+    }
+    return out;
+}
+
 QJsonValue parseGraphValue(const std::string& raw, QString* error) {
     const std::string value = trimCopy(raw);
     if (value.empty()) return QJsonValue();
@@ -2119,6 +2452,7 @@ int resolveGraphPort(const Node& node, const std::string& rawSelector,
 void parseGraphSpecs(Node& node) {
     node.outGraphs.assign(node.nOut, GraphSpec{});
     node.graphError.clear();
+    const auto constants = extractGraphConstants(node.script);
     size_t from = 0;
     size_t begin = 0, end = 0;
     std::string selector, body, scanError;
@@ -2154,7 +2488,7 @@ void parseGraphSpecs(Node& node) {
             spec.port = port;
             spec.backend = backend;
             spec.interactive = interactive;
-            parseGraphBody(body, spec);
+            parseGraphBody(substituteGraphConstants(body, constants), spec);
             if (spec.error.isEmpty() && port < (int)node.outTypes.size() &&
                 node.outTypes[port].kind != PortTypeKind::Any &&
                 node.outTypes[port].kind != PortTypeKind::DataFrame) {
