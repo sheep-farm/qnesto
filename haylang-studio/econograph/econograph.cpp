@@ -646,7 +646,7 @@ struct EconographController {
             "GRAPH/ALIGN_BOTTOM", "GRAPH/ALIGN_CENTER_H", "GRAPH/ALIGN_CENTER_V",
             "GRAPH/ALIGN_LEFT", "GRAPH/ALIGN_RIGHT", "GRAPH/ALIGN_TOP",
             "GRAPH/DISTRIBUTE_H", "GRAPH/DISTRIBUTE_V", "GRAPH/RESET",
-            "GRAPH/RUN_DIRTY", "GRAPH/DEBUG_VALUES", "GRAPH/SETTINGS"
+            "GRAPH/RUN_DIRTY", "GRAPH/SETTINGS"
         };
         for (const char* id : graphItems)
             if (auto* a = reg->action(id)) a->setEnabled(onCanvas);
@@ -1051,17 +1051,6 @@ public:
                 ids.push_back(ni->nodeId());
         for (int id : ids) canvas->toggleBreakpoint(id);
         updateMenuState();
-    }
-
-    QNESTO_MENU("GRAPH/DEBUG_VALUES", "Show Debug &Values", "", 26, true)
-    void showDebugValues() {
-        ensureDebugPanel();
-        if (debugHeader) {
-            auto* canvas = activeCanvas();
-            int nodes = canvas && canvas->graph() ? (int)canvas->graph()->nodes.size() : 0;
-            setDebugHeader(QStringLiteral("Debug ready \u00b7 %1 nodes").arg(nodes));
-        }
-        refreshDebugPanel();
     }
 
     QNESTO_MENU("GRAPH/SETTINGS", "Si&mulation Settings...", "", 27, true)
