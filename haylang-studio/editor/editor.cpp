@@ -274,16 +274,16 @@ void CodeEditor::paintEvent(QPaintEvent* event) {
                 const QColor color(colorText);
                 if (!color.isValid()) continue;
                 QTextCursor cursor(block);
-                cursor.setPosition(block.position() + match.capturedEnd(0));
+                cursor.setPosition(block.position() + match.capturedStart(0));
                 const QRect rect = cursorRect(cursor);
-                const int side = qBound(8, rect.height() - 4, 13);
-                const int x = rect.left() + 4;
+                const int side = qBound(6, rect.height() - 8, 9);
+                const int x = rect.left() - side - 3;
                 const int y = rect.top() + (rect.height() - side) / 2;
                 const QRectF swatch(x, y, side, side);
-                if (!viewportRect.contains(swatch.toRect())) continue;
+                if (x < 0 || !viewportRect.contains(swatch.toRect())) continue;
                 painter.setPen(QPen(QColor(255, 255, 255, 90), 1));
                 painter.setBrush(color);
-                painter.drawRoundedRect(swatch, 2, 2);
+                painter.drawRoundedRect(swatch, 1.5, 1.5);
             }
         }
         block = block.next();
