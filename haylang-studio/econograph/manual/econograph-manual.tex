@@ -219,8 +219,32 @@ producer; copy explicitly when you need to mutate.
 \code{@ASSERT(cond, "msg")} & Stop with an assertion failure.\\
 \code{@SEED(n)} & Seed this node's random generator.\\
 \code{@GRAPH(output[, backend]) \{...\}} & Declare a graph for an output.\\
+\code{@QWLOAD(ticker[, options])} & Load candles from the Quote Watch SQLite database.\\
 \bottomrule
 \end{longtable}
+
+\subsection{Reading Quote Watch data}
+
+\code{@QWLOAD} expands, at run time, to a Hayashi
+\code{load "...db" as name, query=...} over the local Quote Watch database
+(\code{\textasciitilde/.config/quotewatch/quotewatch.db} or
+\code{\$QUOTEWATCH\_DB}). It runs read-only \code{SELECT} queries, so Quote
+Watch may stay open. Both forms are accepted:
+
+\begin{lstlisting}[language=Hayashi]
+prices = @QWLOAD(AAPL, start="2024-01-01", fields=["date", "close"])
+@QWLOAD(prices, ["AAPL", "MSFT"], interval="1d", wide=true)
+\end{lstlisting}
+
+The first argument is a ticker or a list of tickers. Options are
+\code{start} and \code{end} (\code{YYYY-MM-DD}, inclusive),
+\code{interval} (\code{15m}, \code{30m}, \code{1h}, \code{1d},
+\code{1wk}), \code{fields} (\code{date}, \code{ts}, \code{open},
+\code{high}, \code{low}, \code{close}, \code{adj\_close},
+\code{volume}, \code{source}) and \code{wide=true}. A non-wide multi-ticker
+load adds a \code{ticker} column and preserves the ticker-list order; wide
+mode creates one column per ticker and field (\code{AAPL\_close}).
+Invalid options become script assertions.
 
 \section{Running and debugging}
 

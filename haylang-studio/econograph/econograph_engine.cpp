@@ -5,7 +5,10 @@
 #include <cctype>
 #include <cstring>
 #include <cmath>
+#include <QDate>
+#include <QDir>
 #include <QFile>
+#include <QRegularExpression>
 #include <QStringList>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -693,6 +696,402 @@ std::string substituteGraphConstants(
             else
                 out.append(body, i, end - i);
             i = end;
+            continue;
+        }
+        out += c;
+        ++i;
+    }
+    return out;
+}
+
+QString g_quoteWatchDbPathOverride;
+
+QString resolveQuoteWatchDbPath() {
+    if (!g_quoteWatchDbPathOverride.isEmpty()) return g_quoteWatchDbPathOverride;
+    const QString env = qEnvironmentVariable("QUOTEWATCH_DB");
+    if (!env.isEmpty()) return env;
+    return QDir::homePath() + QStringLiteral("/.config/quotewatch/quotewatch.db");
+}
+
+QString stripGraphQuotes(QString text) {
+    text = text.trimmed();
+    if (text.size() >= 2) {
+        const QChar f = text.front();
+        const QChar b = text.back();
+        if ((f == '"' && b == '"') || (f == '\'' && b == '\''))
+            text = text.mid(1, text.size() - 2).trimmed();
+    }
+    return text;
+}
+
+struct QuoteWatchQuery {
+    bool ok = false;
+    QString error;
+    QString sql;
+};
+
+QuoteWatchQuery buildQuoteWatchQuery(const std::vector<std::string>& args) {
+    QuoteWatchQuery out;
+    if (args.empty()) {
+        out.error = QStringLiteral("expected a ticker or [ticker,...] list");
+        return out;
+    }
+    static const QRegularExpression symbolRe(
+        QStringLiteral("^[A-Z0-9^][A-Z0-9.^=-]{0,19}$"));
+    QStringList symbols;
+    const QString first = stripGraphQuotes(QString::fromStdString(args.front()));
+    if (first.startsWith('[')) {
+        if (!first.endsWith(']')) {
+            out.error = QStringLiteral("unterminated ticker list");
+            return out;
+        }
+        for (const std::string& raw :
+             splitArguments(first.mid(1, first.size() - 2).toStdString())) {
+            const QString symbol =
+                stripGraphQuotes(QString::fromStdString(raw)).toUpper();
+            if (symbol.isEmpty()) continue;
+            if (!symbolRe.match(symbol).hasMatch()) {
+                out.error = QStringLiteral("invalid ticker '%1'").arg(symbol);
+                return out;
+            }
+            if (!symbols.contains(symbol)) symbols.append(symbol);
+        }
+    } else {
+        const QString symbol = first.toUpper();
+        if (!symbolRe.match(symbol).hasMatch()) {
+            out.error = QStringLiteral("invalid ticker '%1'").arg(symbol);
+            return out;
+        }
+        symbols.append(symbol);
+    }
+    if (symbols.isEmpty()) {
+        out.error = QStringLiteral("no ticker specified");
+        return out;
+    }
+
+    QDate start;
+    QDate end;
+    QString interval = QStringLiteral("1d");
+    QStringList fields = {
+        QStringLiteral("date"), QStringLiteral("open"), QStringLiteral("high"),
+        QStringLiteral("low"), QStringLiteral("close"), QStringLiteral("adj_close"),
+        QStringLiteral("volume")
+    };
+    const QStringList allowedFields = {
+        QStringLiteral("date"), QStringLiteral("ts"), QStringLiteral("open"),
+        QStringLiteral("high"), QStringLiteral("low"), QStringLiteral("close"),
+        QStringLiteral("adj_close"), QStringLiteral("volume"), QStringLiteral("source")
+    };
+    const QStringList allowedIntervals = {
+        QStringLiteral("15m"), QStringLiteral("30m"), QStringLiteral("1h"),
+        QStringLiteral("1d"), QStringLiteral("1wk")
+    };
+    bool wide = false;
+    QStringList seen;
+    for (size_t i = 1; i < args.size(); ++i) {
+        const QString arg = QString::fromStdString(args.at(i)).trimmed();
+        if (arg.isEmpty()) continue;
+        const int eq = arg.indexOf('=');
+        if (eq < 0) {
+            out.error = QStringLiteral(
+                "unexpected argument '%1' (use @QWLOAD(df, [A,B]) for multiple tickers)")
+                            .arg(arg);
+            return out;
+        }
+        const QString key = arg.left(eq).trimmed().toLower();
+        const QString value = arg.mid(eq + 1).trimmed();
+        if (key != "start" && key != "end" && key != "interval" &&
+            key != "fields" && key != "wide") {
+            out.error = QStringLiteral("unknown option '%1'").arg(key);
+            return out;
+        }
+        if (seen.contains(key)) {
+            out.error = QStringLiteral("option '%1' repeated").arg(key);
+            return out;
+        }
+        seen.append(key);
+        if (key == "start" || key == "end") {
+            const QString text = stripGraphQuotes(value);
+            const QDate date = QDate::fromString(text, QStringLiteral("yyyy-MM-dd"));
+            if (!date.isValid()) {
+                out.error = QStringLiteral("option '%1' expects a YYYY-MM-DD date").arg(key);
+                return out;
+            }
+            if (key == "start") start = date;
+            else end = date;
+        } else if (key == "interval") {
+            const QString text = stripGraphQuotes(value).toLower();
+            if (!allowedIntervals.contains(text)) {
+                out.error = QStringLiteral("unsupported interval '%1'").arg(text);
+                return out;
+            }
+            interval = text;
+        } else if (key == "fields") {
+            if (!value.startsWith('[') || !value.endsWith(']')) {
+                out.error = QStringLiteral("option 'fields' expects a [field,...] list");
+                return out;
+            }
+            QStringList parsed;
+            for (const std::string& raw :
+                 splitArguments(value.mid(1, value.size() - 2).toStdString())) {
+                const QString field = stripGraphQuotes(QString::fromStdString(raw)).toLower();
+                if (field.isEmpty()) continue;
+                if (!allowedFields.contains(field)) {
+                    out.error = QStringLiteral("unknown field '%1'").arg(field);
+                    return out;
+                }
+                if (!parsed.contains(field)) parsed.append(field);
+            }
+            if (parsed.isEmpty()) {
+                out.error = QStringLiteral("option 'fields' cannot be empty");
+                return out;
+            }
+            fields = parsed;
+        } else if (key == "wide") {
+            const QString text = stripGraphQuotes(value).toLower();
+            if (text == "true" || text == "1" || text == "yes") wide = true;
+            else if (text == "false" || text == "0" || text == "no") wide = false;
+            else {
+                out.error = QStringLiteral("option 'wide' expects true or false");
+                return out;
+            }
+        }
+    }
+    if (start.isValid() && end.isValid() && start > end) {
+        out.error = QStringLiteral("start date is after end date");
+        return out;
+    }
+    if (wide && symbols.size() < 2) {
+        out.error = QStringLiteral("wide=true requires a list of at least two tickers");
+        return out;
+    }
+
+    const bool daily = interval == QLatin1String("1d") || interval == QLatin1String("1wk");
+    const QString dateExpr = daily
+        ? QStringLiteral("date(c.ts, 'unixepoch')")
+        : QStringLiteral("strftime('%Y-%m-%dT%H:%M:%S', c.ts, 'unixepoch')");
+    auto fieldExpr = [&](const QString& field) -> QString {
+        if (field == "date") return dateExpr;
+        if (field == "ts") return QStringLiteral("c.ts");
+        if (field == "open") return QStringLiteral("c.open");
+        if (field == "high") return QStringLiteral("c.high");
+        if (field == "low") return QStringLiteral("c.low");
+        if (field == "close") return QStringLiteral("c.close");
+        if (field == "adj_close") return QStringLiteral("COALESCE(c.adj_close, c.close)");
+        if (field == "volume") return QStringLiteral("c.volume");
+        if (field == "source") return QStringLiteral("c.source");
+        return QStringLiteral("NULL");
+    };
+    QStringList where;
+    where << QStringLiteral("c.interval = '%1'").arg(interval);
+    if (start.isValid())
+        where << QStringLiteral("date(c.ts, 'unixepoch') >= '%1'")
+                     .arg(start.toString(Qt::ISODate));
+    if (end.isValid())
+        where << QStringLiteral("date(c.ts, 'unixepoch') <= '%1'")
+                     .arg(end.toString(Qt::ISODate));
+    QStringList quotedSymbols;
+    for (const QString& symbol : symbols)
+        quotedSymbols << QStringLiteral("'%1'").arg(symbol);
+    const QString from = QStringLiteral(
+        " FROM candles c JOIN tickers t ON t.id = c.ticker_id WHERE ");
+
+    if (wide) {
+        QStringList valueFields;
+        for (const QString& field : fields) {
+            if (field == "date") continue;
+            if (field == "ts" || field == "source") {
+                out.error = QStringLiteral("field '%1' is not supported with wide=true")
+                                .arg(field);
+                return out;
+            }
+            valueFields.append(field);
+        }
+        if (valueFields.isEmpty()) {
+            out.error = QStringLiteral("wide=true requires at least one value field");
+            return out;
+        }
+        QStringList selects;
+        selects << QStringLiteral("%1 AS date").arg(dateExpr);
+        for (const QString& symbol : symbols) {
+            for (const QString& field : valueFields) {
+                selects << QStringLiteral(
+                               "MAX(CASE WHEN t.symbol = '%1' THEN %2 END) AS \"%1_%3\"")
+                               .arg(symbol, fieldExpr(field), field);
+            }
+        }
+        where.prepend(QStringLiteral("t.symbol IN (%1)").arg(quotedSymbols.join(QStringLiteral(", "))));
+        out.sql = QStringLiteral("SELECT %1").arg(selects.join(QStringLiteral(", "))) +
+                  from + where.join(QStringLiteral(" AND ")) +
+                  QStringLiteral(" GROUP BY ") + dateExpr +
+                  QStringLiteral(" HAVING COUNT(DISTINCT t.symbol) = %1 ORDER BY %2")
+                      .arg(symbols.size()).arg(dateExpr);
+    } else {
+        QStringList selects;
+        if (symbols.size() > 1)
+            selects << QStringLiteral("t.symbol AS ticker");
+        for (const QString& field : fields)
+            selects << QStringLiteral("%1 AS %2").arg(fieldExpr(field), field);
+        QString symbolWhere;
+        if (symbols.size() == 1) {
+            symbolWhere = QStringLiteral("t.symbol = '%1'").arg(symbols.first());
+        } else {
+            symbolWhere = QStringLiteral("t.symbol IN (%1)")
+                              .arg(quotedSymbols.join(QStringLiteral(", ")));
+        }
+        where.prepend(symbolWhere);
+        QString order = QStringLiteral("c.ts");
+        if (symbols.size() > 1) {
+            QStringList cases;
+            for (int index = 0; index < symbols.size(); ++index)
+                cases << QStringLiteral("WHEN '%1' THEN %2")
+                             .arg(symbols.at(index)).arg(index);
+            order = QStringLiteral("CASE t.symbol %1 END, c.ts")
+                        .arg(cases.join(QStringLiteral(" ")));
+        }
+        out.sql = QStringLiteral("SELECT %1").arg(selects.join(QStringLiteral(", "))) +
+                  from + where.join(QStringLiteral(" AND ")) +
+                  QStringLiteral(" ORDER BY ") + order;
+    }
+    out.ok = true;
+    return out;
+}
+
+std::string expandQuoteWatchLoads(const std::string& script) {
+    if (script.find("@QWLOAD") == std::string::npos) return script;
+    static const QRegularExpression assignmentRe(
+        QStringLiteral("^\\s*(?:let\\s+|const\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*$"));
+    static const QRegularExpression identifierRe(
+        QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$"));
+    std::string out;
+    out.reserve(script.size());
+    size_t i = 0;
+    while (i < script.size()) {
+        const char c = script[i];
+        if (c == '"' || c == '\'') {
+            const char quote = c;
+            out += c;
+            ++i;
+            while (i < script.size()) {
+                const char q = script[i];
+                out += q;
+                if (q == '\\' && i + 1 < script.size()) {
+                    out += script[i + 1];
+                    i += 2;
+                    continue;
+                }
+                ++i;
+                if (q == quote) break;
+            }
+            continue;
+        }
+        if (c == '/' && i + 1 < script.size() && script[i + 1] == '/') {
+            const size_t end = script.find('\n', i);
+            const size_t stop = end == std::string::npos ? script.size() : end;
+            out.append(script, i, stop - i);
+            i = stop;
+            continue;
+        }
+        if (c == '@' && script.compare(i, 7, "@QWLOAD") == 0) {
+            const int line = int(std::count(script.begin(), script.begin() + i, '\n')) + 1;
+            size_t pos = i + 7;
+            while (pos < script.size() && std::isspace((unsigned char)script[pos]))
+                ++pos;
+            const size_t lineStart = script.rfind('\n', i) == std::string::npos
+                ? 0 : script.rfind('\n', i) + 1;
+            const QString prefix = QString::fromStdString(
+                trimCopy(script.substr(lineStart, i - lineStart)));
+            const auto assign = assignmentRe.match(prefix);
+            const bool assignmentForm = assign.hasMatch();
+            std::string variable;
+            std::vector<std::string> queryArgs;
+            std::string error;
+            size_t replaceStart = i;
+            if (pos >= script.size() || script[pos] != '(') {
+                error = QStringLiteral("line %1: @QWLOAD expects '('").arg(line).toStdString();
+            } else {
+                const size_t close = findClosing(script, pos);
+                if (close == std::string::npos) {
+                    error = QStringLiteral("line %1: @QWLOAD is not closed").arg(line).toStdString();
+                } else {
+                    std::vector<std::string> args =
+                        splitArguments(script.substr(pos + 1, close - pos - 1));
+                    if (assignmentForm) {
+                        variable = assign.captured(1).toStdString();
+                        queryArgs = args;
+                        replaceStart = lineStart;
+                    } else if (prefix.isEmpty()) {
+                        if (args.empty()) {
+                            error = QStringLiteral(
+                                "line %1: @QWLOAD(var, ticker, ...) needs a variable name")
+                                        .arg(line).toStdString();
+                        } else {
+                            variable = unquoteCopy(args.front());
+                            if (!identifierRe.match(QString::fromStdString(variable)).hasMatch()) {
+                                error = QStringLiteral(
+                                    "line %1: @QWLOAD variable name '%2' is invalid")
+                                            .arg(line).arg(QString::fromStdString(variable)).toStdString();
+                            } else {
+                                queryArgs.assign(args.begin() + 1, args.end());
+                            }
+                        }
+                    } else {
+                        error = QStringLiteral(
+                            "line %1: @QWLOAD must be a standalone statement or assignment")
+                                    .arg(line).toStdString();
+                    }
+                    if (error.empty()) {
+                        QuoteWatchQuery query = buildQuoteWatchQuery(queryArgs);
+                        std::string indent;
+                        if (assignmentForm) {
+                            const size_t firstNonSpace =
+                                script.find_first_not_of(" \t", lineStart);
+                            if (firstNonSpace != std::string::npos && firstNonSpace < i)
+                                indent = script.substr(lineStart, firstNonSpace - lineStart);
+                        }
+                        std::string replacement;
+                        if (query.ok) {
+                            replacement = "load " +
+                                quoteHay(resolveQuoteWatchDbPath().toStdString()) +
+                                " as " + variable + ", query=" +
+                                quoteHay(query.sql.toStdString());
+                        } else {
+                            replacement = "assert(0, " +
+                                quoteHay(QStringLiteral("line %1: @QWLOAD: %2")
+                                             .arg(line).arg(query.error).toStdString()) + ")";
+                        }
+                        replacement = indent + replacement;
+                        const std::string original =
+                            script.substr(replaceStart, close + 1 - replaceStart);
+                        const int originalNewlines = int(std::count(
+                            original.begin(), original.end(), '\n'));
+                        const int replacementNewlines = int(std::count(
+                            replacement.begin(), replacement.end(), '\n'));
+                        if (originalNewlines > replacementNewlines)
+                            replacement += std::string(
+                                originalNewlines - replacementNewlines, '\n');
+                        if (assignmentForm) {
+                            // The "name =" prefix was already copied to out
+                            // while scanning; replace the whole line with the
+                            // standalone load statement.
+                            const size_t prefixLength = i - lineStart;
+                            if (prefixLength > 0 && out.size() >= prefixLength &&
+                                out.compare(out.size() - prefixLength, prefixLength,
+                                            script, lineStart, prefixLength) == 0)
+                                out.erase(out.size() - prefixLength);
+                        }
+                        out += replacement;
+                        i = close + 1;
+                        continue;
+                    }
+                }
+            }
+            std::string replacement = "assert(0, " + quoteHay(error) + ")";
+            out += replacement;
+            i = pos < script.size() && script[pos] == '('
+                ? (findClosing(script, pos) == std::string::npos
+                       ? script.size() : findClosing(script, pos) + 1)
+                : i + 7;
             continue;
         }
         out += c;
@@ -2530,6 +2929,11 @@ QJsonObject graphAesJson(const GraphAes& aes) {
 
 } // namespace
 
+QString quoteWatchDatabasePath() { return resolveQuoteWatchDbPath(); }
+void setQuoteWatchDatabasePath(const QString& path) {
+    g_quoteWatchDbPathOverride = path.trimmed();
+}
+
 GraphSpec applyStyleOverrides(const GraphSpec& spec,
                               const QJsonObject& style) {
     GraphSpec styled = spec;
@@ -3688,7 +4092,7 @@ void Graph::setupHayScriptNode(Node& node) {
 }
 
 std::string Graph::scriptProgram(const Node& node) const {
-    std::string processed = stripGraphBlocks(node.script);
+    std::string processed = expandQuoteWatchLoads(stripGraphBlocks(node.script));
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");
@@ -3880,7 +4284,7 @@ std::string Graph::scriptProgramBound(const Node& node,
                                       const std::string& inputListPrefix,
                                       const std::string& outputPrefix,
                                       BoundMacroStyle style) const {
-    std::string processed = stripGraphBlocks(node.script);
+    std::string processed = expandQuoteWatchLoads(stripGraphBlocks(node.script));
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");

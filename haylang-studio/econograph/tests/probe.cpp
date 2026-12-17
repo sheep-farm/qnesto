@@ -1351,6 +1351,171 @@ void runLiveRuntimeTest() {
           "DataFrame model emits dataChanged for an incremental update");
 }
 
+void runQuoteWatchLoadTest() {
+    using namespace econograph;
+    QTemporaryDir temp;
+    const QString dbPath = temp.filePath(QStringLiteral("quotewatch.db"));
+    const QString sqlite = QStandardPaths::findExecutable(QStringLiteral("sqlite3"));
+    bool dbReady = false;
+    if (temp.isValid() && !sqlite.isEmpty()) {
+        QProcess process;
+        process.start(sqlite, {dbPath});
+        process.write(
+            "CREATE TABLE tickers ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+            "symbol TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+            "name TEXT DEFAULT '', note TEXT DEFAULT '',"
+            "enabled INTEGER NOT NULL DEFAULT 1,"
+            "watched INTEGER NOT NULL DEFAULT 1,"
+            "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);\n"
+            "CREATE TABLE candles ("
+            "ticker_id INTEGER NOT NULL, interval TEXT NOT NULL,"
+            "ts INTEGER NOT NULL, open REAL, high REAL, low REAL,"
+            "close REAL, adj_close REAL, volume REAL,"
+            "source TEXT NOT NULL DEFAULT 'yahoo',"
+            "fetched_at INTEGER NOT NULL DEFAULT 0,"
+            "PRIMARY KEY (ticker_id, interval, ts));\n"
+            "INSERT INTO tickers(id, symbol, created_at, updated_at) "
+            "VALUES (1, 'AAPL', 0, 0), (2, 'MSFT', 0, 0);\n"
+            "INSERT INTO candles VALUES "
+            "(1, '1d', 1704067200, 100, 110, 90, 105, 104, 1000, 'yahoo', 0),"
+            "(1, '1d', 1704153600, 105, 115, 95, 112, 111, 2000, 'yahoo', 0),"
+            "(2, '1d', 1704067200, 200, 210, 190, 205, 204, 3000, 'yahoo', 0),"
+            "(2, '1d', 1704153600, 205, 220, 200, 215, 214, 4000, 'yahoo', 0);\n");
+        process.closeWriteChannel();
+        process.waitForFinished(5000);
+        dbReady = process.exitStatus() == QProcess::NormalExit &&
+                  process.exitCode() == 0;
+    }
+    check(dbReady, "@QWLOAD test fixture creates a Quote Watch SQLite database");
+    if (!dbReady) return;
+
+    Graph graph;
+    setQuoteWatchDatabasePath(dbPath);
+
+    Node single = scriptNode(
+        "df = @QWLOAD(AAPL, start=\"2024-01-01\", end=\"2024-01-02\", "
+        "fields=[\"date\", \"close\", \"adj_close\"])\n"
+        "__out_1 = df");
+    const std::string singleProgram = graph.scriptProgram(single);
+    const QString singleSql = QString::fromStdString(singleProgram);
+    check(singleSql.contains(QStringLiteral("load \"%1\" as df, query=").arg(dbPath)) &&
+              singleSql.contains(QStringLiteral("t.symbol = 'AAPL'")) &&
+              singleSql.contains(QStringLiteral("date(c.ts, 'unixepoch') >= '2024-01-01'")) &&
+              singleSql.contains(QStringLiteral("date(c.ts, 'unixepoch') <= '2024-01-02'")) &&
+              singleSql.contains(QStringLiteral("COALESCE(c.adj_close, c.close) AS adj_close")) &&
+              !singleSql.contains(QStringLiteral("@QWLOAD")) &&
+              !singleSql.contains(QStringLiteral("df = load")) &&
+              singleSql.startsWith(QStringLiteral("load \"%1\" as df, query=").arg(dbPath)),
+          "@QWLOAD expands to a filtered SQLite load");
+
+    Node multi = scriptNode(
+        "@QWLOAD(prices, [\"AAPL\", \"MSFT\"], fields=[\"date\", \"close\"])\n"
+        "__out_1 = prices");
+    const QString multiSql = QString::fromStdString(graph.scriptProgram(multi));
+    check(multiSql.contains(QStringLiteral("load \"%1\" as prices, query=").arg(dbPath)) &&
+              multiSql.contains(QStringLiteral("t.symbol IN ('AAPL', 'MSFT')")) &&
+              multiSql.contains(QStringLiteral("CASE t.symbol WHEN 'AAPL' THEN 0 "
+                                               "WHEN 'MSFT' THEN 1 END, c.ts")) &&
+              multiSql.contains(QStringLiteral("t.symbol AS ticker")),
+          "@QWLOAD accepts the standalone multi-ticker form");
+
+    Node wide = scriptNode(
+        "pair = @QWLOAD([\"AAPL\", \"msft\"], fields=[\"date\", \"close\"], "
+        "wide=true)\n"
+        "__out_1 = pair");
+    const QString wideSql = QString::fromStdString(graph.scriptProgram(wide));
+    check(wideSql.contains(QStringLiteral("AS \\\"AAPL_close\\\"")) &&
+              wideSql.contains(QStringLiteral("AS \\\"MSFT_close\\\"")) &&
+              wideSql.contains(QStringLiteral("HAVING COUNT(DISTINCT t.symbol) = 2")),
+          "@QWLOAD wide mode builds escaped per-ticker columns");
+
+    Node badRange = scriptNode("x = @QWLOAD(AAPL, wide=true)");
+    const QString badRangeProgram = QString::fromStdString(graph.scriptProgram(badRange));
+    check(badRangeProgram.contains(QStringLiteral("assert(0,")) &&
+              badRangeProgram.contains(QStringLiteral("wide=true requires a list of at least two tickers")),
+          "@QWLOAD reports invalid options as script assertions");
+
+    Node badDate = scriptNode("x = @QWLOAD(AAPL, start=\"01/02/2024\")");
+    check(QString::fromStdString(graph.scriptProgram(badDate))
+              .contains(QStringLiteral("expects a YYYY-MM-DD date")),
+          "@QWLOAD validates date options");
+
+    Node badSymbol = scriptNode("x = @QWLOAD(\"AAPL; DROP TABLE tickers\")");
+    check(QString::fromStdString(graph.scriptProgram(badSymbol))
+              .contains(QStringLiteral("invalid ticker")),
+          "@QWLOAD rejects invalid ticker symbols");
+
+    Node literal = scriptNode("print(\"@QWLOAD(AAPL)\")");
+    check(QString::fromStdString(graph.scriptProgram(literal))
+              .contains(QStringLiteral("print(\"@QWLOAD(AAPL)\")")),
+          "@QWLOAD inside a string is left untouched");
+
+    HayServerClient client;
+    if (!client.start()) {
+        std::fprintf(stderr, "SKIP @QWLOAD execution: hay-server not available\n");
+        setQuoteWatchDatabasePath(QString());
+        return;
+    }
+    auto execute = [&client](const std::string& source, const QString& output) {
+        QJsonObject result;
+        QString error;
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        guard.start(8000);
+        client.execute(QString::fromStdString(source), {}, {output},
+                       [&](const QJsonObject& response, const QString& message) {
+                           result = response;
+                           error = message;
+                           loop.quit();
+                       });
+        loop.exec();
+        return std::make_pair(result.value(QStringLiteral("outputs")).toObject()
+                                  .value(output).toObject(), error);
+    };
+
+    auto columnValues = [](const QJsonObject& frame, const QString& name) {
+        for (const QJsonValue& column : frame.value(QStringLiteral("columns")).toArray()) {
+            const QJsonObject object = column.toObject();
+            if (object.value(QStringLiteral("name")).toString() == name)
+                return object.value(QStringLiteral("values")).toArray();
+        }
+        return QJsonArray();
+    };
+
+    const auto [singleFrame, singleError] = execute(singleProgram, QStringLiteral("__out_1"));
+    const QJsonArray closeValues = columnValues(singleFrame, QStringLiteral("close"));
+    const QJsonArray adjValues = columnValues(singleFrame, QStringLiteral("adj_close"));
+    check(singleError.isEmpty() && singleFrame.value(QStringLiteral("n")).toInt() == 2 &&
+              closeValues.size() == 2 && closeValues.at(0).toDouble() == 105.0 &&
+              closeValues.at(1).toDouble() == 112.0 &&
+              adjValues.size() == 2 && adjValues.at(1).toDouble() == 111.0,
+          "hay-server executes an expanded @QWLOAD into a DataFrame");
+
+    const auto [multiFrame, multiError] = execute(graph.scriptProgram(multi),
+                                                  QStringLiteral("__out_1"));
+    const QJsonArray tickerValues = columnValues(multiFrame, QStringLiteral("ticker"));
+    check(multiError.isEmpty() && multiFrame.value(QStringLiteral("n")).toInt() == 4 &&
+              tickerValues.size() == 4 &&
+              tickerValues.at(0).toString() == QStringLiteral("AAPL") &&
+              tickerValues.at(2).toString() == QStringLiteral("MSFT"),
+          "hay-server executes @QWLOAD multi-ticker loads in ticker order");
+
+    const auto [wideFrame, wideError] = execute(graph.scriptProgram(wide),
+                                                QStringLiteral("__out_1"));
+    const QJsonArray aaplValues = columnValues(wideFrame, QStringLiteral("AAPL_close"));
+    const QJsonArray msftValues = columnValues(wideFrame, QStringLiteral("MSFT_close"));
+    check(wideError.isEmpty() && wideFrame.value(QStringLiteral("n")).toInt() == 2 &&
+              aaplValues.size() == 2 && aaplValues.at(1).toDouble() == 112.0 &&
+              msftValues.size() == 2 && msftValues.at(1).toDouble() == 215.0,
+          "hay-server executes @QWLOAD wide joins");
+
+    client.stop();
+    setQuoteWatchDatabasePath(QString());
+}
+
 void runGraphSpecTest() {
     using namespace econograph;
     Graph graph;
@@ -8372,6 +8537,7 @@ public:
         runLiveRuntimeTest();
         runLiveViewTest();
         runGraphSpecTest();
+        runQuoteWatchLoadTest();
         runTypeErrorStopsRunTest();
         runCanvasShowTest();
         runLoadedProjectTest();
