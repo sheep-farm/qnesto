@@ -11,6 +11,8 @@
 #include <algorithm>
 #include "econograph_codeeditor.h"
 #include <QTabWidget>
+#include <QCoreApplication>
+#include <QStatusBar>
 #include <QTimer>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -61,6 +63,33 @@ using qnesto::sdk::register_top_components;
 #endif
 
 namespace {
+
+// Reads the project path passed positionally to the QNEsto host process.
+// The shell deliberately does not know about Econograph project files, so
+// the plugin resolves its own command-line argument (and only .json/.sim
+// project paths; .png remains the host's screenshot positional).
+QString projectPathFromCommandLine() {
+    const QStringList args = QCoreApplication::arguments();
+    for (int i = 1; i < args.size(); ++i) {
+        const QString& arg = args.at(i);
+        if (arg == QLatin1String("--plugin-dir") ||
+            arg == QLatin1String("--plugins-dir")) {
+            ++i; // skip the option value
+            continue;
+        }
+        if (arg.startsWith(QLatin1String("--plugin-dir=")) ||
+            arg.startsWith(QLatin1String("--plugins-dir=")))
+            continue;
+        if (arg.startsWith(QLatin1Char('-')))
+            continue;
+        if (arg.endsWith(QLatin1String(".png"), Qt::CaseInsensitive))
+            continue;
+        if (arg.endsWith(QLatin1String(".json"), Qt::CaseInsensitive) ||
+            arg.endsWith(QLatin1String(".sim"), Qt::CaseInsensitive))
+            return QFileInfo(arg).absoluteFilePath();
+    }
+    return {};
+}
 
 struct EconographController {
     HostContext* host = nullptr;
@@ -817,15 +846,27 @@ public:
         updateMenuState();
     }
 
-    QNESTO_MENU("FILE/OPEN_PROJECT", "&Open Project...", "Ctrl+Shift+O", 1)
-    void openProject() {
-        if (!host || !host->shell()) return;
+    void openProjectPath(const QString& rawPath) {
+        if (!host || !host->shell() || rawPath.isEmpty()) return;
+        const QString path = QFileInfo(rawPath).absoluteFilePath();
+        // If the project is already open (workspace restore or another tab),
+        // focus it instead of creating a duplicate.
+        for (QTabWidget* owner :
+             host->shell()->window()->findChildren<QTabWidget*>()) {
+            for (int i = 0; i < owner->count(); ++i) {
+                auto* existing =
+                    qobject_cast<econograph::GraphCanvas*>(owner->widget(i));
+                if (!existing || existing->projectPath().isEmpty()) continue;
+                if (QFileInfo(existing->projectPath()).absoluteFilePath() != path)
+                    continue;
+                owner->setCurrentIndex(i);
+                existing->setFocus(Qt::OtherFocusReason);
+                updateMenuState();
+                return;
+            }
+        }
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
         if (!tabs) return;
-        QString path = QFileDialog::getOpenFileName(
-            host->shell()->window(), "Open Project", QString(),
-            "Graph Files (*.json *.sim);;All Files (*)");
-        if (path.isEmpty()) return;
 
         // One tab per project: never load over a project that has content.
         // An untouched "Untitled" canvas is reused instead of leaving it
@@ -842,13 +883,29 @@ public:
         }
         if (!canvas->graph()->loadFromFile(path)) {
             if (created) host->shell()->closeTab(canvas);
+            if (auto* window = host->shell()->window())
+                window->statusBar()->showMessage(
+                    QStringLiteral("Cannot open project %1").arg(path), 5000);
             return;
         }
         canvas->setProjectPath(path);
         canvas->rebuildFromGraph();
         canvas->undoStack()->clear();
         renameTab(canvas, path);
+        tabs->setCurrentWidget(canvas);
+        QSettings settings("QNEsto", "Econograph");
+        settings.setValue("lastFile", path);
         updateMenuState();
+    }
+
+    QNESTO_MENU("FILE/OPEN_PROJECT", "&Open Project...", "Ctrl+Shift+O", 1)
+    void openProject() {
+        if (!host || !host->shell()) return;
+        QString path = QFileDialog::getOpenFileName(
+            host->shell()->window(), "Open Project", QString(),
+            "Graph Files (*.json *.sim);;All Files (*)");
+        if (path.isEmpty()) return;
+        openProjectPath(path);
     }
 
     QNESTO_MENU("FILE/SAVE_PROJECT", "&Save Project", "Ctrl+Alt+S", 2, false, false, false)
@@ -1677,6 +1734,12 @@ public:
                 QStringLiteral("econograph.debug"),
                 [this](const QJsonObject&) { return controller_.restoreDebugPanel(); });
             QTimer::singleShot(100, [this]() { controller_.updateMenuState(); });
+            // Open a project passed positionally on the QNEsto command line
+            // after the shell has restored its workspace and shown the window.
+            QTimer::singleShot(0, this, [this]() {
+                const QString path = projectPathFromCommandLine();
+                if (!path.isEmpty()) controller_.openProjectPath(path);
+            });
             QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(onTabClosed(QWidget*)));
             host->ensure_channel("editor.commands");
             auto saveRelay = std::make_shared<SaveCommandRelay>(&controller_);

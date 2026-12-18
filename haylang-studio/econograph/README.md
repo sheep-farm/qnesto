@@ -65,8 +65,22 @@ Run:
 ./build/qnesto --plugins-dir haylang-studio
 ```
 
-Open `examples/graph_macro.json` from `haylang-studio/econograph/examples/`
-(`File → Open Project...`), then:
+To open a project at startup, pass its path positionally to the QNEsto
+command:
+
+```bash
+./build/qnesto --plugins-dir haylang-studio path/to/project.json
+```
+
+This is handled entirely by the Econograph plugin: the QNEsto shell does not
+interpret project arguments. The plugin recognizes positional `.json`/`.sim`
+paths (skipping `--plugin-dir`/`--plugins-dir` values and the host's `.png`
+screenshot argument), resolves relative paths from the working directory,
+opens a new project tab or focuses the tab if that project is already open
+(for example from the restored workspace), and reports a failed load in the
+status bar. `File → Open Project...` continues to work as before.
+
+With `examples/graph_macro.json` open, then:
 
 1. The project opens on its node canvas.
 2. Press **F5** to run the graph. As each node with a declared `@GRAPH`
