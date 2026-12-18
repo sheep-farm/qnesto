@@ -203,6 +203,9 @@ change a DataFrame, make the copy explicit so its cost is visible.
 
 ### User macros
 
+The complete guide (syntax, loading libraries, examples, limits and error
+reference) is in [MACROS.md](MACROS.md).
+
 `@MACRO` defines a named textual macro written in Hayashi; `@[name](...)`
 expands it. Definitions are removed from the program before it runs, and
 invocations are expanded before `@IN`/`@OUT`/`@GRAPH` parsing and before the
