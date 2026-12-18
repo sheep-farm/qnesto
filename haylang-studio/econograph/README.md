@@ -204,7 +204,8 @@ change a DataFrame, make the copy explicit so its cost is visible.
 ### User macros
 
 The complete guide (syntax, loading libraries, examples, limits and error
-reference) is in [MACROS.md](MACROS.md).
+reference) is in [MACROS.md](MACROS.md). A ready-to-use Quote Watch macro
+library lives at `examples/macros/quotewatch.hay`.
 
 `@MACRO` defines a named textual macro written in Hayashi; `@[name](...)`
 expands it. Definitions are removed from the program before it runs, and

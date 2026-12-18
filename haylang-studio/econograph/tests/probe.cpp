@@ -1598,6 +1598,80 @@ void runUserMacroTest() {
                   frame.value(QStringLiteral("n")).toInt() == 2 &&
                   closes.size() == 2 && closes.at(1).toDouble() == 112.0,
               "a user macro can generate a SQLite load through Hayashi");
+
+        // The shipped Quote Watch macro library runs against a full schema
+        // fixture when the database path is overridden via db=.
+        QStringList candidates{
+            QDir::current().absoluteFilePath(
+                QStringLiteral("../../examples/macros/quotewatch.hay")),
+            QDir(QCoreApplication::applicationDirPath())
+                .absoluteFilePath(QStringLiteral("../haylang-studio/econograph/examples/macros/quotewatch.hay"))
+        };
+        QString macroPath;
+        for (const QString& candidate : candidates) {
+            if (QFileInfo::exists(candidate)) { macroPath = candidate; break; }
+        }
+        QTemporaryDir qwTemp;
+        const QString qwDb = qwTemp.filePath(QStringLiteral("quotewatch.db"));
+        bool qwReady = false;
+        if (!macroPath.isEmpty() && qwTemp.isValid()) {
+            QProcess setup;
+            setup.start(sqlite, {qwDb});
+            setup.write(
+                "CREATE TABLE tickers (id INTEGER PRIMARY KEY, symbol TEXT, name TEXT, "
+                "note TEXT, enabled INTEGER, watched INTEGER, created_at INTEGER, updated_at INTEGER);\n"
+                "CREATE TABLE candles (ticker_id INTEGER, interval TEXT, ts INTEGER, "
+                "open REAL, high REAL, low REAL, close REAL, adj_close REAL, volume REAL, "
+                "source TEXT, fetched_at INTEGER);\n"
+                "INSERT INTO tickers VALUES (1, 'AAPL', 'Apple', '', 1, 1, 0, 0), "
+                "(2, 'QQQ', 'Invesco QQQ', '', 1, 1, 0, 0);\n"
+                "INSERT INTO candles VALUES "
+                "(1, '1d', 1704067200, 100, 110, 90, 105, 104, 1000, 'yahoo', 0),"
+                "(1, '1d', 1704153600, 105, 115, 95, 112, 111, 2000, 'yahoo', 0),"
+                "(2, '1d', 1704067200, 200, 210, 190, 205, 204, 3000, 'yahoo', 0),"
+                "(2, '1d', 1704153600, 205, 220, 200, 215, 214, 4000, 'yahoo', 0);\n");
+            setup.closeWriteChannel();
+            setup.waitForFinished(5000);
+            qwReady = setup.exitStatus() == QProcess::NormalExit &&
+                      setup.exitCode() == 0;
+        }
+        if (qwReady) {
+            Node ohlcv;
+            ohlcv.type = NodeType::Script;
+            ohlcv.script =
+                "@LOAD_MACRO(\"" + macroPath.toStdString() + "\")\n"
+                "@[qw_ohlcv](prices, AAPL, start=2024-01-01, end=2024-01-02, "
+                "db=\"" + qwDb.toStdString() + "\")\n"
+                "__out_1 = prices\n";
+            graph.setupHayScriptNode(ohlcv);
+            const auto [ohlcvFrame, ohlcvError] = execute(
+                graph.scriptProgram(ohlcv), QStringLiteral("__out_1"));
+            check(ohlcv.typeError.empty() && ohlcvError.isEmpty() &&
+                      ohlcvFrame.value(QStringLiteral("n")).toInt() == 2 &&
+                      ohlcvFrame.value(QStringLiteral("columns")).toArray().size() == 7,
+                  "the shipped Quote Watch macro library loads OHLCV candles");
+
+            Node compare;
+            compare.type = NodeType::Script;
+            compare.script =
+                "@LOAD_MACRO(\"" + macroPath.toStdString() + "\")\n"
+                "@[qw_compare](pair, AAPL, QQQ, start=2024-01-01, end=2024-01-02, "
+                "db=\"" + qwDb.toStdString() + "\")\n"
+                "__out_1 = pair\n";
+            graph.setupHayScriptNode(compare);
+            const auto [pairFrame, pairError] = execute(
+                graph.scriptProgram(compare), QStringLiteral("__out_1"));
+            bool hasAapl = false, hasQqq = false;
+            for (const QJsonValue& column : pairFrame.value(QStringLiteral("columns")).toArray()) {
+                const QString name = column.toObject().value(QStringLiteral("name")).toString();
+                if (name == QStringLiteral("AAPL_close")) hasAapl = true;
+                if (name == QStringLiteral("QQQ_close")) hasQqq = true;
+            }
+            check(compare.typeError.empty() && pairError.isEmpty() &&
+                      pairFrame.value(QStringLiteral("n")).toInt() == 2 &&
+                      hasAapl && hasQqq,
+                  "the shipped Quote Watch macro library builds a wide pair comparison");
+        }
     }
 
     client.stop();

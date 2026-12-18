@@ -1,0 +1,65 @@
+// Quote Watch macro library for Econograph.
+//
+// Quote Watch owns its SQLite schema; Econograph only runs Hayashi. This file
+// keeps the Quote Watch query policy on the user side and expands to ordinary
+// read-only `load ... query=...` statements.
+//
+// Usage in a node script:
+//
+//   @LOAD_MACRO("path/to/examples/macros/quotewatch.hay")
+//
+//   @[qw_ohlcv](prices, AAPL, start=2024-01-01, end=2024-12-31)
+//   @OUT[prices, 1, DataFrame] = prices
+//
+//   @[qw_close](msft, MSFT, start=2024-01-01)
+//   @[qw_compare](pair, AAPL, MSFT, start=2024-01-01)
+//   @[qw_watchlist](watchlist)
+//   @[qw_query](actions, "SELECT * FROM corporate_actions ORDER BY ts")
+//
+// Conventions:
+// - `dest` is a bare Hayashi variable name (the loaded DataFrame).
+// - `ticker`, `first`, `second`, `start`, `end` and `interval` are raw SQL
+//   text: pass AAPL, 2024-01-01, 1d (without extra quotes).
+// - `db` is Hayashi text: change @[qw_db] once below, or pass
+//   `db="/another/path/quotewatch.db"` to any macro.
+// - Dates are UTC and inclusive. Intervals follow Quote Watch:
+//   15m, 30m, 1h, 1d, 1wk. Intraday dates use YYYY-MM-DDTHH:MM:SS.
+// - Only SELECT statements are emitted; the database is never modified.
+
+// Default Quote Watch database path. Edit this one line if yours differs.
+@MACRO[qw_db] {
+  "/home/flavio/.config/quotewatch/quotewatch.db"
+}
+
+// Full daily/intraday OHLCV candles for one ticker.
+// Columns: date, open, high, low, close, adj_close, volume.
+// adj_close falls back to close when no adjusted close is stored.
+@MACRO[qw_ohlcv](dest, ticker, start=0001-01-01, end=9999-12-31, interval=1d, db=@[qw_db]) {
+  load $db as $dest, query="SELECT CASE WHEN '$interval' IN ('15m', '30m', '1h') THEN strftime('%Y-%m-%dT%H:%M:%S', c.ts, 'unixepoch') ELSE date(c.ts, 'unixepoch') END AS date, c.open AS open, c.high AS high, c.low AS low, c.close AS close, COALESCE(c.adj_close, c.close) AS adj_close, c.volume AS volume FROM candles c JOIN tickers t ON t.id = c.ticker_id WHERE t.symbol = '$ticker' AND c.interval = '$interval' AND date(c.ts, 'unixepoch') >= '$start' AND date(c.ts, 'unixepoch') <= '$end' ORDER BY c.ts"
+}
+
+// Close and adjusted close for one ticker.
+// Columns: date, close, adj_close.
+@MACRO[qw_close](dest, ticker, start=0001-01-01, end=9999-12-31, interval=1d, db=@[qw_db]) {
+  load $db as $dest, query="SELECT CASE WHEN '$interval' IN ('15m', '30m', '1h') THEN strftime('%Y-%m-%dT%H:%M:%S', c.ts, 'unixepoch') ELSE date(c.ts, 'unixepoch') END AS date, c.close AS close, COALESCE(c.adj_close, c.close) AS adj_close FROM candles c JOIN tickers t ON t.id = c.ticker_id WHERE t.symbol = '$ticker' AND c.interval = '$interval' AND date(c.ts, 'unixepoch') >= '$start' AND date(c.ts, 'unixepoch') <= '$end' ORDER BY c.ts"
+}
+
+// Wide comparison of adjusted close for two tickers, keeping dates on which
+// both tickers have a candle.
+// Columns: date, <first>_close, <second>_close.
+// Example call: @[qw_compare](pair, AAPL, MSFT, start=2024-01-01, interval=1d)
+@MACRO[qw_compare](dest, first, second, start=0001-01-01, end=9999-12-31, interval=1d, db=@[qw_db]) {
+  load $db as $dest, query="SELECT CASE WHEN '$interval' IN ('15m', '30m', '1h') THEN strftime('%Y-%m-%dT%H:%M:%S', c.ts, 'unixepoch') ELSE date(c.ts, 'unixepoch') END AS date, MAX(CASE WHEN t.symbol = '$first' THEN COALESCE(c.adj_close, c.close) END) AS \"${first}_close\", MAX(CASE WHEN t.symbol = '$second' THEN COALESCE(c.adj_close, c.close) END) AS \"${second}_close\" FROM candles c JOIN tickers t ON t.id = c.ticker_id WHERE t.symbol IN ('$first', '$second') AND c.interval = '$interval' AND date(c.ts, 'unixepoch') >= '$start' AND date(c.ts, 'unixepoch') <= '$end' GROUP BY date(c.ts, 'unixepoch') HAVING COUNT(DISTINCT t.symbol) = 2 ORDER BY date(c.ts, 'unixepoch')"
+}
+
+// Tickers on the watchlist.
+// Columns: symbol, name, note, enabled, watched.
+@MACRO[qw_watchlist](dest, db=@[qw_db]) {
+  load $db as $dest, query="SELECT symbol, name, note, enabled, watched FROM tickers WHERE watched = 1 ORDER BY symbol"
+}
+
+// Escape hatch: run a caller-supplied SELECT against the Quote Watch database.
+// Example call: @[qw_query](actions, "SELECT ticker_id, ts, kind, value FROM corporate_actions ORDER BY ts")
+@MACRO[qw_query](dest, query, db=@[qw_db]) {
+  load $db as $dest, query=$query
+}

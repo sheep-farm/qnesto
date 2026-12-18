@@ -410,6 +410,12 @@ Notes:
 - The macro emits an ordinary Hayashi `load`, not an engine directive. The
   resulting `prices` DataFrame is then published and plotted normally.
 
+The repository ships a ready-to-use library implementing these patterns at
+`examples/macros/quotewatch.hay`: `@[qw_db]` (path), `@[qw_ohlcv]`,
+`@[qw_close]`, `@[qw_compare]`, `@[qw_watchlist]` and `@[qw_query]`. Adjust the
+path in `@[qw_db]` once, or pass `db="/another/path/quotewatch.db"` when
+calling any of them.
+
 ### 6. Composing load macros
 
 ```hay
