@@ -205,6 +205,9 @@ struct Graph {
     int nextId = 0;
     int maxIterations = 64;
     double tolerance = 1e-6;
+    // Directory of the project file, used to resolve relative @LOAD_MACRO
+    // paths. Incidental context, not serialized into the project JSON.
+    mutable QString macroBaseDir;
 
     Node* find(int id);
     const Node* find(int id) const;

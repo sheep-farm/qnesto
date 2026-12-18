@@ -219,8 +219,39 @@ producer; copy explicitly when you need to mutate.
 \code{@ASSERT(cond, "msg")} & Stop with an assertion failure.\\
 \code{@SEED(n)} & Seed this node's random generator.\\
 \code{@GRAPH(output[, backend]) \{...\}} & Declare a graph for an output.\\
+\code{@MACRO[name](params) \{...\}} & Define a textual user macro.\\
+\code{@LOAD\_MACRO("file")} & Load @MACRO definitions from a file.\\
+\code{@[name](args)} & Expand a user-defined macro.\\
 \bottomrule
 \end{longtable}
+
+\subsection{User macros}
+
+\code{@MACRO[name](params) \{...\}} defines a textual macro written in
+Hayashi and \code{@[name](args)} expands it. Definitions are removed before
+execution; invocations are expanded before directory/graph parsing and before
+the runtime sees the script. Parameters may have defaults, calls accept
+positional or \code{name=value} arguments, and \code{\$name} or
+\code{\${name}} in the body is replaced verbatim by the argument text
+(\code{\$\$} emits a literal \code{\$}). Macros can call other macros,
+including ones defined later; recursion, depth over 32 and expansions over
+1 MB become script assertion errors. Calls inside strings and comments are not
+expanded. Bodies may generate any Hayashi code or directives, including
+\code{@IN}, \code{@OUT} and \code{@GRAPH}.
+
+\begin{lstlisting}
+@MACRO[square](x) { (($x) * ($x)) }
+@MACRO[sumsq](a, b = 0) { @[square]($a) + @[square]($b) }
+let total = @[sumsq](3, 4)
+
+@LOAD_MACRO("macros/prices.hay")
+@[candles]("prices.db", AAPL)
+\end{lstlisting}
+
+\code{@LOAD\_MACRO("file.hay")} loads a file containing comments, \code{@MACRO}
+definitions and nested \code{@LOAD\_MACRO} lines. Relative paths resolve from
+the project file's directory, then the working directory. Missing files,
+stray content and duplicate definitions are reported as errors.
 
 \section{Running and debugging}
 

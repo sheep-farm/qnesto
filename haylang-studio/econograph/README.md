@@ -181,6 +181,9 @@ edges because they cannot be reconstructed from a JSON snapshot.
 | `@ASSERT(cond, "message")` | Stop with an assertion failure |
 | `@SEED(n)` | Seed this node's random generator |
 | `@GRAPH(output[, backend]) { ... }` | Declare a graph for an output |
+| `@MACRO[name](params) { ... }` | Define a textual user macro in the script |
+| `@LOAD_MACRO("file"[, ...])` | Load `@MACRO` definitions from file(s) |
+| `@[name](args)` | Expand a user-defined macro |
 
 ### `@IN` is immutable
 
@@ -197,6 +200,68 @@ generate local z = x + y      // the copy is charged to this node
 
 Reading is free. A write through the binding never reaches the producer. To
 change a DataFrame, make the copy explicit so its cost is visible.
+
+### User macros
+
+`@MACRO` defines a named textual macro written in Hayashi; `@[name](...)`
+expands it. Definitions are removed from the program before it runs, and
+invocations are expanded before `@IN`/`@OUT`/`@GRAPH` parsing and before the
+Hayashi runtime sees the script. Macros are deliberately textual: they do not
+introduce closures or a new runtime type.
+
+```hay
+@MACRO[square](x) {
+  (($x) * ($x))
+}
+@MACRO[sumsq](a, b = 0) {
+  @[square]($a) + @[square]($b)
+}
+let total = @[sumsq](3, 4)
+```
+
+Rules:
+
+- Parameters are `name` or `name=default`; call arguments can be positional or
+  `name=value`. Missing required arguments, unknown names and duplicate names
+  are reported as errors.
+- `$name` or `${name}` in the body is replaced by the argument text verbatim,
+  including quotes. `$$` emits a literal `$`; unknown placeholders stay as
+  written. Because substitution is textual, quote arguments where the expanded
+  Hayashi needs quotes: with `title = "Fitted"` at the call, write
+  `labs(title = $title)` in the body (not `labs(title = "$title")`).
+- All `@MACRO` definitions reachable from the script and its `@LOAD_MACRO`
+  files are collected before expansion, so a macro can call a macro defined
+  later. Recursion cycles, expansion deeper than 32 levels and expansions over
+  1 MB become script assertion errors instead of hanging.
+- Calls are recognized only in code: `@[name]` inside strings and comments is
+  left alone. A call without arguments can be written `@[name]()` or `@[name]`.
+- A macro body can generate any Hayashi statements and directives, including
+  `@OUT`, `@IN` and `@GRAPH` blocks; the expanded script is what the node
+  declares and executes.
+- `@LOAD_MACRO("file.hay"[, "other.hay"])` reads a file containing only
+  comments, `@MACRO` definitions and nested `@LOAD_MACRO` lines. Paths may be
+  absolute, `~/...`, or relative to the project file's directory (falling back
+  to the working directory for scripts not loaded from a project). Missing
+  files, stray content and duplicate macro names are errors.
+
+The engine stays schema-agnostic: a user who wants a Quote Watch load macro
+keeps that policy in their own macro file and lets the macro emit ordinary
+`load ... query=...` Hayashi.
+
+```hay
+// macros/prices.hay
+@MACRO[candles](db, ticker, start=2024-01-01) {
+  load $db as prices, query="SELECT date(c.ts, 'unixepoch') AS date, c.close AS close
+    FROM candles c JOIN tickers t ON t.id = c.ticker_id
+    WHERE t.symbol = '$ticker' AND c.interval = '1d'
+      AND date(c.ts, 'unixepoch') >= '$start' ORDER BY c.ts"
+}
+
+// node script
+@LOAD_MACRO("macros/prices.hay")
+@[candles]("/home/me/.config/quotewatch/quotewatch.db", AAPL)
+@OUT[prices, 1, DataFrame] = prices
+```
 
 ---
 

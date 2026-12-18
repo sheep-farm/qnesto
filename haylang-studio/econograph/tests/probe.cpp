@@ -1351,6 +1351,258 @@ void runLiveRuntimeTest() {
           "DataFrame model emits dataChanged for an incremental update");
 }
 
+void runUserMacroTest() {
+    using namespace econograph;
+    Graph graph;
+
+    // Inline expression macro, default/named arguments and macro calling macro.
+    Node math;
+    math.type = NodeType::Script;
+    math.script =
+        "@MACRO[square](x) {\n"
+        "  (($x) * ($x))\n"
+        "}\n"
+        "@MACRO[sumsq](a, b = 2) {\n"
+        "  @[square]($a) + @[square]($b)\n"
+        "}\n"
+        "let z = @[sumsq](3)\n"
+        "let w = @[sumsq](b = 5, a = 4)\n";
+    graph.setupHayScriptNode(math);
+    const std::string mathProgram = graph.scriptProgram(math);
+    check(math.typeError.empty() &&
+              mathProgram.find("let z = ((3) * (3)) + ((2) * (2))") != std::string::npos &&
+              mathProgram.find("let w = ((4) * (4)) + ((5) * (5))") != std::string::npos &&
+              mathProgram.find("@MACRO") == std::string::npos &&
+              mathProgram.find("@[") == std::string::npos,
+          "user macros expand expressions, defaults and calls to other macros");
+
+    // Statement macro generating ports and a graph block, called through another macro.
+    Node plot;
+    plot.type = NodeType::Script;
+    plot.script =
+        "@MACRO[plot_fit](label, formula, title = \"Default\") {\n"
+        "  @OUT[$label, 1, DataFrame] = $formula\n"
+        "  @GRAPH($label) {\n"
+        "    aes(x = x, y = y)\n"
+        "    geom_point()\n"
+        "    labs(title = $title)\n"
+        "  }\n"
+        "}\n"
+        "@MACRO[run_plot](formula) {\n"
+        "  @[plot_fit](fit, $formula, title = \"From macro\")\n"
+        "}\n"
+        "@[run_plot](x ~ y)\n";
+    graph.setupHayScriptNode(plot);
+    const std::string plotProgram = graph.scriptProgram(plot);
+    check(plot.typeError.empty() && plot.nOut == 1 &&
+              plot.outLabels.size() == 1 && plot.outLabels[0] == "fit" &&
+              plot.outGraphs.size() == 1 && plot.outGraphs[0].present &&
+              plot.outGraphs[0].labs.value("title").toString() ==
+                  QStringLiteral("From macro"),
+          "a user macro can declare ports and an @GRAPH block");
+    check(plotProgram.find("print(\"OUT_1\", x ~ y)") != std::string::npos &&
+              plotProgram.find("@GRAPH") == std::string::npos &&
+              plotProgram.find("@[") == std::string::npos,
+          "macro statements are rewritten like ordinary directives");
+
+    // Braced placeholders, $$ escaping and calls inside literals/comments.
+    Node text;
+    text.type = NodeType::Script;
+    text.script =
+        "@MACRO[wrap](x) {\n"
+        "  \"${x}-$x-$$\"\n"
+        "}\n"
+        "let s = @[wrap](v)\n"
+        "print(\"@[wrap](literal)\")  # @[wrap](comment)\n";
+    graph.setupHayScriptNode(text);
+    const std::string textProgram = graph.scriptProgram(text);
+    check(text.typeError.empty() &&
+              textProgram.find("let s = \"v-v-$\"") != std::string::npos &&
+              textProgram.find("print(\"@[wrap](literal)\")") != std::string::npos &&
+              textProgram.find("# @[wrap](comment)") != std::string::npos,
+          "macro substitution handles braces, escaping and leaves strings/comments alone");
+
+    // External macro file loaded relative to the project directory, including
+    // a nested @LOAD_MACRO and a macro calling a macro from the included file.
+    QTemporaryDir temp;
+    const QString baseFile = temp.filePath(QStringLiteral("base.hay"));
+    const QString helperFile = temp.filePath(QStringLiteral("helpers.hay"));
+    {
+        QFile base(baseFile);
+        base.open(QIODevice::WriteOnly);
+        base.write(
+            "// base helpers\n"
+            "@MACRO[scale](x, factor = 2) {\n"
+            "  (($x) * ($factor))\n"
+            "}\n");
+    }
+    {
+        QFile helper(helperFile);
+        helper.open(QIODevice::WriteOnly);
+        helper.write(
+            "@LOAD_MACRO(\"base.hay\")\n"
+            "@MACRO[twice](x) {\n"
+            "  @[scale]($x)\n"
+            "}\n"
+            "@MACRO[times](x, k) {\n"
+            "  @[scale]($x, factor = $k)\n"
+            "}\n");
+    }
+    Graph external;
+    external.macroBaseDir = temp.path();
+    Node ext;
+    ext.type = NodeType::Script;
+    ext.script =
+        "@LOAD_MACRO(\"helpers.hay\")\n"
+        "let a = @[twice](4)\n"
+        "let b = @[times](3, 5)\n"
+        "a\n";
+    external.setupHayScriptNode(ext);
+    const std::string externalProgram = external.scriptProgram(ext);
+    check(ext.typeError.empty() &&
+              externalProgram.find("let a = ((4) * (2))") != std::string::npos &&
+              externalProgram.find("let b = ((3) * (5))") != std::string::npos &&
+              externalProgram.find("@LOAD_MACRO") == std::string::npos,
+          "@LOAD_MACRO resolves files relative to the project and supports nested includes");
+
+    // Error diagnostics: recursion, unknown macro, missing argument, bad file.
+    Node recursive;
+    recursive.type = NodeType::Script;
+    recursive.script =
+        "@MACRO[a]() { @[b]() }\n"
+        "@MACRO[b]() { @[a]() }\n"
+        "@[a]()\n";
+    graph.setupHayScriptNode(recursive);
+    const std::string recursiveProgram = graph.scriptProgram(recursive);
+    check(QString::fromStdString(recursive.typeError)
+              .contains(QStringLiteral("macro recursion")) &&
+              recursiveProgram.find("ECONO_ASSERT") != std::string::npos,
+          "recursive user macros are rejected and surface as an assertion");
+
+    Node unknown;
+    unknown.type = NodeType::Script;
+    unknown.script = "let x = @[missing](1)\n";
+    graph.setupHayScriptNode(unknown);
+    check(QString::fromStdString(unknown.typeError)
+              .contains(QStringLiteral("unknown macro")),
+          "unknown user macros produce a clear error");
+
+    Node missing;
+    missing.type = NodeType::Script;
+    missing.script =
+        "@MACRO[need](ticker, start = \"2024-01-01\") { \"$ticker $start\" }\n"
+        "let x = @[need]()\n";
+    graph.setupHayScriptNode(missing);
+    check(QString::fromStdString(missing.typeError)
+              .contains(QStringLiteral("missing argument 'ticker'")),
+          "missing macro arguments produce a clear error");
+
+    Node badFile;
+    badFile.type = NodeType::Script;
+    badFile.script = "@LOAD_MACRO(\"does-not-exist.hay\")\n";
+    graph.setupHayScriptNode(badFile);
+    check(QString::fromStdString(badFile.typeError)
+              .contains(QStringLiteral("cannot open macro file")),
+          "a missing macro file produces a clear error");
+
+    Node duplicate;
+    duplicate.type = NodeType::Script;
+    duplicate.script =
+        "@MACRO[dup]() { 1 }\n"
+        "@MACRO[dup]() { 2 }\n"
+        "let x = @[dup]()\n";
+    graph.setupHayScriptNode(duplicate);
+    check(QString::fromStdString(duplicate.typeError)
+              .contains(QStringLiteral("already defined")),
+          "duplicate macro definitions are rejected");
+
+    // Execute expanded macros on the real Hayashi runtime.
+    HayServerClient client;
+    if (!client.start()) {
+        std::fprintf(stderr, "SKIP user macro execution: hay-server not available\n");
+        return;
+    }
+    auto execute = [&client](const std::string& source, const QString& output) {
+        QJsonObject result;
+        QString error;
+        QEventLoop loop;
+        QTimer guard;
+        guard.setSingleShot(true);
+        QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+        guard.start(8000);
+        client.execute(QString::fromStdString(source), {}, {output},
+                       [&](const QJsonObject& response, const QString& message) {
+                           result = response;
+                           error = message;
+                           loop.quit();
+                       });
+        loop.exec();
+        return std::make_pair(result.value(QStringLiteral("outputs")).toObject()
+                                  .value(output).toObject(), error);
+    };
+    Node runNode;
+    runNode.type = NodeType::Script;
+    runNode.script =
+        "@MACRO[square](x) { (($x) * ($x)) }\n"
+        "@MACRO[sumsq](a, b = 2) { @[square]($a) + @[square]($b) }\n"
+        "__out_1 = @[sumsq](3)\n";
+    graph.setupHayScriptNode(runNode);
+    const auto [value, error] = execute(graph.scriptProgram(runNode),
+                                        QStringLiteral("__out_1"));
+    check(error.isEmpty() && value.value(QStringLiteral("value")).toDouble() == 13.0,
+          "hay-server executes an expanded user macro");
+
+    // A user macro can own its data schema and emit a Hayashi SQLite load,
+    // without any engine built-in knowing about that schema.
+    const QString sqlite = QStandardPaths::findExecutable(QStringLiteral("sqlite3"));
+    QTemporaryDir dbTemp;
+    const QString dbPath = dbTemp.filePath(QStringLiteral("candles.db"));
+    bool dbReady = false;
+    if (!sqlite.isEmpty() && dbTemp.isValid()) {
+        QProcess process;
+        process.start(sqlite, {dbPath});
+        process.write(
+            "CREATE TABLE tickers (id INTEGER PRIMARY KEY, symbol TEXT);\n"
+            "CREATE TABLE candles (ticker_id INTEGER, interval TEXT, ts INTEGER, close REAL);\n"
+            "INSERT INTO tickers VALUES (1, 'AAPL');\n"
+            "INSERT INTO candles VALUES (1, '1d', 1704067200, 105), (1, '1d', 1704153600, 112);\n");
+        process.closeWriteChannel();
+        process.waitForFinished(5000);
+        dbReady = process.exitStatus() == QProcess::NormalExit &&
+                  process.exitCode() == 0;
+    }
+    if (dbReady) {
+        Node dataNode;
+        dataNode.type = NodeType::Script;
+        const std::string dbArg =
+            "\"" + dbPath.toStdString() + "\"";
+        dataNode.script =
+            "@MACRO[candles](db, ticker, start=2024-01-01) {\n"
+            "  load $db as prices, query=\"SELECT date(c.ts, 'unixepoch') AS date, "
+            "c.close AS close FROM candles c JOIN tickers t ON t.id = c.ticker_id "
+            "WHERE t.symbol = '$ticker' AND c.interval = '1d' "
+            "AND date(c.ts, 'unixepoch') >= '$start' ORDER BY c.ts\"\n"
+            "}\n"
+            "@[candles](" + dbArg + ", AAPL)\n"
+            "__out_1 = prices\n";
+        graph.setupHayScriptNode(dataNode);
+        const auto [frame, dataError] = execute(graph.scriptProgram(dataNode),
+                                                QStringLiteral("__out_1"));
+        QJsonArray closes;
+        for (const QJsonValue& column : frame.value(QStringLiteral("columns")).toArray()) {
+            const QJsonObject object = column.toObject();
+            if (object.value(QStringLiteral("name")).toString() == QStringLiteral("close"))
+                closes = object.value(QStringLiteral("values")).toArray();
+        }
+        check(dataNode.typeError.empty() && dataError.isEmpty() &&
+                  frame.value(QStringLiteral("n")).toInt() == 2 &&
+                  closes.size() == 2 && closes.at(1).toDouble() == 112.0,
+              "a user macro can generate a SQLite load through Hayashi");
+    }
+
+    client.stop();
+}
+
 void runGraphSpecTest() {
     using namespace econograph;
     Graph graph;
@@ -8372,6 +8624,7 @@ public:
         runLiveRuntimeTest();
         runLiveViewTest();
         runGraphSpecTest();
+        runUserMacroTest();
         runTypeErrorStopsRunTest();
         runCanvasShowTest();
         runLoadedProjectTest();

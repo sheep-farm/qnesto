@@ -88,6 +88,13 @@ public:
         rule.format.setForeground(QColor("#7aa2f7"));
         rules_.append(rule);
 
+        rule.pattern = QRegularExpression(QStringLiteral(
+            "@(?:MACRO|LOAD_MACRO)\\b|@\\[[A-Za-z_][A-Za-z0-9_]*\\]"));
+        rule.format = QTextCharFormat();
+        rule.format.setForeground(QColor("#bb9af7"));
+        rule.format.setFontWeight(QFont::Bold);
+        rules_.append(rule);
+
         rule.pattern = QRegularExpression(QStringLiteral("#[^\\n]*"));
         rule.format = QTextCharFormat();
         rule.format.setForeground(QColor("#6b7280"));

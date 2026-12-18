@@ -6,6 +6,8 @@
 #include <cstring>
 #include <cmath>
 #include <QFile>
+#include <QFileInfo>
+#include <QDir>
 #include <QStringList>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -220,6 +222,654 @@ std::string rewriteTraceExpressions(const Node& node, std::string text) {
     return text;
 }
 
+
+// ── User-defined macros ────────────────────────────────────────────────────
+// @MACRO[name](params) { body } defines a textual macro written in Hayashi.
+// @[name](args) expands it; @LOAD_MACRO("file") loads definitions from a file.
+// Definitions are removed before execution and invocations are expanded before
+// @GRAPH parsing, directive scanning and the language runtime.
+
+struct MacroParam {
+    std::string name;
+    bool hasDefault = false;
+    std::string defaultValue;
+};
+
+struct MacroDefinition {
+    std::string name;
+    std::vector<MacroParam> params;
+    std::string body;
+    std::string source;
+    int line = 1;
+};
+
+struct MacroRegistry {
+    std::map<std::string, MacroDefinition> definitions;
+};
+
+size_t findGraphBrace(const std::string& text, size_t openIndex);
+
+bool isMacroIdentifier(const std::string& name) {
+    if (name.empty()) return false;
+    if (!(std::isalpha((unsigned char)name[0]) || name[0] == '_')) return false;
+    for (size_t i = 1; i < name.size(); ++i) {
+        if (!(std::isalnum((unsigned char)name[i]) || name[i] == '_')) return false;
+    }
+    return true;
+}
+
+int macroLineAt(const std::string& text, size_t offset) {
+    int line = 1;
+    const size_t limit = std::min(offset, text.size());
+    for (size_t i = 0; i < limit; ++i)
+        if (text[i] == '\n') ++line;
+    return line;
+}
+
+std::string macroNewlinePad(const std::string& text, size_t begin, size_t end) {
+    int newlines = 0;
+    for (size_t i = begin; i < end && i < text.size(); ++i)
+        if (text[i] == '\n') ++newlines;
+    return std::string(newlines, '\n');
+}
+
+std::string macroErrorAssert(const std::string& message) {
+    return "@ASSERT(0, " + quoteHay(message) + ")";
+}
+
+bool parseMacroParams(const std::string& raw,
+                      std::vector<MacroParam>* params, std::string* error) {
+    params->clear();
+    if (trimCopy(raw).empty()) return true;
+    for (const std::string& rawPart : splitArguments(raw)) {
+        const std::string part = trimCopy(rawPart);
+        if (part.empty()) {
+            *error = "empty macro parameter";
+            return false;
+        }
+        MacroParam param;
+        const size_t equals = part.find('=');
+        if (equals != std::string::npos) {
+            param.name = trimCopy(part.substr(0, equals));
+            param.hasDefault = true;
+            param.defaultValue = trimCopy(part.substr(equals + 1));
+        } else {
+            param.name = part;
+        }
+        if (!isMacroIdentifier(param.name)) {
+            *error = "invalid parameter name '" + param.name + "'";
+            return false;
+        }
+        if (param.hasDefault && param.defaultValue.empty()) {
+            *error = "parameter '" + param.name + "' has an empty default";
+            return false;
+        }
+        for (const MacroParam& existing : *params) {
+            if (existing.name == param.name) {
+                *error = "parameter '" + param.name + "' is repeated";
+                return false;
+            }
+        }
+        params->push_back(param);
+    }
+    return true;
+}
+
+// A call argument is named only when it starts with a bare identifier followed
+// by a single '='; comparisons (==, !=, <=, >=) and quoted text stay positional.
+bool namedMacroArgument(const std::string& arg, std::string* name,
+                        std::string* value) {
+    int paren = 0, bracket = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < arg.size(); ++i) {
+        const char c = arg[i];
+        if (quoted) {
+            if (c == '\\') ++i;
+            else if (c == '"') quoted = false;
+            continue;
+        }
+        if (c == '"') { quoted = true; continue; }
+        if (c == '(') ++paren;
+        else if (c == ')') --paren;
+        else if (c == '[') ++bracket;
+        else if (c == ']') --bracket;
+        if (c != '=' || paren != 0 || bracket != 0) continue;
+        if (i + 1 < arg.size() && arg[i + 1] == '=') continue;
+        if (i > 0 && (arg[i - 1] == '=' || arg[i - 1] == '!' ||
+                      arg[i - 1] == '<' || arg[i - 1] == '>'))
+            continue;
+        const std::string lhs = trimCopy(arg.substr(0, i));
+        if (!isMacroIdentifier(lhs)) continue;
+        *name = lhs;
+        *value = trimCopy(arg.substr(i + 1));
+        return true;
+    }
+    return false;
+}
+
+bool bindMacroArguments(const MacroDefinition& definition,
+                        const std::string& rawArgs,
+                        std::vector<std::string>* values, std::string* error) {
+    values->assign(definition.params.size(), std::string());
+    std::vector<bool> bound(definition.params.size(), false);
+    size_t positional = 0;
+    const std::vector<std::string> args = splitArguments(rawArgs);
+    for (const std::string& rawArg : args) {
+        const std::string arg = trimCopy(rawArg);
+        if (arg.empty()) {
+            *error = "empty argument";
+            return false;
+        }
+        std::string key, value;
+        if (namedMacroArgument(arg, &key, &value)) {
+            int index = -1;
+            for (size_t p = 0; p < definition.params.size(); ++p)
+                if (definition.params[p].name == key) index = int(p);
+            if (index < 0) {
+                *error = "unknown parameter '" + key + "'";
+                return false;
+            }
+            if (value.empty()) {
+                *error = "parameter '" + key + "' has no value";
+                return false;
+            }
+            if (bound[index]) {
+                *error = "parameter '" + key + "' is given twice";
+                return false;
+            }
+            (*values)[index] = value;
+            bound[index] = true;
+        } else {
+            while (positional < definition.params.size() && bound[positional])
+                ++positional;
+            if (positional >= definition.params.size()) {
+                *error = "too many arguments";
+                return false;
+            }
+            (*values)[positional] = arg;
+            bound[positional] = true;
+            ++positional;
+        }
+    }
+    for (size_t p = 0; p < definition.params.size(); ++p) {
+        if (bound[p]) continue;
+        if (!definition.params[p].hasDefault) {
+            *error = "missing argument '" + definition.params[p].name + "'";
+            return false;
+        }
+        (*values)[p] = definition.params[p].defaultValue;
+    }
+    return true;
+}
+
+std::string substituteMacroParams(const std::string& body,
+                                  const MacroDefinition& definition,
+                                  const std::vector<std::string>& values) {
+    std::string out;
+    out.reserve(body.size());
+    size_t i = 0;
+    while (i < body.size()) {
+        if (body[i] == '$' && i + 1 < body.size() && body[i + 1] == '$') {
+            out += '$';
+            i += 2;
+            continue;
+        }
+        std::string name;
+        size_t next = i;
+        if (body[i] == '$' && i + 1 < body.size() && body[i + 1] == '{') {
+            const size_t close = body.find('}', i + 2);
+            if (close != std::string::npos) {
+                name = trimCopy(body.substr(i + 2, close - i - 2));
+                next = close + 1;
+            }
+        } else if (body[i] == '$' && i + 1 < body.size() &&
+                   (std::isalpha((unsigned char)body[i + 1]) || body[i + 1] == '_')) {
+            size_t end = i + 1;
+            while (end < body.size() &&
+                   (std::isalnum((unsigned char)body[end]) || body[end] == '_'))
+                ++end;
+            name = body.substr(i + 1, end - i - 1);
+            next = end;
+        }
+        if (!name.empty() && next != i) {
+            bool replaced = false;
+            for (size_t p = 0; p < definition.params.size(); ++p) {
+                if (definition.params[p].name != name) continue;
+                out += values[p];
+                replaced = true;
+                break;
+            }
+            if (replaced) {
+                i = next;
+                continue;
+            }
+            if (body[i + 1] == '{') {
+                // Unknown braced placeholder stays as written.
+                out.append(body, i, next - i);
+                i = next;
+                continue;
+            }
+        }
+        out += body[i++];
+    }
+    return out;
+}
+
+QString resolveMacroPath(const QString& raw, const QString& baseDir) {
+    QString path = raw.trimmed();
+    if (path == QLatin1String("~") || path.startsWith(QLatin1String("~/")))
+        path = QDir::homePath() + path.mid(1);
+    const QFileInfo info(path);
+    if (info.isRelative() && !baseDir.isEmpty())
+        return QDir(baseDir).absoluteFilePath(path);
+    return info.absoluteFilePath();
+}
+
+std::string collectMacros(const std::string& text, const QString& baseDir,
+                          bool fileOnly, const QString& sourceName,
+                          MacroRegistry& registry, int depth,
+                          std::string& error);
+
+bool loadMacroFile(const QString& path, MacroRegistry& registry, int depth,
+                   std::string* error) {
+    if (depth > 16) {
+        *error = "macro include depth exceeded";
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        *error = QStringLiteral("cannot open macro file '%1': %2")
+                     .arg(path, file.errorString()).toStdString();
+        return false;
+    }
+    const std::string content = QString::fromUtf8(file.readAll()).toStdString();
+    std::string localError;
+    collectMacros(content, QFileInfo(path).absolutePath(), true, path,
+                  registry, depth, localError);
+    if (!localError.empty()) {
+        *error = localError;
+        return false;
+    }
+    return true;
+}
+
+std::string collectMacros(const std::string& text, const QString& baseDir,
+                          bool fileOnly, const QString& sourceName,
+                          MacroRegistry& registry, int depth,
+                          std::string& error) {
+    std::string out;
+    auto report = [&error](const std::string& message) {
+        if (error.empty()) error = message;
+    };
+    auto location = [&text, &sourceName](size_t pos) {
+        std::string loc = "line " + std::to_string(macroLineAt(text, pos));
+        if (!sourceName.isEmpty()) loc = sourceName.toStdString() + ":" + loc;
+        return loc;
+    };
+    auto atBoundary = [&text](size_t pos, const char* word) {
+        const size_t length = std::strlen(word);
+        if (text.compare(pos, length, word) != 0) return false;
+        const size_t after = pos + length;
+        return after >= text.size() ||
+               (!std::isalnum((unsigned char)text[after]) && text[after] != '_');
+    };
+    size_t i = 0;
+    while (i < text.size()) {
+        const char c = text[i];
+        if (c == '#' || (c == '/' && i + 1 < text.size() && text[i + 1] == '/')) {
+            size_t end = text.find('\n', i);
+            if (end == std::string::npos) end = text.size();
+            if (!fileOnly) out.append(text, i, end - i);
+            i = end;
+            continue;
+        }
+        if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+            size_t end = text.find("*/", i + 2);
+            end = end == std::string::npos ? text.size() : end + 2;
+            if (!fileOnly) out.append(text, i, end - i);
+            i = end;
+            continue;
+        }
+        if (c == '"') {
+            size_t end = i + 1;
+            while (end < text.size()) {
+                if (text[end] == '\\' && end + 1 < text.size()) { end += 2; continue; }
+                if (text[end++] == '"') break;
+            }
+            if (fileOnly)
+                report(location(i) +
+                       ": unexpected content in macro file (only @MACRO and @LOAD_MACRO are allowed)");
+            else
+                out.append(text, i, end - i);
+            i = end;
+            continue;
+        }
+        if (c == '@' && atBoundary(i, "@MACRO")) {
+            const size_t directiveStart = i;
+            size_t cursor = i + 6;
+            while (cursor < text.size() &&
+                   (text[cursor] == ' ' || text[cursor] == '\t'))
+                ++cursor;
+            bool ok = true;
+            std::string parseError;
+            size_t consumed = i + 6;
+            MacroDefinition definition;
+            definition.source = sourceName.toStdString();
+            definition.line = macroLineAt(text, i);
+            if (cursor >= text.size() || text[cursor] != '[') {
+                ok = false;
+                parseError = "@MACRO expects [name]";
+            } else {
+                const size_t close = text.find(']', cursor + 1);
+                if (close == std::string::npos) {
+                    ok = false;
+                    parseError = "@MACRO name is not closed";
+                } else {
+                    definition.name = trimCopy(text.substr(cursor + 1, close - cursor - 1));
+                    consumed = close + 1;
+                    cursor = close + 1;
+                    if (!isMacroIdentifier(definition.name)) {
+                        ok = false;
+                        parseError = "@MACRO name '" + definition.name + "' is invalid";
+                    }
+                }
+            }
+            std::string paramsRaw;
+            if (ok) {
+                while (cursor < text.size() &&
+                       (text[cursor] == ' ' || text[cursor] == '\t'))
+                    ++cursor;
+                if (cursor < text.size() && text[cursor] == '(') {
+                    const size_t close = findClosing(text, cursor);
+                    if (close == std::string::npos) {
+                        ok = false;
+                        parseError = "@MACRO parameter list is not closed";
+                    } else {
+                        paramsRaw = text.substr(cursor + 1, close - cursor - 1);
+                        consumed = close + 1;
+                        cursor = close + 1;
+                    }
+                }
+            }
+            if (ok) {
+                std::string paramError;
+                if (!parseMacroParams(paramsRaw, &definition.params, &paramError)) {
+                    ok = false;
+                    parseError = "@MACRO '" + definition.name + "': " + paramError;
+                }
+            }
+            if (ok) {
+                while (cursor < text.size() &&
+                       (text[cursor] == ' ' || text[cursor] == '\t' ||
+                        text[cursor] == '\r' || text[cursor] == '\n'))
+                    ++cursor;
+                if (cursor >= text.size() || text[cursor] != '{') {
+                    ok = false;
+                    parseError = "@MACRO '" + definition.name +
+                                 "' must be followed by a { ... } body";
+                } else {
+                    const size_t close = findGraphBrace(text, cursor);
+                    if (close == std::string::npos) {
+                        ok = false;
+                        parseError = "@MACRO '" + definition.name + "' body is not closed";
+                    } else {
+                        definition.body = trimCopy(
+                            text.substr(cursor + 1, close - cursor - 1));
+                        consumed = close + 1;
+                    }
+                }
+            }
+            if (!ok) {
+                const std::string message = location(directiveStart) + ": " + parseError;
+                report(message);
+                if (!fileOnly) out += macroErrorAssert(message);
+                i = std::max(directiveStart + 6, consumed);
+                continue;
+            }
+            if (registry.definitions.count(definition.name)) {
+                const std::string message = location(directiveStart) + ": macro '" +
+                                            definition.name + "' is already defined";
+                report(message);
+                if (!fileOnly) out += macroErrorAssert(message);
+            } else {
+                registry.definitions.emplace(definition.name, definition);
+            }
+            if (!fileOnly)
+                out += macroNewlinePad(text, directiveStart, consumed);
+            i = consumed;
+            continue;
+        }
+        if (c == '@' && atBoundary(i, "@LOAD_MACRO")) {
+            const size_t directiveStart = i;
+            size_t cursor = i + 11;
+            while (cursor < text.size() &&
+                   (text[cursor] == ' ' || text[cursor] == '\t'))
+                ++cursor;
+            bool ok = true;
+            std::string parseError;
+            std::string argsRaw;
+            size_t consumed = i + 11;
+            if (cursor >= text.size() || text[cursor] != '(') {
+                ok = false;
+                parseError = "@LOAD_MACRO expects (\"path\")";
+            } else {
+                const size_t close = findClosing(text, cursor);
+                if (close == std::string::npos) {
+                    ok = false;
+                    parseError = "@LOAD_MACRO is not closed";
+                } else {
+                    argsRaw = text.substr(cursor + 1, close - cursor - 1);
+                    consumed = close + 1;
+                }
+            }
+            std::string loadError;
+            if (ok) {
+                const std::vector<std::string> args = splitArguments(argsRaw);
+                if (args.empty()) {
+                    ok = false;
+                    loadError = "expected at least one macro file path";
+                } else {
+                    for (const std::string& rawArg : args) {
+                        const std::string pathText = unquoteCopy(rawArg);
+                        if (pathText.empty()) {
+                            ok = false;
+                            loadError = "empty macro file path";
+                            break;
+                        }
+                        const QString resolved = resolveMacroPath(
+                            QString::fromStdString(pathText), baseDir);
+                        if (!loadMacroFile(resolved, registry, depth + 1, &loadError)) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!ok) {
+                std::string detail = parseError;
+                if (detail.empty()) detail = loadError;
+                else if (!loadError.empty()) detail += ": " + loadError;
+                const std::string message = location(directiveStart) + ": " + detail;
+                report(message);
+                if (!fileOnly) out += macroErrorAssert(message);
+                i = std::max(directiveStart + 11, consumed);
+                continue;
+            }
+            if (!fileOnly)
+                out += macroNewlinePad(text, directiveStart, consumed);
+            i = consumed;
+            continue;
+        }
+        if (fileOnly) {
+            if (!std::isspace((unsigned char)c)) {
+                report(location(i) +
+                       ": unexpected content in macro file (only @MACRO and @LOAD_MACRO are allowed)");
+                size_t end = text.find('\n', i);
+                if (end == std::string::npos) break;
+                i = end;
+                continue;
+            }
+            ++i;
+            continue;
+        }
+        out += c;
+        ++i;
+    }
+    return out;
+}
+
+std::string expandMacroInvocations(const std::string& text,
+                                   const MacroRegistry& registry,
+                                   std::vector<std::string>& stack,
+                                   int depth, std::string& error) {
+    std::string out;
+    out.reserve(text.size());
+    auto report = [&error](const std::string& message) {
+        if (error.empty()) error = message;
+    };
+    size_t i = 0;
+    while (i < text.size()) {
+        const char c = text[i];
+        if (c == '"') {
+            size_t end = i + 1;
+            while (end < text.size()) {
+                if (text[end] == '\\' && end + 1 < text.size()) { end += 2; continue; }
+                if (text[end++] == '"') break;
+            }
+            out.append(text, i, end - i);
+            i = end;
+            continue;
+        }
+        if (c == '#' || (c == '/' && i + 1 < text.size() && text[i + 1] == '/')) {
+            size_t end = text.find('\n', i);
+            if (end == std::string::npos) end = text.size();
+            out.append(text, i, end - i);
+            i = end;
+            continue;
+        }
+        if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+            size_t end = text.find("*/", i + 2);
+            end = end == std::string::npos ? text.size() : end + 2;
+            out.append(text, i, end - i);
+            i = end;
+            continue;
+        }
+        if (c == '@' && i + 1 < text.size() && text[i + 1] == '[') {
+            const size_t closeName = text.find(']', i + 2);
+            if (closeName == std::string::npos) {
+                out += c;
+                ++i;
+                continue;
+            }
+            const std::string name = trimCopy(text.substr(i + 2, closeName - i - 2));
+            if (!isMacroIdentifier(name)) {
+                out += c;
+                ++i;
+                continue;
+            }
+            size_t cursor = closeName + 1;
+            while (cursor < text.size() &&
+                   (text[cursor] == ' ' || text[cursor] == '\t'))
+                ++cursor;
+            std::string argsRaw;
+            size_t end = closeName + 1;
+            if (cursor < text.size() && text[cursor] == '(') {
+                const size_t closeArgs = findClosing(text, cursor);
+                if (closeArgs == std::string::npos) {
+                    const std::string message = "line " +
+                        std::to_string(macroLineAt(text, i)) +
+                        ": macro call '@[" + name + "]' is not closed";
+                    report(message);
+                    out += macroErrorAssert(message);
+                    i = text.size();
+                    continue;
+                }
+                argsRaw = text.substr(cursor + 1, closeArgs - cursor - 1);
+                end = closeArgs + 1;
+            }
+            const std::string location = "line " + std::to_string(macroLineAt(text, i));
+            const auto it = registry.definitions.find(name);
+            if (it == registry.definitions.end()) {
+                const std::string message =
+                    location + ": unknown macro '@[" + name + "]'";
+                report(message);
+                out += macroErrorAssert(message);
+                i = end;
+                continue;
+            }
+            const MacroDefinition& definition = it->second;
+            if (std::find(stack.begin(), stack.end(), name) != stack.end()) {
+                std::string chain;
+                for (const std::string& entry : stack) chain += entry + " -> ";
+                chain += name;
+                const std::string message = location + ": macro recursion: " + chain;
+                report(message);
+                out += macroErrorAssert(message);
+                i = end;
+                continue;
+            }
+            if (depth >= 32) {
+                const std::string message = location + ": macro expansion too deep";
+                report(message);
+                out += macroErrorAssert(message);
+                i = end;
+                continue;
+            }
+            std::vector<std::string> values;
+            std::string bindError;
+            if (!bindMacroArguments(definition, argsRaw, &values, &bindError)) {
+                const std::string message = location + ": macro '" + name + "': " + bindError;
+                report(message);
+                out += macroErrorAssert(message);
+                i = end;
+                continue;
+            }
+            std::string body = substituteMacroParams(definition.body, definition, values);
+            if (body.size() > 1000000) {
+                const std::string message = location + ": macro '" + name +
+                                            "' expansion exceeds 1 MB";
+                report(message);
+                out += macroErrorAssert(message);
+                i = end;
+                continue;
+            }
+            stack.push_back(name);
+            std::string expanded = expandMacroInvocations(body, registry, stack,
+                                                           depth + 1, error);
+            stack.pop_back();
+            out += expanded;
+            if (out.size() > 1000000) {
+                const std::string message = location + ": macro expansion exceeds 1 MB";
+                report(message);
+                out += macroErrorAssert(message);
+                i = text.size();
+                continue;
+            }
+            i = end;
+            continue;
+        }
+        out += c;
+        ++i;
+    }
+    return out;
+}
+
+std::string expandUserMacros(const std::string& script, const QString& baseDir,
+                             std::string* errorOut) {
+    if (errorOut) errorOut->clear();
+    if (script.find("@MACRO") == std::string::npos &&
+        script.find("@LOAD_MACRO") == std::string::npos &&
+        script.find("@[") == std::string::npos)
+        return script;
+    MacroRegistry registry;
+    std::string error;
+    const std::string cleaned = collectMacros(script, baseDir, false, QString(),
+                                              registry, 0, error);
+    std::vector<std::string> stack;
+    std::string expanded = expandMacroInvocations(cleaned, registry, stack, 0, error);
+    if (errorOut) *errorOut = error;
+    return expanded;
+}
 
 // ── @GRAPH block parser ────────────────────────────────────────────────────
 // The block is studio metadata, not Hayashi code. It is parsed here and
@@ -2449,14 +3099,14 @@ int resolveGraphPort(const Node& node, const std::string& rawSelector,
     return found;
 }
 
-void parseGraphSpecs(Node& node) {
+void parseGraphSpecs(Node& node, const std::string& source) {
     node.outGraphs.assign(node.nOut, GraphSpec{});
     node.graphError.clear();
-    const auto constants = extractGraphConstants(node.script);
+    const auto constants = extractGraphConstants(source);
     size_t from = 0;
     size_t begin = 0, end = 0;
     std::string selector, body, scanError;
-    while (scanGraphBlock(node.script, from, begin, end, selector, body, scanError)) {
+    while (scanGraphBlock(source, from, begin, end, selector, body, scanError)) {
         if (begin == std::string::npos) break;
         if (!scanError.empty()) {
             node.graphError = QString::fromStdString(scanError);
@@ -3253,6 +3903,7 @@ bool Graph::saveToFile(const QString& path) const {
     QJsonDocument doc(toJson());
     file.write(doc.toJson(QJsonDocument::Indented));
     file.close();
+    macroBaseDir = QFileInfo(path).absolutePath();
     return true;
 }
 
@@ -3262,6 +3913,7 @@ bool Graph::loadFromFile(const QString& path) {
     QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
     file.close();
     if (doc.isNull() || !doc.isObject()) return false;
+    macroBaseDir = QFileInfo(path).absolutePath();
     return fromJson(doc.object());
 }
 
@@ -3431,6 +4083,11 @@ static PortType portTypeOfValue(const PortValue& value) {
 void Graph::setupHayScriptNode(Node& node) {
     int maxIn = 0, maxOut = 0;
     node.typeError.clear();
+    std::string macroError;
+    const std::string source =
+        expandUserMacros(node.script, macroBaseDir, &macroError);
+    if (!macroError.empty())
+        node.typeError = QStringLiteral("macro: %1").arg(QString::fromStdString(macroError)).toStdString();
 
     auto trimmed = [](std::string value) {
         while (!value.empty() && (value.front() == ' ' || value.front() == '\t'))
@@ -3481,11 +4138,11 @@ void Graph::setupHayScriptNode(Node& node) {
     for (const char* tag : {"@INLIST[", "@IN["}) {
         const bool alwaysList = std::string(tag) == "@INLIST[";
         size_t pos = 0;
-        while ((pos = node.script.find(tag, pos)) != std::string::npos) {
+        while ((pos = source.find(tag, pos)) != std::string::npos) {
             pos += strlen(tag);
-            const size_t end = node.script.find(']', pos);
+            const size_t end = source.find(']', pos);
             if (end == std::string::npos) break;
-            const std::string content = node.script.substr(pos, end - pos);
+            const std::string content = source.substr(pos, end - pos);
             const std::vector<std::string> parts = splitArgs(content);
             std::string label;
             int idx = 0;
@@ -3564,11 +4221,11 @@ void Graph::setupHayScriptNode(Node& node) {
     // @OUT and @OU: [label,]cardinal[,type]
     for (const char* tag : {"@OUT[", "@OU["}) {
         size_t pos = 0;
-        while ((pos = node.script.find(tag, pos)) != std::string::npos) {
+        while ((pos = source.find(tag, pos)) != std::string::npos) {
             pos += strlen(tag);
-            const size_t end = node.script.find(']', pos);
+            const size_t end = source.find(']', pos);
             if (end == std::string::npos) break;
-            const std::string content = node.script.substr(pos, end - pos);
+            const std::string content = source.substr(pos, end - pos);
             const std::vector<std::string> parts = splitArgs(content);
             std::string label;
             int idx = 0;
@@ -3636,7 +4293,7 @@ void Graph::setupHayScriptNode(Node& node) {
     node.initialOutputs.assign(node.nOut, PortValue{});
     DirectiveCall call;
     size_t from = 0;
-    while (scanDirective(node.script, "@INIT", from, call)) {
+    while (scanDirective(source, "@INIT", from, call)) {
         if (call.hasArgs && call.args.size() >= 2) {
             try {
                 const int idx = std::stoi(call.args[0]);
@@ -3655,7 +4312,7 @@ void Graph::setupHayScriptNode(Node& node) {
     node.traceAll = false;
     node.traceTokens.clear();
     from = 0;
-    while (scanDirective(node.script, "@TRACE", from, call)) {
+    while (scanDirective(source, "@TRACE", from, call)) {
         if (!call.hasArgs || call.args.empty()) {
             node.traceAll = true;
         } else {
@@ -3671,7 +4328,7 @@ void Graph::setupHayScriptNode(Node& node) {
     node.hasSeed = false;
     node.seed = 0;
     from = 0;
-    while (scanDirective(node.script, "@SEED", from, call)) {
+    while (scanDirective(source, "@SEED", from, call)) {
         if (call.hasArgs && !call.args.empty()) {
             try {
                 node.seed = std::stoi(call.args[0]);
@@ -3681,14 +4338,15 @@ void Graph::setupHayScriptNode(Node& node) {
         from = call.end;
     }
 
-    parseGraphSpecs(node);
+    parseGraphSpecs(node, source);
 
     // Scripts are executed asynchronously by the canvas, never inside step().
     node.execute = nullptr;
 }
 
 std::string Graph::scriptProgram(const Node& node) const {
-    std::string processed = stripGraphBlocks(node.script);
+    std::string processed = expandUserMacros(node.script, macroBaseDir, nullptr);
+    processed = stripGraphBlocks(processed);
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");
@@ -3880,7 +4538,8 @@ std::string Graph::scriptProgramBound(const Node& node,
                                       const std::string& inputListPrefix,
                                       const std::string& outputPrefix,
                                       BoundMacroStyle style) const {
-    std::string processed = stripGraphBlocks(node.script);
+    std::string processed = expandUserMacros(node.script, macroBaseDir, nullptr);
+    processed = stripGraphBlocks(processed);
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");
