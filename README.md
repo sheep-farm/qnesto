@@ -74,6 +74,10 @@ The full guide — node model, directives, execution, `@GRAPH` grammar, live
 panels, plot backends, examples and troubleshooting — is in
 [`haylang-studio/econograph/README.md`](haylang-studio/econograph/README.md).
 
+The planned boundary between the Hayashi econometric core and the
+presentation/orchestration layers is recorded in
+[`HAYASHI_SCOPE.md`](HAYASHI_SCOPE.md).
+
 ## Center split
 
 `View → Split Below` (`Ctrl+\`) moves the active tab of the focused center
