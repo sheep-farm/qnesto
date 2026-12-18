@@ -76,6 +76,7 @@ int main(int argc, char* argv[]) {
     }
     window.menuRegistry().construir(&window);
 
+    window.restoreWorkspaceState();
     window.show();
 
     if (!parser.positionalArguments().isEmpty() && parser.positionalArguments().first().endsWith(".png")) {

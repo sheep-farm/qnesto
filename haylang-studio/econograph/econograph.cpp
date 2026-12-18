@@ -15,6 +15,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QSettings>
+#include <QJsonObject>
+#include <QUuid>
 #include <QDir>
 #include <QFont>
 #include <QFontDatabase>
@@ -97,6 +99,72 @@ struct EconographController {
         if (closing && graphLogPage && graphLogPage != closing) return;
         graphLog = nullptr;
         graphLogPage = nullptr;
+    }
+
+    QString projectIdFor(econograph::GraphCanvas* canvas) const {
+        return canvas ? canvas->property("econographProjectId").toString() : QString();
+    }
+
+    econograph::GraphCanvas* canvasForProjectId(const QString& id) const {
+        if (id.isEmpty() || !host || !host->shell() || !host->shell()->window())
+            return nullptr;
+        for (econograph::GraphCanvas* canvas :
+             host->shell()->window()->findChildren<econograph::GraphCanvas*>()) {
+            if (projectIdFor(canvas) == id) return canvas;
+        }
+        return nullptr;
+    }
+
+    void tagProjectCanvas(econograph::GraphCanvas* canvas) {
+        if (!canvas || !host || !host->shell()) return;
+        const QString type = QStringLiteral("econograph.project");
+        const QString id = projectIdFor(canvas);
+        const QString path = canvas->projectPath();
+        host->shell()->setWorkspaceState(
+            canvas, QJsonObject{{QStringLiteral("type"), type},
+                                {QStringLiteral("projectId"), id},
+                                {QStringLiteral("path"), path}});
+        QPointer<econograph::GraphCanvas> guard(canvas);
+        host->shell()->setWorkspaceStateCapture(canvas, [guard]() {
+            if (!guard || !guard->graph()) return QJsonObject{};
+            const QString path = guard->projectPath();
+            QJsonObject state{
+                {QStringLiteral("type"), QStringLiteral("econograph.project")},
+                {QStringLiteral("projectId"),
+                 guard->property("econographProjectId").toString()},
+                {QStringLiteral("path"), path}};
+            if (path.isEmpty())
+                state[QStringLiteral("graph")] = guard->graph()->toJson();
+            return state;
+        });
+    }
+
+    QWidget* makeDataFrameView(econograph::GraphCanvas* canvas, int nodeId,
+                               int port, const QString& title) {
+        if (!canvas || !host || !host->shell()) return nullptr;
+        auto* page = econograph::createLiveDataFrameView(
+            canvas, nodeId, port, title, false);
+        host->shell()->setWorkspaceState(
+            page, QJsonObject{
+                      {QStringLiteral("type"), QStringLiteral("econograph.dataframe")},
+                      {QStringLiteral("projectId"), projectIdFor(canvas)},
+                      {QStringLiteral("nodeId"), nodeId},
+                      {QStringLiteral("port"), port},
+                      {QStringLiteral("title"), title}});
+        return page;
+    }
+
+    QWidget* makeGraphView(econograph::GraphCanvas* canvas, int nodeId,
+                           int port) {
+        if (!canvas || !host || !host->shell()) return nullptr;
+        auto* page = econograph::createLiveGraphView(canvas, nodeId, port);
+        host->shell()->setWorkspaceState(
+            page, QJsonObject{
+                      {QStringLiteral("type"), QStringLiteral("econograph.graph")},
+                      {QStringLiteral("projectId"), projectIdFor(canvas)},
+                      {QStringLiteral("nodeId"), nodeId},
+                      {QStringLiteral("port"), port}});
+        return page;
     }
 
     QPointer<QWidget> debugPanel;
@@ -189,8 +257,8 @@ struct EconographController {
             return;
 
         const QString title = outputTitle(*node, port);
-        auto* page = econograph::createLiveDataFrameView(
-            debugSource, nodeId, port, title, false);
+        auto* page = makeDataFrameView(debugSource, nodeId, port, title);
+        if (!page) return;
         host->shell()->addTopComponent("center", page, title,
                                        qnesto::sdk::caps::Closeable);
     }
@@ -228,7 +296,8 @@ struct EconographController {
         if (title.isEmpty()) title = outputTitle(*node, port);
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
         QWidget* previous = (tabs && !focus) ? tabs->currentWidget() : nullptr;
-        auto* page = econograph::createLiveGraphView(source, nodeId, port);
+        auto* page = makeGraphView(source, nodeId, port);
+        if (!page) return;
         host->shell()->addTopComponent("center", page,
                                        title + QStringLiteral(" (graph)"),
                                        qnesto::sdk::caps::Closeable);
@@ -249,10 +318,8 @@ struct EconographController {
         }
     }
 
-    void ensureDebugPanel() {
-        if (!host || !host->shell()) return;
-        if (debugPanel && isPanelAttached(debugPanel)) return;
-        if (debugPanel) forgetDebugPanel();
+    QWidget* createDebugPanel() {
+        if (!host || !host->shell()) return nullptr;
         auto* panel = new QWidget;
         panel->setProperty("econographDebug", true);
         auto* layout = new QVBoxLayout(panel);
@@ -351,7 +418,25 @@ struct EconographController {
                 openDataFrameView(item->data(0, Qt::UserRole).toInt(),
                                   item->data(0, Qt::UserRole + 1).toInt());
         });
-        host->shell()->addRightWidget(panel, "Graph Debug", 1 | 2);
+        host->shell()->setWorkspaceState(
+            panel, QJsonObject{{QStringLiteral("type"), QStringLiteral("econograph.debug")}});
+        return panel;
+    }
+
+    QWidget* restoreDebugPanel() {
+        if (debugPanel) {
+            if (isPanelAttached(debugPanel)) return nullptr;
+            forgetDebugPanel();
+        }
+        return createDebugPanel();
+    }
+
+    void ensureDebugPanel() {
+        if (!host || !host->shell()) return;
+        if (debugPanel && isPanelAttached(debugPanel)) return;
+        if (debugPanel) forgetDebugPanel();
+        auto* panel = createDebugPanel();
+        if (panel) host->shell()->addRightWidget(panel, "Graph Debug", 1 | 2);
     }
 
     void clearInspector() {
@@ -549,21 +634,47 @@ struct EconographController {
         }
     }
 
+    QWidget* createGraphLogPage() {
+        if (!host || !host->shell()) return nullptr;
+        auto* page = new QWidget;
+        page->setProperty("econographLog", true);
+        auto* layout = new QVBoxLayout(page);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto* log = new QPlainTextEdit(page);
+        log->setReadOnly(true);
+        log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        log->setStyleSheet("QPlainTextEdit { background: #010409; color: #c9d1d9; border: none; }");
+        layout->addWidget(log);
+        graphLog = log;
+        graphLogPage = page;
+        host->shell()->setWorkspaceState(
+            page, QJsonObject{{QStringLiteral("type"), QStringLiteral("econograph.log")}});
+        QPointer<QPlainTextEdit> logGuard(log);
+        host->shell()->setWorkspaceStateCapture(page, [logGuard]() {
+            return QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("econograph.log")},
+                {QStringLiteral("text"), logGuard ? logGuard->toPlainText() : QString()}};
+        });
+        return page;
+    }
+
+    QWidget* restoreGraphLog(const QJsonObject& state) {
+        if (graphLog) {
+            if (isPanelAttached(graphLogPage)) return nullptr;
+            forgetGraphLog();
+        }
+        auto* page = createGraphLogPage();
+        if (page && graphLog)
+            graphLog->setPlainText(state.value(QStringLiteral("text")).toString());
+        return page;
+    }
+
     void appendGraphLog(const QString& text) {
         if (!host || !host->shell()) return;
         if (graphLog && !isPanelAttached(graphLogPage)) forgetGraphLog();
         if (!graphLog) {
-            auto* page = new QWidget;
-            page->setProperty("econographLog", true);
-            auto* layout = new QVBoxLayout(page);
-            layout->setContentsMargins(0, 0, 0, 0);
-            auto* log = new QPlainTextEdit(page);
-            log->setReadOnly(true);
-            log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-            log->setStyleSheet("QPlainTextEdit { background: #010409; color: #c9d1d9; border: none; }");
-            layout->addWidget(log);
-            graphLog = log;
-            graphLogPage = page;
+            auto* page = createGraphLogPage();
+            if (!page) return;
             host->shell()->addBottomWidget(page, "Graph", 1 | 2);
         }
         graphLog->appendPlainText(text);
@@ -1167,18 +1278,17 @@ public:
     }
 
 
-    // Creates a canvas backed by its own graph, wires the script editor
-    // request and adds it as a center tab. Returns null on failure.
-    econograph::GraphCanvas* createProjectCanvas(econograph::Graph* graph,
-                                                 const QString& title) {
+    // Wires a canvas backed by its own graph. The caller adds it to a tab
+    // (or the workspace restorer does).
+    econograph::GraphCanvas* configureProjectCanvas(econograph::Graph* graph) {
         if (!host || !host->shell()) return nullptr;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return nullptr;
         auto* canvas = new econograph::GraphCanvas(graph);
         canvas->setMinimumSize(400, 300);
         canvas->setHost(host);
         canvas->setProjectPath(QString());
         canvas->setProperty("graphCanvas", true);
+        canvas->setProperty("econographProjectId",
+                            QUuid::createUuid().toString(QUuid::WithoutBraces));
         QObject::connect(canvas, &econograph::GraphCanvas::scriptEditRequested,
                          [this, canvas](int nodeId) { openScriptEditor(canvas, nodeId); });
         QObject::connect(canvas, &econograph::GraphCanvas::saveRequested,
@@ -1285,9 +1395,81 @@ public:
             refreshDebugPanel();
             rebuildInspector();
         });
+        tagProjectCanvas(canvas);
+        return canvas;
+    }
+
+    // Creates a canvas backed by its own graph, wires the script editor
+    // request and adds it as a center tab. Returns null on failure.
+    econograph::GraphCanvas* createProjectCanvas(econograph::Graph* graph,
+                                                 const QString& title) {
+        if (!host || !host->shell()) return nullptr;
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        if (!tabs) return nullptr;
+        auto* canvas = configureProjectCanvas(graph);
+        if (!canvas) return nullptr;
         int idx = tabs->addTab(canvas, title);
         tabs->setCurrentIndex(idx);
         return canvas;
+    }
+
+    QWidget* restoreProject(const QJsonObject& state) {
+        if (!host || !host->shell()) return nullptr;
+        auto* graph = new econograph::Graph();
+        const QString path = state.value(QStringLiteral("path")).toString();
+        bool loaded = false;
+        if (!path.isEmpty()) {
+            loaded = QFileInfo::exists(path) && graph->loadFromFile(path);
+        } else if (state.contains(QStringLiteral("graph"))) {
+            loaded = graph->fromJson(state.value(QStringLiteral("graph")).toObject());
+        }
+        if (!loaded) {
+            delete graph;
+            return nullptr;
+        }
+        auto* canvas = configureProjectCanvas(graph);
+        if (!canvas) {
+            delete graph;
+            return nullptr;
+        }
+        const QString savedId = state.value(QStringLiteral("projectId")).toString();
+        if (!savedId.isEmpty())
+            canvas->setProperty("econographProjectId", savedId);
+        canvas->setProjectPath(path);
+        tagProjectCanvas(canvas);
+        canvas->rebuildFromGraph();
+        canvas->undoStack()->clear();
+        return canvas;
+    }
+
+    QWidget* restoreScript(const QJsonObject& state) {
+        auto* canvas = canvasForProjectId(state.value(QStringLiteral("projectId")).toString());
+        if (!canvas) return nullptr;
+        return createScriptEditor(canvas, state.value(QStringLiteral("nodeId")).toInt());
+    }
+
+    QWidget* restoreGraph(const QJsonObject& state) {
+        auto* canvas = canvasForProjectId(state.value(QStringLiteral("projectId")).toString());
+        if (!canvas || !canvas->graph()) return nullptr;
+        const int nodeId = state.value(QStringLiteral("nodeId")).toInt();
+        const int port = state.value(QStringLiteral("port")).toInt();
+        const econograph::Node* node = canvas->graph()->find(nodeId);
+        if (!node || port < 0 || port >= (int)node->outGraphs.size() ||
+            !node->outGraphs[port].present)
+            return nullptr;
+        return makeGraphView(canvas, nodeId, port);
+    }
+
+    QWidget* restoreDataFrame(const QJsonObject& state) {
+        auto* canvas = canvasForProjectId(state.value(QStringLiteral("projectId")).toString());
+        if (!canvas || !canvas->graph()) return nullptr;
+        const int nodeId = state.value(QStringLiteral("nodeId")).toInt();
+        const int port = state.value(QStringLiteral("port")).toInt();
+        const econograph::Node* node = canvas->graph()->find(nodeId);
+        if (!node || port < 0 || port >= node->nOut) return nullptr;
+        const QString title = state.value(QStringLiteral("title")).toString();
+        return makeDataFrameView(canvas, nodeId, port,
+                                 title.isEmpty() ? outputTitle(*node, port) : title);
     }
 
     QString scriptTabLabel(const econograph::Node& node) const {
@@ -1318,6 +1500,54 @@ public:
         }
     }
 
+    CodeEditor* createScriptEditor(econograph::GraphCanvas* canvas, int nodeId) {
+        if (!canvas || !host || !host->shell()) return nullptr;
+        auto* graph = canvas->graph();
+        if (!graph) return nullptr;
+        econograph::Node* node = graph->find(nodeId);
+        if (!node || node->type != econograph::NodeType::Script) return nullptr;
+
+        auto* editor = new CodeEditor;
+        editor->setProperty("econographCanvas", QVariant::fromValue<QObject*>(canvas));
+        editor->setProperty("econographNodeId", nodeId);
+        editor->setPlainText(QString::fromStdString(node->script));
+        new HayashiHighlighter(editor->document());
+        host->shell()->setWorkspaceState(
+            editor, QJsonObject{
+                        {QStringLiteral("type"), QStringLiteral("econograph.script")},
+                        {QStringLiteral("projectId"), projectIdFor(canvas)},
+                        {QStringLiteral("nodeId"), nodeId}});
+
+        QPointer<econograph::GraphCanvas> canvasGuard(canvas);
+        QPointer<CodeEditor> editorGuard(editor);
+
+        // The editor never outlives its canvas.
+        QObject::connect(canvas, &QObject::destroyed, editor, [editorGuard]() {
+            if (!editorGuard) return;
+            for (QWidget* parent = editorGuard->parentWidget(); parent;
+                 parent = parent->parentWidget()) {
+                if (auto* tabs = qobject_cast<QTabWidget*>(parent)) {
+                    const int i = tabs->indexOf(editorGuard);
+                    if (i >= 0) tabs->removeTab(i);
+                    break;
+                }
+            }
+            editorGuard->deleteLater();
+        });
+
+        // Sync changes back to the node.
+        QObject::connect(editor, &QPlainTextEdit::textChanged,
+                         [this, canvasGuard, editorGuard, graph, nodeId]() {
+            if (!canvasGuard || !editorGuard) return;
+            econograph::Node* n = graph->find(nodeId);
+            if (!n) return;
+            n->script = editorGuard->toPlainText().toStdString();
+            if (canvasGuard) canvasGuard->markNodeDirty(nodeId);
+            refreshScriptNode(canvasGuard, nodeId);
+        });
+        return editor;
+    }
+
     // Opens (or focuses) the script editor tab for a node of a given canvas.
     void openScriptEditor(econograph::GraphCanvas* canvas, int nodeId) {
         if (!canvas || !host || !host->shell()) return;
@@ -1345,39 +1575,13 @@ public:
             }
         }
 
-        auto* editor = new CodeEditor;
-        editor->setProperty("econographCanvas", QVariant::fromValue<QObject*>(canvas));
-        editor->setProperty("econographNodeId", nodeId);
-        editor->setPlainText(QString::fromStdString(node->script));
-        new HayashiHighlighter(editor->document());
+        auto* editor = createScriptEditor(canvas, nodeId);
+        if (!editor) return;
         const QString label = scriptTabLabel(*node);
         int idx = tabs->addTab(editor, label);
         tabs->setTabToolTip(idx, QStringLiteral("%1 \u00b7 node %2")
                                     .arg(label).arg(nodeId));
         tabs->setCurrentIndex(idx);
-
-        QPointer<econograph::GraphCanvas> canvasGuard(canvas);
-        QPointer<QTabWidget> tabsGuard(tabs);
-        QPointer<CodeEditor> editorGuard(editor);
-
-        // The editor never outlives its canvas.
-        QObject::connect(canvas, &QObject::destroyed, editor, [tabsGuard, editorGuard]() {
-            if (!tabsGuard || !editorGuard) return;
-            int i = tabsGuard->indexOf(editorGuard);
-            if (i >= 0) tabsGuard->removeTab(i);
-            editorGuard->deleteLater();
-        });
-
-        // Sync changes back to the node.
-        QObject::connect(editor, &QPlainTextEdit::textChanged,
-                         [this, canvasGuard, editorGuard, graph, nodeId]() {
-            if (!canvasGuard || !editorGuard) return;
-            econograph::Node* n = graph->find(nodeId);
-            if (!n) return;
-            n->script = editorGuard->toPlainText().toStdString();
-            if (canvasGuard) canvasGuard->markNodeDirty(nodeId);
-            refreshScriptNode(canvasGuard, nodeId);
-        });
     }
 
     // Keeps a script node's ports and execution in sync with its text. The
@@ -1454,6 +1658,24 @@ public:
                     controller_.refreshDebugPanel();
                 });
             }
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("econograph.project"),
+                [this](const QJsonObject& state) { return controller_.restoreProject(state); });
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("econograph.script"),
+                [this](const QJsonObject& state) { return controller_.restoreScript(state); });
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("econograph.graph"),
+                [this](const QJsonObject& state) { return controller_.restoreGraph(state); });
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("econograph.dataframe"),
+                [this](const QJsonObject& state) { return controller_.restoreDataFrame(state); });
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("econograph.log"),
+                [this](const QJsonObject& state) { return controller_.restoreGraphLog(state); });
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("econograph.debug"),
+                [this](const QJsonObject&) { return controller_.restoreDebugPanel(); });
             QTimer::singleShot(100, [this]() { controller_.updateMenuState(); });
             QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(onTabClosed(QWidget*)));
             host->ensure_channel("editor.commands");

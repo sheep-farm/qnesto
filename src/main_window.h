@@ -2,14 +2,18 @@
 #pragma once
 
 #include <QColor>
+#include <QCloseEvent>
 #include <QDragEnterEvent>
 #include <QElapsedTimer>
+#include <QHash>
+#include <QJsonObject>
 #include <QDropEvent>
 #include <QList>
 #include <QMainWindow>
 #include <QMouseEvent>
 #include <QPoint>
 #include <QPointer>
+#include <QSet>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -122,6 +126,16 @@ public:
     void setConsoleVisible(bool visible);
     void setSidebarVisible(bool visible);
     void publishLayoutState();
+    // Persists and restores the workspace: center split tree, restorable tabs,
+    // bottom/right panel tabs and their visibility. Plugins register factories
+    // and attach state descriptors to their widgets.
+    void saveWorkspaceState();
+    void restoreWorkspaceState();
+    void registerWorkspaceFactory(const QString& type,
+                                  sdk::WorkspaceFactory factory) override;
+    void setWorkspaceState(QWidget* widget, const QJsonObject& state) override;
+    void setWorkspaceStateCapture(QWidget* widget,
+                                  sdk::WorkspaceCapture capture) override;
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
@@ -138,7 +152,12 @@ signals:
     // owning plugin deletes it after the close completes.
     void tabClosed(QWidget* widget);
 
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
 private:
+    void trackWorkspaceWidget(QWidget* widget);
+    QJsonObject workspaceStateFor(QWidget* widget) const;
     CenterTabs* createCenterPane(QWidget* parent);
     void setActiveCenterPane(CenterTabs* pane);
     void notifyCenterHub();
@@ -181,6 +200,12 @@ private:
     int savedBottomHeight_ = 0;
     int savedRightWidth_ = 0;
     QString sidebarView_;
+    QHash<QString, sdk::WorkspaceFactory> workspaceFactories_;
+    QHash<QWidget*, QJsonObject> workspaceStates_;
+    QHash<QWidget*, sdk::WorkspaceCapture> workspaceCaptures_;
+    QHash<QWidget*, QMetaObject::Connection> workspaceConnections_;
+    QSet<QWidget*> workspaceTracked_;
+    bool restoringWorkspace_ = false;
     sdk::Connection consoleIntentConn_;
     sdk::Connection variablesIntentConn_;
     sdk::MenuRegistry menuRegistry_;

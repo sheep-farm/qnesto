@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include <QDir>
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QObject>
@@ -65,6 +66,44 @@ struct Controller {
     QNESTO_MENU("TOOLS", "&Tools", "", 3)
     void menuTools() {}
 
+    QuoteWatchWidget* makePage(bool reportError)
+    {
+        if (!host || !host->shell()) return nullptr;
+        QuoteService* quoteService = ensureService(reportError);
+        if (!quoteService) return nullptr;
+        auto* widget = new QuoteWatchWidget(quoteService);
+        page = widget;
+        QObject::connect(widget, &QuoteWatchWidget::hayashiRequested, widget,
+                         [this]() { openHayashi(); });
+        host->shell()->setWorkspaceState(
+            widget, QJsonObject{{QStringLiteral("type"), QStringLiteral("quotewatch.main")}});
+        return widget;
+    }
+
+    HayashiWidget* makeHayashi(bool reportError)
+    {
+        if (!host || !host->shell()) return nullptr;
+        QuoteService* quoteService = ensureService(reportError);
+        if (!quoteService) return nullptr;
+        auto* widget = new HayashiWidget(quoteService);
+        hayashiPage = widget;
+        host->shell()->setWorkspaceState(
+            widget, QJsonObject{{QStringLiteral("type"), QStringLiteral("quotewatch.hayashi")}});
+        return widget;
+    }
+
+    QWidget* restorePage()
+    {
+        if (page) return page;
+        return makePage(false);
+    }
+
+    QWidget* restoreHayashi()
+    {
+        if (hayashiPage) return hayashiPage;
+        return makeHayashi(false);
+    }
+
     QNESTO_MENU("TOOLS/QUOTEWATCH", "Quote &Watch", "Ctrl+Shift+Q", 2)
     void openQuoteWatch()
     {
@@ -78,12 +117,8 @@ struct Controller {
             page->raise();
             return;
         }
-        QuoteService* quoteService = ensureService(true);
-        if (!quoteService) return;
-        auto* widget = new QuoteWatchWidget(quoteService);
-        page = widget;
-        QObject::connect(widget, &QuoteWatchWidget::hayashiRequested, widget,
-                         [this]() { openHayashi(); });
+        auto* widget = makePage(true);
+        if (!widget) return;
         host->shell()->addTopComponent(QStringLiteral("center"), widget,
                                        QStringLiteral("Quote Watch"),
                                        caps::Closeable);
@@ -102,10 +137,8 @@ struct Controller {
             hayashiPage->raise();
             return;
         }
-        QuoteService* quoteService = ensureService(true);
-        if (!quoteService) return;
-        auto* widget = new HayashiWidget(quoteService);
-        hayashiPage = widget;
+        auto* widget = makeHayashi(true);
+        if (!widget) return;
         host->shell()->addTopComponent(QStringLiteral("center"), widget,
                                        QStringLiteral("Hayashi"),
                                        caps::Closeable);
@@ -149,11 +182,20 @@ public:
         if (!host || !host->shell()) return;
         host->shell()->menuRegistry().registrar(controller_);
         register_daemons(controller_, host, host->shell()->daemonRegistry());
+        host->shell()->registerWorkspaceFactory(
+            QStringLiteral("quotewatch.main"),
+            [this](const QJsonObject&) -> QWidget* { return controller_.restorePage(); });
+        host->shell()->registerWorkspaceFactory(
+            QStringLiteral("quotewatch.hayashi"),
+            [this](const QJsonObject&) -> QWidget* { return controller_.restoreHayashi(); });
         QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)),
                          this, SLOT(onTabClosed(QWidget*)));
-        // Open the application as soon as the shell's event loop starts; the
-        // Tools menu remains available to reopen it after closing the tab.
-        QTimer::singleShot(0, this, [this]() { controller_.openQuoteWatch(); });
+        // Open the default page only when the shell starts without restored
+        // workspace tabs; the Tools menu reopens it after closing the tab.
+        QTimer::singleShot(0, this, [this, host]() {
+            auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+            if (!tabs || tabs->count() == 0) controller_.openQuoteWatch();
+        });
     }
     QList<QObject*> extensions() override { return {}; }
 

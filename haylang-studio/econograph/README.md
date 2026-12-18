@@ -1572,6 +1572,16 @@ The live-view refresh policy is stored separately in `QSettings`, keyed by
 project path, node and port. Layout of the shell (console height, Debug width)
 is also stored in `QSettings`.
 
+The QNEsto workspace restores open Econograph tabs on the next launch through
+the shell's workspace factories: project canvases (saved path, or inline graph
+JSON for an unsaved project), script editors, live graph views, DataFrame
+views, the Graph log page and the Graph Debug panel. Script and view tabs
+reference their project by a session id, so they reconnect to the restored
+canvas; missing projects, nodes or `@GRAPH` specs are skipped. Transient run
+outputs are not persisted: restored graph/DataFrame views show their source
+until the project runs again. The shell workspace format is documented in the
+repository `README.md`.
+
 ### Headless project runs
 
 `haylang-studio/qnesto-daemon` (built by `./build.sh`) runs a project without

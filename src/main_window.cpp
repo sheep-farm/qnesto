@@ -16,6 +16,10 @@
 #include <QSplitter>
 #include <QStyle>
 #include <QSettings>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <memory>
 #include <QToolButton>
 #include <QStatusBar>
 #include <QTabBar>
@@ -534,6 +538,467 @@ bool MainApplicationWindow::sidebarVisible() const
     return rightTabs_ && !rightTabs_->isHidden();
 }
 
+void MainApplicationWindow::registerWorkspaceFactory(
+    const QString& type, sdk::WorkspaceFactory factory)
+{
+    if (type.isEmpty() || !factory) return;
+    workspaceFactories_.insert(type, std::move(factory));
+}
+
+void MainApplicationWindow::trackWorkspaceWidget(QWidget* widget)
+{
+    if (!widget || workspaceTracked_.contains(widget)) return;
+    workspaceTracked_.insert(widget);
+    workspaceConnections_.insert(
+        widget,
+        connect(widget, &QObject::destroyed, this, [this, widget]() {
+            workspaceTracked_.remove(widget);
+            workspaceStates_.remove(widget);
+            workspaceCaptures_.remove(widget);
+            workspaceConnections_.remove(widget);
+        }));
+}
+
+void MainApplicationWindow::setWorkspaceState(QWidget* widget,
+                                               const QJsonObject& state)
+{
+    if (!widget) return;
+    if (state.isEmpty() || state.value(QStringLiteral("type")).toString().isEmpty()) {
+        workspaceStates_.remove(widget);
+        return;
+    }
+    trackWorkspaceWidget(widget);
+    workspaceStates_.insert(widget, state);
+}
+
+void MainApplicationWindow::setWorkspaceStateCapture(QWidget* widget,
+                                                      sdk::WorkspaceCapture capture)
+{
+    if (!widget) return;
+    if (!capture) {
+        workspaceCaptures_.remove(widget);
+        return;
+    }
+    trackWorkspaceWidget(widget);
+    workspaceCaptures_.insert(widget, std::move(capture));
+}
+
+QJsonObject MainApplicationWindow::workspaceStateFor(QWidget* widget) const
+{
+    if (!widget) return {};
+    const auto capture = workspaceCaptures_.constFind(widget);
+    if (capture != workspaceCaptures_.constEnd() && capture.value()) {
+        QJsonObject state = capture.value()();
+        if (!state.isEmpty() &&
+            !state.value(QStringLiteral("type")).toString().isEmpty())
+            return state;
+    }
+    return workspaceStates_.value(widget);
+}
+
+void MainApplicationWindow::saveWorkspaceState()
+{
+    if (restoringWorkspace_ || !centerArea_) return;
+    QJsonObject root;
+    QHash<CenterTabs*, int> paneIds;
+    int nextPaneId = 1;
+
+    std::function<QJsonObject(QWidget*)> captureCenter =
+        [&](QWidget* widget) -> QJsonObject {
+        if (auto* pane = qobject_cast<CenterTabs*>(widget)) {
+            QJsonArray tabs;
+            int savedCurrent = 0;
+            const int currentIndex = pane->currentIndex();
+            for (int i = 0; i < pane->count(); ++i) {
+                QWidget* page = pane->widget(i);
+                const QJsonObject state = workspaceStateFor(page);
+                if (state.value(QStringLiteral("type")).toString().isEmpty())
+                    continue;
+                if (i == currentIndex) savedCurrent = tabs.size();
+                QJsonObject tab;
+                tab[QStringLiteral("title")] = pane->tabText(i);
+                const QString tooltip = pane->tabToolTip(i);
+                if (!tooltip.isEmpty()) tab[QStringLiteral("tooltip")] = tooltip;
+                tab[QStringLiteral("state")] = state;
+                tabs.append(tab);
+            }
+            if (tabs.isEmpty()) return {};
+            const int id = nextPaneId++;
+            paneIds.insert(pane, id);
+            QJsonObject leaf;
+            leaf[QStringLiteral("kind")] = QStringLiteral("leaf");
+            leaf[QStringLiteral("id")] = id;
+            leaf[QStringLiteral("current")] = savedCurrent;
+            leaf[QStringLiteral("tabs")] = tabs;
+            return leaf;
+        }
+        if (auto* splitter = qobject_cast<QSplitter*>(widget)) {
+            QJsonArray children;
+            QJsonArray sizes;
+            const QList<int> splitSizes = splitter->sizes();
+            for (int i = 0; i < splitter->count(); ++i) {
+                const QJsonObject child = captureCenter(splitter->widget(i));
+                if (child.isEmpty()) continue;
+                children.append(child);
+                sizes.append(splitSizes.value(i));
+            }
+            if (children.isEmpty()) return {};
+            if (children.size() == 1) return children.at(0).toObject();
+            QJsonObject node;
+            node[QStringLiteral("kind")] = QStringLiteral("split");
+            node[QStringLiteral("orientation")] =
+                splitter->orientation() == Qt::Horizontal
+                    ? QStringLiteral("horizontal") : QStringLiteral("vertical");
+            node[QStringLiteral("sizes")] = sizes;
+            node[QStringLiteral("children")] = children;
+            return node;
+        }
+        return {};
+    };
+
+    QWidget* rootWidget = nullptr;
+    if (QLayout* layout = centerArea_->layout(); layout && layout->count())
+        rootWidget = layout->itemAt(0)->widget();
+    const QJsonObject center = captureCenter(rootWidget);
+    if (!center.isEmpty()) {
+        root[QStringLiteral("center")] = center;
+        if (paneIds.contains(activeCenterPane_))
+            root[QStringLiteral("activePane")] = paneIds.value(activeCenterPane_);
+    }
+
+    auto capturePanelTabs = [&](QTabWidget* tabs) -> QJsonObject {
+        if (!tabs) return {};
+        QJsonArray array;
+        int savedCurrent = 0;
+        const int currentIndex = tabs->currentIndex();
+        for (int i = 0; i < tabs->count(); ++i) {
+            QWidget* page = tabs->widget(i);
+            const QJsonObject state = workspaceStateFor(page);
+            if (state.value(QStringLiteral("type")).toString().isEmpty())
+                continue;
+            if (i == currentIndex) savedCurrent = array.size();
+            QJsonObject tab;
+            tab[QStringLiteral("title")] = tabs->tabText(i);
+            const QString tooltip = tabs->tabToolTip(i);
+            if (!tooltip.isEmpty()) tab[QStringLiteral("tooltip")] = tooltip;
+            tab[QStringLiteral("state")] = state;
+            array.append(tab);
+        }
+        if (array.isEmpty()) return {};
+        QJsonObject result;
+        result[QStringLiteral("current")] = savedCurrent;
+        result[QStringLiteral("tabs")] = array;
+        return result;
+    };
+    const QJsonObject console = capturePanelTabs(bottomTabs_);
+    if (!console.isEmpty()) root[QStringLiteral("consoleTabs")] = console;
+    const QJsonObject sidebar = capturePanelTabs(rightTabs_);
+    if (!sidebar.isEmpty()) root[QStringLiteral("sidebarTabs")] = sidebar;
+    root[QStringLiteral("consoleVisible")] = consoleVisible();
+    root[QStringLiteral("sidebarVisible")] = sidebarVisible();
+
+    QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("QNesto"));
+    settings.setValue(QStringLiteral("workspace/state"),
+                      QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)));
+    settings.sync();
+}
+
+void MainApplicationWindow::restoreWorkspaceState()
+{
+    if (restoringWorkspace_ || !centerArea_) return;
+    QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("QNesto"));
+    const QString savedJson = settings.value(QStringLiteral("workspace/state")).toString();
+    if (savedJson.isEmpty()) return;
+    QJsonParseError parseError;
+    const QJsonDocument document = QJsonDocument::fromJson(savedJson.toUtf8(), &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isObject()) return;
+    const QJsonObject root = document.object();
+    if (root.isEmpty()) return;
+
+    restoringWorkspace_ = true;
+    struct TabPlan {
+        QString title;
+        QString tooltip;
+        QJsonObject state;
+        QWidget* widget = nullptr;
+    };
+    struct LeafPlan {
+        int id = 0;
+        int current = 0;
+        CenterTabs* pane = nullptr;
+        QVector<TabPlan> tabs;
+        int restoredCount() const {
+            int count = 0;
+            for (const TabPlan& tab : tabs)
+                if (tab.widget) ++count;
+            return count;
+        }
+    };
+    struct PlanNode {
+        bool leaf = false;
+        int leafId = 0;
+        Qt::Orientation orientation = Qt::Horizontal;
+        QVector<int> sizes;
+        QVector<std::shared_ptr<PlanNode>> children;
+    };
+    using PlanPtr = std::shared_ptr<PlanNode>;
+    QHash<int, LeafPlan> leaves;
+
+    std::function<PlanPtr(const QJsonObject&)> parseNode =
+        [&](const QJsonObject& object) -> PlanPtr {
+        const QString kind = object.value(QStringLiteral("kind")).toString();
+        if (kind == QLatin1String("leaf")) {
+            LeafPlan leaf;
+            leaf.id = object.value(QStringLiteral("id")).toInt();
+            leaf.current = object.value(QStringLiteral("current")).toInt(0);
+            for (const QJsonValue& value : object.value(QStringLiteral("tabs")).toArray()) {
+                const QJsonObject tabObject = value.toObject();
+                const QJsonObject state = tabObject.value(QStringLiteral("state")).toObject();
+                if (state.value(QStringLiteral("type")).toString().isEmpty()) continue;
+                TabPlan tab;
+                tab.title = tabObject.value(QStringLiteral("title")).toString();
+                tab.tooltip = tabObject.value(QStringLiteral("tooltip")).toString();
+                tab.state = state;
+                leaf.tabs.append(tab);
+            }
+            if (leaf.tabs.isEmpty()) return nullptr;
+            auto node = std::make_shared<PlanNode>();
+            node->leaf = true;
+            node->leafId = leaf.id;
+            leaves.insert(leaf.id, leaf);
+            return node;
+        }
+        if (kind == QLatin1String("split")) {
+            auto node = std::make_shared<PlanNode>();
+            node->leaf = false;
+            node->orientation = object.value(QStringLiteral("orientation")).toString() ==
+                    QLatin1String("vertical") ? Qt::Vertical : Qt::Horizontal;
+            const QJsonArray children = object.value(QStringLiteral("children")).toArray();
+            const QJsonArray sizes = object.value(QStringLiteral("sizes")).toArray();
+            for (int i = 0; i < children.size(); ++i) {
+                PlanPtr child = parseNode(children.at(i).toObject());
+                if (!child) continue;
+                node->children.append(child);
+                node->sizes.append(sizes.at(i).toInt(0));
+            }
+            if (node->children.isEmpty()) return nullptr;
+            if (node->children.size() == 1) return node->children.first();
+            return node;
+        }
+        return nullptr;
+    };
+
+    auto restoreTabSlots = [&](QTabWidget* target, QVector<TabPlan>& tabs) {
+        if (!target) return;
+        for (int pass = 0; pass < 4; ++pass) {
+            bool progress = false;
+            for (int i = 0; i < tabs.size(); ++i) {
+                TabPlan& tab = tabs[i];
+                if (tab.widget) continue;
+                const QString type = tab.state.value(QStringLiteral("type")).toString();
+                const auto factory = workspaceFactories_.constFind(type);
+                if (factory == workspaceFactories_.constEnd()) continue;
+                QWidget* widget = factory.value()(tab.state);
+                if (!widget) continue;
+                int insertAt = 0;
+                for (int j = 0; j < i; ++j)
+                    if (tabs.at(j).widget) ++insertAt;
+                QString title = tab.title;
+                // File-backed editors reload from disk on restore, so a dirty
+                // marker saved at exit no longer applies.
+                if (type == QLatin1String("editor.file") &&
+                    !tab.state.value(QStringLiteral("path")).toString().isEmpty() &&
+                    title.endsWith(QLatin1String(" *")))
+                    title.chop(2);
+                const int index = target->insertTab(insertAt, widget, title);
+                if (!tab.tooltip.isEmpty()) target->setTabToolTip(index, tab.tooltip);
+                setWorkspaceState(widget, tab.state);
+                tab.widget = widget;
+                progress = true;
+            }
+            if (!progress) break;
+        }
+    };
+    auto restoreCurrentTab = [](QTabWidget* tabs, const QVector<TabPlan>& plans, int savedCurrent) {
+        if (!tabs || plans.isEmpty()) return;
+        int chosen = -1;
+        const int wanted = qBound(0, savedCurrent, plans.size() - 1);
+        for (int i = wanted; i < plans.size(); ++i)
+            if (plans.at(i).widget) { chosen = i; break; }
+        if (chosen < 0) {
+            for (int i = wanted - 1; i >= 0; --i)
+                if (plans.at(i).widget) { chosen = i; break; }
+        }
+        if (chosen < 0) return;
+        int index = 0;
+        for (int i = 0; i < chosen; ++i)
+            if (plans.at(i).widget) ++index;
+        tabs->setCurrentIndex(index);
+    };
+
+    // Restore the center split tree.
+    if (root.contains(QStringLiteral("center")) && centerTabs_->count() == 0) {
+        PlanPtr plan = parseNode(root.value(QStringLiteral("center")).toObject());
+        if (plan) {
+            QVector<int> leafOrder;
+            std::function<void(const PlanPtr&)> collectLeaves =
+                [&](const PlanPtr& node) {
+                if (node->leaf) { leafOrder.append(node->leafId); return; }
+                for (const PlanPtr& child : node->children) collectLeaves(child);
+            };
+            collectLeaves(plan);
+            bool hubUsed = false;
+            QVector<CenterTabs*> newPanes;
+            for (int id : leafOrder) {
+                auto it = leaves.find(id);
+                if (it == leaves.end()) continue;
+                if (!hubUsed) {
+                    it->pane = centerTabs_;
+                    hubUsed = true;
+                } else {
+                    CenterTabs* pane = createCenterPane(centerArea_);
+                    centerPanes_ << pane;
+                    newPanes << pane;
+                    it->pane = pane;
+                }
+                restoreTabSlots(it->pane, it->tabs);
+            }
+            // If no saved tab could be recreated, keep one empty pane? Drop
+            // empty leaves; the tree builder returns null when nothing remains.
+            QSet<int> usedLeaves;
+            std::function<QWidget*(const PlanPtr&)> buildTree =
+                [&](const PlanPtr& node) -> QWidget* {
+                if (node->leaf) {
+                    auto it = leaves.find(node->leafId);
+                    if (it == leaves.end() || it->restoredCount() == 0) return nullptr;
+                    usedLeaves.insert(node->leafId);
+                    return it->pane;
+                }
+                QVector<QWidget*> children;
+                QVector<int> sizes;
+                for (int i = 0; i < node->children.size(); ++i) {
+                    QWidget* widget = buildTree(node->children.at(i));
+                    if (!widget) continue;
+                    children << widget;
+                    sizes << node->sizes.value(i);
+                }
+                if (children.isEmpty()) return nullptr;
+                if (children.size() == 1) return children.first();
+                auto* splitter = new QSplitter(node->orientation, centerArea_);
+                splitter->setObjectName(QStringLiteral("centerSplit"));
+                splitter->setChildrenCollapsible(false);
+                for (int i = 0; i < children.size(); ++i) {
+                    splitter->addWidget(children.at(i));
+                    splitter->setStretchFactor(i, 1);
+                }
+                if (sizes.size() == children.size()) splitter->setSizes(sizes);
+                return splitter;
+            };
+
+            QLayout* layout = centerArea_->layout();
+            if (layout) layout->removeWidget(centerTabs_);
+            QWidget* newRoot = buildTree(plan);
+            if (newRoot) {
+                layout->addWidget(newRoot);
+                newRoot->show();
+                bool hubInTree = false;
+                for (int id : usedLeaves) {
+                    auto it = leaves.find(id);
+                    if (it == leaves.end() || !it->pane) continue;
+                    restoreCurrentTab(it->pane, it->tabs, it->current);
+                    if (it->pane == centerTabs_) hubInTree = true;
+                }
+                if (!hubInTree) {
+                    centerTabs_->hide();
+                    centerTabs_->setParent(this);
+                }
+                for (CenterTabs* pane : newPanes) {
+                    bool used = false;
+                    for (int id : usedLeaves) {
+                        auto it = leaves.find(id);
+                        if (it != leaves.end() && it->pane == pane) { used = true; break; }
+                    }
+                    if (!used) {
+                        centerPanes_.removeAll(pane);
+                        pane->hide();
+                        pane->deleteLater();
+                    }
+                }
+                CenterTabs* active = nullptr;
+                const int savedActive = root.value(QStringLiteral("activePane")).toInt(-1);
+                if (savedActive >= 0 && usedLeaves.contains(savedActive)) {
+                    auto it = leaves.find(savedActive);
+                    if (it != leaves.end() && it->pane && it->restoredCount() > 0)
+                        active = it->pane;
+                }
+                if (!active) {
+                    for (int id : leafOrder) {
+                        if (!usedLeaves.contains(id)) continue;
+                        auto it = leaves.find(id);
+                        if (it != leaves.end() && it->pane && it->restoredCount() > 0) {
+                            active = it->pane;
+                            break;
+                        }
+                    }
+                }
+                if (active) {
+                    activeCenterPane_ = active;
+                    QPointer<CenterTabs> activeGuard(active);
+                    QTimer::singleShot(0, this, [this, activeGuard]() {
+                        if (!activeGuard || !centerPanes_.contains(activeGuard)) return;
+                        setActiveCenterPane(activeGuard);
+                        QWidget* page = activeGuard->currentWidget();
+                        if (page) page->setFocus(Qt::OtherFocusReason);
+                        else activeGuard->setFocus(Qt::OtherFocusReason);
+                    });
+                }
+                notifyCenterHub();
+                updatePaneActivity();
+            } else {
+                if (layout) layout->addWidget(centerTabs_);
+                centerTabs_->show();
+                for (CenterTabs* pane : newPanes) {
+                    centerPanes_.removeAll(pane);
+                    pane->hide();
+                    pane->deleteLater();
+                }
+                activeCenterPane_ = centerTabs_;
+                notifyCenterHub();
+                updatePaneActivity();
+            }
+        }
+    }
+
+    // Restore bottom/right panel tabs and their visibility.
+    auto restorePanel = [&](QTabWidget* tabs, const QJsonObject& saved) {
+        if (!tabs || saved.isEmpty()) return;
+        QVector<TabPlan> plans;
+        for (const QJsonValue& value : saved.value(QStringLiteral("tabs")).toArray()) {
+            const QJsonObject tabObject = value.toObject();
+            const QJsonObject state = tabObject.value(QStringLiteral("state")).toObject();
+            if (state.value(QStringLiteral("type")).toString().isEmpty()) continue;
+            TabPlan tab;
+            tab.title = tabObject.value(QStringLiteral("title")).toString();
+            tab.tooltip = tabObject.value(QStringLiteral("tooltip")).toString();
+            tab.state = state;
+            plans.append(tab);
+        }
+        restoreTabSlots(tabs, plans);
+        restoreCurrentTab(tabs, plans, saved.value(QStringLiteral("current")).toInt(0));
+    };
+    restorePanel(bottomTabs_, root.value(QStringLiteral("consoleTabs")).toObject());
+    restorePanel(rightTabs_, root.value(QStringLiteral("sidebarTabs")).toObject());
+    setConsoleVisible(root.value(QStringLiteral("consoleVisible")).toBool());
+    setSidebarVisible(root.value(QStringLiteral("sidebarVisible")).toBool());
+    restoringWorkspace_ = false;
+}
+
+void MainApplicationWindow::closeEvent(QCloseEvent* event)
+{
+    saveWorkspaceState();
+    QMainWindow::closeEvent(event);
+}
+
 void MainApplicationWindow::publishLayoutState()
 {
     if (!HostKernel::instance().bus()) return;
@@ -891,6 +1356,12 @@ void MainApplicationWindow::collapseCenterPane(CenterTabs* pane) {
 MainApplicationWindow::~MainApplicationWindow() {
     rememberPanelSizes();
     savePanelSizes();
+    saveWorkspaceState();
+    // Child widgets are destroyed by the QObject base destructor after this
+    // class's members are gone; drop the tracking connections now.
+    for (const QMetaObject::Connection& connection : workspaceConnections_)
+        QObject::disconnect(connection);
+    workspaceConnections_.clear();
 }
 
 void MainApplicationWindow::applyBottomPanelHeight() {

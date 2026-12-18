@@ -3,9 +3,11 @@
 #include <QFileInfo>
 #include <QMenu>
 #include <QFontDatabase>
+#include <QJsonObject>
 #include <QMap>
 #include <QObject>
 #include <QPlainTextEdit>
+#include <QPointer>
 #if !defined(Q_OS_WASM)
 #include <QProcess>
 #endif
@@ -62,6 +64,8 @@ public:
         if (!line.isEmpty()) output_->appendPlainText(line);
     }
     void clear() { output_->clear(); }
+    QString text() const { return output_->toPlainText(); }
+    void setText(const QString& text) { output_->setPlainText(text); }
     QPlainTextEdit* textEdit() const { return output_; }
 private:
     QPlainTextEdit* output_ = nullptr;
@@ -204,12 +208,40 @@ struct RunnerController {
 #endif
     }
 
+    OutputPane* ensurePane(const QString& source) {
+        auto it = panes.find(source);
+        if (it != panes.end()) return it.value();
+        auto* widget = new OutputPane;
+        panes.insert(source, widget);
+        if (host && host->shell()) {
+            host->shell()->setWorkspaceState(
+                widget, QJsonObject{{QStringLiteral("type"), QStringLiteral("runner.log")},
+                                    {QStringLiteral("source"), source}});
+            QPointer<OutputPane> guard(widget);
+            host->shell()->setWorkspaceStateCapture(widget, [guard, source]() {
+                return QJsonObject{
+                    {QStringLiteral("type"), QStringLiteral("runner.log")},
+                    {QStringLiteral("source"), source},
+                    {QStringLiteral("text"), guard ? guard->text() : QString()}};
+            });
+        }
+        return widget;
+    }
+
+    QWidget* restorePane(const QJsonObject& state) {
+        const QString source = state.value(QStringLiteral("source")).toString();
+        OutputPane* widget = ensurePane(source.isEmpty() ? QStringLiteral("Log") : source);
+        if (!widget) return nullptr;
+        widget->setText(state.value(QStringLiteral("text")).toString());
+        return widget;
+    }
+
     OutputPane* paneFor(const QString& source) {
         if (!host || !host->shell()) return nullptr;
-        auto it = panes.find(source);
-        OutputPane* widget = (it != panes.end()) ? it.value() : new OutputPane;
-        if (it == panes.end()) panes.insert(source, widget);
-        if (widget->isHidden())
+        const bool existed = panes.contains(source);
+        OutputPane* widget = ensurePane(source);
+        if (!widget) return nullptr;
+        if (!existed || widget->isHidden())
             host->shell()->addBottomWidget(widget, source, 1 | 2); // Closeable | Maximizable
         return widget;
     }
@@ -272,6 +304,9 @@ public:
     void initialize(HostContext* host) override {
         controller_.host = host;
         if (host && host->shell()) {
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("runner.log"),
+                [this](const QJsonObject& state) { return controller_.restorePane(state); });
 #if QNESTO_HAS_REFLECTION
             host->shell()->menuRegistry().registrar(controller_);
             register_daemons(controller_, host, host->shell()->daemonRegistry());

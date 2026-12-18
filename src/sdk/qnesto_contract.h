@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QString>
 #include <QWidget>
@@ -57,6 +58,9 @@ public:
     virtual bool has_channel(const std::string& id) const = 0;
 };
 
+using WorkspaceFactory = std::function<QWidget*(const QJsonObject&)>;
+using WorkspaceCapture = std::function<QJsonObject()>;
+
 class ShellInterface {
 public:
     virtual ~ShellInterface() = default;
@@ -79,6 +83,14 @@ public:
     virtual PlotBackendRegistry& plotBackends() = 0;
     // Appended for plugin-provided geoms/stats/scales.
     virtual PlotExtensionRegistry& plotExtensions() = 0;
+    // Appended for workspace persistence. A widget becomes restorable when
+    // its owner registers a factory for its state `type` and attaches a state
+    // descriptor with setWorkspaceState (or a capture callback for live
+    // values). The state object must carry a string `type` matching a
+    // registered factory; widgets without state are not persisted.
+    virtual void registerWorkspaceFactory(const QString&, WorkspaceFactory) {}
+    virtual void setWorkspaceState(QWidget*, const QJsonObject&) {}
+    virtual void setWorkspaceStateCapture(QWidget*, WorkspaceCapture) {}
 };
 
 class HostContext {

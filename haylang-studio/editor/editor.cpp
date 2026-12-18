@@ -13,6 +13,7 @@
 #include <QHeaderView>
 #include <QIcon>
 #include <QIODevice>
+#include <QJsonObject>
 #include <QLabel>
 #include <QMenu>
 #include <QLineEdit>
@@ -404,7 +405,8 @@ private:
 
 class EditorWidget : public QWidget {
 public:
-    explicit EditorWidget(HostContext* host, const QString& path = {})
+    explicit EditorWidget(HostContext* host, const QString& path = {},
+                          const QString& initialText = {})
         : host_(host), current_file_(path) {
         setProperty("hayEditor", true);
         auto* layout = new QVBoxLayout(this);
@@ -499,11 +501,27 @@ public:
                 }));
         }
 
+        if (host_ && host_->shell()) {
+            host_->shell()->setWorkspaceState(
+                this, QJsonObject{{QStringLiteral("type"), QStringLiteral("editor.file")},
+                                  {QStringLiteral("path"), current_file_}});
+            host_->shell()->setWorkspaceStateCapture(this, [this]() {
+                QJsonObject state{{QStringLiteral("type"), QStringLiteral("editor.file")},
+                                  {QStringLiteral("path"), current_file_}};
+                if (current_file_.isEmpty())
+                    state[QStringLiteral("text")] = editor_->toPlainText();
+                return state;
+            });
+        }
+
         if (!current_file_.isEmpty()) {
             load(current_file_);
             const QString key = breakpointKey();
             if (!key.isEmpty())
                 editor_->setBreakpoints(breakpointStore().value(key));
+        } else if (!initialText.isEmpty()) {
+            editor_->setPlainText(initialText);
+            publishSource();
         }
     }
 
@@ -1522,6 +1540,19 @@ public:
 #endif
 #endif
         host->ensure_channel("app.open");
+        if (host->shell()) {
+            host->shell()->registerWorkspaceFactory(
+                QStringLiteral("editor.file"),
+                [host](const QJsonObject& state) -> QWidget* {
+                    const QString path = state.value(QStringLiteral("path")).toString();
+                    if (!path.isEmpty()) {
+                        if (!QFileInfo::exists(path)) return nullptr;
+                        return new EditorWidget(host, path);
+                    }
+                    return new EditorWidget(host, QString(),
+                                            state.value(QStringLiteral("text")).toString());
+                });
+        }
         // Update menu enabled state when tabs close or the active tab changes
         // Direct: the slot inspects the closing widget. A queued delivery can
         // arrive after the owning plugin has deleted it (for example when a

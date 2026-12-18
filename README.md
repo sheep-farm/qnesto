@@ -119,6 +119,66 @@ The menu actions publish `cmd=toggle` intents on `app.variables` and
 for the sidebar), and the shell broadcasts the resulting visibility state on
 the same channels.
 
+## Workspace persistence
+
+QNEsto persists the current workspace across restarts in
+`QSettings("QNEsto", "QNesto")` under `workspace/state`:
+
+- the center split tree (nested horizontal/vertical splits and their sizes),
+  every pane's open tabs in order, the current tab of each pane, and the
+  active pane;
+- the bottom Console and right Sidebar tabs (order, current tab) and whether
+  each panel is visible (`consoleVisible`, `sidebarVisible`);
+- panel sizes remain in the existing `layout/*` settings keys.
+
+Plugins take part through three appended `ShellInterface` methods:
+
+```cpp
+// Register how to rebuild a widget from its saved JSON state. The state
+// always carries a string "type" matching this factory key.
+shell->registerWorkspaceFactory("myplugin.panel", [](const QJsonObject& state) {
+    return new MyPanel(state);   // return nullptr to skip (missing file, ...)
+});
+
+// Attach a small state descriptor to a widget; widgets without one are not
+// persisted. The descriptor must contain {"type": "myplugin.panel"}.
+shell->setWorkspaceState(widget, QJsonObject{
+    {"type", "myplugin.panel"}, {"path", path}});
+
+// Optional: capture live state when the workspace is saved (text buffers,
+// log contents, project graphs, ...). Takes precedence over the static state.
+shell->setWorkspaceStateCapture(widget, [widget]() {
+    return QJsonObject{{"type", "myplugin.panel"}, {"text", widget->text()}};
+});
+```
+
+Restoration runs before the window is shown. Factories may depend on widgets
+restored earlier (for example an Econograph script tab needs its project
+canvas), so the shell retries unresolved tabs for up to four passes and skips
+anything still missing. A pane whose tabs cannot be restored collapses away;
+if no center tab survives, the normal startup layout is kept. Restored
+widgets are re-tagged with their descriptor, so the next session saves them
+again.
+
+Built-in participants:
+
+| Plugin | Types persisted |
+| --- | --- |
+| Editor | `editor.file` — file-backed tabs reload from disk; untitled tabs keep their text |
+| Econograph | `econograph.project` (saved path, or inline JSON for untitled projects), `econograph.script`, `econograph.graph`, `econograph.dataframe`, `econograph.log`, `econograph.debug` |
+| Quote Watch | `quotewatch.main`, `quotewatch.hayashi` |
+| Runner | `runner.log` (including log text) |
+
+Transient tabs without a registered factory (for example the editor Debug
+panel) are simply not saved; Console/Sidebar visibility is still restored. If
+Quote Watch was the only startup source of center tabs it opens its default
+page when no restored center tabs exist, and does not reopen a tab the user
+had closed when other restored tabs are present.
+
+Invalid or empty saved JSON is ignored. Missing files, nodes or outputs cause
+the corresponding tab to be skipped rather than blocking the rest of the
+workspace.
+
 ## Writing a plugin
 
 A plugin is a native Qt plugin (`.so`) with three files: `.pro`, `.cpp`,
