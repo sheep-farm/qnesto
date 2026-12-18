@@ -901,8 +901,9 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("econographGraphStatus"));
     status_->setStyleSheet(QStringLiteral("QLabel { color: #8b949e; }"));
-    status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    status_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     status_->setMinimumWidth(90);
+    status_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     header->addWidget(status_);
 
     auto* styleButton = new QPushButton(QStringLiteral("Style"), this);
