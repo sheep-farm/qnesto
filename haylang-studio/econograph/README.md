@@ -181,7 +181,6 @@ edges because they cannot be reconstructed from a JSON snapshot.
 | `@ASSERT(cond, "message")` | Stop with an assertion failure |
 | `@SEED(n)` | Seed this node's random generator |
 | `@GRAPH(output[, backend]) { ... }` | Declare a graph for an output |
-| `@QWLOAD(...)` | Load candles from the Quote Watch SQLite database |
 
 ### `@IN` is immutable
 
@@ -198,40 +197,6 @@ generate local z = x + y      // the copy is charged to this node
 
 Reading is free. A write through the binding never reaches the producer. To
 change a DataFrame, make the copy explicit so its cost is visible.
-
-### Reading Quote Watch data
-
-`@QWLOAD` turns a node script into a reader for the local **Quote Watch**
-database without coupling the two plugins: at run time the directive is
-expanded to a Hayashi `load ... query=...` over Quote Watch's SQLite file.
-Quote Watch keeps writing normally (WAL); econograph only runs `SELECT`.
-
-```hay
-// assignment form, one ticker
-prices = @QWLOAD(AAPL, start="2024-01-01", end="2024-12-31")
-
-// standalone form, several tickers
-@QWLOAD(prices, ["AAPL", "MSFT"], fields=["date", "close"])
-```
-
-Options:
-
-- ticker or list of tickers (first argument; `@QWLOAD(df, [AAPL, MSFT])` in
-  the standalone form);
-- `start="YYYY-MM-DD"` / `end="YYYY-MM-DD"` (inclusive, UTC dates);
-- `interval="15m" | "30m" | "1h" | "1d" | "1wk"` (default `1d`);
-- `fields=[...]` from `date`, `ts`, `open`, `high`, `low`, `close`,
-  `adj_close`, `volume`, `source` (default all except `ts`/`source`);
-- `wide=true` pivots a multi-ticker list into one column per ticker and field
-  (for example `AAPL_close`, `MSFT_close`), keeping dates where every ticker
-  has data.
-
-Without `wide`, a multi-ticker load adds a `ticker` column and orders rows by
-the ticker list, then time. Invalid options or symbols become an assertion in
-the expanded script instead of malformed SQL. The database path is
-`$QUOTEWATCH_DB` when set, otherwise `~/.config/quotewatch/quotewatch.db`; the
-`@LOAD` directive from Quote Watch itself is separate and remains available
-inside Quote Watch's Hayashi tab.
 
 ---
 

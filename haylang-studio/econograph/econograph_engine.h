@@ -42,10 +42,6 @@ struct PortType {
     bool operator!=(const PortType& other) const { return !(*this == other); }
 };
 
-// Quote Watch database source used by the @QWLOAD script directive.
-QString quoteWatchDatabasePath();
-void setQuoteWatchDatabasePath(const QString& path);
-
 QString portTypeName(const PortType& type);
 bool parsePortType(const QString& text, PortType* out, QString* error = nullptr);
 bool portTypesCompatible(const PortType& source, const PortType& target);
