@@ -91,6 +91,8 @@ public:
     virtual void registerWorkspaceFactory(const QString&, WorkspaceFactory) {}
     virtual void setWorkspaceState(QWidget*, const QJsonObject&) {}
     virtual void setWorkspaceStateCapture(QWidget*, WorkspaceCapture) {}
+    // Appended for multi-window shells: open a new empty workspace window.
+    virtual void openNewWindow() {}
 };
 
 class HostContext {

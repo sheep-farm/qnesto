@@ -74,14 +74,17 @@ int main(int argc, char* argv[]) {
         catch (...) { qCritical() << "problem: TopComponent" << e.id() << "create threw"; }
         if (widget) window.add_plugin_top_component(e.top, widget);
     }
-    window.menuRegistry().construir(&window);
+    window.buildMenus();
 
     window.restoreWorkspaceState();
-    window.show();
+    window.showWindows();
 
     if (!parser.positionalArguments().isEmpty() && parser.positionalArguments().first().endsWith(".png")) {
         const QString path = parser.positionalArguments().first();
-        QTimer::singleShot(400, [&window, path]() { window.grab().save(path); QApplication::quit(); });
+        QTimer::singleShot(400, [&window, path]() {
+            if (QMainWindow* active = window.window()) active->grab().save(path);
+            QApplication::quit();
+        });
     }
 
     return app.exec();

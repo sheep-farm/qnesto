@@ -113,8 +113,17 @@ public:
         cur->enabled = enabled;
         cur->onClick = std::move(onClick);
     }
+    // Menu bars are built per top-level window from the same tree. The
+    // context handler is invoked before a menu opens or an action fires, so
+    // the shell can make that window's workspace the active target before
+    // plugins update or execute the action.
+    void setContextHandler(std::function<void(QMainWindow*)> handler) {
+        contextHandler_ = std::move(handler);
+    }
     void construir(QMainWindow* w) {
-        actions_.clear();
+        if (!w) return;
+        auto& map = windowActions_[w];
+        map.clear();
         MenuNode tree = root_;
         tree.sort();
         QMenuBar* bar = w->menuBar();
@@ -122,21 +131,32 @@ public:
         for (const auto& top : tree.children) {
             if (!top.children.empty()) {
                 QMenu* menu = bar->addMenu(QString::fromStdString(top.label));
-                build(menu, top.children);
+                connectContext(menu, w);
+                build(menu, top.children, w, map);
             } else {
                 QAction* a = bar->addAction(QString::fromStdString(top.label));
-                setup(a, top);
-                actions_[top.actionId.empty()?top.id:top.actionId] = a;
+                setup(a, top, w);
+                map[top.actionId.empty()?top.id:top.actionId] = a;
             }
         }
+        if (!activeWindow_) activeWindow_ = w;
+    }
+    void setActiveWindow(QMainWindow* w) { activeWindow_ = w; }
+    void removeWindow(QMainWindow* w) {
+        windowActions_.erase(w);
+        if (activeWindow_ == w) activeWindow_ = nullptr;
     }
     QAction* action(const std::string& id) const {
-        auto it = actions_.find(id);
-        return it == actions_.end() ? nullptr : it->second;
+        auto window = windowActions_.find(activeWindow_);
+        if (window == windowActions_.end()) return nullptr;
+        auto it = window->second.find(id);
+        return it == window->second.end() ? nullptr : it->second;
     }
 private:
     MenuNode root_{.id="ROOT", .label="Root"};
-    std::map<std::string, QAction*> actions_;
+    std::map<QMainWindow*, std::map<std::string, QAction*>> windowActions_;
+    QMainWindow* activeWindow_ = nullptr;
+    std::function<void(QMainWindow*)> contextHandler_;
     static void insert(MenuNode& root, const MenuAction& info, std::function<void()> cb) {
         std::string_view path = info.menu;
         MenuNode* cur = &root;
@@ -156,27 +176,41 @@ private:
         cur->enabled = info.enabled;
         cur->onClick = std::move(cb);
     }
-    void build(QMenu* parent, const std::vector<MenuNode>& nodes) {
+    void connectContext(QMenu* menu, QMainWindow* window) {
+        QObject::connect(menu, &QMenu::aboutToShow, window, [this, window]() {
+            if (contextHandler_) contextHandler_(window);
+        });
+    }
+    void build(QMenu* parent, const std::vector<MenuNode>& nodes,
+               QMainWindow* window, std::map<std::string, QAction*>& map) {
         bool lastSep = true;
         for (size_t i = 0; i < nodes.size(); ++i) {
             const auto& n = nodes[i];
             if (n.hasSeparatorBefore && !lastSep) { parent->addSeparator(); lastSep = true; }
             if (!n.children.empty()) {
                 QMenu* sub = parent->addMenu(QString::fromStdString(n.label));
-                build(sub, n.children);
+                connectContext(sub, window);
+                build(sub, n.children, window, map);
             } else {
                 QAction* a = parent->addAction(QString::fromStdString(n.label));
-                setup(a, n);
-                actions_[n.actionId.empty()?n.id:n.actionId] = a;
+                setup(a, n, window);
+                map[n.actionId.empty()?n.id:n.actionId] = a;
             }
             lastSep = false;
             if (n.hasSeparatorAfter && (i + 1 < nodes.size())) { parent->addSeparator(); lastSep = true; }
         }
     }
-    static void setup(QAction* a, const MenuNode& n) {
+    void setup(QAction* a, const MenuNode& n, QMainWindow* window) {
         a->setEnabled(n.enabled);
         if (!n.shortcut.empty()) a->setShortcut(QKeySequence(QString::fromStdString(n.shortcut)));
-        if (n.onClick) QObject::connect(a, &QAction::triggered, [cb = n.onClick](){ cb(); });
+        if (n.onClick) {
+            auto cb = n.onClick;
+            QObject::connect(a, &QAction::triggered, window,
+                             [this, window, cb]() {
+                if (contextHandler_) contextHandler_(window);
+                cb();
+            });
+        }
     }
 };
 

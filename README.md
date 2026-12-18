@@ -111,6 +111,35 @@ restores the tree first.
 Right-clicking a tab opens a popup menu listing the other tabs in that tab
 area; choosing one switches to it (and focuses that center pane). This works
 for center panes as well as the bottom Console and right Sidebar tab bars.
+For center tabs the menu also offers **Move Tab to New Window**.
+
+## Multiple windows
+
+`View → New Window` (`Ctrl+Alt+N`) opens another independent top-level QNEsto
+window. Every window has:
+
+- its own complete menu bar, built from the same `MenuRegistry` tree; menu
+  actions are routed to the window whose menu is open (its active center pane
+  and current tab are the shell target while the menu is open or an action
+  fires);
+- its own center split tree, bottom Console and right Sidebar (the layout
+  channels act on the active window);
+- its own tab bars, tab context menu and drag-and-drop targets.
+
+Center tabs can be moved between windows by dragging them onto another
+window's tab bar or center area. Dragging a tab out of every tab bar (for
+example to another monitor) opens a new window at the cursor with that tab.
+The right-click menu's **Move Tab to New Window** does the same without
+dragging. Closing a window with `Qt::WA_DeleteOnClose` removes it from the
+workspace; closing the primary window saves the workspace and closes the
+remaining windows. Plugins keep using `ShellInterface::window()` and
+`center()`, which resolve to the active/contextual window.
+
+Workspace state stores all windows in `workspace/state` as
+`{"windows": [ ... ], "activeWindow": N}`; each entry contains its window
+geometry, center split tree, tabs, active pane and Console/Sidebar state.
+Single-window snapshots from older versions are still read and upgraded on
+the next save.
 
 The left, right and bottom surfaces keep their existing behavior. The bottom
 console height and the right Debug width are remembered across runs and
@@ -132,11 +161,13 @@ the same channels.
 QNEsto persists the current workspace across restarts in
 `QSettings("QNEsto", "QNesto")` under `workspace/state`:
 
-- the center split tree (nested horizontal/vertical splits and their sizes),
-  every pane's open tabs in order, the current tab of each pane, and the
-  active pane;
+- one entry per top-level window in `"windows"`: window geometry, the center
+  split tree (nested horizontal/vertical splits and their sizes), every
+  pane's open tabs in order, the current tab of each pane, and the active
+  pane;
 - the bottom Console and right Sidebar tabs (order, current tab) and whether
   each panel is visible (`consoleVisible`, `sidebarVisible`);
+- `activeWindow` indexes the window that had focus;
 - panel sizes remain in the existing `layout/*` settings keys.
 
 Plugins take part through three appended `ShellInterface` methods:

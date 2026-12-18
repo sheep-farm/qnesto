@@ -41,6 +41,7 @@ private:
     bool dark_;
 };
 
+class MainApplicationWindow;
 class CenterTabBar;
 
 // QTabWidget leaf of the center split. notifyCurrentChanged() lets the shell
@@ -58,6 +59,7 @@ public:
 
 signals:
     void maximizeToggleRequested();
+    void tearOffRequested(QWidget* page, const QPoint& globalPos);
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -68,8 +70,8 @@ private:
     friend class CenterTabBar;
 };
 
-// Tab bar that starts a cross-pane drag on mouse move. QTabBar's own movable
-// flag only reorders within one bar.
+// Tab bar that starts a cross-pane/cross-window drag on mouse move. QTabBar's
+// own movable flag only reorders within one bar.
 class CenterTabBar : public QTabBar {
     Q_OBJECT
 public:
@@ -110,43 +112,43 @@ private:
     bool lastClickValid_ = false;
 };
 
-class MainApplicationWindow : public QMainWindow, public sdk::ShellInterface {
+// One top-level workspace window. Each window owns its center split tree,
+// bottom Console, right Sidebar and menu bar; plugins add widgets through the
+// shell controller (MainApplicationWindow).
+class WorkspaceWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MainApplicationWindow(QWidget* parent = nullptr);
-    ~MainApplicationWindow() override;
-    QMainWindow* window() override { return this; }
-    QWidget* center() override {
+    explicit WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent = nullptr);
+    ~WorkspaceWindow() override;
+
+    MainApplicationWindow* shell() const { return shell_; }
+    CenterTabs* currentCenterPane() const {
         return activeCenterPane_ ? activeCenterPane_ : centerTabs_;
     }
-    void splitCenterDown() override;
-    void splitCenterRight() override;
+    CenterTabs* centerHub() const { return centerTabs_; }
+
     bool consoleVisible() const;
     bool sidebarVisible() const;
     void setConsoleVisible(bool visible);
     void setSidebarVisible(bool visible);
     void publishLayoutState();
-    // Persists and restores the workspace: center split tree, restorable tabs,
-    // bottom/right panel tabs and their visibility. Plugins register factories
-    // and attach state descriptors to their widgets.
-    void saveWorkspaceState();
-    void restoreWorkspaceState();
-    void registerWorkspaceFactory(const QString& type,
-                                  sdk::WorkspaceFactory factory) override;
-    void setWorkspaceState(QWidget* widget, const QJsonObject& state) override;
-    void setWorkspaceStateCapture(QWidget* widget,
-                                  sdk::WorkspaceCapture capture) override;
-    void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
-    void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
-    void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
-    void closeTab(QWidget* widget) override;
-    void add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget);
-    sdk::MenuRegistry& menuRegistry() override { return menuRegistry_; }
-    sdk::PlotBackendRegistry& plotBackends() override { return plotBackends_; }
-    sdk::PlotExtensionRegistry& plotExtensions() override { return plotExtensions_; }
-    sdk::DaemonRegistry& daemonRegistry() override { return daemonRegistry_; }
-    QObject* themeObject() override { return themeObject_; }
-    void setTheme(bool dark) override { if (themeObject_) themeObject_->setDark(dark); }
+
+    void addBottomWidget(QWidget* w, const QString& title, int caps = 0);
+    void addRightWidget(QWidget* w, const QString& title, int caps = 0);
+    void addTopComponent(const QString& area, QWidget* widget, const QString& title,
+                         int caps = 0, const QString& viewId = {}, const QString& iconId = {});
+    bool closeTabWidget(QWidget* widget);
+    void splitCenterDown();
+    void splitCenterRight();
+    void splitCenter(Qt::Orientation orientation);
+    void acceptTabFrom(CenterTabs* source, QWidget* page, int index = 0);
+    void refreshWindowTitle();
+
+    // Per-window workspace snapshot (center tree + panel tabs/visibility).
+    QJsonObject captureWindowState() const;
+    void restoreWindowState(const QJsonObject& root);
+    void emitTabClosed(QWidget* widget) { emit tabClosed(widget); }
+
 signals:
     // Direct connections only: the widget must be inspected before the
     // owning plugin deletes it after the close completes.
@@ -157,12 +159,11 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void trackWorkspaceWidget(QWidget* widget);
-    QJsonObject workspaceStateFor(QWidget* widget) const;
+    friend class MainApplicationWindow;
+
     CenterTabs* createCenterPane(QWidget* parent);
     void setActiveCenterPane(CenterTabs* pane);
     void notifyCenterHub();
-    void splitCenter(Qt::Orientation orientation);
     void collapseCenterPane(CenterTabs* pane);
     CenterTabs* firstCenterLeaf(QWidget* root) const;
     void toggleMaximizeCenterPane(CenterTabs* pane);
@@ -175,7 +176,10 @@ private:
     void rememberPanelSizes();
     void schedulePanelSizeSave();
     void savePanelSizes();
+    QJsonObject captureCenterNode(QWidget* widget) const;
+    void restoreTabSlots(QTabWidget* target, QVector<struct TabPlan>& tabs);
 
+    MainApplicationWindow* shell_ = nullptr;
     QWidget* centerArea_ = nullptr;
     QList<CenterTabs*> centerPanes_;
     CenterTabs* centerTabs_ = nullptr;      // original pane, signal hub
@@ -201,12 +205,76 @@ private:
     int savedBottomHeight_ = 0;
     int savedRightWidth_ = 0;
     QString sidebarView_;
+};
+
+// Shell controller + primary workspace window. All ShellInterface calls target
+// the active (or menu-context) workspace window; each window carries its own
+// full menu bar built from the shared MenuRegistry.
+class MainApplicationWindow : public WorkspaceWindow, public sdk::ShellInterface {
+    Q_OBJECT
+public:
+    explicit MainApplicationWindow(QWidget* parent = nullptr);
+    ~MainApplicationWindow() override;
+
+    QMainWindow* window() override;
+    QWidget* center() override;
+    void splitCenterDown() override;
+    void splitCenterRight() override;
+    void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
+    void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
+    void addTopComponent(const QString& area, QWidget* widget, const QString& title,
+                         int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
+    void closeTab(QWidget* widget) override;
+    void openNewWindow() override;
+    void registerWorkspaceFactory(const QString& type,
+                                  sdk::WorkspaceFactory factory) override;
+    void setWorkspaceState(QWidget* widget, const QJsonObject& state) override;
+    void setWorkspaceStateCapture(QWidget* widget,
+                                  sdk::WorkspaceCapture capture) override;
+
+    sdk::MenuRegistry& menuRegistry() override { return menuRegistry_; }
+    sdk::PlotBackendRegistry& plotBackends() override { return plotBackends_; }
+    sdk::PlotExtensionRegistry& plotExtensions() override { return plotExtensions_; }
+    sdk::DaemonRegistry& daemonRegistry() override { return daemonRegistry_; }
+    QObject* themeObject() override { return themeObject_; }
+    void setTheme(bool dark) override { if (themeObject_) themeObject_->setDark(dark); }
+
+    void add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget);
+    void buildMenus();
+    void showWindows();
+    void saveWorkspaceState();
+    void restoreWorkspaceState();
+
+    WorkspaceWindow* targetWindow() const;
+    WorkspaceWindow* activeWorkspaceWindow() const { return activeWindow_; }
+    void activateWorkspaceWindow(WorkspaceWindow* window, bool notify = true);
+    void onWorkspaceFocusChanged(WorkspaceWindow* window);
+    WorkspaceWindow* createWorkspaceWindow(const QPoint& pos = QPoint(), bool show = true);
+    void moveTabToNewWindow(QWidget* page, const QPoint& pos = QPoint());
+    void tearOffTab(QWidget* page, const QPoint& globalPos);
+    void onWindowClosing(WorkspaceWindow* window);
+
+protected:
+    void closeEvent(QCloseEvent* event) override;
+
+private:
+    friend class WorkspaceWindow;
+    void trackWorkspaceWidget(QWidget* widget);
+    QJsonObject workspaceStateFor(QWidget* widget) const;
+    void forwardTabClosed(QWidget* widget);
+    QList<WorkspaceWindow*> liveWindows() const;
+
+    QList<QPointer<WorkspaceWindow>> windows_;
+    WorkspaceWindow* activeWindow_ = nullptr;
+    WorkspaceWindow* contextWindow_ = nullptr;
     QHash<QString, sdk::WorkspaceFactory> workspaceFactories_;
     QHash<QWidget*, QJsonObject> workspaceStates_;
     QHash<QWidget*, sdk::WorkspaceCapture> workspaceCaptures_;
     QHash<QWidget*, QMetaObject::Connection> workspaceConnections_;
     QSet<QWidget*> workspaceTracked_;
     bool restoringWorkspace_ = false;
+    bool shuttingDown_ = false;
+    bool menusBuilt_ = false;
     sdk::Connection consoleIntentConn_;
     sdk::Connection variablesIntentConn_;
     sdk::MenuRegistry menuRegistry_;

@@ -98,6 +98,11 @@ struct Controller {
         if (host && host->shell()) host->shell()->splitCenterRight();
     }
 
+    QNESTO_MENU("VIEW/NEW_WINDOW", "New &Window", "Ctrl+Alt+N", 8, true)
+    void newWindow() {
+        if (host && host->shell()) host->shell()->openNewWindow();
+    }
+
 
     // Tools items (placeholders)
     QNESTO_MENU("TOOLS/OPTIONS", "&Options...", "", 0)
