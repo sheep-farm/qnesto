@@ -476,6 +476,11 @@ bool loadMacroFile(const QString& path, MacroRegistry& registry, int depth,
         *error = "macro include depth exceeded";
         return false;
     }
+    if (!path.endsWith(QStringLiteral(".mhay"), Qt::CaseInsensitive)) {
+        *error = QStringLiteral("macro file '%1' must use the .mhay extension")
+                     .arg(path).toStdString();
+        return false;
+    }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         *error = QStringLiteral("cannot open macro file '%1': %2")

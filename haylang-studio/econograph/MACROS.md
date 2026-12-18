@@ -54,7 +54,7 @@ let same  = @[sumsq](a = 3, b = 4)
 Macros can also live in a separate file:
 
 ```hay
-@LOAD_MACRO("macros/math.hay")
+@LOAD_MACRO("macros/math.mhay")
 
 let total = @[sumsq](3, 4)
 ```
@@ -183,12 +183,17 @@ the closing delimiter and `(` is spaces/tabs only.
 ## Loading macro libraries: `@LOAD_MACRO`
 
 ```hay
-@LOAD_MACRO("macros/prices.hay")
-@LOAD_MACRO("macros/prices.hay", "macros/math.hay")
+@LOAD_MACRO("macros/prices.mhay")
+@LOAD_MACRO("macros/prices.mhay", "macros/math.mhay")
 ```
 
 `@LOAD_MACRO` reads one or more files containing macro definitions. The
 directive is removed before execution.
+
+Macro libraries must use the **`.mhay`** extension. This keeps them visually
+and technically distinct from executable `.hay` Hayashi scripts: a macro file
+is a declarative library (definitions only), not a runnable program, and
+`@LOAD_MACRO` rejects any other extension.
 
 ### Macro file rules
 
@@ -224,6 +229,8 @@ up to date. Scripts created without a project file use the working directory.
 
 - Macro names share one namespace across the script and all loaded files.
   Defining the same name twice is an error.
+- Macro files must use the `.mhay` extension (case-insensitive); `.hay` and
+  extensionless files are rejected.
 - Include depth is limited to 16 nested files.
 - `@LOAD_MACRO` is collected only at script top level or inside loaded macro
   files. A `@LOAD_MACRO` inside a macro body is not fetched during invocation.
@@ -232,7 +239,7 @@ up to date. Scripts created without a project file use the working directory.
 
 ### Example with nested includes
 
-`macros/base.hay`:
+`macros/base.mhay`:
 
 ```hay
 @MACRO[scale](x, factor = 2) {
@@ -240,10 +247,10 @@ up to date. Scripts created without a project file use the working directory.
 }
 ```
 
-`macros/helpers.hay`:
+`macros/helpers.mhay`:
 
 ```hay
-@LOAD_MACRO("base.hay")
+@LOAD_MACRO("base.mhay")
 
 @MACRO[twice](x) {
   @[scale]($x)
@@ -253,7 +260,7 @@ up to date. Scripts created without a project file use the working directory.
 Node script:
 
 ```hay
-@LOAD_MACRO("macros/helpers.hay")
+@LOAD_MACRO("macros/helpers.mhay")
 
 let a = @[twice](4)         // expands to ((4) * (2))
 let b = @[scale](3, 5)      // expands to ((3) * (5))
@@ -367,7 +374,7 @@ This is the pattern that replaces a schema-aware engine built-in. The database
 path, table names, columns and filtering policy live in the user's macro file,
 not in Econograph.
 
-`macros/prices.hay`:
+`macros/prices.mhay`:
 
 ```hay
 @MACRO[candles](db, ticker, start=2024-01-01, interval=1d) {
@@ -385,7 +392,7 @@ not in Econograph.
 Node script in a project located at `/home/me/projects`:
 
 ```hay
-@LOAD_MACRO("macros/prices.hay")
+@LOAD_MACRO("macros/prices.mhay")
 
 @[candles]("/home/me/.config/quotewatch/quotewatch.db", AAPL,
            start=2024-01-01, interval=1d)
@@ -411,7 +418,7 @@ Notes:
   resulting `prices` DataFrame is then published and plotted normally.
 
 The repository ships a ready-to-use library implementing these patterns at
-`examples/macros/quotewatch.hay`: `@[qw_db]` (path), `@[qw_ohlcv]`,
+`examples/macros/quotewatch.mhay`: `@[qw_db]` (path), `@[qw_ohlcv]`,
 `@[qw_close]`, `@[qw_compare]`, `@[qw_watchlist]` and `@[qw_query]`. Adjust the
 path in `@[qw_db]` once, or pass `db="/another/path/quotewatch.db"` when
 calling any of them.
@@ -419,8 +426,8 @@ calling any of them.
 ### 6. Composing load macros
 
 ```hay
-// macros/market.hay
-@LOAD_MACRO("prices.hay")
+// macros/market.mhay
+@LOAD_MACRO("prices.mhay")
 
 @MACRO[latest_close](db, ticker) {
   @[candles]($db, $ticker, start=2024-01-01, interval=1d)
@@ -428,7 +435,7 @@ calling any of them.
 }
 
 // node
-@LOAD_MACRO("macros/market.hay")
+@LOAD_MACRO("macros/market.mhay")
 @[latest_close]("prices.db", MSFT)
 ```
 
@@ -543,6 +550,7 @@ location and, for call failures, the macro name.
 | `@LOAD_MACRO is not closed` | Missing `)` | Balance the directive |
 | `expected at least one macro file path` | Empty `@LOAD_MACRO()` | Provide at least one path |
 | `empty macro file path` | Empty path argument | Provide a path string |
+| `macro file '...' must use the .mhay extension` | Path does not end in `.mhay` | Rename the macro library to `.mhay` |
 | `cannot open macro file '...'` | Missing/unreadable file | Check the path and project-relative resolution |
 | `unexpected content in macro file` | Non-definition code in a macro file | Keep only comments, `@MACRO`, nested `@LOAD_MACRO` |
 | `macro include depth exceeded` | More than 16 nested loads | Flatten the include chain |

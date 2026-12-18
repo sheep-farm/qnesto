@@ -205,7 +205,7 @@ change a DataFrame, make the copy explicit so its cost is visible.
 
 The complete guide (syntax, loading libraries, examples, limits and error
 reference) is in [MACROS.md](MACROS.md). A ready-to-use Quote Watch macro
-library lives at `examples/macros/quotewatch.hay`.
+library lives at `examples/macros/quotewatch.mhay`.
 
 `@MACRO` defines a named textual macro written in Hayashi; `@[name](...)`
 expands it. Definitions are removed from the program before it runs, and
@@ -242,8 +242,11 @@ Rules:
 - A macro body can generate any Hayashi statements and directives, including
   `@OUT`, `@IN` and `@GRAPH` blocks; the expanded script is what the node
   declares and executes.
-- `@LOAD_MACRO("file.hay"[, "other.hay"])` reads a file containing only
-  comments, `@MACRO` definitions and nested `@LOAD_MACRO` lines. Paths may be
+- Macro libraries must use the `.mhay` extension (distinct from executable
+  `.hay` scripts; other extensions are rejected).
+  `@LOAD_MACRO("file.mhay"[, "other.mhay"])` reads a file containing only
+  comments, `@MACRO` definitions and nested
+  `@LOAD_MACRO` lines. Paths may be
   absolute, `~/...`, or relative to the project file's directory (falling back
   to the working directory for scripts not loaded from a project). Missing
   files, stray content and duplicate macro names are errors.
@@ -253,7 +256,7 @@ keeps that policy in their own macro file and lets the macro emit ordinary
 `load ... query=...` Hayashi.
 
 ```hay
-// macros/prices.hay
+// macros/prices.mhay
 @MACRO[candles](db, ticker, start=2024-01-01) {
   load $db as prices, query="SELECT date(c.ts, 'unixepoch') AS date, c.close AS close
     FROM candles c JOIN tickers t ON t.id = c.ticker_id
@@ -262,7 +265,7 @@ keeps that policy in their own macro file and lets the macro emit ordinary
 }
 
 // node script
-@LOAD_MACRO("macros/prices.hay")
+@LOAD_MACRO("macros/prices.mhay")
 @[candles]("/home/me/.config/quotewatch/quotewatch.db", AAPL)
 @OUT[prices, 1, DataFrame] = prices
 ```

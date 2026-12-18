@@ -244,14 +244,15 @@ expanded. Bodies may generate any Hayashi code or directives, including
 @MACRO[sumsq](a, b = 0) { @[square]($a) + @[square]($b) }
 let total = @[sumsq](3, 4)
 
-@LOAD_MACRO("macros/prices.hay")
+@LOAD_MACRO("macros/prices.mhay")
 @[candles]("prices.db", AAPL)
 \end{lstlisting}
 
-\code{@LOAD\_MACRO("file.hay")} loads a file containing comments, \code{@MACRO}
+\code{@LOAD\_MACRO("file.mhay")} loads a file containing comments, \code{@MACRO}
 definitions and nested \code{@LOAD\_MACRO} lines. Relative paths resolve from
-the project file's directory, then the working directory. Missing files,
-stray content and duplicate definitions are reported as errors.
+the project file's directory, then the working directory. Macro libraries
+must use the \code{.mhay} extension; missing files, stray content and
+duplicate definitions are reported as errors.
 
 \section{Running and debugging}
 

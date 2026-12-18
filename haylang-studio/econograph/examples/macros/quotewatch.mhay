@@ -6,7 +6,7 @@
 //
 // Usage in a node script:
 //
-//   @LOAD_MACRO("path/to/examples/macros/quotewatch.hay")
+//   @LOAD_MACRO("path/to/examples/macros/quotewatch.mhay")
 //
 //   @[qw_ohlcv](prices, AAPL, start=2024-01-01, end=2024-12-31)
 //   @OUT[prices, 1, DataFrame] = prices

@@ -1425,8 +1425,8 @@ void runUserMacroTest() {
     // External macro file loaded relative to the project directory, including
     // a nested @LOAD_MACRO and a macro calling a macro from the included file.
     QTemporaryDir temp;
-    const QString baseFile = temp.filePath(QStringLiteral("base.hay"));
-    const QString helperFile = temp.filePath(QStringLiteral("helpers.hay"));
+    const QString baseFile = temp.filePath(QStringLiteral("base.mhay"));
+    const QString helperFile = temp.filePath(QStringLiteral("helpers.mhay"));
     {
         QFile base(baseFile);
         base.open(QIODevice::WriteOnly);
@@ -1440,7 +1440,7 @@ void runUserMacroTest() {
         QFile helper(helperFile);
         helper.open(QIODevice::WriteOnly);
         helper.write(
-            "@LOAD_MACRO(\"base.hay\")\n"
+            "@LOAD_MACRO(\"base.mhay\")\n"
             "@MACRO[twice](x) {\n"
             "  @[scale]($x)\n"
             "}\n"
@@ -1453,7 +1453,7 @@ void runUserMacroTest() {
     Node ext;
     ext.type = NodeType::Script;
     ext.script =
-        "@LOAD_MACRO(\"helpers.hay\")\n"
+        "@LOAD_MACRO(\"helpers.mhay\")\n"
         "let a = @[twice](4)\n"
         "let b = @[times](3, 5)\n"
         "a\n";
@@ -1499,7 +1499,7 @@ void runUserMacroTest() {
 
     Node badFile;
     badFile.type = NodeType::Script;
-    badFile.script = "@LOAD_MACRO(\"does-not-exist.hay\")\n";
+    badFile.script = "@LOAD_MACRO(\"does-not-exist.mhay\")\n";
     graph.setupHayScriptNode(badFile);
     check(QString::fromStdString(badFile.typeError)
               .contains(QStringLiteral("cannot open macro file")),
@@ -1515,6 +1515,14 @@ void runUserMacroTest() {
     check(QString::fromStdString(duplicate.typeError)
               .contains(QStringLiteral("already defined")),
           "duplicate macro definitions are rejected");
+
+    Node wrongExtension;
+    wrongExtension.type = NodeType::Script;
+    wrongExtension.script = "@LOAD_MACRO(\"library.hay\")\n";
+    graph.setupHayScriptNode(wrongExtension);
+    check(QString::fromStdString(wrongExtension.typeError)
+              .contains(QStringLiteral("must use the .mhay extension")),
+          "macro libraries are required to use the .mhay extension");
 
     // Execute expanded macros on the real Hayashi runtime.
     HayServerClient client;
@@ -1603,9 +1611,9 @@ void runUserMacroTest() {
         // fixture when the database path is overridden via db=.
         QStringList candidates{
             QDir::current().absoluteFilePath(
-                QStringLiteral("../../examples/macros/quotewatch.hay")),
+                QStringLiteral("../../examples/macros/quotewatch.mhay")),
             QDir(QCoreApplication::applicationDirPath())
-                .absoluteFilePath(QStringLiteral("../haylang-studio/econograph/examples/macros/quotewatch.hay"))
+                .absoluteFilePath(QStringLiteral("../haylang-studio/econograph/examples/macros/quotewatch.mhay"))
         };
         QString macroPath;
         for (const QString& candidate : candidates) {
