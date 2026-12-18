@@ -33,7 +33,7 @@ public:
     bool isConnected() const;
 
     void setGraph(const QJsonObject& graph, const QList<int>& breakpoints,
-                  Reply reply = {});
+                  const QString& projectPath, Reply reply = {});
     void run(Reply reply = {});
     void debug(Reply reply = {});
     void step(Reply reply = {});

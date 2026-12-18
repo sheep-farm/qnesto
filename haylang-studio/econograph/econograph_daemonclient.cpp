@@ -54,12 +54,14 @@ void DaemonClient::send(QJsonObject request, Reply reply) {
 }
 
 void DaemonClient::setGraph(const QJsonObject& graph,
-                            const QList<int>& breakpoints, Reply reply) {
+                            const QList<int>& breakpoints,
+                            const QString& projectPath, Reply reply) {
     QJsonArray marks;
     for (int id : breakpoints) marks.append(id);
     send(QJsonObject{{QStringLiteral("op"), QStringLiteral("setGraph")},
                      {QStringLiteral("graph"), graph},
-                     {QStringLiteral("breakpoints"), marks}},
+                     {QStringLiteral("breakpoints"), marks},
+                     {QStringLiteral("projectPath"), projectPath}},
          std::move(reply));
 }
 

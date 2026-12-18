@@ -3,6 +3,8 @@
 
 #include "daemon_project.h"
 
+#include <QFileInfo>
+
 namespace econograph {
 
 DaemonProject::DaemonProject(QObject* parent) : QObject(parent) {}
@@ -31,8 +33,13 @@ bool DaemonProject::load(const QString& path, QString* error) {
     return true;
 }
 
-bool DaemonProject::setGraph(const QJsonObject& graphObject, QString* error) {
+bool DaemonProject::setGraph(const QJsonObject& graphObject,
+                             const QString& projectPath, QString* error) {
     auto graph = std::make_unique<Graph>();
+    // setGraph receives a serialized graph over the wire; restore the project
+    // base directory so relative @LOAD_MACRO paths resolve like a file load.
+    if (!projectPath.isEmpty())
+        graph->macroBaseDir = QFileInfo(projectPath).absolutePath();
     if (!graph->fromJson(graphObject)) {
         if (error) *error = QStringLiteral("invalid graph object");
         return false;

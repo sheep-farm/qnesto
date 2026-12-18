@@ -286,6 +286,7 @@ void DaemonServer::handle(const QJsonObject& request) {
         QString error;
         if (!project_ ||
             !project_->setGraph(request.value(QStringLiteral("graph")).toObject(),
+                                request.value(QStringLiteral("projectPath")).toString(),
                                 &error)) {
             fail(request, error.isEmpty() ? QStringLiteral("invalid graph") : error);
             return;

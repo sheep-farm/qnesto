@@ -1013,7 +1013,7 @@ void GraphCanvas::flushDaemonCommand() {
             for (const Node& node : graph_->nodes)
                 if (node.breakpoint) marks.append(node.id);
         }
-        daemon_->setGraph(graph_->toJson(), marks,
+        daemon_->setGraph(graph_->toJson(), marks, projectPath_,
                           [this, sendOp](bool ok, const QJsonObject&,
                                          const QString& error) {
                               if (!ok) {

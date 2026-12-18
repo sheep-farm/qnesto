@@ -22,7 +22,8 @@ public:
     ~DaemonProject() override;
 
     bool load(const QString& path, QString* error = nullptr);
-    bool setGraph(const QJsonObject& graph, QString* error = nullptr);
+    bool setGraph(const QJsonObject& graph, const QString& projectPath = {},
+                  QString* error = nullptr);
 
     Graph* graph() const { return graph_.get(); }
     GraphRunner* runner() const { return runner_; }
