@@ -133,6 +133,10 @@ public:
     LiveGraphView(GraphCanvas* source, int nodeId, int port,
                   QWidget* parent = nullptr);
 
+    // Global live-refresh policy (Graph > Refresh menu). 0 means Off.
+    static int refreshInterval();
+    static void setRefreshPolicy(int milliseconds);
+
 private:
     void applyFrame();
     void updateStatus();
@@ -145,13 +149,7 @@ private:
                          const QString& backend, const QString& path,
                          int nodeId, int port, QString* error);
     void setInterval(int milliseconds);
-    void loadInterval();
-    void saveInterval(int milliseconds) const;
-    QString settingsKey(const QString& suffix = QStringLiteral("graphInterval")) const;
-    QString backendKey() const;
     QString chosenBackend(const GraphSpec& spec) const;
-    void loadBackend();
-    void saveBackend(const QString& id) const;
     QString graphTitle(const GraphSpec& spec) const;
 
     QPointer<GraphCanvas> source_;
@@ -161,16 +159,8 @@ private:
     int port_ = 0;
     int intervalMs_ = 0;
     quint64 lastVersion_ = 0;
-    bool manualPending_ = false;
-    QString backendId_;
-    QString backendOverride_;
-    bool backendMissing_ = false;
-
     QLabel* heading_ = nullptr;
     QLabel* status_ = nullptr;
-    QComboBox* backendBox_ = nullptr;
-    QComboBox* intervalBox_ = nullptr;
-    QPushButton* refreshButton_ = nullptr;
     GrammarPlot* plot_ = nullptr;
 };
 

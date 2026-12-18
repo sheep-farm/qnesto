@@ -8399,11 +8399,10 @@ void runGraphSpecTest() {
     const QImage liveImage = view.grab().toImage();
     check(!liveImage.isNull() && liveImage.width() >= 420,
           "the live graph panel renders an @GRAPH output");
-    auto* backendBox = view.findChild<QComboBox*>(
-        QStringLiteral("econographGraphBackend"));
-    check(backendBox && backendBox->count() > 0 &&
-              backendBox->itemData(0).toString() == QStringLiteral("ggnative"),
-          "the live graph panel defaults to the ggnative backend");
+    check(!view.findChild<QComboBox*>(QStringLiteral("econographGraphBackend")) &&
+              !view.findChild<QComboBox*>(QStringLiteral("econographGraphInterval")) &&
+              !view.findChild<QPushButton*>(QStringLiteral("econographGraphRefresh")),
+          "the live graph panel relies on the default backend and Graph menu refresh policy");
     auto* exportButton = view.findChild<QPushButton*>(
         QStringLiteral("econographGraphExport"));
     check(exportButton != nullptr,

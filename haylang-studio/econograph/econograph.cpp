@@ -817,6 +817,27 @@ struct EconographController {
             a->setEnabled(onCanvas && hasSelection);
         if (auto* a = reg->action("GRAPH/BREAKPOINT"))
             a->setEnabled(onCanvas && hasSelectedNode);
+        static const std::pair<const char*, int> refreshItems[] = {
+            {"GRAPH/REFRESH/OFF", 0},
+            {"GRAPH/REFRESH/1S", 1000},
+            {"GRAPH/REFRESH/2S", 2000},
+            {"GRAPH/REFRESH/5S", 5000},
+            {"GRAPH/REFRESH/10S", 10000},
+            {"GRAPH/REFRESH/30S", 30000},
+            {"GRAPH/REFRESH/60S", 60000},
+        };
+        const int refresh = econograph::LiveGraphView::refreshInterval();
+        for (const auto& [id, ms] : refreshItems) {
+            if (auto* a = reg->action(id)) {
+                a->setCheckable(true);
+                a->setChecked(ms == refresh);
+            }
+        }
+    }
+
+    void setRefreshPolicy(int milliseconds) {
+        econograph::LiveGraphView::setRefreshPolicy(milliseconds);
+        updateMenuState();
     }
 
 public:
@@ -1166,6 +1187,30 @@ public:
 
     QNESTO_MENU("GRAPH/DISTRIBUTE_V", "Distribute &Vertically", "", 11)
     void distributeV() { distributeNodes(false); }
+
+    QNESTO_MENU("GRAPH/REFRESH", "&Refresh", "", 18)
+    void refreshMenu() {}
+
+    QNESTO_MENU("GRAPH/REFRESH/OFF", "Off", "", 0)
+    void refreshOff() { setRefreshPolicy(0); }
+
+    QNESTO_MENU("GRAPH/REFRESH/1S", "Every 1 second", "", 1)
+    void refresh1s() { setRefreshPolicy(1000); }
+
+    QNESTO_MENU("GRAPH/REFRESH/2S", "Every 2 seconds", "", 2)
+    void refresh2s() { setRefreshPolicy(2000); }
+
+    QNESTO_MENU("GRAPH/REFRESH/5S", "Every 5 seconds", "", 3)
+    void refresh5s() { setRefreshPolicy(5000); }
+
+    QNESTO_MENU("GRAPH/REFRESH/10S", "Every 10 seconds", "", 4)
+    void refresh10s() { setRefreshPolicy(10000); }
+
+    QNESTO_MENU("GRAPH/REFRESH/30S", "Every 30 seconds", "", 5)
+    void refresh30s() { setRefreshPolicy(30000); }
+
+    QNESTO_MENU("GRAPH/REFRESH/60S", "Every 60 seconds", "", 6)
+    void refresh60s() { setRefreshPolicy(60000); }
 
     QNESTO_MENU("GRAPH/RUN", "Run &All (Rebuild)", "F5", 20, true)
     void runGraph() {

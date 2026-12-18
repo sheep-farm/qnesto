@@ -88,9 +88,10 @@ With `examples/graph_macro.json` open, then:
    them step by step as nodes execute) without stealing focus from the canvas.
 3. If a graph tab was closed, open the **Graph Debug** panel and double-click
    the output (or right-click and choose **Open graph**) to reopen/focus it.
-4. Choose a refresh policy in the graph header: `Off`, `1 s`, `2 s`, etc.
-5. Press **Refresh** after a manual run, or set an interval to make the view
-   live.
+4. Choose **Graph → Refresh** and pick `Off`, `Every 1 second`, `Every 2
+   seconds`, etc. The active policy carries a check mark and applies to the
+   open graph panels; `Off` is the default and still applies results from
+   explicit runs.
 
 In the browser, the same graph runs on the Hayashi wasm module; there is no
 `hay-server`, so rich objects are limited to the wasm data plane.
@@ -360,23 +361,36 @@ table. The table:
 
 ### Live panels
 
-DataFrame and `@GRAPH` views are live. The header exposes an **Off / 1–60 s**
-policy, a **Refresh** button and an **Export** button for the current graph.
+DataFrame and `@GRAPH` views are live. For `@GRAPH` panels, the header has no
+backend selector and no refresh controls; it keeps the title/status and the
+**Style** and **Export** buttons. (Live DataFrame panels keep their own header
+controls.)
+
+For `@GRAPH` panels the refresh policy is global and lives in
+**Graph → Refresh**, as a submenu with check marks:
+
+| Item | Behaviour |
+| --- | --- |
+| `Off` (default) | No periodic rerun; explicit runs still publish and update open views |
+| `Every 1 / 2 / 5 / 10 / 30 / 60 seconds` | Each live graph panel requests a run of its project at that cadence |
+
+The policy is stored in `QSettings` under `live/refreshPolicyMs` and survives
+restarts. Selecting an interval applies it immediately to all open graph
+views. The status line prefixes `Live Ns · ...` while a periodic policy is
+active and `Off · ...` otherwise.
 
 Each run publishes a monotonic version through `ModelRuntime`. A view reads its
 output only when the version changes:
 
-- `Off`: manual panels stay on their snapshot; if another run publishes, the
-  status shows `Behind · latest vN`.
-- `1–60 s`: the panel requests a run at the chosen cadence.
-- Requests made while a run is active are coalesced into one follow-up run.
-- A failed run keeps the last good version visible and marks the status with
-  the error.
+- explicit runs publish immediately and update the visible graph;
+- periodic refresh requests a run at the chosen cadence;
+- requests made while a run is active are coalesced into one follow-up run;
+- a failed run keeps the last good version visible and marks the status with
+  the error;
 - `@STOP` publishes the outputs it reached.
 
-The refresh policy is stored per view in `QSettings`, keyed by project path,
-node and port. Backend images are cached per spec/data/size and invalidated by
-a new publication or a resize.
+Backend images are cached per spec/data/size and invalidated by a new
+publication or a resize.
 
 **Export** opens a menu: the first action exports the visible panel directly
 from the loaded backend; on desktop, a second action exports the **saved
@@ -1239,9 +1253,9 @@ mapping; no backend attribute is needed:
 }
 ```
 
-`backend = "ggnative"` remains accepted in existing scripts, and the panel
-header lists the registered backends (today only `ggnative`). The choice is
-stored per view in `QSettings`.
+`ggnative` is the default and only renderer, so the graph panel no longer
+shows a backend selector. `backend = "ggnative"` remains accepted in existing
+scripts.
 
 The backend receives `GraphSpec::toJson()` and `portValueEnvelope()` and
 returns a raster image. If the plugin is missing or returns a null image, the
@@ -1255,8 +1269,6 @@ large frames out of the per-paint JSON envelope and is the path a future
 out-of-process backend or project daemon will use. `readDataFile()` in
 `src/sdk/qnesto_plot.h` turns the snapshot back into a column envelope;
 backends can also stream it directly. `ggnative` opts in.
-
-The backend panel status shows `ggnative` or `backend missing`.
 
 ### `ggnative`
 
@@ -1582,9 +1594,9 @@ The project JSON holds nodes, edges and scripts. `@GRAPH` specs, ports and
 types are re-derived from the scripts when the project loads. The graph block
 is part of the script, so it is versioned with the project.
 
-The live-view refresh policy is stored separately in `QSettings`, keyed by
-project path, node and port. Layout of the shell (console height, Debug width)
-is also stored in `QSettings`.
+The live-graph refresh policy is stored globally in `QSettings` under
+`live/refreshPolicyMs`. Layout of the shell (console height, Debug width) is
+also stored in `QSettings`.
 
 The QNEsto workspace restores open Econograph tabs on the next launch through
 the shell's workspace factories: project canvases (saved path, or inline graph
@@ -1932,13 +1944,15 @@ the panel shows the error.
 
 **The panel says the backend is missing or cannot render the spec.**
 `ggnative` is the only renderer. Check that `libggnative.so` is installed next
-to the studio (or set `ECONOGRAPH_GGNATIVE`). If the status shows `ggnative`
-and the panel still reports an error, the spec uses a feature the backend does
-not implement yet (for example per-layer angle/radius mappings).
+to the studio (or set `ECONOGRAPH_GGNATIVE`). If the panel still reports an
+error, the spec uses a feature the backend does not implement yet (for example
+per-layer angle/radius mappings).
 
-**Nothing updates in a live panel.**
-The policy is `Off` by default. Choose an interval or press **Refresh**. If the
-source project was closed, the panel is intentionally stale.
+**Nothing updates periodically in a live panel.**
+The default policy is `Off`: runs you start explicitly still update the graph,
+but there is no timer. Choose **Graph → Refresh → Every N seconds** to rerun
+the project automatically. If the source project was closed, the panel is
+intentionally stale.
 
 **A run fails after editing a type.**
 Existing wires may now be incompatible; they turn red and block the run.

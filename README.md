@@ -108,6 +108,10 @@ pane, whatever the tab's plugin. Closing or opening tabs keeps the pane
 maximized (closing its last tab collapses it); creating another split
 restores the tree first.
 
+Right-clicking a tab opens a popup menu listing the other tabs in that tab
+area; choosing one switches to it (and focuses that center pane). This works
+for center panes as well as the bottom Console and right Sidebar tab bars.
+
 The left, right and bottom surfaces keep their existing behavior. The bottom
 console height and the right Debug width are remembered across runs and
 reapplied when a plugin brings the panel back. `ShellInterface::center()`

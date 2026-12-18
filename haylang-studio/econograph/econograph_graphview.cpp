@@ -51,6 +51,19 @@
 
 namespace econograph {
 
+namespace {
+int g_liveRefreshMs = -1;
+QList<QPointer<LiveGraphView>> g_liveGraphViews;
+constexpr char kLiveRefreshSetting[] = "live/refreshPolicyMs";
+
+int storedLiveRefreshMs() {
+    return std::max(0, QSettings(QStringLiteral("QNEsto"),
+                                 QStringLiteral("Econograph"))
+                           .value(QString::fromLatin1(kLiveRefreshSetting), 0)
+                           .toInt());
+}
+} // namespace
+
 
 
 
@@ -892,43 +905,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     status_->setMinimumWidth(90);
     header->addWidget(status_);
 
-    backendBox_ = new QComboBox(this);
-    backendBox_->setObjectName(QStringLiteral("econographGraphBackend"));
-    backendBox_->setToolTip(QStringLiteral("Plot backend"));
-    backendBox_->setAccessibleName(QStringLiteral("Plot backend"));
-    backendBox_->setSizeAdjustPolicy(
-        QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    backendBox_->setMinimumContentsLength(8);
-    backendBox_->setMaximumWidth(170);
-    if (source_ && source_ && source_->host() && source_->host()->shell()) {
-        for (qnesto::sdk::PlotBackendInterface* candidate :
-             source_->host()->shell()->plotBackends().backends()) {
-            if (!candidate) continue;
-            backendBox_->addItem(candidate->title(), candidate->id());
-        }
-    }
-    if (backendBox_->count() == 0)
-        backendBox_->addItem(QStringLiteral("ggnative (missing)"),
-                             QStringLiteral("ggnative"));
-    header->addWidget(backendBox_);
-
-    intervalBox_ = new QComboBox(this);
-    intervalBox_->setObjectName(QStringLiteral("econographGraphInterval"));
-    intervalBox_->setToolTip(QStringLiteral("Refresh policy"));
-    intervalBox_->setAccessibleName(QStringLiteral("Refresh policy"));
-    intervalBox_->addItem(QStringLiteral("Off"), 0);
-    intervalBox_->addItem(QStringLiteral("1 s"), 1000);
-    intervalBox_->addItem(QStringLiteral("2 s"), 2000);
-    intervalBox_->addItem(QStringLiteral("5 s"), 5000);
-    intervalBox_->addItem(QStringLiteral("10 s"), 10000);
-    intervalBox_->addItem(QStringLiteral("30 s"), 30000);
-    intervalBox_->addItem(QStringLiteral("60 s"), 60000);
-    header->addWidget(intervalBox_);
-
-    refreshButton_ = new QPushButton(QStringLiteral("Refresh"), this);
-    refreshButton_->setObjectName(QStringLiteral("econographGraphRefresh"));
-    header->addWidget(refreshButton_);
-
     auto* styleButton = new QPushButton(QStringLiteral("Style"), this);
     styleButton->setObjectName(QStringLiteral("econographGraphStyle"));
     styleButton->setToolTip(QStringLiteral("Edit colours, lines and labels"));
@@ -980,11 +956,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         connect(runtime_, &ModelRuntime::published, this,
                 [this](quint64 version) {
                     if (version <= lastVersion_) return;
-                    if (intervalMs_ <= 0 && !manualPending_) {
-                        updateStatus();
-                        return;
-                    }
-                    manualPending_ = false;
                     lastVersion_ = version;
                     applyFrame();
                     updateStatus();
@@ -1008,23 +979,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
         });
     }
 
-    connect(backendBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, [this](int index) {
-                backendOverride_ = backendBox_->itemData(index).toString();
-                saveBackend(backendOverride_);
-                applyFrame();
-                updateStatus();
-            });
-    connect(intervalBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, [this](int index) {
-                setInterval(intervalBox_->itemData(index).toInt());
-            });
-    connect(refreshButton_, &QPushButton::clicked, this, [this]() {
-        manualPending_ = true;
-        if (runtime_) runtime_->refreshNow();
-        else manualPending_ = false;
-        updateStatus();
-    });
     connect(exportButton, &QPushButton::clicked, this,
             [this, exportButton]() {
 #if defined(Q_OS_WASM)
@@ -1048,20 +1002,10 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
 #endif
     });
 
-    loadBackend();
-    loadInterval();
+    g_liveGraphViews.append(this);
+    setInterval(refreshInterval());
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
-    if (runtime_ && source_ && source_->graph()) {
-        const Node* node = source_->graph()->find(nodeId_);
-        const bool hasFrame =
-            node && port_ >= 0 && port_ < (int)node->outputs.size() &&
-            node->outputs[port_].hasValue &&
-            node->outputs[port_].kind == PortKind::DataFrame;
-        // A graph tab opened before the first run applies that first
-        // publication automatically; later manual panels keep snapshots.
-        if (!hasFrame) manualPending_ = true;
-    }
     updateStatus();
 }
 
@@ -1536,19 +1480,8 @@ void LiveGraphView::applyFrame() {
     const GraphSpec styledSpec = applyStyleOverrides(spec, nodeStyle);
     const QString selected = chosenBackend(spec);
     qnesto::sdk::PlotBackendInterface* backend = nullptr;
-    backendMissing_ = false;
-    if (!selected.isEmpty()) {
-        if (source_->host() && source_->host()->shell())
-            backend = source_->host()->shell()->plotBackends().find(selected);
-        backendMissing_ = backend == nullptr;
-    }
-    backendId_ = backend ? selected : QString();
-    if (backendBox_) {
-        const QSignalBlocker blocker(backendBox_);
-        int index = backendBox_->findData(selected);
-        if (index < 0) index = 0;
-        backendBox_->setCurrentIndex(index);
-    }
+    if (!selected.isEmpty() && source_->host() && source_->host()->shell())
+        backend = source_->host()->shell()->plotBackends().find(selected);
     plot_->setBackend(backend);
     plot_->setSpec(styledSpec);
     heading_->setText(graphTitle(styledSpec));
@@ -1584,21 +1517,13 @@ void LiveGraphView::updateStatus() {
         state = QStringLiteral("v%1 \u00b7 %2")
                     .arg(lastVersion_ <= 0 ? runtime_->version() : lastVersion_)
                     .arg(runtime_->updatedAt().toString(QStringLiteral("HH:mm:ss")));
-        if (runtime_->version() > lastVersion_ && intervalMs_ <= 0 &&
-            !manualPending_)
-            state = QStringLiteral("Behind \u00b7 latest v%1")
-                        .arg(runtime_->version());
     } else {
         state = QStringLiteral("Snapshot");
     }
     if (intervalMs_ > 0)
         state = QStringLiteral("Live %1s \u00b7 %2").arg(intervalMs_ / 1000).arg(state);
     else
-        state = QStringLiteral("Manual \u00b7 %1").arg(state);
-    if (!backendId_.isEmpty())
-        state += QStringLiteral(" \u00b7 %1").arg(backendId_);
-    else if (backendMissing_)
-        state += QStringLiteral(" \u00b7 backend missing");
+        state = QStringLiteral("Off \u00b7 %1").arg(state);
     status_->setText(state);
     status_->setToolTip(state);
     status_->setStyleSheet(plotError.isEmpty() && runtime_->lastError().isEmpty()
@@ -1612,76 +1537,32 @@ void LiveGraphView::setInterval(int milliseconds) {
         if (intervalMs_ > 0) timer_->start(intervalMs_);
         else timer_->stop();
     }
-    saveInterval(intervalMs_);
     if (intervalMs_ > 0 && runtime_) runtime_->refreshNow();
     updateStatus();
 }
 
-void LiveGraphView::loadInterval() {
-    const int saved = QSettings(QStringLiteral("QNEsto"),
-                                QStringLiteral("Econograph"))
-                          .value(settingsKey(), 0)
-                          .toInt();
-    int index = 0;
-    for (int i = 0; i < intervalBox_->count(); ++i) {
-        if (intervalBox_->itemData(i).toInt() == saved) {
-            index = i;
-            break;
+int LiveGraphView::refreshInterval() {
+    if (g_liveRefreshMs < 0) g_liveRefreshMs = storedLiveRefreshMs();
+    return g_liveRefreshMs;
+}
+
+void LiveGraphView::setRefreshPolicy(int milliseconds) {
+    g_liveRefreshMs = std::max(0, milliseconds);
+    QSettings settings(QStringLiteral("QNEsto"),
+                       QStringLiteral("Econograph"));
+    settings.setValue(QString::fromLatin1(kLiveRefreshSetting), g_liveRefreshMs);
+    for (int i = g_liveGraphViews.size() - 1; i >= 0; --i) {
+        LiveGraphView* view = g_liveGraphViews.at(i);
+        if (!view) {
+            g_liveGraphViews.removeAt(i);
+            continue;
         }
+        view->setInterval(g_liveRefreshMs);
     }
-    const QSignalBlocker blocker(intervalBox_);
-    intervalBox_->setCurrentIndex(index);
-    intervalMs_ = intervalBox_->itemData(index).toInt();
-    if (intervalMs_ > 0) timer_->start(intervalMs_);
-}
-
-void LiveGraphView::saveInterval(int milliseconds) const {
-    QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
-    if (milliseconds > 0) settings.setValue(settingsKey(), milliseconds);
-    else settings.remove(settingsKey());
-}
-
-QString LiveGraphView::settingsKey(const QString& suffix) const {
-    QString project = source_ ? source_->projectPath() : QString();
-    if (project.isEmpty()) project = QStringLiteral("untitled");
-    return QStringLiteral("live/%1/%2/%3/%4")
-        .arg(project).arg(nodeId_).arg(port_).arg(suffix);
-}
-
-QString LiveGraphView::backendKey() const {
-    return settingsKey(QStringLiteral("backend"));
-}
-
-void LiveGraphView::loadBackend() {
-    backendOverride_ = QSettings(QStringLiteral("QNEsto"),
-                                 QStringLiteral("Econograph"))
-                           .value(backendKey(), QString())
-                           .toString();
-    // Older views could store the removed native sentinel. ggnative is now
-    // the only renderer, so drop it and let the default apply.
-    if (backendOverride_ == QLatin1String("__native__"))
-        backendOverride_.clear();
-    if (!backendOverride_.isEmpty() && backendBox_ &&
-        backendBox_->findData(backendOverride_) < 0)
-        backendOverride_.clear();
-    if (backendBox_) {
-        int index = backendBox_->findData(backendOverride_);
-        if (index < 0) index = 0;
-        const QSignalBlocker blocker(backendBox_);
-        backendBox_->setCurrentIndex(index);
-    }
-}
-
-void LiveGraphView::saveBackend(const QString& id) const {
-    QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
-    if (id.isEmpty()) settings.remove(backendKey());
-    else settings.setValue(backendKey(), id);
 }
 
 QString LiveGraphView::chosenBackend(const GraphSpec& spec) const {
-    if (!backendOverride_.isEmpty()) return backendOverride_;
-    const QString declared = spec.backend;
-    return declared.isEmpty() ? QStringLiteral("ggnative") : declared;
+    return spec.backend.isEmpty() ? QStringLiteral("ggnative") : spec.backend;
 }
 
 } // namespace econograph

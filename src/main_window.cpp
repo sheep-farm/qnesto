@@ -11,6 +11,8 @@
 #include <QIcon>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QMenu>
+#include <QContextMenuEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QSplitter>
@@ -427,10 +429,12 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent) : QMainWindow(pare
     rightTabs_ = new QTabWidget(hSplit);
     rightTabs_->setMinimumWidth(120);
     rightTabs_->setTabsClosable(true);
+    rightTabs_->tabBar()->installEventFilter(this);
     connect(rightTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = rightTabs_->widget(idx); emit tabClosed(w); rightTabs_->removeTab(idx); if (rightTabs_->count()==0) { rememberPanelSizes(); rightTabs_->hide(); } publishLayoutState(); });
     bottomTabs_ = new QTabWidget(vSplit);
     bottomTabs_->setMinimumHeight(100);
     bottomTabs_->setTabsClosable(true);
+    bottomTabs_->tabBar()->installEventFilter(this);
     connect(bottomTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){ QWidget* w = bottomTabs_->widget(idx); emit tabClosed(w); bottomTabs_->removeTab(idx); if (bottomTabs_->count()==0) { rememberPanelSizes(); bottomTabs_->hide(); } publishLayoutState(); });
     bottomTabs_->hide();
     rightTabs_->hide();
@@ -993,6 +997,45 @@ void MainApplicationWindow::restoreWorkspaceState()
     restoringWorkspace_ = false;
 }
 
+bool MainApplicationWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::ContextMenu) {
+        auto* bar = qobject_cast<QTabBar*>(watched);
+        auto* tabs = bar ? qobject_cast<QTabWidget*>(bar->parentWidget()) : nullptr;
+        if (bar && tabs) {
+            auto* context = static_cast<QContextMenuEvent*>(event);
+            const int clicked = bar->tabAt(bar->mapFromGlobal(context->globalPos()));
+            if (clicked >= 0) {
+                QMenu menu(bar);
+                bool any = false;
+                for (int i = 0; i < tabs->count(); ++i) {
+                    if (i == clicked) continue;
+                    any = true;
+                    QAction* action = menu.addAction(tabs->tabIcon(i), tabs->tabText(i));
+                    QPointer<QTabWidget> guard(tabs);
+                    connect(action, &QAction::triggered, this, [this, guard, i]() {
+                        if (!guard || i < 0 || i >= guard->count()) return;
+                        guard->setCurrentIndex(i);
+                        if (auto* pane = qobject_cast<CenterTabs*>(guard.data())) {
+                            setActiveCenterPane(pane);
+                            pane->setFocus(Qt::OtherFocusReason);
+                            if (QWidget* page = pane->currentWidget())
+                                page->setFocus(Qt::OtherFocusReason);
+                        }
+                    });
+                }
+                if (!any) {
+                    QAction* none = menu.addAction(QStringLiteral("No other tabs"));
+                    none->setEnabled(false);
+                }
+                menu.exec(context->globalPos());
+                return true;
+            }
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
 void MainApplicationWindow::closeEvent(QCloseEvent* event)
 {
     saveWorkspaceState();
@@ -1065,6 +1108,7 @@ CenterTabs* MainApplicationWindow::createCenterPane(QWidget* parent) {
 
     pane->setProperty("paneActive", false);
     pane->setProperty("paneGrouped", false);
+    if (auto* bar = pane->tabBar()) bar->installEventFilter(this);
 
     connect(pane, &CenterTabs::maximizeToggleRequested, this,
             [this, pane]() { toggleMaximizeCenterPane(pane); });
