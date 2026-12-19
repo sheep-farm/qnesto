@@ -11,6 +11,7 @@
 #include <algorithm>
 #include "econograph_codeeditor.h"
 #include <QTabWidget>
+#include <QApplication>
 #include <QCoreApplication>
 #include <QStatusBar>
 #include <QTimer>
@@ -134,12 +135,39 @@ struct EconographController {
         return canvas ? canvas->property("econographProjectId").toString() : QString();
     }
 
+    // Tabs and canvases can live in any workspace window; searches for
+    // existing views/projects must cross top-level windows to avoid creating
+    // duplicates when F5 runs in a different window.
+    QList<QTabWidget*> allTabWidgets() const {
+        QList<QTabWidget*> result;
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+            if (!top) continue;
+            result.append(top->findChildren<QTabWidget*>());
+            if (auto* self = qobject_cast<QTabWidget*>(top)) result.append(self);
+        }
+        return result;
+    }
+
+    static void focusExistingTab(QTabWidget* owner, int index, QWidget* page) {
+        if (!owner || index < 0) return;
+        if (QWidget* window = owner->window()) {
+            window->show();
+            window->raise();
+            window->activateWindow();
+        }
+        owner->setCurrentIndex(index);
+        owner->setFocus(Qt::OtherFocusReason);
+        if (page) page->setFocus(Qt::OtherFocusReason);
+    }
+
     econograph::GraphCanvas* canvasForProjectId(const QString& id) const {
-        if (id.isEmpty() || !host || !host->shell() || !host->shell()->window())
-            return nullptr;
-        for (econograph::GraphCanvas* canvas :
-             host->shell()->window()->findChildren<econograph::GraphCanvas*>()) {
-            if (projectIdFor(canvas) == id) return canvas;
+        if (id.isEmpty()) return nullptr;
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+            if (!top) continue;
+            for (econograph::GraphCanvas* canvas :
+                 top->findChildren<econograph::GraphCanvas*>()) {
+                if (projectIdFor(canvas) == id) return canvas;
+            }
         }
         return nullptr;
     }
@@ -232,8 +260,8 @@ struct EconographController {
     }
 
     bool isPanelAttached(QWidget* panel) const {
-        if (!panel || !host || !host->shell()) return false;
-        for (QTabWidget* tabs : host->shell()->window()->findChildren<QTabWidget*>())
+        if (!panel) return false;
+        for (QTabWidget* tabs : allTabWidgets())
             if (tabs->indexOf(panel) >= 0) return true;
         return false;
     }
@@ -300,23 +328,18 @@ struct EconographController {
         if (!node || port < 0 || port >= (int)node->outGraphs.size() ||
             !node->outGraphs[port].present)
             return;
-        // One graph tab per (canvas, node, output): focus an existing tab
-        // instead of opening duplicates.
-        if (auto* window = host->shell()->window()) {
-            for (QTabWidget* owner : window->findChildren<QTabWidget*>()) {
-                for (int i = 0; i < owner->count(); ++i) {
-                    QWidget* page = owner->widget(i);
-                    if (!page || !page->property("econographGraphView").toBool())
-                        continue;
-                    if (page->property("econographCanvas").value<QObject*>() == source &&
-                        page->property("econographGraphNode").toInt() == nodeId &&
-                        page->property("econographGraphPort").toInt() == port) {
-                        if (focus) {
-                            owner->setCurrentIndex(i);
-                            page->setFocus(Qt::OtherFocusReason);
-                        }
-                        return;
-                    }
+        // One graph tab per (canvas, node, output) across every workspace
+        // window: focus/find an existing tab instead of opening duplicates.
+        for (QTabWidget* owner : allTabWidgets()) {
+            for (int i = 0; i < owner->count(); ++i) {
+                QWidget* page = owner->widget(i);
+                if (!page || !page->property("econographGraphView").toBool())
+                    continue;
+                if (page->property("econographCanvas").value<QObject*>() == source &&
+                    page->property("econographGraphNode").toInt() == nodeId &&
+                    page->property("econographGraphPort").toInt() == port) {
+                    if (focus) focusExistingTab(owner, i, page);
+                    return;
                 }
             }
         }
@@ -872,16 +895,14 @@ public:
         const QString path = QFileInfo(rawPath).absoluteFilePath();
         // If the project is already open (workspace restore or another tab),
         // focus it instead of creating a duplicate.
-        for (QTabWidget* owner :
-             host->shell()->window()->findChildren<QTabWidget*>()) {
+        for (QTabWidget* owner : allTabWidgets()) {
             for (int i = 0; i < owner->count(); ++i) {
                 auto* existing =
                     qobject_cast<econograph::GraphCanvas*>(owner->widget(i));
                 if (!existing || existing->projectPath().isEmpty()) continue;
                 if (QFileInfo(existing->projectPath()).absoluteFilePath() != path)
                     continue;
-                owner->setCurrentIndex(i);
-                existing->setFocus(Qt::OtherFocusReason);
+                focusExistingTab(owner, i, existing);
                 updateMenuState();
                 return;
             }
@@ -1586,8 +1607,7 @@ public:
     void retitleScriptEditors(econograph::GraphCanvas* canvas, int nodeId,
                               const QString& label) {
         if (!host || !host->shell()) return;
-        for (QTabWidget* tabs :
-             host->shell()->window()->findChildren<QTabWidget*>()) {
+        for (QTabWidget* tabs : allTabWidgets()) {
             for (int i = 0; i < tabs->count(); ++i) {
                 QWidget* page = tabs->widget(i);
                 if (!page) continue;
@@ -1662,16 +1682,13 @@ public:
 
         // One editor per (canvas, node), even after the tab was dragged to
         // another center pane: focus the existing page instead of cloning it.
-        for (QTabWidget* owner :
-             host->shell()->window()->findChildren<QTabWidget*>()) {
+        for (QTabWidget* owner : allTabWidgets()) {
             for (int i = 0; i < owner->count(); ++i) {
                 QWidget* w = owner->widget(i);
                 if (!w) continue;
                 if (w->property("econographCanvas").value<QObject*>() == canvas &&
                     w->property("econographNodeId").toInt() == nodeId) {
-                    owner->setCurrentIndex(i);
-                    owner->setFocus(Qt::OtherFocusReason);
-                    w->setFocus(Qt::OtherFocusReason);
+                    focusExistingTab(owner, i, w);
                     return;
                 }
             }
