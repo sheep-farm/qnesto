@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+#pragma once
+
+// Shared light/dark colours for Econograph's own panels. The shell owns the
+// Fusion palette and switches it on View > Theme; widgets derive their
+// colours from the active palette so the White theme reaches the debug tree,
+// value inspector, graph log and live-view labels as well as the main chrome.
+
+#include <QColor>
+#include <QPalette>
+#include <QString>
+
+namespace econograph::theme {
+
+inline bool dark(const QPalette& palette) {
+    return palette.color(QPalette::Window).lightness() < 128;
+}
+
+inline QColor panelBackground(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#0b1220"))
+                         : palette.color(QPalette::Base);
+}
+
+inline QColor panelHeader(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#111827"))
+                         : QColor(QStringLiteral("#e8eaed"));
+}
+
+inline QColor panelBorder(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#1f2937"))
+                         : QColor(QStringLiteral("#d0d7de"));
+}
+
+inline QColor panelText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#e2e8f0"))
+                         : palette.color(QPalette::Text);
+}
+
+inline QColor headerText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#c9d1d9"))
+                         : QColor(QStringLiteral("#1f2328"));
+}
+
+inline QColor mutedText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#8b949e"))
+                         : QColor(QStringLiteral("#6b7280"));
+}
+
+inline QColor dimText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#6b7280"))
+                         : QColor(QStringLiteral("#8a8f98"));
+}
+
+inline QColor accentText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#5eead4"))
+                         : QColor(QStringLiteral("#0f766e"));
+}
+
+inline QColor linkText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#58a6ff"))
+                         : QColor(QStringLiteral("#0969da"));
+}
+
+inline QColor warningText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#f0a35e"))
+                         : QColor(QStringLiteral("#b45309"));
+}
+
+inline QColor logBackground(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#010409"))
+                         : palette.color(QPalette::Base);
+}
+
+inline QColor logText(const QPalette& palette) {
+    return dark(palette) ? QColor(QStringLiteral("#c9d1d9"))
+                         : palette.color(QPalette::Text);
+}
+
+inline QString debugHeaderStyle(const QPalette& palette) {
+    return QStringLiteral(
+               "QLabel { background: %1; color: %2; font-weight: bold; }")
+        .arg(panelHeader(palette).name(), headerText(palette).name());
+}
+
+inline QString inspectorTitleStyle(const QPalette& palette) {
+    return QStringLiteral(
+               "QLabel { background: %1; color: %2; font-weight: bold; "
+               "padding: 6px; }")
+        .arg(panelHeader(palette).name(), headerText(palette).name());
+}
+
+inline QString treeStyle(const QPalette& palette) {
+    return QStringLiteral(
+               "QTreeWidget { background: %1; color: %2; border: none; }")
+        .arg(panelBackground(palette).name(), panelText(palette).name());
+}
+
+inline QString valueInspectorStyle(const QPalette& palette) {
+    return QStringLiteral(
+               "QTreeWidget { background: %1; color: %2; border: none; }"
+               "QHeaderView::section { background: %3; color: %4; "
+               "border: none; border-bottom: 1px solid %5; padding: 4px; }")
+        .arg(panelBackground(palette).name(), panelText(palette).name(),
+             panelHeader(palette).name(), headerText(palette).name(),
+             panelBorder(palette).name());
+}
+
+inline QString emptyInspectorStyle(const QPalette& palette) {
+    return QStringLiteral("QLabel { color: %1; background: %2; }")
+        .arg(mutedText(palette).name(), panelBackground(palette).name());
+}
+
+inline QString graphLogStyle(const QPalette& palette) {
+    return QStringLiteral(
+               "QPlainTextEdit { background: %1; color: %2; border: none; }")
+        .arg(logBackground(palette).name(), logText(palette).name());
+}
+
+inline QString statusLabelStyle(const QPalette& palette, bool error = false) {
+    return QStringLiteral("QLabel { color: %1; }")
+        .arg((error ? warningText(palette) : mutedText(palette)).name());
+}
+
+} // namespace econograph::theme

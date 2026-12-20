@@ -50,6 +50,7 @@
 #include "sdk/qnesto_topcomponent.h"
 
 #include "econograph_engine.h"
+#include "econograph_theme.h"
 #include "econograph_inspector.h"
 #include "econograph_liveview.h"
 #include "econograph_graphview.h"
@@ -259,6 +260,28 @@ struct EconographController {
         if (debugHeader) debugHeader->setText(text);
     }
 
+    void applyTheme() {
+        if (debugHeader)
+            debugHeader->setStyleSheet(
+                econograph::theme::debugHeaderStyle(debugHeader->palette()));
+        if (debugTree)
+            debugTree->setStyleSheet(
+                econograph::theme::treeStyle(debugTree->palette()));
+        if (debugInspectorTitle)
+            debugInspectorTitle->setStyleSheet(
+                econograph::theme::inspectorTitleStyle(
+                    debugInspectorTitle->palette()));
+        if (debugInspectorEmpty)
+            debugInspectorEmpty->setStyleSheet(
+                econograph::theme::emptyInspectorStyle(
+                    debugInspectorEmpty->palette()));
+        if (debugInspector) debugInspector->applyTheme();
+        if (graphLog)
+            graphLog->setStyleSheet(
+                econograph::theme::graphLogStyle(graphLog->palette()));
+        if (debugTree) refreshDebugPanel();
+    }
+
     bool isPanelAttached(QWidget* panel) const {
         if (!panel) return false;
         for (QTabWidget* tabs : allTabWidgets())
@@ -378,7 +401,6 @@ struct EconographController {
         layout->setContentsMargins(0, 0, 0, 0);
         auto* header = new QLabel(QStringLiteral("Debug ready"), panel);
         header->setContentsMargins(8, 6, 8, 6);
-        header->setStyleSheet("QLabel { background: #111827; color: #c9d1d9; font-weight: bold; }");
         layout->addWidget(header);
         auto* tree = new QTreeWidget(panel);
         tree->setObjectName("econographDebugTree");
@@ -387,7 +409,6 @@ struct EconographController {
         tree->setUniformRowHeights(true);
         tree->setIndentation(14);
         tree->setAlternatingRowColors(false);
-        tree->setStyleSheet("QTreeWidget { background: #0b1220; border: none; }");
 
         auto* splitter = new QSplitter(Qt::Vertical, panel);
         splitter->setObjectName("econographDebugSplitter");
@@ -400,15 +421,10 @@ struct EconographController {
         inspectorLayout->setSpacing(0);
         auto* inspectorTitle = new QLabel(inspectorHost);
         inspectorTitle->setWordWrap(true);
-        inspectorTitle->setStyleSheet(
-            "QLabel { background: #111827; color: #c9d1d9; font-weight: bold; "
-            "padding: 6px; }");
         inspectorTitle->hide();
         auto* inspectorEmpty = new QLabel(
             QStringLiteral("Select an output to inspect"), inspectorHost);
         inspectorEmpty->setAlignment(Qt::AlignCenter);
-        inspectorEmpty->setStyleSheet(
-            "QLabel { color: #6b7280; background: #0b1220; }");
         inspectorLayout->addWidget(inspectorTitle);
         inspectorLayout->addWidget(inspectorEmpty, 1);
         splitter->addWidget(inspectorHost);
@@ -472,6 +488,7 @@ struct EconographController {
         });
         host->shell()->setWorkspaceState(
             panel, QJsonObject{{QStringLiteral("type"), QStringLiteral("econograph.debug")}});
+        applyTheme();
         return panel;
     }
 
@@ -587,6 +604,10 @@ struct EconographController {
             clearInspector();
         }
         auto* graph = canvas->graph();
+        const QPalette palette = debugTree->palette();
+        const QColor accent = econograph::theme::accentText(palette);
+        const QColor normalText = econograph::theme::panelText(palette);
+        const QColor dimText = econograph::theme::dimText(palette);
         std::set<int> present;
         for (const auto& node : graph->nodes) {
             if (node.nOut <= 0) continue;
@@ -612,8 +633,7 @@ struct EconographController {
                 title += QStringLiteral("  \u00b7 graph error");
             item->setText(0, title);
             item->setToolTip(0, node.graphError);
-            item->setForeground(0, QBrush(node.id == last ? QColor("#5eead4")
-                                                          : QColor("#e2e8f0")));
+            item->setForeground(0, QBrush(node.id == last ? accent : normalText));
             QFont font = item->font(0);
             font.setBold(true);
             item->setFont(0, font);
@@ -655,8 +675,7 @@ struct EconographController {
                                                            ? QStringLiteral("Double-click for the table")
                                                            : rich ? QStringLiteral("Select to inspect")
                                                                   : QString());
-                child->setForeground(0, QBrush(hasValue ? QColor("#5eead4")
-                                                        : QColor("#6b7280")));
+                child->setForeground(0, QBrush(hasValue ? accent : dimText));
             }
             item->setExpanded(true);
         }
@@ -695,7 +714,6 @@ struct EconographController {
         auto* log = new QPlainTextEdit(page);
         log->setReadOnly(true);
         log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-        log->setStyleSheet("QPlainTextEdit { background: #010409; color: #c9d1d9; border: none; }");
         layout->addWidget(log);
         graphLog = log;
         graphLogPage = page;
@@ -707,6 +725,7 @@ struct EconographController {
                 {QStringLiteral("type"), QStringLiteral("econograph.log")},
                 {QStringLiteral("text"), logGuard ? logGuard->toPlainText() : QString()}};
         });
+        applyTheme();
         return page;
     }
 
@@ -1658,7 +1677,6 @@ public:
         editor->setProperty("econographCanvas", QVariant::fromValue<QObject*>(canvas));
         editor->setProperty("econographNodeId", nodeId);
         editor->setPlainText(QString::fromStdString(node->script));
-        new HayashiHighlighter(editor->document());
         host->shell()->setWorkspaceState(
             editor, QJsonObject{
                         {QStringLiteral("type"), QStringLiteral("econograph.script")},
@@ -1828,6 +1846,9 @@ public:
                 if (!path.isEmpty()) controller_.openProjectPath(path);
             });
             QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(onTabClosed(QWidget*)));
+            if (QObject* theme = host->shell()->themeObject())
+                QObject::connect(theme, SIGNAL(darkChanged()), this,
+                                 SLOT(onThemeChanged()));
             host->ensure_channel("editor.commands");
             auto saveRelay = std::make_shared<SaveCommandRelay>(&controller_);
             saveConn_ = host->bus()->subscribe("editor.commands", saveRelay);
@@ -1835,6 +1856,7 @@ public:
     }
     QList<QObject*> extensions() override { return {}; }
 public slots:
+    void onThemeChanged() { controller_.applyTheme(); }
     void onTabClosed(QWidget* w) {
         // The shell detaches a tab but does not own its widget. Everything
         // econograph put in the tab area is deleted here (deferred, because

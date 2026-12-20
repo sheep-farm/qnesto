@@ -5,10 +5,12 @@
 #include "econograph_daemon.h"
 #include "econograph_inspector.h"
 #include "econograph_runtime.h"
+#include "econograph_theme.h"
 #include "../common/data_chart.h"
 
 #include <QComboBox>
 #include <QDateTime>
+#include <QEvent>
 #if !defined(Q_OS_WASM)
 #include <QDir>
 #include <QFileDialog>
@@ -146,7 +148,8 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
 
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("econographLiveStatus"));
-    status_->setStyleSheet(QStringLiteral("QLabel { color: #8b949e; }"));
+    status_->setStyleSheet(
+        econograph::theme::statusLabelStyle(status_->palette()));
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     status_->setMinimumWidth(90);
     header->addWidget(status_);
@@ -216,7 +219,8 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
 
     note_ = new QLabel(this);
     note_->setObjectName(QStringLiteral("econographLiveNote"));
-    note_->setStyleSheet(QStringLiteral("QLabel { color: #8b949e; }"));
+    note_->setStyleSheet(
+        econograph::theme::statusLabelStyle(note_->palette()));
     layout->addWidget(note_);
 
     timer_ = new QTimer(this);
@@ -272,6 +276,16 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
     updateStatus();
+}
+
+void LiveDataFrameView::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::PaletteChange) {
+        if (note_)
+            note_->setStyleSheet(
+                econograph::theme::statusLabelStyle(note_->palette()));
+        updateStatus();
+    }
 }
 
 void LiveDataFrameView::exportAllDataViaDaemon() {
@@ -401,7 +415,8 @@ void LiveDataFrameView::applyFrame() {
 void LiveDataFrameView::updateStatus() {
     if (!runtime_ || !source_) {
         status_->setText(QStringLiteral("Source closed"));
-        status_->setStyleSheet(QStringLiteral("QLabel { color: #f0a35e; }"));
+        status_->setStyleSheet(
+            econograph::theme::statusLabelStyle(status_->palette(), true));
         return;
     }
     QString state;
@@ -428,9 +443,8 @@ void LiveDataFrameView::updateStatus() {
         state = QStringLiteral("Manual \u00b7 %1").arg(state);
     status_->setText(state);
     status_->setToolTip(state);
-    status_->setStyleSheet(runtime_->lastError().isEmpty()
-        ? QStringLiteral("QLabel { color: #8b949e; }")
-        : QStringLiteral("QLabel { color: #f0a35e; }"));
+    status_->setStyleSheet(econograph::theme::statusLabelStyle(
+        status_->palette(), !runtime_->lastError().isEmpty()));
 }
 
 void LiveDataFrameView::setInterval(int milliseconds) {

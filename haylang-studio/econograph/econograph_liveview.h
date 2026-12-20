@@ -53,6 +53,9 @@ public:
                       const QString& title, bool chart,
                       QWidget* parent = nullptr);
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
     void applyFrame();
     void updateStatus();

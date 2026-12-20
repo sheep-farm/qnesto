@@ -5,6 +5,7 @@
 #include "econograph_daemon.h"
 #include "econograph_inspector.h"
 #include "econograph_runtime.h"
+#include "econograph_theme.h"
 #include "sdk/qnesto_plot.h"
 
 #include <QAction>
@@ -19,6 +20,7 @@
 #include <QLineEdit>
 #include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFile>
 #include <QFileDialog>
@@ -223,16 +225,19 @@ void GrammarPlot::setFocusSelection(bool focus) {
 }
 
 void GrammarPlot::drawSelectionOverlay(QPainter& painter) const {
+    const QColor accent = econograph::theme::warningText(palette());
     if (!selectedScreen_.isEmpty()) {
         painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen(QColor("#f0a35e"), 2.0));
+        painter.setPen(QPen(accent, 2.0));
         for (const QPointF& point : selectedScreen_)
             painter.drawEllipse(point, 5.5, 5.5);
     }
     if (brushing_ && brushRect_.width() > 0.0 &&
         brushRect_.height() > 0.0) {
-        painter.setBrush(QColor(240, 163, 94, 40));
-        painter.setPen(QPen(QColor("#f0a35e"), 1.0, Qt::DashLine));
+        QColor fill = accent;
+        fill.setAlpha(40);
+        painter.setBrush(fill);
+        painter.setPen(QPen(accent, 1.0, Qt::DashLine));
         painter.drawRect(brushRect_);
     }
 }
@@ -793,7 +798,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
 
     painter.fillRect(rect(), window);
     if (!dataError_.isEmpty()) {
-        drawMessage(dataError_, QColor("#f0a35e"));
+        drawMessage(dataError_, econograph::theme::warningText(palette()));
         return;
     }
     if (!spec_.present) {
@@ -801,7 +806,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         return;
     }
     if (!spec_.error.isEmpty()) {
-        drawMessage(spec_.error, QColor("#f0a35e"));
+        drawMessage(spec_.error, econograph::theme::warningText(palette()));
         return;
     }
     if (!value_.hasValue || value_.kind != PortKind::DataFrame) {
@@ -812,7 +817,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
         backendError_ =
             QStringLiteral("The ggnative backend is not loaded.\n"
                            "Install the ggnative plugin or set ECONOGRAPH_GGNATIVE.");
-        drawMessage(backendError_, QColor("#f0a35e"));
+        drawMessage(backendError_, econograph::theme::warningText(palette()));
         return;
     }
 
@@ -873,7 +878,7 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     backendError_ = backendError.isEmpty()
         ? QStringLiteral("The ggnative backend could not render this spec")
         : backendError;
-    drawMessage(backendError_, QColor("#f0a35e"));
+    drawMessage(backendError_, econograph::theme::warningText(palette()));
 }
 
 // ── Live panel ──────────────────────────────────────────────────────────────
@@ -904,7 +909,8 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
 
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("econographGraphStatus"));
-    status_->setStyleSheet(QStringLiteral("QLabel { color: #8b949e; }"));
+    status_->setStyleSheet(
+        econograph::theme::statusLabelStyle(status_->palette()));
     status_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     status_->setMinimumWidth(90);
     status_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -1504,10 +1510,19 @@ void LiveGraphView::applyFrame() {
     plot_->setFrame(node->outputs[port_]);
 }
 
+void LiveGraphView::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::PaletteChange) {
+        updateStatus();
+        if (plot_) plot_->update();
+    }
+}
+
 void LiveGraphView::updateStatus() {
     if (!runtime_ || !source_) {
         status_->setText(QStringLiteral("Source closed"));
-        status_->setStyleSheet(QStringLiteral("QLabel { color: #f0a35e; }"));
+        status_->setStyleSheet(
+            econograph::theme::statusLabelStyle(status_->palette(), true));
         return;
     }
     QString state;
@@ -1531,9 +1546,9 @@ void LiveGraphView::updateStatus() {
         state = QStringLiteral("Off \u00b7 %1").arg(state);
     status_->setText(state);
     status_->setToolTip(state);
-    status_->setStyleSheet(plotError.isEmpty() && runtime_->lastError().isEmpty()
-        ? QStringLiteral("QLabel { color: #8b949e; }")
-        : QStringLiteral("QLabel { color: #f0a35e; }"));
+    status_->setStyleSheet(econograph::theme::statusLabelStyle(
+        status_->palette(), !plotError.isEmpty() ||
+                                 !runtime_->lastError().isEmpty()));
 }
 
 void LiveGraphView::setInterval(int milliseconds) {

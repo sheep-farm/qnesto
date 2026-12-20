@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+#include <QApplication>
 #include <QColor>
 #include <QComboBox>
 #include <QEvent>
@@ -82,35 +83,48 @@ constexpr char kDocumentsEvents[] = "documents.events";
 class HayashiHighlighter : public QSyntaxHighlighter {
 public:
     explicit HayashiHighlighter(QTextDocument* doc) : QSyntaxHighlighter(doc) {
+        applyTheme(QApplication::palette());
+    }
+
+    void applyTheme(const QPalette& palette) {
+        const bool dark = palette.color(QPalette::Base).lightness() < 128;
+        const QColor keyword = dark ? QColor("#7aa2f7") : QColor("#1d4ed8");
+        const QColor macro = dark ? QColor("#bb9af7") : QColor("#7e22ce");
+        const QColor comment = dark ? QColor("#6b7280") : QColor("#6e7781");
+        const QColor string = dark ? QColor("#9ece6a") : QColor("#15803d");
+        const QColor number = dark ? QColor("#e0af68") : QColor("#b45309");
+        rules_.clear();
+
         Rule rule;
         rule.pattern = QRegularExpression(QStringLiteral(
             "\\b(load|save|sample|keep|drop|reg|ols|ivreg|2sls|gmm|"
             "logit|probit|arma|arima|let|print|plot|summary|test)\\b"));
-        rule.format.setForeground(QColor("#7aa2f7"));
+        rule.format.setForeground(keyword);
         rules_.append(rule);
 
         rule.pattern = QRegularExpression(QStringLiteral(
             "@(?:MACRO|LOAD_MACRO)\\b|@\\[[A-Za-z_][A-Za-z0-9_]*\\]"));
         rule.format = QTextCharFormat();
-        rule.format.setForeground(QColor("#bb9af7"));
+        rule.format.setForeground(macro);
         rule.format.setFontWeight(QFont::Bold);
         rules_.append(rule);
 
         rule.pattern = QRegularExpression(QStringLiteral("#[^\\n]*"));
         rule.format = QTextCharFormat();
-        rule.format.setForeground(QColor("#6b7280"));
+        rule.format.setForeground(comment);
         rule.format.setFontItalic(true);
         rules_.append(rule);
 
         rule.pattern = QRegularExpression(QStringLiteral("\"[^\"]*\""));
         rule.format = QTextCharFormat();
-        rule.format.setForeground(QColor("#9ece6a"));
+        rule.format.setForeground(string);
         rules_.append(rule);
 
         rule.pattern = QRegularExpression(QStringLiteral("\\b[0-9]+(\\.[0-9]+)?\\b"));
         rule.format = QTextCharFormat();
-        rule.format.setForeground(QColor("#e0af68"));
+        rule.format.setForeground(number);
         rules_.append(rule);
+        rehighlight();
     }
 
 protected:
@@ -167,6 +181,7 @@ public:
     std::function<void()> onBreakpointsChanged;
 
 protected:
+    void changeEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
 
@@ -271,6 +286,15 @@ void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
     }
 }
 
+void CodeEditor::changeEvent(QEvent* event) {
+    QPlainTextEdit::changeEvent(event);
+    if (event && event->type() == QEvent::PaletteChange) {
+        markCurrentLine();
+        if (gutter_) gutter_->update();
+        viewport()->update();
+    }
+}
+
 void CodeEditor::resizeEvent(QResizeEvent* event) {
     QPlainTextEdit::resizeEvent(event);
     const QRect cr = contentsRect();
@@ -307,7 +331,10 @@ void CodeEditor::paintEvent(QPaintEvent* event) {
                 const int y = rect.top() + (rect.height() - side) / 2;
                 const QRectF swatch(x, y, side, side);
                 if (x < 0 || !viewportRect.contains(swatch.toRect())) continue;
-                painter.setPen(QPen(QColor(255, 255, 255, 90), 1));
+                const bool dark =
+                    palette().color(QPalette::Base).lightness() < 128;
+                painter.setPen(QPen(dark ? QColor(255, 255, 255, 90)
+                                         : QColor(0, 0, 0, 70), 1));
                 painter.setBrush(color);
                 painter.drawRoundedRect(swatch, 1.5, 1.5);
             }
@@ -545,6 +572,15 @@ public:
     bool saveDocument();
     bool saveDocumentAs(const QString& target = QString());
     std::function<void()> onBreakpointsChanged;
+
+protected:
+    void changeEvent(QEvent* event) override {
+        QWidget::changeEvent(event);
+        if (event && event->type() == QEvent::PaletteChange) {
+            if (highlighter_) highlighter_->applyTheme(editor_->palette());
+            if (editor_) editor_->update();
+        }
+    }
 
 private:
     void load(const QString& path) {

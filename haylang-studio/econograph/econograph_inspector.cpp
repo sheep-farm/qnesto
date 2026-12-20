@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include "econograph_inspector.h"
+#include "econograph_theme.h"
 
+#include <QApplication>
 #include <QColor>
+#include <QEvent>
 #include <QFont>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -76,9 +79,23 @@ public:
     explicit MoreItem(QTreeWidgetItem* parent) : QTreeWidgetItem(parent) {
         setText(0, QStringLiteral("\u2026 load more"));
         setData(0, kRoleAction, QStringLiteral("more"));
-        setForeground(1, QColor("#58a6ff"));
+        applyTheme(parent && parent->treeWidget()
+                       ? parent->treeWidget()->palette()
+                       : QApplication::palette());
+    }
+    void setDone(bool done) {
+        done_ = done;
+        applyTheme(treeWidget() ? treeWidget()->palette()
+                                : QApplication::palette());
+    }
+    void applyTheme(const QPalette& palette) {
+        setForeground(1, done_ ? econograph::theme::mutedText(palette)
+                               : econograph::theme::linkText(palette));
     }
     std::function<void(MoreItem*)> onClick;
+
+private:
+    bool done_ = false;
 };
 
 QTreeWidgetItem* makeJsonItem(const QString& field, const QJsonValue& value);
@@ -114,7 +131,7 @@ void addPagedJson(QTreeWidgetItem* parent, const QJsonArray& array, int offset) 
             more->setText(0, QStringLiteral("\u2026 end"));
             more->setText(1, QString());
             more->setData(0, kRoleAction, QVariant());
-            more->setForeground(1, QColor("#8b949e"));
+            more->setDone(true);
         } else {
             more->setText(1, QStringLiteral("%1 remaining").arg(total - end));
         }
@@ -155,7 +172,7 @@ void addPagedVector(QTreeWidgetItem* parent,
             more->setText(0, QStringLiteral("\u2026 end"));
             more->setText(1, QString());
             more->setData(0, kRoleAction, QVariant());
-            more->setForeground(1, QColor("#8b949e"));
+            more->setDone(true);
         } else {
             more->setText(1, QStringLiteral("%1 remaining").arg(total - pageEnd));
         }
@@ -265,10 +282,7 @@ ValueInspector::ValueInspector(const PortValue& value, QWidget* parent)
     tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree_->header()->setSectionResizeMode(1, QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    tree_->setStyleSheet(
-        "QTreeWidget { background: #0b1220; color: #e2e8f0; border: none; }"
-        "QHeaderView::section { background: #111827; color: #c9d1d9; "
-        "border: none; padding: 4px; }");
+    tree_->setStyleSheet(econograph::theme::valueInspectorStyle(tree_->palette()));
     layout->addWidget(tree_);
 
     QObject::connect(tree_, &QTreeWidget::itemExpanded, this,
@@ -280,6 +294,25 @@ ValueInspector::ValueInspector(const PortValue& value, QWidget* parent)
                      [this](QTreeWidgetItem* item, int) { activateItem(item); });
 
     build();
+    applyTheme();
+}
+
+void ValueInspector::applyTheme() {
+    if (!tree_) return;
+    const QPalette palette = tree_->palette();
+    tree_->setStyleSheet(econograph::theme::valueInspectorStyle(palette));
+    std::function<void(QTreeWidgetItem*)> visit = [&](QTreeWidgetItem* item) {
+        if (!item) return;
+        if (auto* more = dynamic_cast<MoreItem*>(item)) more->applyTheme(palette);
+        for (int i = 0; i < item->childCount(); ++i) visit(item->child(i));
+    };
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i)
+        visit(tree_->topLevelItem(i));
+}
+
+void ValueInspector::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::PaletteChange) applyTheme();
 }
 
 void ValueInspector::activateItem(QTreeWidgetItem* item) {

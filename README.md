@@ -175,8 +175,10 @@ buttons, editors, status bar, placeholders), and `ShellInterface::themeObject()`
 broadcasts `darkChanged` so plugins (including QML panels) follow the active
 mode. The editor gutters/current-line highlight and the Econograph canvas
 background/grid also adapt to the palette, and plots render with the active
-surface mode. `ShellInterface::setTheme(bool dark)` is the programmatic entry
-point used by the menu actions.
+surface mode. Econograph's Graph Debug tree, inspector/value tree, Graph log,
+live graph/DataFrame labels and Hayashi syntax palettes have light variants
+too, switching live when the theme changes. `ShellInterface::setTheme(bool dark)`
+is the programmatic entry point used by the menu actions.
 
 ## Workspace persistence
 

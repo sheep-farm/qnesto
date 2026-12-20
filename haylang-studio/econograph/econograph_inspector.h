@@ -29,6 +29,11 @@ public:
     QTreeWidget* tree() const { return tree_; }
     // Activates a lazy item (used by clicks and by tests).
     void activateItem(QTreeWidgetItem* item);
+    // Re-applies the light/dark palette to the tree and its load-more rows.
+    void applyTheme();
+
+protected:
+    void changeEvent(QEvent* event) override;
 
 private:
     void build();

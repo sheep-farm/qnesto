@@ -138,6 +138,9 @@ public:
     static int refreshInterval();
     static void setRefreshPolicy(int milliseconds);
 
+protected:
+    void changeEvent(QEvent* event) override;
+
 private:
     void applyFrame();
     void updateStatus();
