@@ -2,6 +2,7 @@
 #include "main_window.h"
 
 #include <QApplication>
+#include <algorithm>
 #include <QColor>
 #include <QDataStream>
 #include <QDrag>
@@ -1867,6 +1868,10 @@ void MainApplicationWindow::restoreWorkspaceState() {
     if (root.contains(QStringLiteral("windows"))) {
         const QJsonArray array = root.value(QStringLiteral("windows")).toArray();
         QList<WorkspaceWindow*> restored;
+        QList<QJsonObject> snapshots;
+        // Create every window first so cross-window tab references (for
+        // example a graph view in one window whose project canvas lives in
+        // another) can resolve regardless of window order.
         for (int i = 0; i < array.size(); ++i) {
             const QJsonObject snapshot = array.at(i).toObject();
             WorkspaceWindow* window = nullptr;
@@ -1877,9 +1882,40 @@ void MainApplicationWindow::restoreWorkspaceState() {
             }
             if (!window) continue;
             restoreGeometryFrom(snapshot, window);
-            window->restoreWindowState(snapshot);
             restored.append(window);
+            snapshots.append(snapshot);
         }
+        std::function<bool(const QJsonValue&, const QString&)> containsTabType =
+            [&](const QJsonValue& value, const QString& type) -> bool {
+            if (value.isObject()) {
+                const QJsonObject object = value.toObject();
+                const QJsonObject state = object.value(QStringLiteral("state")).toObject();
+                if (state.value(QStringLiteral("type")).toString() == type) return true;
+                for (auto it = object.constBegin(); it != object.constEnd(); ++it)
+                    if (containsTabType(it.value(), type)) return true;
+            } else if (value.isArray()) {
+                for (const QJsonValue& item : value.toArray())
+                    if (containsTabType(item, type)) return true;
+            }
+            return false;
+        };
+        // Restore windows that own Econograph project canvases before windows
+        // that may contain their script/graph/DataFrame view tabs.
+        QList<int> restoreOrder;
+        for (int i = 0; i < restored.size(); ++i) restoreOrder.append(i);
+        std::stable_sort(restoreOrder.begin(), restoreOrder.end(),
+                         [&](int a, int b) {
+            const bool aProject = containsTabType(
+                snapshots.at(a), QStringLiteral("econograph.project"));
+            const bool bProject = containsTabType(
+                snapshots.at(b), QStringLiteral("econograph.project"));
+            return aProject && !bProject;
+        });
+        for (int index : restoreOrder) {
+            contextWindow_ = restored.at(index);
+            restored.at(index)->restoreWindowState(snapshots.at(index));
+        }
+        contextWindow_ = nullptr;
         const int activeIndex = qBound(0, root.value(QStringLiteral("activeWindow")).toInt(0),
                                        qMax(0, restored.size() - 1));
         activeWindow_ = restored.isEmpty() ? static_cast<WorkspaceWindow*>(this)
