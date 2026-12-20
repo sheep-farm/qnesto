@@ -279,8 +279,46 @@ public:
 
     QImage render(const QJsonObject& spec, const QJsonObject& data,
                   const QSize& size, bool dark, QString* error) override {
-        QImage image(size, QImage::Format_ARGB32_Premultiplied);
+        return renderWithDpr(spec, data, size, dark, 1.0, error);
+    }
+
+    QImage renderAtDpr(const QJsonObject& spec, const QJsonObject& data,
+                       const QSize& size, bool dark, double dpr,
+                       QString* error) override {
+        return renderWithDpr(spec, data, size, dark, dpr, error);
+    }
+
+    QImage renderFile(const QJsonObject& spec, const QString& dataPath,
+                      const QSize& size, bool dark, QString* error) override {
+        const QJsonObject data = qnesto::sdk::readDataFile(dataPath, error);
+        if (data.isEmpty()) return QImage();
+        return renderWithDpr(spec, data, size, dark, 1.0, error);
+    }
+
+    QImage renderFileAtDpr(const QJsonObject& spec, const QString& dataPath,
+                           const QSize& size, bool dark, double dpr,
+                           QString* error) override {
+        const QJsonObject data = qnesto::sdk::readDataFile(dataPath, error);
+        if (data.isEmpty()) return QImage();
+        return renderWithDpr(spec, data, size, dark, dpr, error);
+    }
+
+    QImage renderWithDpr(const QJsonObject& spec, const QJsonObject& data,
+                         const QSize& size, bool dark, double dpr,
+                         QString* error) {
+        const double scale = (dpr > 0.0 && std::isfinite(dpr)) ? dpr : 1.0;
+        const QSize physical(
+            std::max(1, int(std::ceil(size.width() * scale))),
+            std::max(1, int(std::ceil(size.height() * scale))));
+        QImage image(physical, QImage::Format_ARGB32_Premultiplied);
+        if (scale != 1.0) image.setDevicePixelRatio(scale);
+        // Cover the sub-pixel rounding strip when the physical image is
+        // slightly larger than size * scale; paintInto() fills the logical
+        // plot area over it.
+        image.fill(dark ? QColor("#1e1e1e") : QColor("#ffffff"));
         QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setRenderHint(QPainter::TextAntialiasing, true);
         if (!paintInto(painter, spec, data, size, dark, error))
             return QImage();
         painter.end();
@@ -743,6 +781,8 @@ public:
                              : (surfaceDark ? QColor("#1e1e1e")
                                             : QColor("#ffffff")));
         painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setRenderHint(QPainter::TextAntialiasing, true);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         const QColor ink = surfaceDark ? QColor("#d4d4d4")
             : ((grayTheme || lightTheme) ? QColor("#333333")
                                          : QColor("#222222"));

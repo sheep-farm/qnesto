@@ -148,6 +148,18 @@ public:
     virtual QImage render(const QJsonObject& spec, const QJsonObject& data,
                           const QSize& size, bool dark, QString* error) = 0;
 
+    // Render at a device pixel ratio. `size` stays in logical pixels; the
+    // returned image may have physical dimensions size * dpr and its
+    // devicePixelRatio set accordingly so the widget can draw it 1:1 on
+    // fractional/HiDPI displays. Backends that do not override this keep the
+    // 1x behavior and the caller scales smoothly.
+    virtual QImage renderAtDpr(const QJsonObject& spec,
+                               const QJsonObject& data, const QSize& size,
+                               bool dark, double dpr, QString* error) {
+        Q_UNUSED(dpr);
+        return render(spec, data, size, dark, error);
+    }
+
     // Opt into the data-file transport. When true the shell writes the
     // DataFrame once per frame version and calls renderFile(), which avoids
     // serializing a large envelope on every paint.
@@ -160,6 +172,14 @@ public:
         const QJsonObject data = readDataFile(dataPath, error);
         if (data.isEmpty()) return QImage();
         return render(spec, data, size, dark, error);
+    }
+
+    // Device-pixel-ratio aware variant of renderFile().
+    virtual QImage renderFileAtDpr(const QJsonObject& spec,
+                                   const QString& dataPath, const QSize& size,
+                                   bool dark, double dpr, QString* error) {
+        Q_UNUSED(dpr);
+        return renderFile(spec, dataPath, size, dark, error);
     }
 };
 

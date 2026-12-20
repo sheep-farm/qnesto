@@ -117,6 +117,7 @@ private:
     QString hoverKey_;
     QImage backendImage_;
     QSize backendImageSize_;
+    double backendImageDpr_ = 1.0;
     QString backendDataPath_;
     bool backendDataValid_ = false;
     bool backendImageDark_ = false;

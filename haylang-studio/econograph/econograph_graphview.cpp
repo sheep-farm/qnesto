@@ -818,8 +818,10 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
 
     const bool dark = spec_.theme == QLatin1String("dark") ||
                       palette().color(QPalette::Window).lightness() < 128;
+    const double dpr = devicePixelRatioF();
     if (backendImageValid_ && backendImageSize_ == size() &&
-        backendImageDark_ == dark) {
+        qFuzzyCompare(backendImageDpr_, dpr) && backendImageDark_ == dark) {
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter.drawImage(rect(), backendImage_);
         drawSelectionOverlay(painter);
         return;
@@ -842,13 +844,13 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
             portValueEnvelope(value_), backendDataPath_, &backendError);
     try {
         if (useDataFile && backendDataValid_)
-            image = backend_->renderFile(effective.toJson(),
-                                         backendDataPath_, size(), dark,
-                                         &backendError);
+            image = backend_->renderFileAtDpr(effective.toJson(),
+                                              backendDataPath_, size(), dark,
+                                              dpr, &backendError);
         else
-            image = backend_->render(effective.toJson(),
-                                     portValueEnvelope(value_), size(), dark,
-                                     &backendError);
+            image = backend_->renderAtDpr(effective.toJson(),
+                                          portValueEnvelope(value_), size(),
+                                          dark, dpr, &backendError);
     } catch (...) {
         image = QImage();
         backendError = QStringLiteral("The ggnative backend threw an exception");
@@ -857,10 +859,12 @@ void GrammarPlot::paintEvent(QPaintEvent*) {
     if (!image.isNull()) {
         backendImage_ = image;
         backendImageSize_ = size();
+        backendImageDpr_ = dpr;
         backendImageDark_ = dark;
         backendImageValid_ = true;
         backendError_.clear();
         refreshSelectionScreen();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter.drawImage(rect(), image);
         drawSelectionOverlay(painter);
         return;
