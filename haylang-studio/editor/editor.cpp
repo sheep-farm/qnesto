@@ -232,7 +232,8 @@ int CodeEditor::gutterWidth() const {
 
 void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
     QPainter painter(area);
-    painter.fillRect(event->rect(), QColor("#1a1b26"));
+    const bool dark = palette().color(QPalette::Base).lightness() < 128;
+    painter.fillRect(event->rect(), dark ? QColor("#1a1b26") : QColor("#eef0f3"));
 
     QTextBlock block = firstVisibleBlock();
     int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
@@ -243,9 +244,9 @@ void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
         if (block.isVisible() && bottom >= event->rect().top()) {
             const int n = block.blockNumber();
             const bool stopped = (n + 1 == debugLine_);
-            painter.setPen(stopped ? QColor("#3fb950")
-                                   : (n == current ? QColor("#c0caf5")
-                                                   : QColor("#4b5263")));
+            painter.setPen(stopped ? (dark ? QColor("#3fb950") : QColor("#1a7f37"))
+                                   : (n == current ? (dark ? QColor("#c0caf5") : QColor("#1f2328"))
+                                                   : (dark ? QColor("#4b5263") : QColor("#8a8f98"))));
             painter.drawText(0, top, area->width() - 7, fontMetrics().height(),
                              Qt::AlignRight, QString::number(n + 1));
             const qreal midY = top + fontMetrics().height() / 2.0;
@@ -361,7 +362,8 @@ void CodeEditor::clearDebugLine() {
 void CodeEditor::markCurrentLine() {
     QList<QTextEdit::ExtraSelection> selections;
     QTextEdit::ExtraSelection line;
-    line.format.setBackground(QColor("#24283b"));
+    line.format.setBackground(palette().color(QPalette::Base).lightness() < 128
+                                  ? QColor("#24283b") : QColor("#eef2ff"));
     line.format.setProperty(QTextFormat::FullWidthSelection, true);
     line.cursor = textCursor();
     line.cursor.clearSelection();

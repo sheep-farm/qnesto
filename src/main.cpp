@@ -15,7 +15,7 @@
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
-    apply_qtcreator_theme();
+    apply_app_theme(load_app_theme_dark());
     QCoreApplication::setApplicationName("QNesto");
     QCoreApplication::setApplicationVersion("0.1.0");
 

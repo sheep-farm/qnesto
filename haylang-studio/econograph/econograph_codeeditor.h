@@ -155,7 +155,8 @@ inline int CodeEditor::gutterWidth() const {
 
 inline void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
     QPainter painter(area);
-    painter.fillRect(event->rect(), QColor("#161b22"));
+    const bool dark = palette().color(QPalette::Base).lightness() < 128;
+    painter.fillRect(event->rect(), dark ? QColor("#161b22") : QColor("#eef0f3"));
 
     QTextBlock block = firstVisibleBlock();
     int blockNumber = block.blockNumber();
@@ -165,7 +166,7 @@ inline void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
             QString number = QString::number(blockNumber + 1);
-            painter.setPen(QColor("#484f58"));
+            painter.setPen(dark ? QColor("#484f58") : QColor("#8a8f98"));
             painter.drawText(0, top, area->width() - 4, fontMetrics().height(),
                             Qt::AlignRight, number);
         }
@@ -190,7 +191,8 @@ inline void CodeEditor::updateGutter(const QRect& rect, int dy) {
 inline void CodeEditor::markCurrentLine() {
     QList<QTextEdit::ExtraSelection> selections;
     QTextEdit::ExtraSelection sel;
-    sel.format.setBackground(QColor("#1e293b"));
+    sel.format.setBackground(palette().color(QPalette::Base).lightness() < 128
+                                 ? QColor("#1e293b") : QColor("#eef2ff"));
     sel.format.setProperty(QTextFormat::FullWidthSelection, true);
     sel.cursor = textCursor();
     selections.append(sel);

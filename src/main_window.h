@@ -237,7 +237,7 @@ public:
     sdk::PlotExtensionRegistry& plotExtensions() override { return plotExtensions_; }
     sdk::DaemonRegistry& daemonRegistry() override { return daemonRegistry_; }
     QObject* themeObject() override { return themeObject_; }
-    void setTheme(bool dark) override { if (themeObject_) themeObject_->setDark(dark); }
+    void setTheme(bool dark) override;
 
     void add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget);
     void buildMenus();

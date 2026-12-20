@@ -527,7 +527,8 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
     setRenderHint(QPainter::Antialiasing);
     setDragMode(QGraphicsView::RubberBandDrag);
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
-    setBackgroundBrush(QBrush(QColor("#0f172a")));
+    setBackgroundBrush(QBrush(palette().color(QPalette::Base).lightness() < 128
+                                  ? QColor("#0f172a") : QColor("#ffffff")));
 
     runner_ = new GraphRunner(graph_, this);
     connect(runner_, &GraphRunner::stepped, this, &GraphCanvas::stepped);
@@ -1573,10 +1574,20 @@ void GraphCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
     QGraphicsView::mouseDoubleClickEvent(event);
 }
 
+void GraphCanvas::changeEvent(QEvent* event) {
+    QGraphicsView::changeEvent(event);
+    if (event && event->type() == QEvent::PaletteChange) {
+        setBackgroundBrush(QBrush(palette().color(QPalette::Base).lightness() < 128
+                                      ? QColor("#0f172a") : QColor("#ffffff")));
+        viewport()->update();
+    }
+}
+
 void GraphCanvas::drawBackground(QPainter* painter, const QRectF& rect) {
     QGraphicsView::drawBackground(painter, rect);
+    const bool dark = palette().color(QPalette::Base).lightness() < 128;
     // Minor grid (thin lines, small squares)
-    QPen minorPen(QColor("#1e293b"), 0.5);
+    QPen minorPen(dark ? QColor("#1e293b") : QColor("#e5e7eb"), 0.5);
     painter->setPen(minorPen);
     int minorGrid = 20;
     qreal left = std::floor(rect.left() / minorGrid) * minorGrid;
@@ -1586,7 +1597,7 @@ void GraphCanvas::drawBackground(QPainter* painter, const QRectF& rect) {
     for (qreal y = top; y < rect.bottom(); y += minorGrid)
         painter->drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y));
     // Major grid (thick lines, large squares)
-    QPen majorPen(QColor("#334155"), 1.5);
+    QPen majorPen(dark ? QColor("#334155") : QColor("#d1d5db"), 1.5);
     painter->setPen(majorPen);
     int majorGrid = 100;
     qreal mLeft = std::floor(rect.left() / majorGrid) * majorGrid;

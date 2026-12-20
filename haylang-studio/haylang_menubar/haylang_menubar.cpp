@@ -5,6 +5,7 @@
 #include <QTabWidget>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_menu.h"
@@ -103,6 +104,32 @@ struct Controller {
         if (host && host->shell()) host->shell()->openNewWindow();
     }
 
+    QNESTO_MENU("VIEW/THEME", "&Theme", "", 9, true)
+    void themeMenu() {}
+
+    QNESTO_MENU("VIEW/THEME/WHITE", "White", "", 0)
+    void themeWhite() { setThemeChoice(false); }
+
+    QNESTO_MENU("VIEW/THEME/DARK", "Dark", "", 1)
+    void themeDark() { setThemeChoice(true); }
+
+    void setThemeChoice(bool dark) {
+        if (!host || !host->shell()) return;
+        host->shell()->setTheme(dark);
+        updateThemeMenu();
+    }
+
+    void updateThemeMenu() {
+        if (!host || !host->shell()) return;
+        QObject* theme = host->shell()->themeObject();
+        const bool dark = theme && theme->property("dark").toBool();
+        auto& registry = host->shell()->menuRegistry();
+        registry.setActionCheckable("VIEW/THEME/WHITE", true);
+        registry.setActionCheckable("VIEW/THEME/DARK", true);
+        registry.setActionChecked("VIEW/THEME/WHITE", !dark);
+        registry.setActionChecked("VIEW/THEME/DARK", dark);
+    }
+
 
     // Tools items (placeholders)
     QNESTO_MENU("TOOLS/OPTIONS", "&Options...", "", 0)
@@ -143,8 +170,15 @@ public:
 #else
             controller_.registerStatic(host);
 #endif
+            if (QObject* theme = host->shell()->themeObject()) {
+                QObject::connect(theme, SIGNAL(darkChanged()), this,
+                                 SLOT(updateThemeMenu()));
+            }
+            QTimer::singleShot(100, this, SLOT(updateThemeMenu()));
         }
     }
+public slots:
+    void updateThemeMenu() { controller_.updateThemeMenu(); }
     QList<QObject*> extensions() override { return {}; }
 private:
     Controller controller_;

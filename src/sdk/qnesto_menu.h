@@ -136,7 +136,9 @@ public:
             } else {
                 QAction* a = bar->addAction(QString::fromStdString(top.label));
                 setup(a, top, w);
-                map[top.actionId.empty()?top.id:top.actionId] = a;
+                const std::string actionId = top.actionId.empty()?top.id:top.actionId;
+                applyStoredState(a, actionId);
+                map[actionId] = a;
             }
         }
         if (!activeWindow_) activeWindow_ = w;
@@ -152,9 +154,43 @@ public:
         auto it = window->second.find(id);
         return it == window->second.end() ? nullptr : it->second;
     }
+    std::vector<QAction*> allActions(const std::string& id) const {
+        std::vector<QAction*> out;
+        for (const auto& [window, map] : windowActions_) {
+            (void)window;
+            auto it = map.find(id);
+            if (it != map.end()) out.push_back(it->second);
+        }
+        return out;
+    }
+    // Persistent check state applied to every current and future window menu.
+    void setActionCheckable(const std::string& id, bool checkable) {
+        checkable_[id] = checkable;
+        for (auto& [window, map] : windowActions_) {
+            (void)window;
+            auto it = map.find(id);
+            if (it != map.end()) it->second->setCheckable(checkable);
+        }
+    }
+    void setActionChecked(const std::string& id, bool checked) {
+        checked_[id] = checked;
+        for (auto& [window, map] : windowActions_) {
+            (void)window;
+            auto it = map.find(id);
+            if (it != map.end()) it->second->setChecked(checked);
+        }
+    }
 private:
+    void applyStoredState(QAction* a, const std::string& id) {
+        auto checkable = checkable_.find(id);
+        if (checkable != checkable_.end()) a->setCheckable(checkable->second);
+        auto checked = checked_.find(id);
+        if (checked != checked_.end()) a->setChecked(checked->second);
+    }
     MenuNode root_{.id="ROOT", .label="Root"};
     std::map<QMainWindow*, std::map<std::string, QAction*>> windowActions_;
+    std::map<std::string, bool> checkable_;
+    std::map<std::string, bool> checked_;
     QMainWindow* activeWindow_ = nullptr;
     std::function<void(QMainWindow*)> contextHandler_;
     static void insert(MenuNode& root, const MenuAction& info, std::function<void()> cb) {
@@ -194,7 +230,9 @@ private:
             } else {
                 QAction* a = parent->addAction(QString::fromStdString(n.label));
                 setup(a, n, window);
-                map[n.actionId.empty()?n.id:n.actionId] = a;
+                const std::string actionId = n.actionId.empty()?n.id:n.actionId;
+                applyStoredState(a, actionId);
+                map[actionId] = a;
             }
             lastSep = false;
             if (n.hasSeparatorAfter && (i + 1 < nodes.size())) { parent->addSeparator(); lastSep = true; }

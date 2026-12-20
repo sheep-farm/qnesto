@@ -156,6 +156,23 @@ The menu actions publish `cmd=toggle` intents on `app.variables` and
 for the sidebar), and the shell broadcasts the resulting visibility state on
 the same channels.
 
+## Themes
+
+QNEsto ships two application themes: **Dark** (default) and **White** (light).
+The check menu lives at **View → Theme → White / Dark**: the active theme
+carries a check mark, and the choice is applied immediately to every open
+window and persisted in `QSettings("QNEsto", "QNesto")` under
+`appearance/theme` (`"dark"` or `"white"`). Startup reads that key before
+building the first window.
+
+The shell switches the Fusion palette and flat stylesheet (menus, tabs,
+buttons, editors, status bar, placeholders), and `ShellInterface::themeObject()`
+broadcasts `darkChanged` so plugins (including QML panels) follow the active
+mode. The editor gutters/current-line highlight and the Econograph canvas
+background/grid also adapt to the palette, and plots render with the active
+surface mode. `ShellInterface::setTheme(bool dark)` is the programmatic entry
+point used by the menu actions.
+
 ## Workspace persistence
 
 QNEsto persists the current workspace across restarts in

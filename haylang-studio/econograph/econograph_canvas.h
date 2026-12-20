@@ -187,6 +187,7 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void drawBackground(QPainter* painter, const QRectF& rect) override;
+    void changeEvent(QEvent* event) override;
 private:
     void applySelectionOutput(int nodeId, int port, const QList<int>& rows);
     void refreshSelectionOutputs(bool allowRefresh);

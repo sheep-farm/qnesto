@@ -32,6 +32,7 @@
 #include <QWidget>
 #include <QTimer>
 
+#include "app_theme.h"
 #include "host/host_api.h"
 #include "sdk/qnesto_shell.h"
 
@@ -1506,6 +1507,7 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent)
     shell_ = this;
     plotBackends_.setExtensions(&plotExtensions_);
     themeObject_ = new ThemeObject(this);
+    themeObject_->setDark(load_app_theme_dark());
     windows_.append(this);
     activeWindow_ = this;
     menuRegistry_.setContextHandler([this](QMainWindow* window) {
@@ -1825,6 +1827,14 @@ void MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
     // The window has Qt::WA_DeleteOnClose; its destroyed handler removes it
     // from the workspace registry. Keeping it registered until destruction
     // also preserves the snapshot when the application closes all windows.
+}
+
+void MainApplicationWindow::setTheme(bool dark)
+{
+    apply_app_theme(dark);
+    save_app_theme_dark(dark);
+    if (themeObject_ && themeObject_->dark() != dark)
+        themeObject_->setDark(dark);
 }
 
 void MainApplicationWindow::closeEvent(QCloseEvent* event) {
