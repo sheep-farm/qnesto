@@ -115,7 +115,7 @@ For center tabs the menu also offers **Move Tab to New Window**.
 
 ## Multiple windows
 
-`View → New Window` (`Ctrl+Alt+N`) opens another independent top-level QNEsto
+`View → New Window` (`Ctrl+Alt+Shift+N`) opens another independent top-level QNEsto
 window. Every window has:
 
 - its own complete menu bar, built from the same `MenuRegistry` tree; menu
