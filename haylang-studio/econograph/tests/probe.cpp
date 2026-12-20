@@ -4571,6 +4571,27 @@ void runGraphSpecTest() {
                   QLatin1String("ts"),
           "@GRAPH resolves $const script values without touching bare names");
 
+    Node stringConstGraph;
+    stringConstGraph.type = NodeType::Script;
+    stringConstGraph.script = "const benchmark = \"SPY\"\n"
+                              "const ticker = \"BTC-USD\"\n"
+                              "const title = ticker + \" rolling beta vs \" + benchmark\n"
+                              "const implicit = ticker \" vs \" benchmark\n"
+                              "@OUT[fit,1,DataFrame] = 1\n"
+                              "@GRAPH(fit) {\n"
+                              "  aes(x = x, y = y)\n"
+                              "  geom_line()\n"
+                              "  labs(title = $title, subtitle = $implicit)\n"
+                              "}\n";
+    graph.setupHayScriptNode(stringConstGraph);
+    check(stringConstGraph.outGraphs.size() == 1 &&
+              stringConstGraph.outGraphs[0].error.isEmpty() &&
+              stringConstGraph.outGraphs[0].labs.value("title").toString() ==
+                  QStringLiteral("BTC-USD rolling beta vs SPY") &&
+              stringConstGraph.outGraphs[0].labs.value("subtitle").toString() ==
+                  QStringLiteral("BTC-USD vs SPY"),
+          "@GRAPH resolves $const text concatenation in graph labels");
+
     Node stackedDensityGraph;
     stackedDensityGraph.type = NodeType::Script;
     stackedDensityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"

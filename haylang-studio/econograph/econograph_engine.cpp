@@ -1068,22 +1068,52 @@ private:
             ++pos_;
     }
 
+    bool startsImplicitTextOperand() const {
+        if (pos_ >= text_.size()) return false;
+        const unsigned char c = (unsigned char)text_[pos_];
+        return c == '"' || c == '\'' || c == '(' ||
+               std::isalpha(c) || c == '_';
+    }
+
     GraphConstant parseAdd() {
         GraphConstant left = parseMul();
         while (ok_) {
             skipSpace();
-            if (pos_ >= text_.size() ||
-                (text_[pos_] != '+' && text_[pos_] != '-'))
-                break;
-            const char op = text_[pos_++];
-            const GraphConstant right = parseMul();
-            if (!ok_ || left.kind != GraphConstant::Kind::Number ||
-                right.kind != GraphConstant::Kind::Number) {
-                ok_ = false;
-                return left;
+            if (pos_ >= text_.size()) break;
+            const char c = text_[pos_];
+            if (c == '+' || c == '-') {
+                const char op = c;
+                ++pos_;
+                const GraphConstant right = parseMul();
+                if (!ok_) return left;
+                if (left.kind == GraphConstant::Kind::Text &&
+                    right.kind == GraphConstant::Kind::Text && op == '+') {
+                    left.text += right.text;
+                    continue;
+                }
+                if (left.kind != GraphConstant::Kind::Number ||
+                    right.kind != GraphConstant::Kind::Number) {
+                    ok_ = false;
+                    return left;
+                }
+                left.number = op == '+' ? left.number + right.number
+                                        : left.number - right.number;
+                continue;
             }
-            left.number = op == '+' ? left.number + right.number
-                                    : left.number - right.number;
+            // Hayashi allows juxtaposed text constants in @GRAPH constants
+            // (for example _ticker " vs " _benchmark). Accept the same
+            // concatenation here so graph titles interpolate consistently.
+            if (left.kind == GraphConstant::Kind::Text &&
+                startsImplicitTextOperand()) {
+                const GraphConstant right = parseMul();
+                if (!ok_ || right.kind != GraphConstant::Kind::Text) {
+                    ok_ = false;
+                    return left;
+                }
+                left.text += right.text;
+                continue;
+            }
+            break;
         }
         return left;
     }
