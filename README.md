@@ -130,10 +130,15 @@ Center tabs can be moved between windows by dragging them onto another
 window's tab bar or center area. Dragging a tab out of every tab bar (for
 example to another monitor) opens a new window at the cursor with that tab.
 The right-click menu's **Move Tab to New Window** does the same without
-dragging. Closing a window with `Qt::WA_DeleteOnClose` removes it from the
-workspace; closing the primary window saves the workspace and closes the
-remaining windows. Plugins keep using `ShellInterface::window()` and
-`center()`, which resolve to the active/contextual window.
+dragging. A window with no center tabs closes automatically after its last
+tab is closed or moved elsewhere; if the primary shell window becomes empty
+while another window is visible, it is kept hidden as the controller and
+focus moves to that window. Empty windows are omitted from saved workspace
+snapshots and stale empty entries are skipped on restore. Closing a window
+with `Qt::WA_DeleteOnClose` removes it from the workspace; closing the
+primary window saves the workspace and closes the remaining windows.
+Plugins keep using `ShellInterface::window()` and `center()`, which resolve
+to the active/contextual window.
 
 Workspace state stores all windows in `workspace/state` as
 `{"windows": [ ... ], "activeWindow": N}`; each entry contains its window

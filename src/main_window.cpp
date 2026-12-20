@@ -1062,9 +1062,12 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
     if (auto* bar = qobject_cast<CenterTabBar*>(pane->tabBar())) {
         connect(bar, &CenterTabBar::pageRemoved, this, [this, pane]() {
             // Defer: the removal may be part of a drag that is moving the tab
-            // into another pane.
-            QTimer::singleShot(0, this,
-                               [this, pane]() { collapseCenterPane(pane); });
+            // into another pane or window over the next event-loop turn.
+            QTimer::singleShot(0, this, [this, pane]() {
+                collapseCenterPane(pane);
+                if (centerTabCount() > 0 || !shell_) return;
+                shell_->handleEmptyWindow(this);
+            });
         });
     }
     return pane;
@@ -1479,6 +1482,14 @@ void WorkspaceWindow::refreshWindowTitle()
                                  : QStringLiteral("%1 — QNEsto").arg(tab));
 }
 
+int WorkspaceWindow::centerTabCount() const
+{
+    int count = 0;
+    for (CenterTabs* pane : centerPanes_)
+        if (pane) count += pane->count();
+    return count;
+}
+
 
 // ===========================================================================
 // MainApplicationWindow: shell controller + primary workspace window
@@ -1813,6 +1824,34 @@ void MainApplicationWindow::tearOffTab(QWidget* page, const QPoint& globalPos) {
     moveTabToNewWindow(page, globalPos - QPoint(120, 30));
 }
 
+void MainApplicationWindow::handleEmptyWindow(WorkspaceWindow* window) {
+    if (!window || restoringWorkspace_ || shuttingDown_) return;
+    if (window->centerTabCount() > 0) return;
+    if (window == this) {
+        // The primary window is also the shell controller, so it cannot be
+        // destroyed without ending the application. If another visible
+        // workspace exists, retire it as a hidden controller and hand focus
+        // to that window; otherwise closing it is a normal application exit.
+        WorkspaceWindow* next = nullptr;
+        for (WorkspaceWindow* other : liveWindows()) {
+            if (other && other != window && other->isVisible()) {
+                next = other;
+                break;
+            }
+        }
+        if (next) {
+            hide();
+            activateWorkspaceWindow(next, true);
+        } else {
+            window->close();
+        }
+        return;
+    }
+    // Secondary windows own their Qt::WA_DeleteOnClose lifecycle; closing an
+    // empty one removes it from the workspace registry through destroyed().
+    window->close();
+}
+
 void MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
     if (!window || shuttingDown_) return;
     if (window == this) {
@@ -1823,6 +1862,23 @@ void MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
             if (other && other != this) other->close();
         }
         return;
+    }
+    bool hasOtherVisible = false;
+    for (WorkspaceWindow* other : liveWindows()) {
+        if (other && other != window && other->isVisible()) {
+            hasOtherVisible = true;
+            break;
+        }
+    }
+    if (!hasOtherVisible) {
+        // The last visible workspace is closing (the primary may already be
+        // empty and hidden); save the session and let the app exit.
+        shuttingDown_ = true;
+        saveWorkspaceState();
+        const QList<WorkspaceWindow*> others = liveWindows();
+        for (WorkspaceWindow* other : others) {
+            if (other && other != window) other->close();
+        }
     }
     // The window has Qt::WA_DeleteOnClose; its destroyed handler removes it
     // from the workspace registry. Keeping it registered until destruction
@@ -1847,7 +1903,7 @@ void MainApplicationWindow::saveWorkspaceState() {
     QJsonArray array;
     int activeIndex = 0;
     for (WorkspaceWindow* window : liveWindows()) {
-        if (!window) continue;
+        if (!window || window->centerTabCount() == 0) continue;
         QJsonObject snapshot = window->captureWindowState();
         storeGeometry(&snapshot, window);
         if (window == activeWindow_) activeIndex = array.size();
@@ -1877,21 +1933,27 @@ void MainApplicationWindow::restoreWorkspaceState() {
     restoringWorkspace_ = true;
     if (root.contains(QStringLiteral("windows"))) {
         const QJsonArray array = root.value(QStringLiteral("windows")).toArray();
+        const int savedActive = root.value(QStringLiteral("activeWindow")).toInt(0);
+        int activePosition = -1;
         QList<WorkspaceWindow*> restored;
         QList<QJsonObject> snapshots;
         // Create every window first so cross-window tab references (for
         // example a graph view in one window whose project canvas lives in
-        // another) can resolve regardless of window order.
+        // another) can resolve regardless of window order. Empty window
+        // snapshots (left over from older multi-window sessions) are dropped.
         for (int i = 0; i < array.size(); ++i) {
             const QJsonObject snapshot = array.at(i).toObject();
+            if (snapshot.value(QStringLiteral("center")).toObject().isEmpty())
+                continue;
             WorkspaceWindow* window = nullptr;
-            if (i == 0) {
+            if (restored.isEmpty()) {
                 window = this;
             } else {
                 window = createWorkspaceWindow(QPoint(), false);
             }
             if (!window) continue;
             restoreGeometryFrom(snapshot, window);
+            if (i == savedActive) activePosition = restored.size();
             restored.append(window);
             snapshots.append(snapshot);
         }
@@ -1926,8 +1988,9 @@ void MainApplicationWindow::restoreWorkspaceState() {
             restored.at(index)->restoreWindowState(snapshots.at(index));
         }
         contextWindow_ = nullptr;
-        const int activeIndex = qBound(0, root.value(QStringLiteral("activeWindow")).toInt(0),
-                                       qMax(0, restored.size() - 1));
+        const int activeIndex = restored.isEmpty() ? 0
+            : qBound(0, activePosition >= 0 ? activePosition : 0,
+                     restored.size() - 1);
         activeWindow_ = restored.isEmpty() ? static_cast<WorkspaceWindow*>(this)
                                            : restored.at(activeIndex);
         menuRegistry_.setActiveWindow(activeWindow_);

@@ -143,6 +143,7 @@ public:
     void splitCenter(Qt::Orientation orientation);
     void acceptTabFrom(CenterTabs* source, QWidget* page, int index = 0);
     void refreshWindowTitle();
+    int centerTabCount() const;
 
     // Per-window workspace snapshot (center tree + panel tabs/visibility).
     QJsonObject captureWindowState() const;
@@ -253,6 +254,7 @@ public:
     void moveTabToNewWindow(QWidget* page, const QPoint& pos = QPoint());
     void tearOffTab(QWidget* page, const QPoint& globalPos);
     void onWindowClosing(WorkspaceWindow* window);
+    void handleEmptyWindow(WorkspaceWindow* window);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
