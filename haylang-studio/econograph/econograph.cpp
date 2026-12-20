@@ -840,6 +840,11 @@ struct EconographController {
             a->setEnabled(onCanvas && hasSelection);
         if (auto* a = reg->action("GRAPH/BREAKPOINT"))
             a->setEnabled(onCanvas && hasSelectedNode);
+        if (auto* a = reg->action("GRAPH/RUN_ON_OPEN")) {
+            a->setCheckable(true);
+            a->setEnabled(hasProject);
+            a->setChecked(activeGraph() && activeGraph()->runOnOpen);
+        }
         static const std::pair<const char*, int> refreshItems[] = {
             {"GRAPH/REFRESH/OFF", 0},
             {"GRAPH/REFRESH/1S", 1000},
@@ -890,6 +895,16 @@ public:
         updateMenuState();
     }
 
+    void scheduleRunOnOpen(econograph::GraphCanvas* canvas) {
+        if (!canvas || !canvas->graph() || !canvas->graph()->runOnOpen) return;
+        QPointer<econograph::GraphCanvas> guard(canvas);
+        QTimer::singleShot(0, canvas, [guard]() {
+            if (!guard || !guard->graph() || !guard->graph()->runOnOpen) return;
+            if (guard->isRunning()) return;
+            guard->startRun();
+        });
+    }
+
     void openProjectPath(const QString& rawPath) {
         if (!host || !host->shell() || rawPath.isEmpty()) return;
         const QString path = QFileInfo(rawPath).absoluteFilePath();
@@ -938,6 +953,7 @@ public:
         QSettings settings("QNEsto", "Econograph");
         settings.setValue("lastFile", path);
         updateMenuState();
+        scheduleRunOnOpen(canvas);
     }
 
     QNESTO_MENU("FILE/OPEN_PROJECT", "&Open Project...", "Ctrl+Shift+O", 1)
@@ -1287,6 +1303,14 @@ public:
         updateMenuState();
     }
 
+    QNESTO_MENU("GRAPH/RUN_ON_OPEN", "Run on &Open", "", 26)
+    void toggleRunOnOpen() {
+        auto* canvas = activeCanvas();
+        if (!canvas || !canvas->graph()) return;
+        canvas->graph()->runOnOpen = !canvas->graph()->runOnOpen;
+        updateMenuState();
+    }
+
     QNESTO_MENU("GRAPH/SETTINGS", "Si&mulation Settings...", "", 27, true)
     void simulationSettings() {
         auto* canvas = activeCanvas();
@@ -1562,6 +1586,7 @@ public:
         tagProjectCanvas(canvas);
         canvas->rebuildFromGraph();
         canvas->undoStack()->clear();
+        scheduleRunOnOpen(canvas);
         return canvas;
     }
 

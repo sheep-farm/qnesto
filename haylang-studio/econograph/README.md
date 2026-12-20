@@ -366,6 +366,13 @@ backend selector and no refresh controls; it keeps the title/status and the
 **Style** and **Export** buttons. (Live DataFrame panels keep their own header
 controls.)
 
+The project option **Graph → Run on Open** is a checkable action saved in
+the project JSON as `"runOnOpen": true`. When such a project is opened
+(File → Open Project, workspace restoration or the positional CLI argument),
+its nodes run once automatically after the window is shown; the usual
+`@GRAPH` tabs open in the background. The flag is unchecked by default and is
+written by **Save Project** with the rest of the project.
+
 For `@GRAPH` panels the refresh policy is global and lives in
 **Graph → Refresh**, as a submenu with check marks:
 
@@ -1590,9 +1597,10 @@ Feedback graphs and non-numeric fan-in are refused.
 
 ### Project persistence
 
-The project JSON holds nodes, edges and scripts. `@GRAPH` specs, ports and
-types are re-derived from the scripts when the project loads. The graph block
-is part of the script, so it is versioned with the project.
+The project JSON holds nodes, edges, scripts and project options such as
+`runOnOpen` (Graph → Run on Open). `@GRAPH` specs, ports and types are
+re-derived from the scripts when the project loads. The graph block is part of
+the script, so it is versioned with the project.
 
 The live-graph refresh policy is stored globally in `QSettings` under
 `live/refreshPolicyMs`. Layout of the shell (console height, Debug width) is

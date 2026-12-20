@@ -174,6 +174,21 @@ econograph::Node scriptNode(const char* source) {
 void runTests() {
     using namespace econograph;
 
+    // Project option: run immediately when opened round-trips through JSON.
+    {
+        Graph flagGraph;
+        check(!flagGraph.runOnOpen, "runOnOpen defaults to false");
+        flagGraph.runOnOpen = true;
+        Graph roundTrip;
+        check(roundTrip.fromJson(flagGraph.toJson()) && roundTrip.runOnOpen,
+              "runOnOpen round-trips through project JSON");
+        Graph legacy;
+        check(legacy.fromJson(QJsonObject{{"nodes", QJsonArray{}},
+                                          {"edges", QJsonArray{}}}) &&
+                  !legacy.runOnOpen,
+              "projects without runOnOpen stay manual");
+    }
+
     if (plotBackendLoader) {
         auto* capabilities =
             qobject_cast<qnesto::sdk::PlotCapabilitiesInterface*>(

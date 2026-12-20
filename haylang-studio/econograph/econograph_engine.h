@@ -205,6 +205,8 @@ struct Graph {
     int nextId = 0;
     int maxIterations = 64;
     double tolerance = 1e-6;
+    // Project option: run all nodes automatically when the project opens.
+    bool runOnOpen = false;
     // Directory of the project file, used to resolve relative @LOAD_MACRO
     // paths. Incidental context, not serialized into the project JSON.
     mutable QString macroBaseDir;
