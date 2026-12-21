@@ -8559,35 +8559,37 @@ void runLiveViewTest() {
                            false);
     auto* table = view.findChild<QTableView*>(
         QStringLiteral("econographDataFrameTable"));
-    auto* combo = view.findChild<QComboBox*>(
-        QStringLiteral("econographLiveInterval"));
     check(view.property("econographDataFrameView").toBool() && table &&
               table->model() && table->model()->rowCount() == 2,
           "live view starts from the current model output");
     check(table && !table->horizontalHeader()->stretchLastSection(),
           "live table does not stretch its last column");
-    check(combo && combo->count() >= 5 &&
-              combo->itemData(1).toInt() == 1000,
-          "live view exposes a refresh policy");
+    check(!view.findChild<QComboBox*>(QStringLiteral("econographLiveInterval")) &&
+              !view.findChild<QComboBox*>(QStringLiteral("econographChartStyle")) &&
+              !view.findChild<QPushButton*>(QStringLiteral("econographLiveRefresh")),
+          "dataframe header keeps only Export, using the global Graph menu refresh policy");
+    check(view.findChild<QPushButton*>(
+              QStringLiteral("econographDataFrameExport")) != nullptr,
+          "dataframe view exposes the Export button");
 
     auto* status = view.findChild<QLabel*>(
         QStringLiteral("econographLiveStatus"));
-    auto* refresh = view.findChild<QPushButton*>(
-        QStringLiteral("econographLiveRefresh"));
     canvas.liveRuntime()->refreshNow();
-    check(table && table->model() && table->model()->rowCount() == 2 &&
-              status && status->text().contains(QStringLiteral("Behind")),
-          "an Off panel stays on its snapshot while another run publishes");
-    if (refresh) refresh->click();
-    check(table && table->model() && table->model()->rowCount() == 4,
-          "Refresh updates a manual panel after the next published version");
+    check(table && table->model() && table->model()->rowCount() == 3 &&
+              status && status->text().contains(QStringLiteral("Off")),
+          "published versions update the dataframe view even with refresh Off");
+    view.applyRefreshInterval(1000);
+    check(status && status->text().contains(QStringLiteral("Live 1s")),
+          "global refresh policy applies to the dataframe view");
+    view.applyRefreshInterval(0);
 
     LiveDataFrameView chartView(&canvas, source, 0,
                                 QStringLiteral("Live chart"), true);
-    auto* style = chartView.findChild<QComboBox*>(
-        QStringLiteral("econographChartStyle"));
-    check(style && style->count() == 3,
-          "chart panels keep the Auto/Lines/Points selector");
+    check(!chartView.findChild<QComboBox*>(
+               QStringLiteral("econographChartStyle")) &&
+              chartView.findChild<QPushButton*>(
+                  QStringLiteral("econographDataFrameExport")) != nullptr,
+          "chart dataframe view also keeps only Export");
 
     LiveDataFrameView limitedView(&canvas, source, 0,
                                   QStringLiteral("Limited table"), false,

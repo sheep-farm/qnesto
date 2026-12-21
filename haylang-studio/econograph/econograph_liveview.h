@@ -14,7 +14,6 @@
 #include <QVector>
 #include <QWidget>
 
-class QComboBox;
 class QLabel;
 class QPushButton;
 class QPlainTextEdit;
@@ -49,6 +48,11 @@ QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                                  const QString& title, bool chart,
                                  int maxRows = 5000);
 
+// Applies the global Graph > Refresh policy to every open DataFrame/Text
+// panel without writing QSettings (LiveGraphView::setRefreshPolicy owns the
+// persisted value and calls this after updating graph views).
+void applyLivePanelRefreshPolicy(int milliseconds);
+
 QWidget* createLiveTextView(GraphCanvas* source, int nodeId, int port,
                             const QString& title, bool wrap = false);
 
@@ -57,6 +61,7 @@ public:
     LiveTextView(GraphCanvas* source, int nodeId, int port,
                  const QString& title, bool wrap = false,
                  QWidget* parent = nullptr);
+    void applyRefreshInterval(int milliseconds);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -67,10 +72,12 @@ private:
 
     QPointer<GraphCanvas> source_;
     QPointer<ModelRuntime> runtime_;
+    QPointer<QTimer> timer_;
     int nodeId_ = -1;
     int port_ = 0;
     QString title_;
     bool wrap_ = false;
+    int refreshIntervalMs_ = 0;
     quint64 lastVersion_ = 0;
     QLabel* heading_ = nullptr;
     QLabel* status_ = nullptr;
@@ -82,6 +89,7 @@ public:
     LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                       const QString& title, bool chart,
                       QWidget* parent = nullptr, int maxRows = 5000);
+    void applyRefreshInterval(int milliseconds);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -90,10 +98,6 @@ private:
     void applyFrame();
     void updateStatus();
     void exportAllDataViaDaemon();
-    void setInterval(int milliseconds);
-    void loadInterval();
-    void saveInterval(int milliseconds) const;
-    QString settingsKey() const;
 
     QPointer<GraphCanvas> source_;
     QPointer<ModelRuntime> runtime_;
@@ -103,16 +107,12 @@ private:
     QString title_;
     bool chartMode_ = false;
     int maxRows_ = 5000;
-    int intervalMs_ = 0;
+    int refreshIntervalMs_ = 0;
     quint64 lastVersion_ = 0;
-    bool manualPending_ = false;
 
     QLabel* heading_ = nullptr;
     QLabel* status_ = nullptr;
     QLabel* note_ = nullptr;
-    QComboBox* styleBox_ = nullptr;
-    QComboBox* intervalBox_ = nullptr;
-    QPushButton* refreshButton_ = nullptr;
     QTableView* table_ = nullptr;
     DataFrameTableModel* model_ = nullptr;
     DataChartView* chart_ = nullptr;

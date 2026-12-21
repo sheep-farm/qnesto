@@ -4,6 +4,7 @@
 #include "econograph_canvas.h"
 #include "econograph_daemon.h"
 #include "econograph_inspector.h"
+#include "econograph_liveview.h"
 #include "econograph_runtime.h"
 #include "econograph_theme.h"
 #include "sdk/qnesto_plot.h"
@@ -1579,6 +1580,7 @@ void LiveGraphView::setRefreshPolicy(int milliseconds) {
         }
         view->setInterval(g_liveRefreshMs);
     }
+    applyLivePanelRefreshPolicy(g_liveRefreshMs);
 }
 
 QString LiveGraphView::chosenBackend(const GraphSpec& spec) const {

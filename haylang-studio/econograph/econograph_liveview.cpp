@@ -6,9 +6,9 @@
 #include "econograph_inspector.h"
 #include "econograph_runtime.h"
 #include "econograph_theme.h"
+#include "econograph_graphview.h"
 #include "../common/data_chart.h"
 
-#include <QComboBox>
 #include <QDateTime>
 #include <QEvent>
 #include <QFontDatabase>
@@ -24,8 +24,6 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QSettings>
-#include <QSignalBlocker>
 #include <QTableView>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -36,7 +34,8 @@ namespace econograph {
 
 namespace {
 constexpr int kMaxViewRows = 5000;
-const char* kIntervalKey = "liveInterval";
+QList<QPointer<LiveDataFrameView>> g_liveDataFrameViews;
+QList<QPointer<LiveTextView>> g_liveTextViews;
 }
 
 DataFrameTableModel::DataFrameTableModel(QObject* parent)
@@ -171,6 +170,14 @@ LiveTextView::LiveTextView(GraphCanvas* source, int nodeId, int port,
         econograph::theme::graphLogStyle(text_->palette()));
     layout->addWidget(text_, 1);
 
+    timer_ = new QTimer(this);
+    timer_->setTimerType(Qt::CoarseTimer);
+    connect(timer_, &QTimer::timeout, this, [this]() {
+        if (runtime_) runtime_->refreshNow();
+        updateStatus();
+    });
+    g_liveTextViews.append(this);
+
     runtime_ = source_ ? source_->liveRuntime() : nullptr;
     if (runtime_) {
         connect(runtime_, &ModelRuntime::published, this,
@@ -195,8 +202,18 @@ LiveTextView::LiveTextView(GraphCanvas* source, int nodeId, int port,
         });
     }
 
+    applyRefreshInterval(LiveGraphView::refreshInterval());
     lastVersion_ = runtime_ ? runtime_->version() : 0;
     applyText();
+    updateStatus();
+}
+
+void LiveTextView::applyRefreshInterval(int milliseconds) {
+    refreshIntervalMs_ = std::max(0, milliseconds);
+    if (timer_) {
+        if (refreshIntervalMs_ > 0) timer_->start(refreshIntervalMs_);
+        else timer_->stop();
+    }
     updateStatus();
 }
 
@@ -255,6 +272,11 @@ void LiveTextView::updateStatus() {
     } else {
         state = QStringLiteral("Snapshot");
     }
+    if (refreshIntervalMs_ > 0)
+        state = QStringLiteral("Live %1s \u00b7 %2")
+                    .arg(refreshIntervalMs_ / 1000).arg(state);
+    else
+        state = QStringLiteral("Off \u00b7 %1").arg(state);
     status_->setText(state);
     status_->setToolTip(state);
     status_->setStyleSheet(econograph::theme::statusLabelStyle(
@@ -302,37 +324,12 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     status_->setMinimumWidth(90);
     header->addWidget(status_);
 
-    if (chartMode_) {
-        styleBox_ = new QComboBox(this);
-        styleBox_->setObjectName(QStringLiteral("econographChartStyle"));
-        styleBox_->setToolTip(QStringLiteral("Series style"));
-        styleBox_->setAccessibleName(QStringLiteral("Series style"));
-        styleBox_->addItems({QStringLiteral("Auto"), QStringLiteral("Lines"),
-                             QStringLiteral("Points")});
-        header->addWidget(styleBox_);
-    }
-
-    intervalBox_ = new QComboBox(this);
-    intervalBox_->setObjectName(QStringLiteral("econographLiveInterval"));
-    intervalBox_->setToolTip(QStringLiteral("Refresh policy"));
-    intervalBox_->setAccessibleName(QStringLiteral("Refresh policy"));
-    intervalBox_->addItem(QStringLiteral("Off"), 0);
-    intervalBox_->addItem(QStringLiteral("1 s"), 1000);
-    intervalBox_->addItem(QStringLiteral("2 s"), 2000);
-    intervalBox_->addItem(QStringLiteral("5 s"), 5000);
-    intervalBox_->addItem(QStringLiteral("10 s"), 10000);
-    intervalBox_->addItem(QStringLiteral("30 s"), 30000);
-    intervalBox_->addItem(QStringLiteral("60 s"), 60000);
-    header->addWidget(intervalBox_);
-
-    refreshButton_ = new QPushButton(QStringLiteral("Refresh"), this);
-    refreshButton_->setObjectName(QStringLiteral("econographLiveRefresh"));
-    header->addWidget(refreshButton_);
 #if !defined(Q_OS_WASM)
-    auto* exportButton = new QPushButton(QStringLiteral("Export data"), this);
+    auto* exportButton = new QPushButton(QStringLiteral("Export"), this);
     exportButton->setObjectName(QStringLiteral("econographDataFrameExport"));
     exportButton->setToolTip(
         QStringLiteral("Export all DataFrames through qnesto-daemon"));
+    exportButton->setAccessibleName(QStringLiteral("Export data"));
     header->addWidget(exportButton);
     connect(exportButton, &QPushButton::clicked, this,
             [this]() { exportAllDataViaDaemon(); });
@@ -342,13 +339,6 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     if (chartMode_) {
         chart_ = new DataChartView(this);
         layout->addWidget(chart_, 1);
-        connect(styleBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                this, [this](int index) {
-                    chart_->setSeriesMode(
-                        index == 1 ? DataChartView::SeriesMode::Lines
-                        : index == 2 ? DataChartView::SeriesMode::Points
-                                     : DataChartView::SeriesMode::Auto);
-                });
     } else {
         model_ = new DataFrameTableModel(this);
         table_ = new QTableView(this);
@@ -377,17 +367,13 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
         if (runtime_) runtime_->refreshNow();
         updateStatus();
     });
+    g_liveDataFrameViews.append(this);
 
     runtime_ = source_ ? source_->liveRuntime() : nullptr;
     if (runtime_) {
         connect(runtime_, &ModelRuntime::published, this,
                 [this](quint64 version) {
                     if (version <= lastVersion_) return;
-                    if (intervalMs_ <= 0 && !manualPending_) {
-                        updateStatus();
-                        return;
-                    }
-                    manualPending_ = false;
                     lastVersion_ = version;
                     applyFrame();
                     updateStatus();
@@ -396,7 +382,6 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                 [this]() { updateStatus(); });
         connect(runtime_, &QObject::destroyed, this, [this]() {
             runtime_ = nullptr;
-            if (timer_) timer_->stop();
             updateStatus();
         });
     }
@@ -404,23 +389,11 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
         connect(source_, &QObject::destroyed, this, [this]() {
             source_ = nullptr;
             setProperty("econographCanvas", QVariant());
-            if (timer_) timer_->stop();
             updateStatus();
         });
     }
 
-    connect(intervalBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, [this](int index) {
-                setInterval(intervalBox_->itemData(index).toInt());
-            });
-    connect(refreshButton_, &QPushButton::clicked, this, [this]() {
-        manualPending_ = true;
-        if (runtime_) runtime_->refreshNow();
-        else manualPending_ = false;
-        updateStatus();
-    });
-
-    loadInterval();
+    applyRefreshInterval(LiveGraphView::refreshInterval());
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
     updateStatus();
@@ -577,65 +550,40 @@ void LiveDataFrameView::updateStatus() {
                     .arg(lastVersion_ <= 0 ? runtime_->version() : lastVersion_)
                     .arg(runtime_->updatedAt().toString(
                         QStringLiteral("HH:mm:ss")));
-        if (runtime_->version() > lastVersion_ && intervalMs_ <= 0 &&
-            !manualPending_)
-            state = QStringLiteral("Behind \u00b7 latest v%1")
-                        .arg(runtime_->version());
     } else {
         state = QStringLiteral("Snapshot");
     }
-    if (intervalMs_ > 0)
+    if (refreshIntervalMs_ > 0)
         state = QStringLiteral("Live %1s \u00b7 %2")
-                    .arg(intervalMs_ / 1000).arg(state);
+                    .arg(refreshIntervalMs_ / 1000).arg(state);
     else
-        state = QStringLiteral("Manual \u00b7 %1").arg(state);
+        state = QStringLiteral("Off \u00b7 %1").arg(state);
     status_->setText(state);
     status_->setToolTip(state);
     status_->setStyleSheet(econograph::theme::statusLabelStyle(
         status_->palette(), !runtime_->lastError().isEmpty()));
 }
 
-void LiveDataFrameView::setInterval(int milliseconds) {
-    intervalMs_ = std::max(0, milliseconds);
+void LiveDataFrameView::applyRefreshInterval(int milliseconds) {
+    refreshIntervalMs_ = std::max(0, milliseconds);
     if (timer_) {
-        if (intervalMs_ > 0) timer_->start(intervalMs_);
+        if (refreshIntervalMs_ > 0) timer_->start(refreshIntervalMs_);
         else timer_->stop();
     }
-    saveInterval(intervalMs_);
-    if (intervalMs_ > 0 && runtime_) runtime_->refreshNow();
     updateStatus();
 }
 
-void LiveDataFrameView::loadInterval() {
-    const int saved = QSettings(QStringLiteral("QNEsto"),
-                                QStringLiteral("Econograph"))
-                          .value(settingsKey(), 0)
-                          .toInt();
-    int index = 0;
-    for (int i = 0; i < intervalBox_->count(); ++i) {
-        if (intervalBox_->itemData(i).toInt() == saved) {
-            index = i;
-            break;
-        }
+void applyLivePanelRefreshPolicy(int milliseconds) {
+    for (int i = g_liveDataFrameViews.size() - 1; i >= 0; --i) {
+        LiveDataFrameView* view = g_liveDataFrameViews.at(i);
+        if (!view) g_liveDataFrameViews.removeAt(i);
+        else view->applyRefreshInterval(milliseconds);
     }
-    const QSignalBlocker blocker(intervalBox_);
-    intervalBox_->setCurrentIndex(index);
-    intervalMs_ = intervalBox_->itemData(index).toInt();
-    if (intervalMs_ > 0) timer_->start(intervalMs_);
-}
-
-void LiveDataFrameView::saveInterval(int milliseconds) const {
-    QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
-    if (milliseconds > 0) settings.setValue(settingsKey(), milliseconds);
-    else settings.remove(settingsKey());
-}
-
-QString LiveDataFrameView::settingsKey() const {
-    QString project = source_ ? source_->projectPath() : QString();
-    if (project.isEmpty()) project = QStringLiteral("untitled");
-    return QStringLiteral("live/%1/%2/%3/%4")
-        .arg(project).arg(nodeId_).arg(port_)
-        .arg(QString::fromLatin1(kIntervalKey));
+    for (int i = g_liveTextViews.size() - 1; i >= 0; --i) {
+        LiveTextView* view = g_liveTextViews.at(i);
+        if (!view) g_liveTextViews.removeAt(i);
+        else view->applyRefreshInterval(milliseconds);
+    }
 }
 
 } // namespace econograph

@@ -381,8 +381,9 @@ directive.
 
 The table keeps content-width columns capped at 320 px, never stretches the
 last column, and reports when a row limit truncates the projection. Chart
-views expose the Auto/Lines/Points selector. Both keep the live header with
-refresh policy, manual Refresh and **Export data**.
+views draw the numeric series with the default Auto style. Both keep the live
+header with title/status and **Export** only; refresh follows the global
+**Graph → Refresh** submenu like `@GRAPH` panels.
 
 ## Declarative text: `@TEXT`
 
@@ -423,10 +424,12 @@ normal text-editing shortcuts.
 
 ### Live panels
 
-DataFrame and `@GRAPH` views are live. For `@GRAPH` panels, the header has no
-backend selector and no refresh controls; it keeps the title/status and the
-**Style** and **Export** buttons. (Live DataFrame panels keep their own header
-controls.)
+DataFrame, `@TEXT` and `@GRAPH` views are live. `@GRAPH` headers have no
+backend selector and no refresh controls; they keep the title/status and the
+**Style** and **Export** buttons. DataFrame headers keep the title/status and
+only the **Export** button; their old style selector, interval combo and
+Refresh button were removed. All live views follow the same global refresh
+policy.
 
 The project option **Graph → Run on Open** is a checkable action saved in
 the project JSON as `"runOnOpen": true`. When such a project is opened
@@ -435,18 +438,18 @@ its nodes run once automatically after the window is shown; the usual
 `@GRAPH` tabs open in the background. The flag is unchecked by default and is
 written by **Save Project** with the rest of the project.
 
-For `@GRAPH` panels the refresh policy is global and lives in
-**Graph → Refresh**, as a submenu with check marks:
+For all live panels (`@GRAPH`, `@DATAFRAME`, `@TEXT`) the refresh policy is
+global and lives in **Graph → Refresh**, as a submenu with check marks:
 
 | Item | Behaviour |
 | --- | --- |
 | `Off` (default) | No periodic rerun; explicit runs still publish and update open views |
-| `Every 1 / 2 / 5 / 10 / 30 / 60 seconds` | Each live graph panel requests a run of its project at that cadence |
+| `Every 1 / 2 / 5 / 10 / 30 / 60 seconds` | Each live panel requests a run of its project at that cadence |
 
 The policy is stored in `QSettings` under `live/refreshPolicyMs` and survives
-restarts. Selecting an interval applies it immediately to all open graph
-views. The status line prefixes `Live Ns · ...` while a periodic policy is
-active and `Off · ...` otherwise.
+restarts. Selecting an interval applies it immediately to all open live views.
+The status line prefixes `Live Ns · ...` while a periodic policy is active and
+`Off · ...` otherwise.
 
 Each run publishes a monotonic version through `ModelRuntime`. A view reads its
 output only when the version changes:
@@ -470,7 +473,7 @@ dialog and a summary of failures.
 
 The direct export saves the visible panel as PDF, SVG or PNG.
 
-The DataFrame view has its own **Export data** button. It runs
+The DataFrame view has an **Export** button. It runs
 `qnesto-daemon run <project> --out DIR` and writes every DataFrame as CSV plus
 `results.json` in the chosen directory. PDF and SVG are truly
 vector when the active backend implements `VectorPlotBackendInterface`
