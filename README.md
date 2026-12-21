@@ -143,8 +143,8 @@ closing the primary window saves the workspace and closes the remaining
 windows.
 
 Closing a project tab (or **File → Close Project**) closes all tabs related
-to that project across every workspace window (script editors and
-`@GRAPH`/`@DATAFRAME`/`@TEXT` views), while the window that owned the project
+to that project across every workspace window (script editors,
+`@GRAPH`/`@DATAFRAME`/`@TEXT` views and its Console tab), while the window that owned the project
 canvas stays open empty so another project can be selected from the File
 menu. Other open projects are untouched.
 Plugins keep using `ShellInterface::window()` and `center()`, which resolve

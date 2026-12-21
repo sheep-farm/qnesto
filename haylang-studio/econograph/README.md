@@ -81,9 +81,9 @@ opens a new project tab or focuses the tab if that project is already open
 status bar. `File → Open Project...` continues to work as before, and
 `File → Projetos recentes` lists projects opened or saved recently (up to 12,
 existing files only). Closing a project tab or **File → Close Project**
-closes all script/`@GRAPH`/`@DATAFRAME`/`@TEXT` tabs belonging to that
-project across every window while keeping its workspace window open for the
-next project.
+closes all script/`@GRAPH`/`@DATAFRAME`/`@TEXT` tabs and the project's
+Console tab belonging to that project across every window while keeping its
+workspace window open for the next project.
 
 With `examples/graph_macro.json` open, then:
 
@@ -327,11 +327,14 @@ or external files. Use `@IN` for data dependencies.
 
 ### Console and traces
 
-Every line printed by a script reaches the bottom **Console**'s **Graph**
-log under the node title: `print`, `summarize`, `display`, warnings and
-errors. Internal `ECONO_*` lines are filtered. The first log line of a run
-opens the Console automatically (and the user can close it while the run
-continues).
+Every open project owns its own tab in the bottom **Console**, titled
+`<project> (Console)`. Every line printed by that project's scripts reaches
+its Console tab under the node title: `print`, `summarize`, `display`,
+warnings and errors. Logs from different projects never mix. Internal
+`ECONO_*` lines are filtered. The first log line of a run opens the Console
+automatically (and the user can close it while the run continues). Closing a
+project also closes its Console tab; restoring a workspace restores each
+project's Console text.
 
 `@TRACE` has two forms:
 

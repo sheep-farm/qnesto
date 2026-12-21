@@ -113,24 +113,18 @@ struct EconographController {
     std::vector<ClipboardEdge> clipboardEdges;
     QPointer<econograph::GraphCanvas> clipboardOwner;
     bool clipboardIsCut = false;
-    QPointer<QWidget> graphLogPage;
-    QPointer<QPlainTextEdit> graphLog;
     bool consoleShownThisRun_ = false;
 
     QString projectLabel(econograph::GraphCanvas* canvas) {
         if (!canvas || !host || !host->shell()) return QStringLiteral("Graph");
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return QStringLiteral("Graph");
-        int idx = tabs->indexOf(canvas);
-        return idx >= 0 ? tabs->tabText(idx) : QStringLiteral("Graph");
-    }
-
-    // A queued tabClosed may arrive after a new panel was created; only the
-    // page actually closing may clear the current pointers.
-    void forgetGraphLog(QWidget* closing = nullptr) {
-        if (closing && graphLogPage && graphLogPage != closing) return;
-        graphLog = nullptr;
-        graphLogPage = nullptr;
+        if (tabs) {
+            const int idx = tabs->indexOf(canvas);
+            if (idx >= 0) return tabs->tabText(idx);
+        }
+        if (!canvas->projectPath().isEmpty())
+            return QFileInfo(canvas->projectPath()).completeBaseName();
+        return QStringLiteral("Untitled");
     }
 
     QString projectIdFor(econograph::GraphCanvas* canvas) const {
@@ -250,16 +244,15 @@ struct EconographController {
     }
 
     void applyTheme() {
-        if (graphLog)
-            graphLog->setStyleSheet(
-                econograph::theme::graphLogStyle(graphLog->palette()));
-    }
-
-    bool isPanelAttached(QWidget* panel) const {
-        if (!panel) return false;
-        for (QTabWidget* tabs : allTabWidgets())
-            if (tabs->indexOf(panel) >= 0) return true;
-        return false;
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+            if (!top) continue;
+            for (QWidget* page : top->findChildren<QWidget*>()) {
+                if (!page->property("econographLog").toBool()) continue;
+                if (auto* log = page->findChild<QPlainTextEdit*>())
+                    log->setStyleSheet(
+                        econograph::theme::graphLogStyle(log->palette()));
+            }
+        }
     }
 
     QString outputTitle(const econograph::Node& node, int port) const {
@@ -430,50 +423,117 @@ struct EconographController {
         }
     }
 
-    QWidget* createGraphLogPage() {
+    QWidget* graphLogPageForProject(const QString& projectId) const {
+        if (projectId.isEmpty()) return nullptr;
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+            if (!top) continue;
+            for (QWidget* page : top->findChildren<QWidget*>()) {
+                if (page->property("econographLog").toBool() &&
+                    page->property("econographProjectId").toString() == projectId)
+                    return page;
+            }
+        }
+        return nullptr;
+    }
+
+    QWidget* createGraphLogPage(const QString& projectId) {
         if (!host || !host->shell()) return nullptr;
         auto* page = new QWidget;
         page->setProperty("econographLog", true);
+        page->setProperty("econographProjectId", projectId);
         auto* layout = new QVBoxLayout(page);
         layout->setContentsMargins(0, 0, 0, 0);
         auto* log = new QPlainTextEdit(page);
         log->setReadOnly(true);
         log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
         layout->addWidget(log);
-        graphLog = log;
-        graphLogPage = page;
         host->shell()->setWorkspaceState(
-            page, QJsonObject{{QStringLiteral("type"), QStringLiteral("econograph.log")}});
+            page, QJsonObject{{QStringLiteral("type"), QStringLiteral("econograph.log")},
+                              {QStringLiteral("projectId"), projectId}});
         QPointer<QPlainTextEdit> logGuard(log);
-        host->shell()->setWorkspaceStateCapture(page, [logGuard]() {
+        host->shell()->setWorkspaceStateCapture(page, [logGuard, projectId]() {
             return QJsonObject{
                 {QStringLiteral("type"), QStringLiteral("econograph.log")},
+                {QStringLiteral("projectId"), projectId},
                 {QStringLiteral("text"), logGuard ? logGuard->toPlainText() : QString()}};
         });
-        applyTheme();
+        if (auto* styleLog = page->findChild<QPlainTextEdit*>())
+            styleLog->setStyleSheet(
+                econograph::theme::graphLogStyle(styleLog->palette()));
         return page;
+    }
+
+    // Every project owns one Console tab in the bottom panel. The tab is
+    // created with the project (and restored from its workspace state) so
+    // logs from different projects never mix.
+    QWidget* ensureProjectConsole(econograph::GraphCanvas* canvas) {
+        if (!canvas || !host || !host->shell()) return nullptr;
+        const QString projectId = projectIdFor(canvas);
+        if (projectId.isEmpty()) return nullptr;
+        QWidget* page = graphLogPageForProject(projectId);
+        if (!page) {
+            page = createGraphLogPage(projectId);
+            if (!page) return nullptr;
+            const QString label = projectLabel(canvas);
+            host->shell()->addBottomWidget(
+                page, label + QStringLiteral(" (Console)"), 1 | 2);
+        }
+        page->setProperty("econographCanvas",
+                          QVariant::fromValue<QObject*>(canvas));
+        return page;
+    }
+
+    void updateProjectConsoleTitle(econograph::GraphCanvas* canvas) {
+        if (!canvas || !host || !host->shell()) return;
+        const QString projectId = projectIdFor(canvas);
+        QWidget* page = graphLogPageForProject(projectId);
+        if (!page) return;
+        const QString title = projectLabel(canvas) + QStringLiteral(" (Console)");
+        for (QTabWidget* tabs : allTabWidgets()) {
+            const int idx = tabs->indexOf(page);
+            if (idx >= 0) {
+                tabs->setTabText(idx, title);
+                tabs->setTabToolTip(idx, canvas->projectPath());
+            }
+        }
     }
 
     QWidget* restoreGraphLog(const QJsonObject& state) {
-        if (graphLog) {
-            if (isPanelAttached(graphLogPage)) return nullptr;
-            forgetGraphLog();
+        QString projectId = state.value(QStringLiteral("projectId")).toString();
+        if (projectId.isEmpty()) {
+            // Migrate a legacy single global Graph log into the first restored
+            // project's own Console tab.
+            for (QWidget* top : QApplication::topLevelWidgets()) {
+                if (!top) continue;
+                for (econograph::GraphCanvas* canvas :
+                     top->findChildren<econograph::GraphCanvas*>()) {
+                    projectId = projectIdFor(canvas);
+                    if (!projectId.isEmpty()) break;
+                }
+                if (!projectId.isEmpty()) break;
+            }
         }
-        auto* page = createGraphLogPage();
-        if (page && graphLog)
-            graphLog->setPlainText(state.value(QStringLiteral("text")).toString());
+        const QString text = state.value(QStringLiteral("text")).toString();
+        if (QWidget* existing = graphLogPageForProject(projectId)) {
+            if (auto* log = existing->findChild<QPlainTextEdit*>())
+                log->setPlainText(text);
+            return nullptr; // already attached by restoreProject/ensureProjectConsole
+        }
+        QWidget* page = createGraphLogPage(projectId);
+        if (page) {
+            if (auto* log = page->findChild<QPlainTextEdit*>())
+                log->setPlainText(text);
+        }
         return page;
     }
 
-    void appendGraphLog(const QString& text) {
+    void appendGraphLog(econograph::GraphCanvas* canvas, const QString& text) {
         if (!host || !host->shell()) return;
-        if (graphLog && !isPanelAttached(graphLogPage)) forgetGraphLog();
-        if (!graphLog) {
-            auto* page = createGraphLogPage();
-            if (!page) return;
-            host->shell()->addBottomWidget(page, "Graph", 1 | 2);
-        }
-        graphLog->appendPlainText(text);
+        QWidget* page = ensureProjectConsole(canvas);
+        if (!page) return;
+        auto* log = page->findChild<QPlainTextEdit*>();
+        if (!log) return;
+        log->appendPlainText(text);
         if (!consoleShownThisRun_) {
             consoleShownThisRun_ = true;
             if (auto* channel = host->ensure_channel(qnesto::shell::kConsole))
@@ -487,11 +547,15 @@ struct EconographController {
     void closeProjectViews(econograph::GraphCanvas* canvas) {
         if (!canvas || !host || !host->shell()) return;
         QList<QPointer<QWidget>> related;
+        const QString projectId = projectIdFor(canvas);
         for (QTabWidget* owner : allTabWidgets()) {
             for (int i = 0; i < owner->count(); ++i) {
                 QWidget* page = owner->widget(i);
                 if (!page || page == canvas) continue;
-                if (page->property("econographCanvas").value<QObject*>() == canvas)
+                if (page->property("econographCanvas").value<QObject*>() == canvas ||
+                    (page->property("econographLog").toBool() &&
+                     !projectId.isEmpty() &&
+                     page->property("econographProjectId").toString() == projectId))
                     related.append(page);
             }
         }
@@ -507,6 +571,7 @@ struct EconographController {
         if (idx < 0) return;
         tabs->setTabText(idx, path.isEmpty() ? QStringLiteral("Untitled")
                                              : QFileInfo(path).completeBaseName());
+        updateProjectConsoleTitle(canvas);
     }
 
     QStringList recentProjectPaths() const {
@@ -817,7 +882,7 @@ public:
                 ? QStringLiteral("The graph could not be exported.") : error;
             QMessageBox::warning(host->shell()->window(), "Export to Hayashi",
                                  message);
-            appendGraphLog(QStringLiteral("export failed: %1").arg(message));
+            appendGraphLog(canvas, QStringLiteral("export failed: %1").arg(message));
             return;
         }
         QFile file(path);
@@ -825,14 +890,14 @@ public:
             const QString message = QStringLiteral("Cannot write %1").arg(path);
             QMessageBox::warning(host->shell()->window(), "Export to Hayashi",
                                  message);
-            appendGraphLog(QStringLiteral("export failed: %1").arg(message));
+            appendGraphLog(canvas, QStringLiteral("export failed: %1").arg(message));
             return;
         }
         QTextStream stream(&file);
         stream << script;
         file.close();
         settings.setValue("lastHayExport", path);
-        appendGraphLog(QStringLiteral("exported Hayashi script: %1").arg(path));
+        appendGraphLog(canvas, QStringLiteral("exported Hayashi script: %1").arg(path));
     }
 
     QNESTO_MENU("FILE/CLOSE_PROJECT", "Close Project", "Ctrl+Alt+W", 5, false, false, false)
@@ -1240,7 +1305,7 @@ public:
         });
         QObject::connect(canvas, &econograph::GraphCanvas::logMessage,
                          [this, canvas](const QString& text) {
-            appendGraphLog(projectLabel(canvas) + QStringLiteral(" › ") + text);
+            appendGraphLog(canvas, text);
         });
         QObject::connect(canvas, &econograph::GraphCanvas::runStateChanged,
                          [this](bool running) {
@@ -1276,6 +1341,7 @@ public:
         if (!canvas) return nullptr;
         int idx = tabs->addTab(canvas, title);
         tabs->setCurrentIndex(idx);
+        ensureProjectConsole(canvas);
         return canvas;
     }
 
@@ -1303,6 +1369,7 @@ public:
             canvas->setProperty("econographProjectId", savedId);
         canvas->setProjectPath(path);
         tagProjectCanvas(canvas);
+        ensureProjectConsole(canvas);
         canvas->rebuildFromGraph();
         canvas->undoStack()->clear();
         scheduleRunOnOpen(canvas);
@@ -1609,7 +1676,6 @@ public slots:
         } else if (w && w->property("econographTextView").toBool()) {
             w->deleteLater();
         } else if (w && w->property("econographLog").toBool()) {
-            controller_.forgetGraphLog(w);
             w->deleteLater();
         } else if (w && w->property("econographCanvas").isValid()) {
             w->deleteLater();   // script editor owned by a project canvas
