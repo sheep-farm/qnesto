@@ -4255,6 +4255,7 @@ QJsonObject Graph::toJson() const {
     obj["maxIterations"] = maxIterations;
     obj["tolerance"] = tolerance;
     if (runOnOpen) obj["runOnOpen"] = true;
+    if (!style.isEmpty()) obj["style"] = style;
     return obj;
 }
 
@@ -4305,6 +4306,7 @@ bool Graph::fromJson(const QJsonObject& obj) {
     const double toleranceValue = obj["tolerance"].toDouble(1e-6);
     tolerance = toleranceValue > 0.0 ? toleranceValue : 1e-6;
     runOnOpen = obj["runOnOpen"].toBool(false);
+    style = obj["style"].toObject();
     // Setup script nodes and the pass-through callback used by dedicated
     // nodes. A project loaded headless must behave like one built in the
     // canvas, where addNode() installs that callback.
@@ -5430,6 +5432,7 @@ void Graph::clear() {
     nodes.clear();
     edges.clear();
     nextId = 0;
+    style = QJsonObject{};
 }
 
 } // namespace econograph

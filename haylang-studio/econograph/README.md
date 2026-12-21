@@ -206,14 +206,24 @@ unit delay). Feedback graphs iterate until the largest output change is below
 the tolerance or the iteration limit is reached. Models cannot cross feedback
 edges because they cannot be reconstructed from a JSON snapshot.
 
-### Node appearance
+### Node and canvas appearance
 
 Right-click a node and choose **Node Colors...** to open the appearance
 dialog. It edits the node background, border, title and type-label colors,
 selected background/border, port outline and labels, execution borders
 (running/finished/error), and breakpoint colors. Colors may include alpha;
-**Reset Defaults** restores the built-in palette. Custom values are stored per
-node under `style.node` in the project JSON, so they survive save/restore and
+**Reset to Project Defaults** clears the node's overrides so it follows the
+project defaults (or the built-in palette when none are set).
+
+Right-click the canvas and choose **Canvas Colors...** to edit the project's
+canvas background, minor grid line and major grid line colors, and the
+**Default Node Colors** used by every node without its own override. Defaults
+follow the active White/Dark theme until overridden. **Reset Defaults**
+restores the theme-aware canvas colors and the built-in node palette.
+
+Per-node overrides remain under `style.node` on the node, while project-level
+appearance lives under `style.canvas` and `style.node` in the project JSON.
+They survive save/restore, trigger the normal modified marker/Auto Save, and
 do not overwrite the plot style overrides under `style.ports`.
 
 ---

@@ -28,6 +28,7 @@
 #include <QLabel>
 #include <QScrollBar>
 #include <QKeySequence>
+#include <QTabWidget>
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
@@ -57,13 +58,46 @@ QColor portTypeColor(const PortType& type) {
     return QColor("#8b949e");
 }
 
-QColor nodeStyleColor(const Node* node, const char* key, const QColor& fallback) {
-    if (!node) return fallback;
-    const QJsonObject nodeStyle = node->style.value(QStringLiteral("node")).toObject();
-    const QJsonValue value = nodeStyle.value(QString::fromLatin1(key));
+QColor styleColor(const QJsonObject& style, const char* key,
+                   const QColor& fallback) {
+    const QJsonValue value = style.value(QString::fromLatin1(key));
     if (!value.isString()) return fallback;
     const QColor color(value.toString());
     return color.isValid() ? color : fallback;
+}
+
+QColor projectNodeDefaultColor(const Graph* graph, const char* key,
+                                const QColor& builtin) {
+    if (!graph) return builtin;
+    return styleColor(graph->style.value(QStringLiteral("node")).toObject(),
+                      key, builtin);
+}
+
+QColor nodeStyleColor(const Graph* graph, const Node* node, const char* key,
+                      const QColor& builtin) {
+    if (node) {
+        const QColor overrideColor = styleColor(
+            node->style.value(QStringLiteral("node")).toObject(), key,
+            QColor());
+        if (overrideColor.isValid()) return overrideColor;
+    }
+    return projectNodeDefaultColor(graph, key, builtin);
+}
+
+QColor canvasStyleColor(const Graph* graph, const char* key,
+                        const QColor& fallback) {
+    if (!graph) return fallback;
+    return styleColor(graph->style.value(QStringLiteral("canvas")).toObject(),
+                      key, fallback);
+}
+
+QColor canvasDefaultColor(bool dark, const char* key) {
+    const QString name = QString::fromLatin1(key);
+    if (name == QLatin1String("background"))
+        return dark ? QColor("#0f172a") : QColor("#ffffff");
+    if (name == QLatin1String("gridMinor"))
+        return dark ? QColor("#1e293b") : QColor("#e5e7eb");
+    return dark ? QColor("#334155") : QColor("#d1d5db");
 }
 
 QString colorToStyleValue(const QColor& color) {
@@ -96,6 +130,20 @@ const QVector<NodeColorField>& nodeColorFields() {
     return fields;
 }
 
+struct CanvasColorField {
+    const char* key;
+    const char* label;
+};
+
+const QVector<CanvasColorField>& canvasColorFields() {
+    static const QVector<CanvasColorField> fields = {
+        {"background", "Canvas background"},
+        {"gridMinor", "Minor grid lines"},
+        {"gridMajor", "Major grid lines"},
+    };
+    return fields;
+}
+
 void paintColorButton(QPushButton* button, const QColor& color) {
     if (!button) return;
     const QString foreground = color.lightness() < 128 ? QStringLiteral("#ffffff")
@@ -112,57 +160,69 @@ void paintColorButton(QPushButton* button, const QColor& color) {
             .arg(color.alpha()).arg(foreground));
 }
 
+struct ColorDialogRow {
+    QString key;
+    QString label;
+    QColor fallback;
+    QColor color;
+    QPushButton* button = nullptr;
+};
+
+void addColorDialogRow(QDialog* dialog, QFormLayout* form,
+                       QVector<ColorDialogRow>* rows, const QString& key,
+                       const QString& label, const QColor& fallback,
+                       const QColor& color) {
+    ColorDialogRow row;
+    row.key = key;
+    row.label = label;
+    row.fallback = fallback;
+    row.color = color;
+    auto* button = new QPushButton(dialog);
+    button->setMinimumWidth(150);
+    button->setAccessibleName(label + QStringLiteral(" color"));
+    button->setToolTip(QStringLiteral("Choose %1 color").arg(label.toLower()));
+    row.button = button;
+    paintColorButton(button, row.color);
+    rows->append(row);
+    form->addRow(label + QStringLiteral(":"), button);
+    QObject::connect(button, &QPushButton::clicked, dialog,
+                     [dialog, rows, button]() {
+        for (ColorDialogRow& candidate : *rows) {
+            if (candidate.button != button) continue;
+            const QColor chosen = QColorDialog::getColor(
+                candidate.color, dialog,
+                candidate.label + QStringLiteral(" Color"),
+                QColorDialog::ShowAlphaChannel);
+            if (!chosen.isValid()) return;
+            candidate.color = chosen;
+            paintColorButton(candidate.button, candidate.color);
+            return;
+        }
+    });
+}
+
 // Opens the node appearance editor. Returns true when the style changed.
-bool editNodeColors(QWidget* parent, Node* node) {
+bool editNodeColors(QWidget* parent, Graph* graph, Node* node) {
     if (!node) return false;
     QDialog dialog(parent);
     dialog.setWindowTitle(QStringLiteral("Node Colors"));
     auto* layout = new QVBoxLayout(&dialog);
     auto* form = new QFormLayout;
-    struct Row {
-        QString key;
-        QString label;
-        QColor fallback;
-        QColor color;
-        QPushButton* button = nullptr;
-    };
-    QVector<Row> rows;
+    QVector<ColorDialogRow> rows;
     for (const NodeColorField& field : nodeColorFields()) {
-        Row row;
-        row.key = QString::fromLatin1(field.key);
-        row.label = QString::fromLatin1(field.label);
-        row.fallback = QColor(field.fallback);
-        row.color = nodeStyleColor(node, field.key, row.fallback);
-        auto* button = new QPushButton(&dialog);
-        button->setMinimumWidth(150);
-        button->setAccessibleName(row.label + QStringLiteral(" color"));
-        button->setToolTip(QStringLiteral("Choose %1 color").arg(row.label.toLower()));
-        row.button = button;
-        paintColorButton(button, row.color);
-        rows.append(row);
-        form->addRow(row.label + QStringLiteral(":"), button);
-        QObject::connect(button, &QPushButton::clicked, &dialog,
-                         [&dialog, &rows, button]() {
-            for (Row& candidate : rows) {
-                if (candidate.button != button) continue;
-                const QColor chosen = QColorDialog::getColor(
-                    candidate.color, &dialog,
-                    candidate.label + QStringLiteral(" Color"),
-                    QColorDialog::ShowAlphaChannel);
-                if (!chosen.isValid()) return;
-                candidate.color = chosen;
-                paintColorButton(candidate.button, candidate.color);
-                return;
-            }
-        });
+        const QColor builtin(field.fallback);
+        const QColor fallback = projectNodeDefaultColor(graph, field.key, builtin);
+        const QColor color = nodeStyleColor(graph, node, field.key, fallback);
+        addColorDialogRow(&dialog, form, &rows, QString::fromLatin1(field.key),
+                          QString::fromLatin1(field.label), fallback, color);
     }
     layout->addLayout(form);
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     QPushButton* reset = buttons->addButton(
-        QStringLiteral("Reset Defaults"), QDialogButtonBox::ResetRole);
+        QStringLiteral("Reset to Project Defaults"), QDialogButtonBox::ResetRole);
     QObject::connect(reset, &QPushButton::clicked, &dialog, [&rows]() {
-        for (Row& row : rows) {
+        for (ColorDialogRow& row : rows) {
             row.color = row.fallback;
             paintColorButton(row.button, row.color);
         }
@@ -174,9 +234,11 @@ bool editNodeColors(QWidget* parent, Node* node) {
     layout->addWidget(buttons);
     if (dialog.exec() != QDialog::Accepted) return false;
 
-    QJsonObject nodeStyle;
-    for (const Row& row : rows) {
-        if (row.color != row.fallback)
+    QJsonObject nodeStyle = node->style.value(QStringLiteral("node")).toObject();
+    for (const ColorDialogRow& row : rows) {
+        if (row.color == row.fallback)
+            nodeStyle.remove(row.key);
+        else
             nodeStyle[row.key] = colorToStyleValue(row.color);
     }
     QJsonObject style = node->style;
@@ -186,6 +248,91 @@ bool editNodeColors(QWidget* parent, Node* node) {
         style[QStringLiteral("node")] = nodeStyle;
     if (style == node->style) return false;
     node->style = style;
+    return true;
+}
+
+// Opens the project-level canvas and default-node appearance editor.
+bool editCanvasColors(QWidget* parent, Graph* graph, bool dark) {
+    if (!graph) return false;
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QStringLiteral("Canvas Colors"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* tabs = new QTabWidget(&dialog);
+
+    auto* canvasPage = new QWidget(tabs);
+    auto* canvasForm = new QFormLayout(canvasPage);
+    QVector<ColorDialogRow> canvasRows;
+    for (const CanvasColorField& field : canvasColorFields()) {
+        const QColor fallback = canvasDefaultColor(dark, field.key);
+        const QColor color = canvasStyleColor(graph, field.key, fallback);
+        addColorDialogRow(&dialog, canvasForm, &canvasRows,
+                          QString::fromLatin1(field.key),
+                          QString::fromLatin1(field.label), fallback, color);
+    }
+    tabs->addTab(canvasPage, QStringLiteral("Canvas"));
+
+    auto* nodesPage = new QWidget(tabs);
+    auto* nodesForm = new QFormLayout(nodesPage);
+    QVector<ColorDialogRow> nodeRows;
+    for (const NodeColorField& field : nodeColorFields()) {
+        const QColor fallback(field.fallback);
+        const QColor color = projectNodeDefaultColor(graph, field.key, fallback);
+        addColorDialogRow(&dialog, nodesForm, &nodeRows,
+                          QString::fromLatin1(field.key),
+                          QString::fromLatin1(field.label), fallback, color);
+    }
+    tabs->addTab(nodesPage, QStringLiteral("Default Node Colors"));
+    layout->addWidget(tabs);
+
+    auto* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QPushButton* reset = buttons->addButton(
+        QStringLiteral("Reset Defaults"), QDialogButtonBox::ResetRole);
+    QObject::connect(reset, &QPushButton::clicked, &dialog,
+                     [&canvasRows, &nodeRows]() {
+        for (ColorDialogRow& row : canvasRows) {
+            row.color = row.fallback;
+            paintColorButton(row.button, row.color);
+        }
+        for (ColorDialogRow& row : nodeRows) {
+            row.color = row.fallback;
+            paintColorButton(row.button, row.color);
+        }
+    });
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
+                     &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
+                     &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) return false;
+
+    QJsonObject style = graph->style;
+    QJsonObject canvasStyle = style.value(QStringLiteral("canvas")).toObject();
+    for (const ColorDialogRow& row : canvasRows) {
+        if (row.color == row.fallback)
+            canvasStyle.remove(row.key);
+        else
+            canvasStyle[row.key] = colorToStyleValue(row.color);
+    }
+    if (canvasStyle.isEmpty())
+        style.remove(QStringLiteral("canvas"));
+    else
+        style[QStringLiteral("canvas")] = canvasStyle;
+
+    QJsonObject nodeStyle = style.value(QStringLiteral("node")).toObject();
+    for (const ColorDialogRow& row : nodeRows) {
+        if (row.color == row.fallback)
+            nodeStyle.remove(row.key);
+        else
+            nodeStyle[row.key] = colorToStyleValue(row.color);
+    }
+    if (nodeStyle.isEmpty())
+        style.remove(QStringLiteral("node"));
+    else
+        style[QStringLiteral("node")] = nodeStyle;
+
+    if (style == graph->style) return false;
+    graph->style = style;
     return true;
 }
 
@@ -233,6 +380,7 @@ void PortItem::setType(const PortType& type) {
 void PortItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) {
     Q_UNUSED(option); Q_UNUSED(widget);
     const Node* owner = nodeItem_ ? nodeItem_->node() : nullptr;
+    const Graph* ownerGraph = nodeItem_ ? nodeItem_->graph() : nullptr;
     if (dimmed_) {
         painter->setBrush(QBrush(QColor("#475569")));
         painter->setPen(QPen(QColor("#334155"), 1));
@@ -241,13 +389,13 @@ void PortItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
         painter->setPen(QPen(QColor("#ffffff"), 2));
     } else {
         painter->setBrush(brush());
-        painter->setPen(QPen(nodeStyleColor(owner, "portOutline", QColor("#1e293b")), 1));
+        painter->setPen(QPen(nodeStyleColor(ownerGraph, owner, "portOutline", QColor("#1e293b")), 1));
     }
     painter->drawEllipse(rect());
     // Draw label or cardinal inside the node
     QString display = label_.isEmpty() ? QString::number(index_ + 1) : label_;
     painter->setPen(QPen(dimmed_ ? QColor("#64748b")
-                                 : nodeStyleColor(owner, "portText", QColor("#e2e8f0"))));
+                                 : nodeStyleColor(ownerGraph, owner, "portText", QColor("#e2e8f0"))));
     QFont font = painter->font();
     font.setPointSize(8);
     painter->setFont(font);
@@ -307,8 +455,8 @@ NodeItem::NodeItem(int nodeId, Graph* graph, QGraphicsItem* parent)
         setRect(0, 0, node->width, node->height);
         setPos(node->x, node->y);
     }
-    setBrush(QBrush(QColor("#1e293b")));
-    setPen(QPen(QColor("#475569"), 1.5));
+    setBrush(QBrush(nodeStyleColor(graph_, node, "background", QColor("#1e293b"))));
+    setPen(QPen(nodeStyleColor(graph_, node, "border", QColor("#475569")), 1.5));
     setFlags(QGraphicsItem::ItemIsMovable | QGraphicsItem::ItemIsSelectable |
              QGraphicsItem::ItemSendsGeometryChanges);
     setZValue(5);
@@ -363,13 +511,13 @@ PortItem* NodeItem::outputPort(int idx) const {
 void NodeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) {
     Q_UNUSED(option); Q_UNUSED(widget);
     Node* state = node();
-    const QColor background = nodeStyleColor(state, "background", QColor("#1e293b"));
-    const QColor border = nodeStyleColor(state, "border", QColor("#475569"));
+    const QColor background = nodeStyleColor(graph_, state, "background", QColor("#1e293b"));
+    const QColor border = nodeStyleColor(graph_, state, "border", QColor("#475569"));
     // Selection highlight
     if (isSelected()) {
-        painter->setPen(QPen(nodeStyleColor(state, "selectedBorder",
+        painter->setPen(QPen(nodeStyleColor(graph_, state, "selectedBorder",
                                             QColor("#3b82f6")), 2.5));
-        painter->setBrush(QBrush(nodeStyleColor(state, "selectedBackground",
+        painter->setBrush(QBrush(nodeStyleColor(graph_, state, "selectedBackground",
                                                 QColor("#1e3a5f"))));
     } else {
         painter->setBrush(QBrush(background));
@@ -378,23 +526,23 @@ void NodeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
     painter->drawRoundedRect(rect(), 6, 6);
     QColor executionBorder;
     if (state && !state->scriptError.empty())
-        executionBorder = nodeStyleColor(state, "errorBorder", QColor("#f85149"));
+        executionBorder = nodeStyleColor(graph_, state, "errorBorder", QColor("#f85149"));
     else if (executing_)
-        executionBorder = nodeStyleColor(state, "runningBorder", QColor("#f59e0b"));
+        executionBorder = nodeStyleColor(graph_, state, "runningBorder", QColor("#f59e0b"));
     else if (lastExecuted_)
-        executionBorder = nodeStyleColor(state, "doneBorder", QColor("#22c55e"));
+        executionBorder = nodeStyleColor(graph_, state, "doneBorder", QColor("#22c55e"));
     if (executionBorder.isValid()) {
         painter->setPen(QPen(executionBorder, 2.5));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(rect(), 6, 6);
     }
     if (state && state->breakpoint) {
-        painter->setPen(QPen(nodeStyleColor(state, "breakpointOutline",
+        painter->setPen(QPen(nodeStyleColor(graph_, state, "breakpointOutline",
                                             QColor("#7f1d1d")), 1));
-        painter->setBrush(nodeStyleColor(state, "breakpoint", QColor("#ef4444")));
+        painter->setBrush(nodeStyleColor(graph_, state, "breakpoint", QColor("#ef4444")));
         painter->drawEllipse(QPointF(rect().right() - 10, 10), 5, 5);
     }
-    painter->setPen(QPen(nodeStyleColor(state, "title", QColor("#e2e8f0"))));
+    painter->setPen(QPen(nodeStyleColor(graph_, state, "title", QColor("#e2e8f0"))));
     QFont font = painter->font();
     font.setBold(true);
     font.setPointSize(9);
@@ -412,7 +560,7 @@ void NodeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
     font.setBold(false);
     font.setPointSize(8);
     painter->setFont(font);
-    painter->setPen(QPen(nodeStyleColor(state, "subtitle", QColor("#94a3b8"))));
+    painter->setPen(QPen(nodeStyleColor(graph_, state, "subtitle", QColor("#94a3b8"))));
     QString typeLabel = (n && n->type == NodeType::Script) ? "script" :
                         (n && n->type == NodeType::Scope) ? "scope" : "node";
     painter->drawText(rect().adjusted(8, 18, -8, -4), Qt::AlignTop | Qt::AlignLeft, typeLabel);
@@ -671,8 +819,7 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
     setRenderHint(QPainter::Antialiasing);
     setDragMode(QGraphicsView::RubberBandDrag);
     setTransformationAnchor(QGraphicsView::AnchorUnderMouse);
-    setBackgroundBrush(QBrush(palette().color(QPalette::Base).lightness() < 128
-                                  ? QColor("#0f172a") : QColor("#ffffff")));
+    applyCanvasStyle();
 
     savedState_ = graph_ ? graph_->toJson() : QJsonObject{};
     runner_ = new GraphRunner(graph_, this);
@@ -1467,8 +1614,17 @@ void GraphCanvas::setHost(qnesto::sdk::HostContext* host) {
         std::move(host->bus()->subscribe("view.commands", sub)));
 }
 
+void GraphCanvas::applyCanvasStyle() {
+    const bool dark = palette().color(QPalette::Base).lightness() < 128;
+    const QColor background = canvasStyleColor(
+        graph_, "background", canvasDefaultColor(dark, "background"));
+    setBackgroundBrush(QBrush(background));
+    viewport()->update();
+}
+
 void GraphCanvas::rebuildFromGraph() {
     if (!scene_ || !graph_) return;
+    applyCanvasStyle();
     scene_->clear();
     // Everything was destroyed by clear(): drop stale wiring state.
     pendingWire_ = nullptr;
@@ -1667,11 +1823,13 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
         QAction* deleteWire = nullptr;
         if (auto* wireItem = dynamic_cast<WireItem*>(item))
             deleteWire = menu.addAction("Delete Connection");
+        QAction* canvasColors = menu.addAction("Canvas Colors...");
         QAction* renameNode = nullptr;
         QAction* colorsNode = nullptr;
         QAction* breakpointNode = nullptr;
         QAction* selectionOutput = nullptr;
         if (nodeItem && nodeItem->node()) {
+            menu.addSeparator();
             renameNode = menu.addAction("Rename");
             colorsNode = menu.addAction("Node Colors...");
             if (selectionPortFor(nodeItem->nodeId()) < 0)
@@ -1704,6 +1862,15 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                 }
             }
         }
+        if (chosen == canvasColors) {
+            const bool dark = palette().color(QPalette::Base).lightness() < 128;
+            if (editCanvasColors(this, graph_, dark)) {
+                applyCanvasStyle();
+                if (scene_) scene_->update();
+                viewport()->update();
+                notifyGraphChanged();
+            }
+        }
         if (chosen == breakpointNode && nodeItem) {
             toggleBreakpoint(nodeItem->nodeId());
         }
@@ -1726,7 +1893,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
             }
         }
         if (chosen == colorsNode && nodeItem) {
-            if (editNodeColors(this, nodeItem->node())) {
+            if (editNodeColors(this, graph_, nodeItem->node())) {
                 nodeItem->update();
                 for (QGraphicsItem* child : nodeItem->childItems())
                     child->update();
@@ -1922,17 +2089,20 @@ void GraphCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
 void GraphCanvas::changeEvent(QEvent* event) {
     QGraphicsView::changeEvent(event);
     if (event && event->type() == QEvent::PaletteChange) {
-        setBackgroundBrush(QBrush(palette().color(QPalette::Base).lightness() < 128
-                                      ? QColor("#0f172a") : QColor("#ffffff")));
+        applyCanvasStyle();
         viewport()->update();
     }
 }
 
 void GraphCanvas::drawBackground(QPainter* painter, const QRectF& rect) {
-    QGraphicsView::drawBackground(painter, rect);
     const bool dark = palette().color(QPalette::Base).lightness() < 128;
+    const QColor background = canvasStyleColor(
+        graph_, "background", canvasDefaultColor(dark, "background"));
+    painter->fillRect(rect, background);
     // Minor grid (thin lines, small squares)
-    QPen minorPen(dark ? QColor("#1e293b") : QColor("#e5e7eb"), 0.5);
+    const QColor minorColor = canvasStyleColor(
+        graph_, "gridMinor", canvasDefaultColor(dark, "gridMinor"));
+    QPen minorPen(minorColor, 0.5);
     painter->setPen(minorPen);
     int minorGrid = 20;
     qreal left = std::floor(rect.left() / minorGrid) * minorGrid;
@@ -1942,7 +2112,9 @@ void GraphCanvas::drawBackground(QPainter* painter, const QRectF& rect) {
     for (qreal y = top; y < rect.bottom(); y += minorGrid)
         painter->drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y));
     // Major grid (thick lines, large squares)
-    QPen majorPen(dark ? QColor("#334155") : QColor("#d1d5db"), 1.5);
+    const QColor majorColor = canvasStyleColor(
+        graph_, "gridMajor", canvasDefaultColor(dark, "gridMajor"));
+    QPen majorPen(majorColor, 1.5);
     painter->setPen(majorPen);
     int majorGrid = 100;
     qreal mLeft = std::floor(rect.left() / majorGrid) * majorGrid;

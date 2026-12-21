@@ -229,6 +229,7 @@ private:
     bool connectionTypesCompatible(const Node& source, int sourcePort,
                                    const Node& target, int targetPort,
                                    QString* reason) const;
+    void applyCanvasStyle();
     void refreshWiringCompatibility();
     void clearWiringHighlights();
     void refreshExecutionHighlight();

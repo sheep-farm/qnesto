@@ -8958,6 +8958,53 @@ void runNodeStyleTest() {
           "custom node colors persist in the project JSON");
 }
 
+void runCanvasAppearanceTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int id = graph->addNode(80, 80, NodeType::Script);
+    Node* node = graph->find(id);
+    node->title = "Appearance";
+    node->nIn = 0;
+    node->nOut = 1;
+    node->outputs.assign(1, PortValue{});
+    GraphCanvas canvas(graph);
+    canvas.resize(420, 300);
+    const QImage defaultImage = canvas.grab().toImage();
+    graph->style = QJsonObject{
+        {QStringLiteral("canvas"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#102030")},
+                     {QStringLiteral("gridMinor"), QStringLiteral("#203040")},
+                     {QStringLiteral("gridMajor"), QStringLiteral("#405060")}}},
+        {QStringLiteral("node"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#abcdef")},
+                     {QStringLiteral("border"), QStringLiteral("#123456")}}}};
+    canvas.rebuildFromGraph();
+    const QImage canvasImage = canvas.grab().toImage();
+    const QColor corner = canvasImage.pixelColor(6, 6);
+    check(!defaultImage.isNull() && canvasImage != defaultImage &&
+              corner == QColor(QStringLiteral("#102030")),
+          "project canvas colors repaint the background and grid");
+    node->style = QJsonObject{
+        {QStringLiteral("node"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#112233")}}}};
+    canvas.rebuildFromGraph();
+    const QImage overrideImage = canvas.grab().toImage();
+    check(overrideImage != canvasImage,
+          "a node override takes precedence over the project node defaults");
+
+    const QJsonObject saved = graph->toJson();
+    Graph loaded;
+    const bool loadedOk = loaded.fromJson(saved);
+    check(loadedOk &&
+              loaded.style.value(QStringLiteral("canvas")).toObject()
+                      .value(QStringLiteral("background")).toString() ==
+                  QStringLiteral("#102030") &&
+              loaded.style.value(QStringLiteral("node")).toObject()
+                      .value(QStringLiteral("background")).toString() ==
+                  QStringLiteral("#abcdef"),
+          "canvas colors and default node colors persist in the project JSON");
+}
+
 void runGraphModificationTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -9000,6 +9047,7 @@ public:
         runServerTests();
         runCanvasTests();
         runNodeStyleTest();
+        runCanvasAppearanceTest();
         runSelectiveMaterializationTest();
         runGraphModificationTest();
         runCanvasChainTest();
