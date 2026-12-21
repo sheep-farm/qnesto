@@ -59,6 +59,7 @@ struct DynamicMenuItem {
     QString label;
     QString toolTip;
     bool enabled = true;
+    bool separator = false;
     std::function<void()> onClick;
 };
 
@@ -257,6 +258,10 @@ private:
                 return;
             }
             for (DynamicMenuItem& item : items) {
+                if (item.separator) {
+                    menu->addSeparator();
+                    continue;
+                }
                 QAction* a = menu->addAction(item.label);
                 a->setEnabled(item.enabled);
                 if (!item.toolTip.isEmpty()) a->setToolTip(item.toolTip);

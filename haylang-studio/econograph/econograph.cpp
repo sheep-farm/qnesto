@@ -576,7 +576,10 @@ struct EconographController {
         QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
         QStringList stored = settings.value(QStringLiteral("recentProjects")).toStringList();
         const QString last = settings.value(QStringLiteral("lastFile")).toString();
-        if (!last.isEmpty() && !stored.contains(last)) stored.prepend(last);
+        // Migration for older configurations that only stored lastFile.
+        if (!settings.contains(QStringLiteral("recentProjects")) &&
+            !last.isEmpty() && !stored.contains(last))
+            stored.prepend(last);
         QStringList result;
         for (const QString& raw : stored) {
             if (raw.trimmed().isEmpty()) continue;
@@ -598,6 +601,13 @@ struct EconographController {
         while (recent.size() > 12) recent.removeLast();
         settings.setValue(QStringLiteral("recentProjects"), recent);
         settings.setValue(QStringLiteral("lastFile"), path);
+    }
+
+    void clearRecentProjects() {
+        QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
+        settings.remove(QStringLiteral("recentProjects"));
+        settings.remove(QStringLiteral("lastFile"));
+        settings.sync();
     }
 
     // Saving is always scoped to one project. The file path lives on its
@@ -1601,6 +1611,13 @@ public:
                 [this]() {
                     std::vector<qnesto::sdk::DynamicMenuItem> items;
                     const QStringList paths = controller_.recentProjectPaths();
+                    if (paths.isEmpty()) {
+                        qnesto::sdk::DynamicMenuItem empty;
+                        empty.label = QStringLiteral("(nenhum projeto recente)");
+                        empty.enabled = false;
+                        items.push_back(std::move(empty));
+                        return items;
+                    }
                     QHash<QString, int> nameCounts;
                     for (const QString& path : paths)
                         ++nameCounts[QFileInfo(path).fileName()];
@@ -1617,6 +1634,15 @@ public:
                         };
                         items.push_back(std::move(item));
                     }
+                    qnesto::sdk::DynamicMenuItem separator;
+                    separator.separator = true;
+                    items.push_back(std::move(separator));
+                    qnesto::sdk::DynamicMenuItem clear;
+                    clear.label = QStringLiteral("Clear Recents");
+                    clear.onClick = [this]() {
+                        controller_.clearRecentProjects();
+                    };
+                    items.push_back(std::move(clear));
                     return items;
                 });
             if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
