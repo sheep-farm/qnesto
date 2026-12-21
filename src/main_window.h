@@ -60,8 +60,10 @@ public:
 signals:
     void maximizeToggleRequested();
     void tearOffRequested(QWidget* page, const QPoint& globalPos);
+    void pageInserted();
 
 protected:
+    void tabInserted(int index) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -113,8 +115,8 @@ private:
 };
 
 // One top-level workspace window. Each window owns its center split tree,
-// bottom Console, right Sidebar and menu bar; plugins add widgets through the
-// shell controller (MainApplicationWindow).
+// bottom Console and menu bar; plugins add widgets through the shell
+// controller (MainApplicationWindow).
 class WorkspaceWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -128,13 +130,10 @@ public:
     CenterTabs* centerHub() const { return centerTabs_; }
 
     bool consoleVisible() const;
-    bool sidebarVisible() const;
     void setConsoleVisible(bool visible);
-    void setSidebarVisible(bool visible);
     void publishLayoutState();
 
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0);
-    void addRightWidget(QWidget* w, const QString& title, int caps = 0);
     void addTopComponent(const QString& area, QWidget* widget, const QString& title,
                          int caps = 0, const QString& viewId = {}, const QString& iconId = {});
     bool closeTabWidget(QWidget* widget);
@@ -173,7 +172,6 @@ private:
     void updatePaneActivity();
     void detachClosedTab(QWidget* widget);
     void applyBottomPanelHeight();
-    void applyRightPanelWidth();
     void rememberPanelSizes();
     void schedulePanelSizeSave();
     void savePanelSizes();
@@ -199,13 +197,11 @@ private:
     bool forwardingCenterChange_ = false;
     QStackedWidget* leftStack_ = nullptr;
     QTabWidget* bottomTabs_ = nullptr;
-    QTabWidget* rightTabs_ = nullptr;
     QSplitter* horizontalSplit_ = nullptr;
     QSplitter* verticalSplit_ = nullptr;
     QTimer* panelSizeSaveTimer_ = nullptr;
     int savedBottomHeight_ = 0;
-    int savedRightWidth_ = 0;
-    QString sidebarView_;
+    bool keepOpenAfterProjectClose_ = false;
 };
 
 // Shell controller + primary workspace window. All ShellInterface calls target
@@ -222,7 +218,6 @@ public:
     void splitCenterDown() override;
     void splitCenterRight() override;
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
-    void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addTopComponent(const QString& area, QWidget* widget, const QString& title,
                          int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
     void closeTab(QWidget* widget) override;

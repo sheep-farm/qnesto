@@ -10,8 +10,8 @@ QT += widgets
 INCLUDEPATH += ../../src
 TARGET = editor
 DESTDIR = $$PWD/..
-SOURCES += editor.cpp hay_dap_client.cpp ../common/data_chart.cpp
-HEADERS += hay_dap_client.h ../common/data_chart.h
+SOURCES += editor.cpp
+HEADERS +=
 DISTFILES += editor.json
 
 CATALOG_NAME = editor

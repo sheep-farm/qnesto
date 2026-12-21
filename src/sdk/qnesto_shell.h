@@ -30,14 +30,10 @@ namespace qnesto::shell {
 // Channels
 // ---------------------------------------------------------------------------
 
-/// Left sidebar views (reserved; the visible sidebar is the right Debug
-/// surface): which view is showing, is the sidebar visible.
+/// Reserved view selection channel.
 constexpr char kView[] = "app.view";
 /// Bottom panel: visible / maximized. Intents: `cmd=toggle|show|hide`.
 constexpr char kConsole[] = "app.console";
-/// Right Debug sidebar: visible. Intents: `cmd=toggle|show|hide` and
-/// `cmd=select view=<name>`.
-constexpr char kVariables[] = "app.variables";
 /// One-shot layout commands (reset). No persistent state.
 constexpr char kLayout[] = "app.layout";
 /// Component lifecycle events: `cmd=closed id=<encoded>` is

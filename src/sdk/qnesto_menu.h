@@ -52,6 +52,16 @@ struct MenuAction {
 #endif
 };
 
+// An entry returned by a dynamic submenu provider (for example the recent
+// projects list). Providers are queried whenever the submenu is about to show,
+// so the displayed list always reflects current state.
+struct DynamicMenuItem {
+    QString label;
+    QString toolTip;
+    bool enabled = true;
+    std::function<void()> onClick;
+};
+
 struct MenuNode {
     std::string id;
     std::string actionId;
@@ -129,19 +139,30 @@ public:
         QMenuBar* bar = w->menuBar();
         bar->clear();
         for (const auto& top : tree.children) {
-            if (!top.children.empty()) {
+            const std::string topId = top.actionId.empty() ? top.id : top.actionId;
+            const bool dynamic = top.children.empty() && isDynamicMenu(topId);
+            if (!top.children.empty() || dynamic) {
                 QMenu* menu = bar->addMenu(QString::fromStdString(top.label));
                 connectContext(menu, w);
-                build(menu, top.children, w, map);
+                if (!top.children.empty()) build(menu, top.children, w, map);
+                if (dynamic) attachDynamicMenu(menu, topId, w);
             } else {
                 QAction* a = bar->addAction(QString::fromStdString(top.label));
                 setup(a, top, w);
-                const std::string actionId = top.actionId.empty()?top.id:top.actionId;
+                const std::string actionId = topId;
                 applyStoredState(a, actionId);
                 map[actionId] = a;
             }
         }
         if (!activeWindow_) activeWindow_ = w;
+    }
+    // A menu id whose items are supplied at display time. Existing windows
+    // pick the provider up the next time their menu bar is built; callers set
+    // providers during plugin initialization, before buildMenus().
+    void setDynamicMenuProvider(
+        const std::string& id,
+        std::function<std::vector<DynamicMenuItem>()> provider) {
+        dynamicMenus_[id] = std::move(provider);
     }
     void setActiveWindow(QMainWindow* w) { activeWindow_ = w; }
     void removeWindow(QMainWindow* w) {
@@ -191,6 +212,8 @@ private:
     std::map<QMainWindow*, std::map<std::string, QAction*>> windowActions_;
     std::map<std::string, bool> checkable_;
     std::map<std::string, bool> checked_;
+    std::map<std::string, std::function<std::vector<DynamicMenuItem>()>>
+        dynamicMenus_;
     QMainWindow* activeWindow_ = nullptr;
     std::function<void(QMainWindow*)> contextHandler_;
     static void insert(MenuNode& root, const MenuAction& info, std::function<void()> cb) {
@@ -217,16 +240,48 @@ private:
             if (contextHandler_) contextHandler_(window);
         });
     }
+    bool isDynamicMenu(const std::string& id) const {
+        return dynamicMenus_.find(id) != dynamicMenus_.end();
+    }
+    void attachDynamicMenu(QMenu* menu, const std::string& id, QMainWindow* window) {
+        QObject::connect(menu, &QMenu::aboutToShow, window,
+                         [this, menu, id, window]() {
+            if (contextHandler_) contextHandler_(window);
+            menu->clear();
+            std::vector<DynamicMenuItem> items;
+            auto it = dynamicMenus_.find(id);
+            if (it != dynamicMenus_.end() && it->second) items = it->second();
+            if (items.empty()) {
+                QAction* empty = menu->addAction(QStringLiteral("(nenhum item)"));
+                empty->setEnabled(false);
+                return;
+            }
+            for (DynamicMenuItem& item : items) {
+                QAction* a = menu->addAction(item.label);
+                a->setEnabled(item.enabled);
+                if (!item.toolTip.isEmpty()) a->setToolTip(item.toolTip);
+                std::function<void()> callback = item.onClick;
+                QObject::connect(a, &QAction::triggered, window,
+                                 [this, window, callback]() {
+                    if (contextHandler_) contextHandler_(window);
+                    if (callback) callback();
+                });
+            }
+        });
+    }
     void build(QMenu* parent, const std::vector<MenuNode>& nodes,
                QMainWindow* window, std::map<std::string, QAction*>& map) {
         bool lastSep = true;
         for (size_t i = 0; i < nodes.size(); ++i) {
             const auto& n = nodes[i];
             if (n.hasSeparatorBefore && !lastSep) { parent->addSeparator(); lastSep = true; }
-            if (!n.children.empty()) {
+            const std::string actionId = n.actionId.empty() ? n.id : n.actionId;
+            const bool dynamic = n.children.empty() && isDynamicMenu(actionId);
+            if (!n.children.empty() || dynamic) {
                 QMenu* sub = parent->addMenu(QString::fromStdString(n.label));
                 connectContext(sub, window);
-                build(sub, n.children, window, map);
+                if (!n.children.empty()) build(sub, n.children, window, map);
+                if (dynamic) attachDynamicMenu(sub, actionId, window);
             } else {
                 QAction* a = parent->addAction(QString::fromStdString(n.label));
                 setup(a, n, window);

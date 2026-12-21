@@ -26,7 +26,7 @@ path.
 | **Hayashi runtime** | Language, tabular data, transformations, statistics/econometrics, models, numeric diagnostics, data I/O formats (CSV, SQLite, Parquet, JSON, ...) | Plot rendering, themes, axes/legends, GUI panels, workspace/state, visual DSLs, report presentation |
 | **Econograph** | `@GRAPH` metadata/DSL, graph specs and views, inspection, graph/DataFrame panels, `@MACRO` expansion, macro libraries (`.mhay`) | Core econometric estimation and the Hayashi language runtime |
 | **ggnative / plot backends** | 2D rendering, faceting, scales, themes, legends, vector/raster export | Econometric computation, project/workspace state |
-| **QNEsto shell** | Window, center splits, open tabs, Console/Sidebar visibility, menus, workspace persistence, plugin lifecycle | Econometric models, plots, plugin-specific data policy |
+| **QNEsto shell** | Window, center splits, open tabs, Console visibility, menus, workspace persistence, plugin lifecycle | Econometric models, plots, plugin-specific data policy |
 | **User macro libraries** | Project/data-source conventions (paths, SQL, schemas, reusable code generation) | Hard-coded knowledge inside the Econograph engine |
 
 ### In the Hayashi core
@@ -44,7 +44,7 @@ path.
 - graphical composition/DSL inside Hayashi scripts;
 - report presentation (HTML/LaTeX-oriented formatting, dashboards);
 - GUI/workspace panels and inspection UI;
-- orchestration of tabs, splits, Console and Sidebar;
+- orchestration of tabs, splits and Console;
 - project-specific schema shortcuts.
 
 Presentation layers consume structured output from Hayashi. Hayashi emits data

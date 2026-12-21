@@ -161,6 +161,11 @@ CenterTabs::CenterTabs(QWidget* parent) : QTabWidget(parent) {
     tabBar()->setAcceptDrops(true);
 }
 
+void CenterTabs::tabInserted(int index) {
+    QTabWidget::tabInserted(index);
+    emit pageInserted();
+}
+
 CenterTabBar::CenterTabBar(CenterTabs* pane) : QTabBar(pane), pane_(pane) {
     setMovable(false);   // custom drag handles both reorder and cross-pane moves
     setAcceptDrops(true);
@@ -436,17 +441,6 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
     centerLayout->addWidget(centerTabs_);
     centerPanes_ << centerTabs_;
     activeCenterPane_ = centerTabs_;
-    rightTabs_ = new QTabWidget(hSplit);
-    rightTabs_->setMinimumWidth(120);
-    rightTabs_->setTabsClosable(true);
-    rightTabs_->tabBar()->installEventFilter(this);
-    connect(rightTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){
-        QWidget* w = rightTabs_->widget(idx);
-        emit tabClosed(w);
-        rightTabs_->removeTab(idx);
-        if (rightTabs_->count() == 0) { rememberPanelSizes(); rightTabs_->hide(); }
-        publishLayoutState();
-    });
     bottomTabs_ = new QTabWidget(vSplit);
     bottomTabs_->setMinimumHeight(100);
     bottomTabs_->setTabsClosable(true);
@@ -459,12 +453,10 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
         publishLayoutState();
     });
     bottomTabs_->hide();
-    rightTabs_->hide();
     left->hide();
 
     hSplit->addWidget(left);
     hSplit->addWidget(centerArea_);
-    hSplit->addWidget(rightTabs_);
     vSplit->addWidget(hSplit);
     vSplit->addWidget(bottomTabs_);
 
@@ -479,8 +471,6 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
     QSettings layoutSettings(QStringLiteral("QNEsto"), QStringLiteral("QNesto"));
     savedBottomHeight_ = layoutSettings.value(
         QStringLiteral("layout/bottomHeight"), 0).toInt();
-    savedRightWidth_ = layoutSettings.value(
-        QStringLiteral("layout/debugWidth"), 0).toInt();
     panelSizeSaveTimer_ = new QTimer(this);
     panelSizeSaveTimer_->setSingleShot(true);
     panelSizeSaveTimer_->setInterval(400);
@@ -516,11 +506,6 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
 bool WorkspaceWindow::consoleVisible() const
 {
     return bottomTabs_ && !bottomTabs_->isHidden();
-}
-
-bool WorkspaceWindow::sidebarVisible() const
-{
-    return rightTabs_ && !rightTabs_->isHidden();
 }
 
 QJsonObject WorkspaceWindow::captureWindowState() const
@@ -619,10 +604,7 @@ QJsonObject WorkspaceWindow::captureWindowState() const
     };
     const QJsonObject console = capturePanelTabs(bottomTabs_);
     if (!console.isEmpty()) root[QStringLiteral("consoleTabs")] = console;
-    const QJsonObject sidebar = capturePanelTabs(rightTabs_);
-    if (!sidebar.isEmpty()) root[QStringLiteral("sidebarTabs")] = sidebar;
     root[QStringLiteral("consoleVisible")] = consoleVisible();
-    root[QStringLiteral("sidebarVisible")] = sidebarVisible();
 
     return root;
 }
@@ -901,9 +883,7 @@ void WorkspaceWindow::restoreWindowState(const QJsonObject& root)
         restoreCurrentTab(tabs, plans, saved.value(QStringLiteral("current")).toInt(0));
     };
     restorePanel(bottomTabs_, root.value(QStringLiteral("consoleTabs")).toObject());
-    restorePanel(rightTabs_, root.value(QStringLiteral("sidebarTabs")).toObject());
     setConsoleVisible(root.value(QStringLiteral("consoleVisible")).toBool());
-    setSidebarVisible(root.value(QStringLiteral("sidebarVisible")).toBool());
     refreshWindowTitle();
 }
 
@@ -978,16 +958,6 @@ void WorkspaceWindow::publishLayoutState()
             std::any_cast<std::string>(channel->content()) != state)
             channel->set_content(state);
     }
-    if (auto* channel = HostKernel::instance().ensure_channel(qnesto::shell::kVariables)) {
-        const std::string view = sidebarView_.toStdString();
-        const std::string state =
-            std::string("visible=") + (sidebarVisible() ? "1" : "0") +
-            " view=" + view;
-        if (!channel->content().has_value() ||
-            channel->content().type() != typeid(std::string) ||
-            std::any_cast<std::string>(channel->content()) != state)
-            channel->set_content(state);
-    }
 }
 
 void WorkspaceWindow::setConsoleVisible(bool visible)
@@ -1002,22 +972,6 @@ void WorkspaceWindow::setConsoleVisible(bool visible)
     } else {
         if (currently) rememberPanelSizes();
         bottomTabs_->hide();
-    }
-    publishLayoutState();
-}
-
-void WorkspaceWindow::setSidebarVisible(bool visible)
-{
-    if (!rightTabs_) return;
-    const bool currently = !rightTabs_->isHidden();
-    if (visible) {
-        const bool wasHidden = rightTabs_->isHidden();
-        rightTabs_->show();
-        if (wasHidden)
-            QTimer::singleShot(50, this, [this]() { applyRightPanelWidth(); });
-    } else {
-        if (currently) rememberPanelSizes();
-        rightTabs_->hide();
     }
     publishLayoutState();
 }
@@ -1037,8 +991,12 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
     connect(pane, &CenterTabs::maximizeToggleRequested, this,
             [this, pane]() { toggleMaximizeCenterPane(pane); });
 
+    connect(pane, &CenterTabs::pageInserted, this,
+            [this]() { keepOpenAfterProjectClose_ = false; });
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
         QWidget* widget = pane->widget(idx);
+        if (widget && widget->property("keepWindowOpenOnClose").toBool())
+            keepOpenAfterProjectClose_ = true;
         emit tabClosed(widget);
         pane->removeTab(idx);
         detachClosedTab(widget);
@@ -1065,7 +1023,11 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
             // into another pane or window over the next event-loop turn.
             QTimer::singleShot(0, this, [this, pane]() {
                 collapseCenterPane(pane);
-                if (centerTabCount() > 0 || !shell_) return;
+                if (centerTabCount() > 0) {
+                    keepOpenAfterProjectClose_ = false;
+                    return;
+                }
+                if (keepOpenAfterProjectClose_ || !shell_) return;
                 shell_->handleEmptyWindow(this);
             });
         });
@@ -1353,37 +1315,11 @@ void WorkspaceWindow::applyBottomPanelHeight() {
     verticalSplit_->setSizes(sizes);
 }
 
-void WorkspaceWindow::applyRightPanelWidth() {
-    if (!horizontalSplit_ || !rightTabs_ || !centerArea_ ||
-        rightTabs_->isHidden() || horizontalSplit_->count() != 3)
-        return;
-    int total = horizontalSplit_->width();
-    if (total <= 0) total = width();
-    if (total <= 0) return;
-    QList<int> sizes = horizontalSplit_->sizes();
-    if (sizes.size() < 3) return;
-    const int minimum = qMax(120, rightTabs_->minimumWidth());
-    const int centerMinimum = qMax(120, centerArea_->minimumWidth());
-    const int maximum = qMax(minimum, total - sizes[0] - centerMinimum);
-    int right = savedRightWidth_ > 0
-        ? savedRightWidth_ : qBound(220, total / 4, 320);
-    right = qBound(minimum, right, maximum);
-    sizes[2] = right;
-    sizes[1] = qMax(centerMinimum, total - sizes[0] - right);
-    horizontalSplit_->setSizes(sizes);
-}
-
-
 void WorkspaceWindow::rememberPanelSizes() {
     if (verticalSplit_ && bottomTabs_ && bottomTabs_->isVisible() &&
         bottomTabs_->count() > 0 && verticalSplit_->count() == 2) {
         const int height = verticalSplit_->sizes().value(1, 0);
         if (height > 0) savedBottomHeight_ = height;
-    }
-    if (horizontalSplit_ && rightTabs_ && rightTabs_->isVisible() &&
-        rightTabs_->count() > 0 && horizontalSplit_->count() == 3) {
-        const int width = horizontalSplit_->sizes().value(2, 0);
-        if (width > 0) savedRightWidth_ = width;
     }
 }
 
@@ -1396,9 +1332,6 @@ void WorkspaceWindow::savePanelSizes() {
     if (savedBottomHeight_ > 0)
         settings.setValue(QStringLiteral("layout/bottomHeight"),
                           savedBottomHeight_);
-    if (savedRightWidth_ > 0)
-        settings.setValue(QStringLiteral("layout/debugWidth"),
-                          savedRightWidth_);
 }
 
 void WorkspaceWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {
@@ -1409,28 +1342,23 @@ void WorkspaceWindow::addBottomWidget(QWidget* w, const QString& title, int caps
     publishLayoutState();
 }
 
-void WorkspaceWindow::addRightWidget(QWidget* w, const QString& title, int caps) {
-    Q_UNUSED(caps);
-    rightTabs_->addTab(w, title);
-    // The right Debug sidebar starts hidden and is opened on user demand via
-    // View > Toggle Sidebar; adding content must not force it visible.
-}
-
 bool WorkspaceWindow::closeTabWidget(QWidget* widget) {
     if (!widget) return false;
     QList<QTabWidget*> panes;
     for (CenterTabs* pane : centerPanes_) panes << pane;
-    panes << bottomTabs_ << rightTabs_;
+    panes << bottomTabs_;
     for (QTabWidget* tabs : panes) {
         int idx = tabs->indexOf(widget);
         if (idx >= 0) {
+            if (tabs != bottomTabs_ && widget->property("keepWindowOpenOnClose").toBool())
+                keepOpenAfterProjectClose_ = true;
             // Clean up any QLabel tab button (used for bold/normal font)
             if (auto* btn = tabs->tabBar()->tabButton(idx, QTabBar::LeftSide))
                 btn->deleteLater();
             emit tabClosed(widget);
             tabs->removeTab(idx);
             detachClosedTab(widget);
-            if (tabs == bottomTabs_ || tabs == rightTabs_) {
+            if (tabs == bottomTabs_) {
                 if (tabs->count() == 0) {
                     rememberPanelSizes();
                     tabs->hide();
@@ -1466,8 +1394,6 @@ void WorkspaceWindow::addTopComponent(const QString& area, QWidget* widget, cons
         target->setCurrentWidget(widget);
     } else if (area == "bottom") {
         addBottomWidget(widget, title, caps);
-    } else if (area == "right") {
-        addRightWidget(widget, title, caps);
     }
 }
 
@@ -1529,7 +1455,6 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent)
     // Layout intents act on the active window and broadcast its state back.
     if (auto* bus = HostKernel::instance().bus()) {
         HostKernel::instance().ensure_channel(qnesto::shell::kConsole);
-        HostKernel::instance().ensure_channel(qnesto::shell::kVariables);
         auto consoleSub = std::make_shared<LayoutIntentSubscriber>(
             [this](const std::string& payload) {
                 const std::string cmd = qnesto::shell::field(payload, "cmd");
@@ -1541,41 +1466,11 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent)
             });
         consoleIntentConn_ =
             bus->subscribe(qnesto::shell::kConsole, consoleSub);
-        auto viewSub = std::make_shared<LayoutIntentSubscriber>(
-            [this](const std::string& payload) {
-                const std::string cmd = qnesto::shell::field(payload, "cmd");
-                WorkspaceWindow* window = targetWindow();
-                if (!window) return;
-                if (cmd == "toggle") window->setSidebarVisible(!window->sidebarVisible());
-                else if (cmd == "show") window->setSidebarVisible(true);
-                else if (cmd == "hide") window->setSidebarVisible(false);
-                else if (cmd == "select") {
-                    const QString view = QString::fromStdString(
-                        qnesto::shell::field(payload, "view"));
-                    CenterTabs* pane = window->currentCenterPane();
-                    Q_UNUSED(pane);
-                    QTabWidget* right = window->rightTabs_;
-                    if (right && !view.isEmpty()) {
-                        for (int i = 0; i < right->count(); ++i) {
-                            QWidget* page = right->widget(i);
-                            if (page && (page->objectName() == view ||
-                                         page->property("viewId").toString() == view)) {
-                                right->setCurrentIndex(i);
-                                window->sidebarView_ = view;
-                                break;
-                            }
-                        }
-                    }
-                    window->setSidebarVisible(true);
-                }
-            });
-        variablesIntentConn_ =
-            bus->subscribe(qnesto::shell::kVariables, viewSub);
         publishLayoutState();
     }
 
     // Keep the active workspace window in sync with keyboard focus, even
-    // when focus moves into a Console/Sidebar panel rather than the center.
+    // when focus moves into the bottom Console rather than the center.
     connect(qApp, &QApplication::focusChanged, this,
             [this](QWidget*, QWidget* now) {
         if (!now || restoringWorkspace_ || shuttingDown_) return;
@@ -1633,10 +1528,6 @@ void MainApplicationWindow::splitCenterRight() {
 
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {
     if (WorkspaceWindow* window = targetWindow()) window->addBottomWidget(w, title, caps);
-}
-
-void MainApplicationWindow::addRightWidget(QWidget* w, const QString& title, int caps) {
-    if (WorkspaceWindow* window = targetWindow()) window->addRightWidget(w, title, caps);
 }
 
 void MainApplicationWindow::addTopComponent(const QString& area, QWidget* widget,

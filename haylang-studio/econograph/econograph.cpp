@@ -48,6 +48,7 @@
 #include "sdk/qnesto_plugin.h"
 #include "sdk/qnesto_menu.h"
 #include "sdk/qnesto_topcomponent.h"
+#include "sdk/qnesto_shell.h"
 
 #include "econograph_engine.h"
 #include "econograph_theme.h"
@@ -114,6 +115,7 @@ struct EconographController {
     bool clipboardIsCut = false;
     QPointer<QWidget> graphLogPage;
     QPointer<QPlainTextEdit> graphLog;
+    bool consoleShownThisRun_ = false;
 
     QString projectLabel(econograph::GraphCanvas* canvas) {
         if (!canvas || !host || !host->shell()) return QStringLiteral("Graph");
@@ -472,6 +474,29 @@ struct EconographController {
             host->shell()->addBottomWidget(page, "Graph", 1 | 2);
         }
         graphLog->appendPlainText(text);
+        if (!consoleShownThisRun_) {
+            consoleShownThisRun_ = true;
+            if (auto* channel = host->ensure_channel(qnesto::shell::kConsole))
+                channel->set_content(std::string("cmd=show"));
+        }
+    }
+
+    // Closes script editors, @GRAPH/@DATAFRAME/@TEXT views and any other tab
+    // tied to this project canvas across all workspace windows. The project
+    // canvas itself is already being closed by the caller.
+    void closeProjectViews(econograph::GraphCanvas* canvas) {
+        if (!canvas || !host || !host->shell()) return;
+        QList<QPointer<QWidget>> related;
+        for (QTabWidget* owner : allTabWidgets()) {
+            for (int i = 0; i < owner->count(); ++i) {
+                QWidget* page = owner->widget(i);
+                if (!page || page == canvas) continue;
+                if (page->property("econographCanvas").value<QObject*>() == canvas)
+                    related.append(page);
+            }
+        }
+        for (const QPointer<QWidget>& page : related)
+            if (page) host->shell()->closeTab(page);
     }
 
     void renameTab(econograph::GraphCanvas* canvas, const QString& path) {
@@ -484,13 +509,44 @@ struct EconographController {
                                              : QFileInfo(path).completeBaseName());
     }
 
+    QStringList recentProjectPaths() const {
+        QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
+        QStringList stored = settings.value(QStringLiteral("recentProjects")).toStringList();
+        const QString last = settings.value(QStringLiteral("lastFile")).toString();
+        if (!last.isEmpty() && !stored.contains(last)) stored.prepend(last);
+        QStringList result;
+        for (const QString& raw : stored) {
+            if (raw.trimmed().isEmpty()) continue;
+            const QString path = QFileInfo(raw).absoluteFilePath();
+            if (!QFileInfo::exists(path) || result.contains(path)) continue;
+            result.append(path);
+            if (result.size() >= 12) break;
+        }
+        return result;
+    }
+
+    void rememberRecentProject(const QString& rawPath) {
+        if (rawPath.trimmed().isEmpty()) return;
+        const QString path = QFileInfo(rawPath).absoluteFilePath();
+        QSettings settings(QStringLiteral("QNEsto"), QStringLiteral("Econograph"));
+        QStringList recent = settings.value(QStringLiteral("recentProjects")).toStringList();
+        recent.removeAll(path);
+        recent.prepend(path);
+        while (recent.size() > 12) recent.removeLast();
+        settings.setValue(QStringLiteral("recentProjects"), recent);
+        settings.setValue(QStringLiteral("lastFile"), path);
+    }
+
     // Saving is always scoped to one project. The file path lives on its
     // canvas, so two open projects can be saved independently.
     void saveProjectFor(econograph::GraphCanvas* canvas) {
         if (!canvas || !canvas->graph()) return;
         QString path = canvas->projectPath();
         if (path.isEmpty()) { saveProjectAsFor(canvas); return; }
-        if (canvas->graph()->saveToFile(path)) renameTab(canvas, path);
+        if (canvas->graph()->saveToFile(path)) {
+            renameTab(canvas, path);
+            rememberRecentProject(path);
+        }
     }
 
     void saveProjectAsFor(econograph::GraphCanvas* canvas) {
@@ -506,6 +562,7 @@ struct EconographController {
         if (!canvas->graph()->saveToFile(path)) return;
         canvas->setProjectPath(path);
         settings.setValue("lastFile", path);
+        rememberRecentProject(path);
         renameTab(canvas, path);
     }
 
@@ -692,11 +749,13 @@ public:
         canvas->undoStack()->clear();
         renameTab(canvas, path);
         tabs->setCurrentWidget(canvas);
-        QSettings settings("QNEsto", "Econograph");
-        settings.setValue("lastFile", path);
+        rememberRecentProject(path);
         updateMenuState();
         scheduleRunOnOpen(canvas);
     }
+
+    QNESTO_MENU("FILE/RECENT", "Projetos recentes", "", 1)
+    void recentProjects() {}
 
     QNESTO_MENU("FILE/OPEN_PROJECT", "&Open Project...", "Ctrl+Shift+O", 1)
     void openProject() {
@@ -1166,6 +1225,9 @@ public:
         canvas->setHost(host);
         canvas->setProjectPath(QString());
         canvas->setProperty("graphCanvas", true);
+        // Closing a project tab closes its related views but keeps the
+        // workspace window open so another project can be opened from the menu.
+        canvas->setProperty("keepWindowOpenOnClose", true);
         canvas->setProperty("econographProjectId",
                             QUuid::createUuid().toString(QUuid::WithoutBraces));
         QObject::connect(canvas, &econograph::GraphCanvas::scriptEditRequested,
@@ -1181,7 +1243,10 @@ public:
             appendGraphLog(projectLabel(canvas) + QStringLiteral(" › ") + text);
         });
         QObject::connect(canvas, &econograph::GraphCanvas::runStateChanged,
-                         [this](bool) { updateMenuState(); });
+                         [this](bool running) {
+            if (running) consoleShownThisRun_ = false;
+            updateMenuState();
+        });
         QObject::connect(canvas, &econograph::GraphCanvas::dirtyStateChanged,
                          [this](bool) { updateMenuState(); });
         QObject::connect(canvas->scene(), &QGraphicsScene::selectionChanged,
@@ -1465,6 +1530,29 @@ public:
 #else
             controller_.registerStatic(host);
 #endif
+            host->shell()->menuRegistry().setDynamicMenuProvider(
+                QStringLiteral("FILE/RECENT").toStdString(),
+                [this]() {
+                    std::vector<qnesto::sdk::DynamicMenuItem> items;
+                    const QStringList paths = controller_.recentProjectPaths();
+                    QHash<QString, int> nameCounts;
+                    for (const QString& path : paths)
+                        ++nameCounts[QFileInfo(path).fileName()];
+                    for (const QString& path : paths) {
+                        const QFileInfo info(path);
+                        qnesto::sdk::DynamicMenuItem item;
+                        item.label = info.fileName();
+                        if (nameCounts.value(info.fileName()) > 1)
+                            item.label += QStringLiteral(" \u2014 ") +
+                                          info.dir().dirName();
+                        item.toolTip = QDir::toNativeSeparators(path);
+                        item.onClick = [this, path]() {
+                            controller_.openProjectPath(path);
+                        };
+                        items.push_back(std::move(item));
+                    }
+                    return items;
+                });
             if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
                 QObject::connect(tabs, &QTabWidget::currentChanged, this,
                                  [this](int) { controller_.updateMenuState(); });
@@ -1512,6 +1600,7 @@ public slots:
         // the signal arrives while the shell is still closing the tab).
         if (auto* canvas = qobject_cast<econograph::GraphCanvas*>(w)) {
             canvas->stopRun();
+            controller_.closeProjectViews(canvas);
             canvas->deleteLater();
         } else if (w && w->property("econographGraphView").toBool()) {
             w->deleteLater();

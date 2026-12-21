@@ -78,7 +78,12 @@ paths (skipping `--plugin-dir`/`--plugins-dir` values and the host's `.png`
 screenshot argument), resolves relative paths from the working directory,
 opens a new project tab or focuses the tab if that project is already open
 (for example from the restored workspace), and reports a failed load in the
-status bar. `File → Open Project...` continues to work as before.
+status bar. `File → Open Project...` continues to work as before, and
+`File → Projetos recentes` lists projects opened or saved recently (up to 12,
+existing files only). Closing a project tab or **File → Close Project**
+closes all script/`@GRAPH`/`@DATAFRAME`/`@TEXT` tabs belonging to that
+project across every window while keeping its workspace window open for the
+next project.
 
 With `examples/graph_macro.json` open, then:
 
@@ -322,9 +327,11 @@ or external files. Use `@IN` for data dependencies.
 
 ### Console and traces
 
-Every line printed by a script reaches the **Graph** log under the node title:
-`print`, `summarize`, `display`, warnings and errors. Internal `ECONO_*` lines
-are filtered.
+Every line printed by a script reaches the bottom **Console**'s **Graph**
+log under the node title: `print`, `summarize`, `display`, warnings and
+errors. Internal `ECONO_*` lines are filtered. The first log line of a run
+opens the Console automatically (and the user can close it while the run
+continues).
 
 `@TRACE` has two forms:
 
@@ -1668,8 +1675,8 @@ re-derived from the scripts when the project loads. The graph block is part of
 the script, so it is versioned with the project.
 
 The live-graph refresh policy is stored globally in `QSettings` under
-`live/refreshPolicyMs`. Layout of the shell (console height, Debug width) is
-also stored in `QSettings`.
+`live/refreshPolicyMs`. The shell Console height is also stored in
+`QSettings`.
 
 The QNEsto workspace restores open Econograph tabs on the next launch (for
 every workspace window, with each window's own project/script/view tabs)

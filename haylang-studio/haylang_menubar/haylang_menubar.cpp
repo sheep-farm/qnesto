@@ -75,13 +75,6 @@ struct Controller {
             ->set_content(std::string("cmd=zoom_reset"));
     }
 
-    QNESTO_MENU("VIEW/SIDEBAR", "Toggle &Sidebar", "", 4, true)
-    void toggleSidebar() {
-        if (host)
-            host->ensure_channel(qnesto::shell::kVariables)
-                ->set_content(std::string("cmd=toggle"));
-    }
-
     QNESTO_MENU("VIEW/CONSOLE", "Toggle &Console", "", 5)
     void toggleConsole() {
         if (host)

@@ -67,7 +67,6 @@ public:
     virtual QMainWindow* window() = 0;
     virtual QWidget* center() = 0;
     virtual void addBottomWidget(QWidget* w, const QString& title, int caps = 0) = 0;
-    virtual void addRightWidget(QWidget* w, const QString& title, int caps = 0) = 0;
     virtual void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) = 0;
     virtual void closeTab(QWidget* widget) = 0;
     virtual QObject* themeObject() = 0;

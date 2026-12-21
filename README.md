@@ -113,7 +113,7 @@ restores the tree first.
 
 Right-clicking a tab opens a popup menu listing the other tabs in that tab
 area; choosing one switches to it (and focuses that center pane). This works
-for center panes as well as the bottom Console and right Sidebar tab bars.
+for center panes as well as the bottom Console tab bar.
 For center tabs the menu also offers **Move Tab to New Window**.
 
 ## Multiple windows
@@ -125,8 +125,8 @@ window. Every window has:
   actions are routed to the window whose menu is open (its active center pane
   and current tab are the shell target while the menu is open or an action
   fires);
-- its own center split tree, bottom Console and right Sidebar (the layout
-  channels act on the active window);
+- its own center split tree and bottom Console (the layout channels act on
+  the active window);
 - its own tab bars, tab context menu and drag-and-drop targets.
 
 Center tabs can be moved between windows by dragging them onto another
@@ -134,35 +134,40 @@ window's tab bar or center area. Dragging a tab out of every tab bar (for
 example to another monitor) opens a new window at the cursor with that tab.
 The right-click menu's **Move Tab to New Window** does the same without
 dragging. A window with no center tabs closes automatically after its last
-tab is closed or moved elsewhere; if the primary shell window becomes empty
-while another window is visible, it is kept hidden as the controller and
-focus moves to that window. Empty windows are omitted from saved workspace
-snapshots and stale empty entries are skipped on restore. Closing a window
-with `Qt::WA_DeleteOnClose` removes it from the workspace; closing the
-primary window saves the workspace and closes the remaining windows.
+non-project tab is closed or moved elsewhere; if the primary shell window
+becomes empty while another window is visible, it is kept hidden as the
+controller and focus moves to that window. Empty windows are omitted from
+saved workspace snapshots and stale empty entries are skipped on restore.
+Closing a window with `Qt::WA_DeleteOnClose` removes it from the workspace;
+closing the primary window saves the workspace and closes the remaining
+windows.
+
+Closing a project tab (or **File → Close Project**) closes all tabs related
+to that project across every workspace window (script editors and
+`@GRAPH`/`@DATAFRAME`/`@TEXT` views), while the window that owned the project
+canvas stays open empty so another project can be selected from the File
+menu. Other open projects are untouched.
 Plugins keep using `ShellInterface::window()` and `center()`, which resolve
 to the active/contextual window.
 
 Workspace state stores all windows in `workspace/state` as
 `{"windows": [ ... ], "activeWindow": N}`; each entry contains its window
-geometry, center split tree, tabs, active pane and Console/Sidebar state.
+geometry, center split tree, tabs, active pane and Console state.
 Single-window snapshots from older versions are still read and upgraded on
 the next save.
 
-The left, right and bottom surfaces keep their existing behavior. The bottom
-console height and the right Debug width are remembered across runs and
-reapplied when a plugin brings the panel back. `ShellInterface::center()`
-returns the focused center pane, so plugins
-continue to use the same calls; plugin-level menu state connected to the
-original center tab widget is forwarded automatically.
+The bottom Console height is remembered across runs and reapplied when a
+plugin brings the panel back. `ShellInterface::center()` returns the focused
+center pane, so plugins continue to use the same calls; plugin-level menu
+state connected to the original center tab widget is forwarded
+automatically.
 
-`View → Toggle Sidebar` controls the right Debug sidebar and
-`View → Toggle Console` controls the bottom console; both start hidden and
-stay hidden until the user toggles them, even when plugins add pages to them.
-The menu actions publish `cmd=toggle` intents on `app.variables` and
-`app.console` (also accepting `cmd=show|hide` and `cmd=select view=<name>`
-for the sidebar), and the shell broadcasts the resulting visibility state on
-the same channels.
+`View → Toggle Console` controls the bottom console; it starts hidden and
+stays hidden until toggled, even when plugins add pages to it. The menu
+action publishes `cmd=toggle` intents on `app.console` (also accepting
+`cmd=show|hide`), and the shell broadcasts the resulting visibility state on
+the same channel. The right-hand Debug sidebar was removed together with the
+Graph Debug inspector and the editor debugger panel.
 
 ## Themes
 
@@ -192,8 +197,8 @@ QNEsto persists the current workspace across restarts in
   split tree (nested horizontal/vertical splits and their sizes), every
   pane's open tabs in order, the current tab of each pane, and the active
   pane;
-- the bottom Console and right Sidebar tabs (order, current tab) and whether
-  each panel is visible (`consoleVisible`, `sidebarVisible`);
+- the bottom Console tabs (order, current tab) and whether the panel is
+  visible (`consoleVisible`);
 - `activeWindow` indexes the window that had focus;
 - panel sizes remain in the existing `layout/*` settings keys.
 
@@ -236,7 +241,7 @@ Built-in participants:
 | Runner | `runner.log` (including log text) |
 
 Transient tabs without a registered factory (for example the editor Debug
-panel) are simply not saved; Console/Sidebar visibility is still restored. If
+panel) are simply not saved; Console visibility is still restored. If
 Quote Watch was the only startup source of center tabs it opens its default
 page when no restored center tabs exist, and does not reopen a tab the user
 had closed when other restored tabs are present.
