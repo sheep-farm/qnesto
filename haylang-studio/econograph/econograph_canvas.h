@@ -119,6 +119,14 @@ public:
     Graph* graph() const { return graph_; }
     QString projectPath() const { return projectPath_; }
     void setProjectPath(const QString& path) { projectPath_ = path; }
+    // Compares the serialized project content with the last saved/loaded
+    // snapshot. Runtime state (outputs, dirty flags, breakpoints) is not part
+    // of the project JSON, so runs never mark a project modified.
+    bool isModified() const;
+    void markSaved();
+    // Signals that the caller mutated persistent graph state (script, style,
+    // layout, wiring, settings). Used for dirty markers and Auto Save.
+    void notifyGraphChanged();
     PortItem* connectingFrom() const;
     void setHost(qnesto::sdk::HostContext* host);
     qnesto::sdk::HostContext* host() const { return host_; }
@@ -178,6 +186,7 @@ signals:
                              bool assertFailure);
     void iterationStarted(int iteration);
     void dirtyStateChanged(bool hasDirty);
+    void graphChanged();
     void debugFinished();
     void debugStopped();
     void nodeTitleChanged(int nodeId, const QString& title);
@@ -225,6 +234,7 @@ private:
     bool applyingSelection_ = false;
     bool running_ = false;
     QUndoStack undoStack_;
+    QJsonObject savedState_;
     qnesto::sdk::HostContext* host_ = nullptr;
     std::unique_ptr<qnesto::sdk::Connection> viewConn_;
     QPointF dragStartPos_;

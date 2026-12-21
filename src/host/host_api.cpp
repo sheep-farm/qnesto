@@ -163,8 +163,7 @@ void HostKernel::quit(int code) {
 }
 
 void HostKernel::shutdown(int code) {
-    bool expected = false;
-    if (!shutting_down_.compare_exchange_strong(expected, true))
+    if (shutting_down_.load())
         return; // already shutting down (idempotent by design)
 
     // Always through the event loop: never dismantle the world from
@@ -172,7 +171,12 @@ void HostKernel::shutdown(int code) {
     PluginManager* manager = manager_;
     MainApplicationWindow* window = window_;
     const int exit_code = code;
-    dispatch([manager, window, exit_code] {
+    dispatch([this, manager, window, exit_code] {
+        // Let open widgets veto the exit (for example, an unsaved project).
+        if (window && !window->prepareApplicationClose()) return;
+        bool expected = false;
+        if (!shutting_down_.compare_exchange_strong(expected, true))
+            return;
         if (window)
             window->daemonRegistry().stopAll();
         if (manager)

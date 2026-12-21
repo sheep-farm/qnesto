@@ -100,6 +100,13 @@ public:
         addBottomWidget(w, title, caps);
     }
     virtual void showConsoleFor(QWidget* anchor) { Q_UNUSED(anchor); }
+    // Per-widget close guard. The shell calls it before closing the widget's
+    // tab, its workspace window, or exiting the application. Returning false
+    // cancels that close. Widgets without a guard close normally.
+    virtual void setCloseGuard(QWidget* widget, std::function<bool()> guard) {
+        Q_UNUSED(widget);
+        Q_UNUSED(guard);
+    }
 };
 
 class HostContext {

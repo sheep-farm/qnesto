@@ -227,6 +227,11 @@ public:
     void addTopComponent(const QString& area, QWidget* widget, const QString& title,
                          int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
     void closeTab(QWidget* widget) override;
+    void setCloseGuard(QWidget* widget, std::function<bool()> guard) override;
+    bool canCloseWidget(QWidget* widget);
+    bool canCloseWindow(WorkspaceWindow* window);
+    bool canCloseAllWindows();
+    bool prepareApplicationClose();
     void openNewWindow() override;
     void registerWorkspaceFactory(const QString& type,
                                   sdk::WorkspaceFactory factory) override;
@@ -254,7 +259,7 @@ public:
     WorkspaceWindow* createWorkspaceWindow(const QPoint& pos = QPoint(), bool show = true);
     void moveTabToNewWindow(QWidget* page, const QPoint& pos = QPoint());
     void tearOffTab(QWidget* page, const QPoint& globalPos);
-    void onWindowClosing(WorkspaceWindow* window);
+    bool onWindowClosing(WorkspaceWindow* window);
     void handleEmptyWindow(WorkspaceWindow* window);
 
 protected:
@@ -274,6 +279,8 @@ private:
     QHash<QString, sdk::WorkspaceFactory> workspaceFactories_;
     QHash<QWidget*, QJsonObject> workspaceStates_;
     QHash<QWidget*, sdk::WorkspaceCapture> workspaceCaptures_;
+    QHash<QWidget*, std::function<bool()>> closeGuards_;
+    QHash<QWidget*, QMetaObject::Connection> closeGuardConnections_;
     QHash<QWidget*, QMetaObject::Connection> workspaceConnections_;
     QSet<QWidget*> workspaceTracked_;
     bool restoringWorkspace_ = false;

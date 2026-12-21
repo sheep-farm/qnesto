@@ -87,6 +87,16 @@ closes all script/`@GRAPH`/`@DATAFRAME`/`@TEXT` tabs and the project's
 Console tab belonging to that project across every window while keeping its
 workspace window open for the next project.
 
+A modified project shows ` *` after its tab name. Closing its project tab,
+closing its workspace window, or exiting the application with unsaved project
+changes asks **“Do you want to save the changes to …?”** with **Save**,
+**Discard** and **Cancel**. **Save** on an untitled project opens the Save As
+dialog; cancelling that dialog or choosing **Cancel** keeps the project open.
+**File → Auto Save** is a checkable global option persisted in QSettings
+(`QNEsto/Econograph`, key `autoSave`). When enabled, projects with a file path
+are saved automatically shortly after each edit (and flushed before closing);
+untitled projects still ask for a path on close.
+
 With `examples/graph_macro.json` open, then:
 
 1. The project opens on its node canvas.

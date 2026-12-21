@@ -954,7 +954,13 @@ bool WorkspaceWindow::eventFilter(QObject* watched, QEvent* event)
 
 void WorkspaceWindow::closeEvent(QCloseEvent* event)
 {
-    if (shell_) shell_->onWindowClosing(this);
+    if (shell_ && !property("closeConfirmed").toBool()) {
+        if (!shell_->onWindowClosing(this)) {
+            event->ignore();
+            return;
+        }
+        setProperty("closeConfirmed", true);
+    }
     QMainWindow::closeEvent(event);
 }
 
@@ -1035,7 +1041,9 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
     });
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
         QWidget* widget = pane->widget(idx);
-        if (widget && widget->property("keepWindowOpenOnClose").toBool())
+        if (!widget) return;
+        if (shell_ && !shell_->canCloseWidget(widget)) return;
+        if (widget->property("keepWindowOpenOnClose").toBool())
             keepOpenAfterProjectClose_ = true;
         emit tabClosed(widget);
         pane->removeTab(idx);
@@ -1386,6 +1394,7 @@ void WorkspaceWindow::addBottomWidget(QWidget* w, const QString& title, int caps
 
 bool WorkspaceWindow::closeTabWidget(QWidget* widget) {
     if (!widget) return false;
+    if (shell_ && !shell_->canCloseWidget(widget)) return false;
     QList<QTabWidget*> panes;
     for (CenterTabs* pane : centerPanes_) panes << pane;
     panes << bottomTabs_;
@@ -1524,6 +1533,10 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent)
 
 MainApplicationWindow::~MainApplicationWindow() {
     if (!shuttingDown_) saveWorkspaceState();
+    for (const QMetaObject::Connection& connection : closeGuardConnections_)
+        QObject::disconnect(connection);
+    closeGuardConnections_.clear();
+    closeGuards_.clear();
     for (const QMetaObject::Connection& connection : workspaceConnections_)
         QObject::disconnect(connection);
     workspaceConnections_.clear();
@@ -1608,6 +1621,57 @@ void MainApplicationWindow::closeTab(QWidget* widget) {
     for (WorkspaceWindow* window : liveWindows()) {
         if (window && window->closeTabWidget(widget)) return;
     }
+}
+
+void MainApplicationWindow::setCloseGuard(QWidget* widget,
+                                          std::function<bool()> guard) {
+    if (!widget) return;
+    if (auto old = closeGuardConnections_.take(widget))
+        QObject::disconnect(old);
+    if (!guard) {
+        closeGuards_.remove(widget);
+        return;
+    }
+    closeGuards_.insert(widget, std::move(guard));
+    closeGuardConnections_.insert(
+        widget,
+        QObject::connect(widget, &QObject::destroyed, this,
+                         [this, widget]() {
+                             closeGuards_.remove(widget);
+                             closeGuardConnections_.remove(widget);
+                         }));
+}
+
+bool MainApplicationWindow::canCloseWidget(QWidget* widget) {
+    if (!widget) return true;
+    const auto it = closeGuards_.constFind(widget);
+    if (it == closeGuards_.constEnd() || !it.value()) return true;
+    return it.value()();
+}
+
+bool MainApplicationWindow::canCloseWindow(WorkspaceWindow* window) {
+    if (!window) return true;
+    if (!canCloseWidget(window)) return false;
+    const QList<QWidget*> children = window->findChildren<QWidget*>();
+    for (QWidget* child : children)
+        if (child && closeGuards_.contains(child) && !canCloseWidget(child))
+            return false;
+    return true;
+}
+
+bool MainApplicationWindow::canCloseAllWindows() {
+    const QList<WorkspaceWindow*> windows = liveWindows();
+    for (WorkspaceWindow* window : windows)
+        if (window && !canCloseWindow(window)) return false;
+    return true;
+}
+
+bool MainApplicationWindow::prepareApplicationClose() {
+    if (shuttingDown_) return true;
+    if (!canCloseAllWindows()) return false;
+    shuttingDown_ = true;
+    saveWorkspaceState();
+    return true;
 }
 
 void MainApplicationWindow::add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget) {
@@ -1813,16 +1877,20 @@ void MainApplicationWindow::handleEmptyWindow(WorkspaceWindow* window) {
     window->close();
 }
 
-void MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
-    if (!window || shuttingDown_) return;
+bool MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
+    if (!window || shuttingDown_) return true;
     if (window == this) {
+        if (!canCloseAllWindows()) return false;
         shuttingDown_ = true;
         saveWorkspaceState();
         const QList<WorkspaceWindow*> others = liveWindows();
         for (WorkspaceWindow* other : others) {
-            if (other && other != this) other->close();
+            if (other && other != this) {
+                other->setProperty("closeConfirmed", true);
+                other->close();
+            }
         }
-        return;
+        return true;
     }
     bool hasOtherVisible = false;
     for (WorkspaceWindow* other : liveWindows()) {
@@ -1834,16 +1902,23 @@ void MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
     if (!hasOtherVisible) {
         // The last visible workspace is closing (the primary may already be
         // empty and hidden); save the session and let the app exit.
+        if (!canCloseAllWindows()) return false;
         shuttingDown_ = true;
         saveWorkspaceState();
         const QList<WorkspaceWindow*> others = liveWindows();
         for (WorkspaceWindow* other : others) {
-            if (other && other != window) other->close();
+            if (other && other != window) {
+                other->setProperty("closeConfirmed", true);
+                other->close();
+            }
         }
+    } else if (!canCloseWindow(window)) {
+        return false;
     }
     // The window has Qt::WA_DeleteOnClose; its destroyed handler removes it
     // from the workspace registry. Keeping it registered until destruction
     // also preserves the snapshot when the application closes all windows.
+    return true;
 }
 
 void MainApplicationWindow::setTheme(bool dark)
@@ -1855,8 +1930,7 @@ void MainApplicationWindow::setTheme(bool dark)
 }
 
 void MainApplicationWindow::closeEvent(QCloseEvent* event) {
-    onWindowClosing(this);
-    QMainWindow::closeEvent(event);
+    WorkspaceWindow::closeEvent(event);
 }
 
 void MainApplicationWindow::saveWorkspaceState() {

@@ -475,6 +475,7 @@ void NodeItem::mouseReleaseEvent(QGraphicsSceneMouseEvent* event) {
                         for (QGraphicsItem* it : canvas_->scene()->items())
                             if (auto* ni = dynamic_cast<NodeItem*>(it))
                                 if (ni->nodeId() == nodeId_) ni->setPos(p);
+                        canvas_->notifyGraphChanged();
                     }
                     GraphCanvas* canvas_;
                     int nodeId_;
@@ -672,6 +673,7 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
     setBackgroundBrush(QBrush(palette().color(QPalette::Base).lightness() < 128
                                   ? QColor("#0f172a") : QColor("#ffffff")));
 
+    savedState_ = graph_ ? graph_->toJson() : QJsonObject{};
     runner_ = new GraphRunner(graph_, this);
     connect(runner_, &GraphRunner::stepped, this, &GraphCanvas::stepped);
     connect(runner_, &GraphRunner::logMessage, this, &GraphCanvas::logMessage);
@@ -700,6 +702,9 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
 }
 
 GraphCanvas::~GraphCanvas() {
+    // Scene teardown emits selectionChanged while it clears items; detach it
+    // first so controllers do not query shell state during destruction.
+    if (scene_) scene_->disconnect();
 #if !defined(Q_OS_WASM)
     // Do not run the failure path while the canvas is being destroyed: the
     // client and process signals would emit into a half-destroyed widget.
@@ -820,6 +825,18 @@ void GraphCanvas::markNodeDirty(int nodeId) {
     if (runner_) runner_->markNodeDirty(nodeId);
 }
 
+bool GraphCanvas::isModified() const {
+    return graph_ && graph_->toJson() != savedState_;
+}
+
+void GraphCanvas::markSaved() {
+    if (graph_) savedState_ = graph_->toJson();
+}
+
+void GraphCanvas::notifyGraphChanged() {
+    emit graphChanged();
+}
+
 static quint64 selectionHash(int nodeId, int port) {
     return (quint64(quint32(nodeId)) << 32) | quint32(port);
 }
@@ -875,6 +892,7 @@ void GraphCanvas::addSelectionOutput(int nodeId) {
         applySelectionOutput(nodeId, int(it.key()), it.value());
         break;
     }
+    notifyGraphChanged();
 }
 
 void GraphCanvas::applySelectionOutput(int nodeId, int port,
@@ -1342,6 +1360,7 @@ void GraphCanvas::addNode(NodeType type, float x, float y) {
     }
     updateDaemonStale();
     emit dirtyStateChanged(hasDirtyNodes());
+    notifyGraphChanged();
 }
 
 bool GraphCanvas::canConnectPorts(PortItem* from, PortItem* to, QString* reason) const {
@@ -1503,6 +1522,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
             for (QGraphicsItem* item : scene_->items())
                 if (auto* ni = dynamic_cast<NodeItem*>(item))
                     ni->setSelected(ni->nodeId() == newId);
+            notifyGraphChanged();
         }
         if (chosen == deleteWire) {
             if (auto* wireItem = dynamic_cast<WireItem*>(item)) {
@@ -1512,6 +1532,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                         graph_->removeEdge(from->nodeItem()->nodeId(), from->index(),
                                            to->nodeItem()->nodeId(), to->index());
                         rebuildFromGraph();
+                        notifyGraphChanged();
                     }
                 }
             }
@@ -1533,6 +1554,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                     n->title = newName.toStdString();
                     nodeItem->update();
                     emit nodeTitleChanged(n->id, newName);
+                    notifyGraphChanged();
                 }
             }
         }
@@ -1542,6 +1564,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                 for (QGraphicsItem* child : nodeItem->childItems())
                     child->update();
                 viewport()->update();
+                notifyGraphChanged();
             }
         }
         return;
@@ -1592,6 +1615,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                         }
                         clearWiringHighlights(); connectingFrom_ = nullptr;
                         rebuildFromGraph();
+                        notifyGraphChanged();
                         return;
                     }
                 } else {
@@ -1621,6 +1645,7 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                         }
                         clearWiringHighlights(); connectingFrom_ = nullptr;
                         rebuildFromGraph();
+                        notifyGraphChanged();
                         return;
                     }
                 }

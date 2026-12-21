@@ -8874,6 +8874,36 @@ void runNodeStyleTest() {
           "custom node colors persist in the project JSON");
 }
 
+void runGraphModificationTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    GraphCanvas canvas(graph);
+    int changed = 0;
+    QObject::connect(&canvas, &GraphCanvas::graphChanged,
+                     [&changed]() { ++changed; });
+    check(!canvas.isModified(), "fresh canvas starts unmodified");
+    canvas.addNode(NodeType::Script, 20, 30);
+    check(changed == 1 && canvas.isModified(),
+          "adding a node emits graphChanged and marks modified");
+    canvas.markSaved();
+    check(!canvas.isModified(), "markSaved clears the modified state");
+    Node* node = graph->nodes.empty() ? nullptr : &graph->nodes.back();
+    if (!node) {
+        check(false, "added node exists");
+        return;
+    }
+    node->style[QStringLiteral("node")] =
+        QJsonObject{{QStringLiteral("background"), QStringLiteral("#112233")}};
+    canvas.notifyGraphChanged();
+    check(changed == 2 && canvas.isModified(),
+          "style changes can notify and mark modified");
+    canvas.markSaved();
+    node->executed = true;
+    node->outputs.resize(node->nOut);
+    check(!canvas.isModified(),
+          "runtime-only node state does not mark the project modified");
+}
+
 class ProbePlugin : public QObject, public PluginInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "probe.json")
@@ -8886,6 +8916,7 @@ public:
         runServerTests();
         runCanvasTests();
         runNodeStyleTest();
+        runGraphModificationTest();
         runCanvasChainTest();
         runDaemonCanvasTest();
         runCanvasFanInTest();

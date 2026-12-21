@@ -1443,6 +1443,7 @@ void LiveGraphView::openStyleEditor() {
                          allPorts.remove(QString::number(port_));
                          node->style[QStringLiteral("ports")] = allPorts;
                          applyFrame();
+                         if (source_) source_->notifyGraphChanged();
                          dialog.reject();
                      });
     if (dialog.exec() != QDialog::Accepted) return;
@@ -1468,6 +1469,7 @@ void LiveGraphView::openStyleEditor() {
     ports[QString::number(port_)] = style;
     node->style[QStringLiteral("ports")] = ports;
     applyFrame();
+    if (source_) source_->notifyGraphChanged();
 }
 
 void LiveGraphView::applyFrame() {
