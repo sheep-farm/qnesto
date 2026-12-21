@@ -79,7 +79,7 @@ screenshot argument), resolves relative paths from the working directory,
 opens a new project tab or focuses the tab if that project is already open
 (for example from the restored workspace), and reports a failed load in the
 status bar. `File → Open Project...` continues to work as before, and
-`File → Projetos recentes` lists projects opened or saved recently (up to 12,
+`File → Recent Projects` lists projects opened or saved recently (up to 12,
 existing files only), with a separator and **Clear Recents** after the list;
 when the list is empty the submenu shows a disabled placeholder instead.
 Closing a project tab or **File → Close Project**

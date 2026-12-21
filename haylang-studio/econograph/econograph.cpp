@@ -827,7 +827,7 @@ public:
         scheduleRunOnOpen(canvas);
     }
 
-    QNESTO_MENU("FILE/RECENT", "Projetos recentes", "", 1)
+    QNESTO_MENU("FILE/RECENT", "Recent Projects", "", 1)
     void recentProjects() {}
 
     QNESTO_MENU("FILE/OPEN_PROJECT", "&Open Project...", "Ctrl+Shift+O", 1)
@@ -1622,7 +1622,7 @@ public:
                     const QStringList paths = controller_.recentProjectPaths();
                     if (paths.isEmpty()) {
                         qnesto::sdk::DynamicMenuItem empty;
-                        empty.label = QStringLiteral("(nenhum projeto recente)");
+                        empty.label = QStringLiteral("(No recent projects)");
                         empty.enabled = false;
                         items.push_back(std::move(empty));
                         return items;

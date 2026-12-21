@@ -253,7 +253,7 @@ private:
             auto it = dynamicMenus_.find(id);
             if (it != dynamicMenus_.end() && it->second) items = it->second();
             if (items.empty()) {
-                QAction* empty = menu->addAction(QStringLiteral("(nenhum item)"));
+                QAction* empty = menu->addAction(QStringLiteral("(No items)"));
                 empty->setEnabled(false);
                 return;
             }
