@@ -32,6 +32,7 @@
 #include <QScrollBar>
 #include <QKeySequence>
 #include <QSpinBox>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QDir>
 #include <QFile>
@@ -425,6 +426,12 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     consoleForm->addRow(QStringLiteral("Font family:"), consoleFamilyBox);
     consoleForm->addRow(QStringLiteral("Font size:"), consoleSizeBox);
     tabs->addTab(consolePage, QStringLiteral("Console"));
+    // All appearance tabs must remain visible at once (the tab bar otherwise
+    // collapses the trailing Console tab into scroll arrows on narrow dialogs).
+    tabs->tabBar()->setExpanding(true);
+    tabs->tabBar()->setElideMode(Qt::ElideNone);
+    dialog.setMinimumWidth(
+        qMax(620, tabs->tabBar()->sizeHint().width() + 80));
     layout->addWidget(tabs);
 
     auto* buttons = new QDialogButtonBox(
