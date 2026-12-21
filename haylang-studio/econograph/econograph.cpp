@@ -1331,6 +1331,15 @@ public:
             openDataFrameViewsForNode(canvas, nodeId);
             openTextViewsForNode(canvas, nodeId);
         });
+        QObject::connect(canvas, &econograph::GraphCanvas::outputsPublished,
+                         [this, canvas]() {
+            if (!canvas || !canvas->graph()) return;
+            for (const econograph::Node& node : canvas->graph()->nodes) {
+                if (!node.executed) continue;
+                openDataFrameViewsForNode(canvas, node.id);
+                openTextViewsForNode(canvas, node.id);
+            }
+        });
         QObject::connect(canvas, &econograph::GraphCanvas::debugStoppedByMacro,
                          [this](int, int, int, const QString&, const QString&, bool) {
             updateMenuState();

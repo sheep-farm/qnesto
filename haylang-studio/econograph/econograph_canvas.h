@@ -163,6 +163,9 @@ public:
     bool hasDirtyNodes() const;
 signals:
     void stepped();
+    // Emitted after a remote/daemon published batch has been copied into the
+    // local graph outputs, so declarative views can open on the first run.
+    void outputsPublished();
     void scriptEditRequested(int nodeId);
     void saveRequested();
     void logMessage(const QString& text);

@@ -1111,6 +1111,7 @@ void GraphCanvas::applyPublished(const QJsonArray& outputs,
     }
     for (Node& node : graph->nodes)
         if (node.scriptError.empty() && node.executed) node.dirty = false;
+    emit outputsPublished();
     emit dirtyStateChanged(hasDirtyNodes());
     refreshExecutionHighlight();
 #endif
