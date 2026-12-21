@@ -330,6 +330,61 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     textForm->addRow(QStringLiteral("Font family:"), familyBox);
     textForm->addRow(QStringLiteral("Font size:"), sizeBox);
     tabs->addTab(textPage, QStringLiteral("Text Output"));
+
+    auto* editorPage = new QWidget(tabs);
+    auto* editorForm = new QFormLayout(editorPage);
+    QVector<ColorDialogRow> editorRows;
+    struct EditorColorField {
+        const char* key;
+        const char* label;
+        QColor fallback;
+    };
+    const QVector<EditorColorField> editorFields = {
+        {"background", "Background", palette.color(QPalette::Base)},
+        {"text", "Text", palette.color(QPalette::Text)},
+        {"gutterBackground", "Gutter background",
+         dark ? QColor("#161b22") : QColor("#eef0f3")},
+        {"gutterText", "Gutter text",
+         dark ? QColor("#484f58") : QColor("#8a8f98")},
+        {"currentLine", "Current line",
+         dark ? QColor("#1e293b") : QColor("#eef2ff")},
+        {"keyword", "Keywords",
+         dark ? QColor("#7aa2f7") : QColor("#1d4ed8")},
+        {"directive", "@ Directives",
+         dark ? QColor("#bb9af7") : QColor("#7e22ce")},
+        {"string", "Strings",
+         dark ? QColor("#9ece6a") : QColor("#15803d")},
+        {"number", "Numbers",
+         dark ? QColor("#e0af68") : QColor("#b45309")},
+        {"comment", "Comments",
+         dark ? QColor("#6b7280") : QColor("#6e7781")},
+    };
+    const QJsonObject editorStyle =
+        graph->style.value(QStringLiteral("editor")).toObject();
+    for (const EditorColorField& field : editorFields) {
+        const QColor color = styleColor(editorStyle, field.key, field.fallback);
+        addColorDialogRow(&dialog, editorForm, &editorRows,
+                          QString::fromLatin1(field.key),
+                          QString::fromLatin1(field.label), field.fallback, color);
+    }
+    auto* editorFamilyBox = new QFontComboBox(editorPage);
+    editorFamilyBox->setAccessibleName(QStringLiteral("Code editor font family"));
+    const QString currentEditorFamily =
+        editorStyle.value(QStringLiteral("fontFamily")).toString(fallbackFamily);
+    editorFamilyBox->setCurrentFont(
+        QFont(currentEditorFamily.isEmpty() ? fallbackFamily
+                                            : currentEditorFamily));
+    auto* editorSizeBox = new QSpinBox(editorPage);
+    editorSizeBox->setRange(6, 72);
+    editorSizeBox->setSuffix(QStringLiteral(" pt"));
+    editorSizeBox->setAccessibleName(QStringLiteral("Code editor font size"));
+    const int currentEditorSize =
+        editorStyle.value(QStringLiteral("fontSize")).toInt(fallbackSize);
+    editorSizeBox->setValue(currentEditorSize > 0 ? currentEditorSize
+                                                  : fallbackSize);
+    editorForm->addRow(QStringLiteral("Font family:"), editorFamilyBox);
+    editorForm->addRow(QStringLiteral("Font size:"), editorSizeBox);
+    tabs->addTab(editorPage, QStringLiteral("Code Editor"));
     layout->addWidget(tabs);
 
     auto* buttons = new QDialogButtonBox(
@@ -337,7 +392,8 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     QPushButton* reset = buttons->addButton(
         QStringLiteral("Reset Defaults"), QDialogButtonBox::ResetRole);
     QObject::connect(reset, &QPushButton::clicked, &dialog,
-                     [&canvasRows, &nodeRows, &textRows, familyBox, sizeBox,
+                     [&canvasRows, &nodeRows, &textRows, &editorRows,
+                      familyBox, sizeBox, editorFamilyBox, editorSizeBox,
                       fallbackFamily, fallbackSize]() {
         for (ColorDialogRow& row : canvasRows) {
             row.color = row.fallback;
@@ -351,8 +407,14 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
             row.color = row.fallback;
             paintColorButton(row.button, row.color);
         }
+        for (ColorDialogRow& row : editorRows) {
+            row.color = row.fallback;
+            paintColorButton(row.button, row.color);
+        }
         familyBox->setCurrentFont(QFont(fallbackFamily));
         sizeBox->setValue(fallbackSize);
+        editorFamilyBox->setCurrentFont(QFont(fallbackFamily));
+        editorSizeBox->setValue(fallbackSize);
     });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
                      &QDialog::accept);
@@ -406,6 +468,27 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
         style.remove(QStringLiteral("text"));
     else
         style[QStringLiteral("text")] = outTextStyle;
+
+    QJsonObject outEditorStyle = style.value(QStringLiteral("editor")).toObject();
+    for (const ColorDialogRow& row : editorRows) {
+        if (row.color == row.fallback)
+            outEditorStyle.remove(row.key);
+        else
+            outEditorStyle[row.key] = colorToStyleValue(row.color);
+    }
+    const QString chosenEditorFamily = editorFamilyBox->currentFont().family();
+    if (chosenEditorFamily.isEmpty() || chosenEditorFamily == fallbackFamily)
+        outEditorStyle.remove(QStringLiteral("fontFamily"));
+    else
+        outEditorStyle[QStringLiteral("fontFamily")] = chosenEditorFamily;
+    if (editorSizeBox->value() == fallbackSize)
+        outEditorStyle.remove(QStringLiteral("fontSize"));
+    else
+        outEditorStyle[QStringLiteral("fontSize")] = editorSizeBox->value();
+    if (outEditorStyle.isEmpty())
+        style.remove(QStringLiteral("editor"));
+    else
+        style[QStringLiteral("editor")] = outEditorStyle;
 
     if (style == graph->style) return false;
     graph->style = style;

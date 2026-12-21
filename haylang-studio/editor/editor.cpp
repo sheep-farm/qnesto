@@ -102,7 +102,7 @@ public:
         rules_.append(rule);
 
         rule.pattern = QRegularExpression(QStringLiteral(
-            "@(?:MACRO|LOAD_MACRO)\\b|@\\[[A-Za-z_][A-Za-z0-9_]*\\]"));
+            "@(?:[A-Za-z_][A-Za-z0-9_]*|\\[[A-Za-z_][A-Za-z0-9_]*\\])"));
         rule.format = QTextCharFormat();
         rule.format.setForeground(macro);
         rule.format.setFontWeight(QFont::Bold);

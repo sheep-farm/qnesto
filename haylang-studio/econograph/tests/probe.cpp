@@ -7,6 +7,7 @@
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_plugin.h"
 #include "econograph_engine.h"
+#include "econograph_codeeditor.h"
 #include "econograph_hayserver.h"
 #include "econograph_canvas.h"
 #include "econograph_inspector.h"
@@ -38,6 +39,9 @@
 #include <QTemporaryFile>
 #include <QElapsedTimer>
 #include <QFontDatabase>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextLayout>
 #include <QTimer>
 #include <QPluginLoader>
 
@@ -9061,6 +9065,87 @@ void runTextViewAppearanceTest() {
           "Text appearance persists in the project JSON");
 }
 
+void runCodeEditorAppearanceTest() {
+    using namespace econograph;
+    const QString fixedFamily =
+        QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    const QString source = QStringLiteral(
+        "@IN[x,1]\n"
+        "@OUT[y,1] = x + 1\n"
+        "let s = \"@TEXT\"\n"
+        "# @GRAPH comment\n");
+    QJsonObject style{
+        {QStringLiteral("background"), QStringLiteral("#010101")},
+        {QStringLiteral("text"), QStringLiteral("#fafafa")},
+        {QStringLiteral("gutterBackground"), QStringLiteral("#020202")},
+        {QStringLiteral("gutterText"), QStringLiteral("#030303")},
+        {QStringLiteral("currentLine"), QStringLiteral("#040404")},
+        {QStringLiteral("keyword"), QStringLiteral("#445566")},
+        {QStringLiteral("directive"), QStringLiteral("#112233")},
+        {QStringLiteral("string"), QStringLiteral("#778899")},
+        {QStringLiteral("number"), QStringLiteral("#ddeeff")},
+        {QStringLiteral("comment"), QStringLiteral("#aabbcc")},
+        {QStringLiteral("fontFamily"), fixedFamily},
+        {QStringLiteral("fontSize"), 14}};
+    CodeEditor editor;
+    editor.applyAppearance(style);
+    editor.setPlainText(source);
+    QCoreApplication::processEvents();
+    auto colorAt = [&editor](int pos) {
+        const QTextBlock block = editor.document()->findBlock(pos);
+        const int relative = pos - block.position();
+        if (!block.isValid() || !block.layout()) return QString();
+        for (const QTextLayout::FormatRange& range : block.layout()->formats()) {
+            if (relative >= range.start &&
+                relative < range.start + range.length) {
+                return range.format.foreground().color().name();
+            }
+        }
+        return QString();
+    };
+    const int atIn = source.indexOf(QStringLiteral("@IN"));
+    const int atOut = source.indexOf(QStringLiteral("@OUT"));
+    const int atText = source.indexOf(QStringLiteral("@TEXT"));
+    const int atGraph = source.indexOf(QStringLiteral("@GRAPH"));
+    const int letPos = source.indexOf(QStringLiteral("let"));
+    const int numberPos = source.indexOf(QStringLiteral("1"));
+    check(editor.font().pointSize() == 14 &&
+              editor.font().family() == fixedFamily &&
+              editor.styleSheet().contains(QStringLiteral("#010101")) &&
+              editor.styleSheet().contains(QStringLiteral("#fafafa")),
+          "code editor applies project background, text color and font");
+    check(!editor.toPlainText().isEmpty() && atIn >= 0 && atOut >= 0 &&
+              colorAt(atIn) == QStringLiteral("#112233") &&
+              colorAt(atOut) == QStringLiteral("#112233"),
+          "@ directives use the project directive highlight color");
+    check(atText >= 0 && colorAt(atText) == QStringLiteral("#778899") &&
+              atGraph >= 0 && colorAt(atGraph) == QStringLiteral("#aabbcc") &&
+              colorAt(letPos) == QStringLiteral("#445566") &&
+              colorAt(numberPos) == QStringLiteral("#ddeeff"),
+          "strings, comments, keywords and numbers keep their own highlights");
+
+    QJsonObject changed = style;
+    changed[QStringLiteral("directive")] = QStringLiteral("#abcdef");
+    changed[QStringLiteral("fontSize")] = 16;
+    editor.applyAppearance(changed);
+    QCoreApplication::processEvents();
+    check(editor.font().pointSize() == 16 &&
+              colorAt(atIn) == QStringLiteral("#abcdef"),
+          "code editor reapplies project appearance live");
+
+    Graph graph;
+    graph.style = QJsonObject{{QStringLiteral("editor"), changed}};
+    Graph loaded;
+    const bool loadedOk = loaded.fromJson(graph.toJson());
+    check(loadedOk &&
+              loaded.style.value(QStringLiteral("editor")).toObject()
+                      .value(QStringLiteral("directive")).toString() ==
+                  QStringLiteral("#abcdef") &&
+              loaded.style.value(QStringLiteral("editor")).toObject()
+                      .value(QStringLiteral("fontSize")).toInt() == 16,
+          "code editor highlights and font persist in the project JSON");
+}
+
 void runGraphModificationTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -9105,6 +9190,7 @@ public:
         runNodeStyleTest();
         runCanvasAppearanceTest();
         runTextViewAppearanceTest();
+        runCodeEditorAppearanceTest();
         runSelectiveMaterializationTest();
         runGraphModificationTest();
         runCanvasChainTest();

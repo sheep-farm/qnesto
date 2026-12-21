@@ -216,19 +216,27 @@ selected background/border, port outline and labels, execution borders
 project defaults (or the built-in palette when none are set).
 
 Right-click the canvas and choose **Canvas Colors...** to edit the project's
-canvas background, minor grid line and major grid line colors, the
-**Default Node Colors** used by every node without its own override, and the
-**Text Output** colors and font. The Text Output tab edits the background,
-text, heading and status colors of `@TEXT` panels plus the body font family
-and point size. Defaults follow the active White/Dark theme and the system
-fixed font until overridden. **Reset Defaults** restores the theme-aware
-canvas/text colors, the system fixed font and the built-in node palette.
+canvas background, minor grid line and major grid line colors; the
+**Default Node Colors** used by every node without its own override; the
+**Text Output** colors and font; and the **Code Editor** colors, syntax
+highlights and font. The Text Output tab edits the background, text, heading
+and status colors of `@TEXT` panels plus the body font family and point size.
+The Code Editor tab edits background, text, gutter background/text, current
+line, keywords, `@` directives, strings, numbers and comments, plus the editor
+font family and point size. Every `@NAME` directive (`@IN`, `@OUT`, `@GRAPH`,
+`@DATAFRAME`, `@TEXT`, macros, control directives, etc.) shares the bold
+directive highlight; text inside strings and comments keeps the string or
+comment color.
 
-Per-node overrides remain under `style.node` on the node, while project-level
-appearance lives under `style.canvas`, `style.node` and `style.text` in the
-project JSON. They survive save/restore, apply immediately to open `@TEXT`
-panels, trigger the normal modified marker/Auto Save, and do not overwrite
-the plot style overrides under `style.ports`.
+Defaults follow the active White/Dark theme and the system fixed font until
+overridden. **Reset Defaults** restores the theme-aware canvas/text/editor
+colors, the system fixed font and the built-in node palette. Per-node
+overrides remain under `style.node` on the node, while project-level
+appearance lives under `style.canvas`, `style.node`, `style.text` and
+`style.editor` in the project JSON. They survive save/restore, apply
+immediately to open `@TEXT` panels and script editors, trigger the normal
+modified marker/Auto Save, and do not overwrite the plot style overrides
+under `style.ports`.
 
 ---
 

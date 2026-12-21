@@ -1641,6 +1641,7 @@ public:
         auto* editor = new CodeEditor;
         editor->setProperty("econographCanvas", QVariant::fromValue<QObject*>(canvas));
         editor->setProperty("econographNodeId", nodeId);
+        editor->applyAppearance(graph->style.value(QStringLiteral("editor")).toObject());
         editor->setPlainText(QString::fromStdString(node->script));
         host->shell()->setWorkspaceState(
             editor, QJsonObject{
@@ -1650,6 +1651,12 @@ public:
 
         QPointer<econograph::GraphCanvas> canvasGuard(canvas);
         QPointer<CodeEditor> editorGuard(editor);
+        QObject::connect(canvas, &econograph::GraphCanvas::appearanceChanged,
+                         editor, [canvasGuard, editorGuard]() {
+            if (!canvasGuard || !editorGuard || !canvasGuard->graph()) return;
+            editorGuard->applyAppearance(
+                canvasGuard->graph()->style.value(QStringLiteral("editor")).toObject());
+        });
 
         // The editor never outlives its canvas.
         QObject::connect(canvas, &QObject::destroyed, editor, [editorGuard]() {
