@@ -36,6 +36,22 @@ namespace {
 constexpr int kMaxViewRows = 5000;
 QList<QPointer<LiveDataFrameView>> g_liveDataFrameViews;
 QList<QPointer<LiveTextView>> g_liveTextViews;
+
+QString cssColor(const QColor& color) {
+    if (color.alpha() == 255) return color.name(QColor::HexRgb);
+    return QStringLiteral("rgba(%1,%2,%3,%4)")
+        .arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha());
+}
+
+QColor graphTextColor(const Graph* graph, const char* key,
+                      const QColor& fallback) {
+    if (!graph) return fallback;
+    const QJsonObject style = graph->style.value(QStringLiteral("text")).toObject();
+    const QJsonValue value = style.value(QString::fromLatin1(key));
+    if (!value.isString()) return fallback;
+    const QColor color(value.toString());
+    return color.isValid() ? color : fallback;
+}
 }
 
 DataFrameTableModel::DataFrameTableModel(QObject* parent)
@@ -130,6 +146,7 @@ LiveTextView::LiveTextView(GraphCanvas* source, int nodeId, int port,
                            const QString& title, bool wrap, QWidget* parent)
     : QWidget(parent), source_(source), nodeId_(nodeId), port_(port),
       title_(title), wrap_(wrap) {
+    setObjectName(QStringLiteral("econographTextViewPage"));
     setProperty("econographTextView", true);
     setProperty("econographTextNode", nodeId_);
     setProperty("econographTextPort", port_);
@@ -206,10 +223,13 @@ LiveTextView::LiveTextView(GraphCanvas* source, int nodeId, int port,
                     applyText();
                     updateStatus();
                 });
+        connect(source_, &GraphCanvas::appearanceChanged, this,
+                [this]() { applyAppearance(); });
     }
 
     applyRefreshInterval(LiveGraphView::refreshInterval());
     lastVersion_ = runtime_ ? runtime_->version() : 0;
+    applyAppearance();
     applyText();
     updateStatus();
 }
@@ -221,6 +241,60 @@ void LiveTextView::applyRefreshInterval(int milliseconds) {
         else timer_->stop();
     }
     updateStatus();
+}
+
+void LiveTextView::applyAppearance() {
+    if (!text_ || applyingAppearance_) return;
+    applyingAppearance_ = true;
+    Graph* graph = source_ ? source_->graph() : nullptr;
+    const QJsonObject style = graph
+        ? graph->style.value(QStringLiteral("text")).toObject()
+        : QJsonObject{};
+    const QPalette pal = text_->palette();
+    const QColor background = graphTextColor(
+        graph, "background", econograph::theme::logBackground(pal));
+    const QColor foreground = graphTextColor(
+        graph, "text", econograph::theme::logText(pal));
+    const QColor headingColor = graphTextColor(
+        graph, "heading", econograph::theme::headerText(pal));
+
+    const QFont fixedFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    QString family = style.value(QStringLiteral("fontFamily"))
+                         .toString(fixedFont.family());
+    if (family.isEmpty()) family = fixedFont.family();
+    int pointSize = style.value(QStringLiteral("fontSize")).toInt(0);
+    if (pointSize <= 0) {
+        pointSize = fixedFont.pointSize() > 0 ? fixedFont.pointSize() : 10;
+    }
+    QFont font(family);
+    font.setStyleHint(QFont::Monospace);
+    font.setPointSize(pointSize);
+    text_->setFont(font);
+    text_->setStyleSheet(
+        QStringLiteral("QPlainTextEdit { background: %1; color: %2; border: none; }")
+            .arg(cssColor(background), cssColor(foreground)));
+    if (heading_) {
+        heading_->setStyleSheet(
+            QStringLiteral("QLabel { color: %1; }").arg(cssColor(headingColor)));
+    }
+    setStyleSheet(
+        QStringLiteral("#econographTextViewPage { background-color: %1; }")
+            .arg(cssColor(background)));
+    updateStatus();
+    applyingAppearance_ = false;
+}
+
+void LiveTextView::applyStatusStyle(bool error) {
+    if (!status_) return;
+    Graph* graph = source_ ? source_->graph() : nullptr;
+    const QColor custom = graphTextColor(graph, "status", QColor());
+    if (custom.isValid()) {
+        status_->setStyleSheet(
+            QStringLiteral("QLabel { color: %1; }").arg(cssColor(custom)));
+    } else {
+        status_->setStyleSheet(
+            econograph::theme::statusLabelStyle(status_->palette(), error));
+    }
 }
 
 void LiveTextView::applyText() {
@@ -255,9 +329,7 @@ void LiveTextView::applyText() {
 void LiveTextView::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
     if (event && event->type() == QEvent::PaletteChange) {
-        if (text_)
-            text_->setStyleSheet(
-                econograph::theme::graphLogStyle(text_->palette()));
+        applyAppearance();
         updateStatus();
     }
 }
@@ -266,8 +338,7 @@ void LiveTextView::updateStatus() {
     if (!status_) return;
     if (!runtime_ || !source_) {
         status_->setText(QStringLiteral("Source closed"));
-        status_->setStyleSheet(
-            econograph::theme::statusLabelStyle(status_->palette(), true));
+        applyStatusStyle(true);
         return;
     }
     QString state;
@@ -290,8 +361,7 @@ void LiveTextView::updateStatus() {
         state = QStringLiteral("Off \u00b7 %1").arg(state);
     status_->setText(state);
     status_->setToolTip(state);
-    status_->setStyleSheet(econograph::theme::statusLabelStyle(
-        status_->palette(), !runtime_->lastError().isEmpty()));
+    applyStatusStyle(!runtime_->lastError().isEmpty());
 }
 
 QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,

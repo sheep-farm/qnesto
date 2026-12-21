@@ -2,6 +2,7 @@
 #include "econograph_canvas.h"
 #include "econograph_hayclient.h"
 #include "econograph_runtime.h"
+#include "econograph_theme.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -17,6 +18,8 @@
 #include <QColorDialog>
 #include <QCursor>
 #include <QDialogButtonBox>
+#include <QFontComboBox>
+#include <QFontDatabase>
 #include <QFormLayout>
 #include <QMenu>
 #include <QInputDialog>
@@ -28,6 +31,7 @@
 #include <QLabel>
 #include <QScrollBar>
 #include <QKeySequence>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QDir>
 #include <QFile>
@@ -251,9 +255,14 @@ bool editNodeColors(QWidget* parent, Graph* graph, Node* node) {
     return true;
 }
 
-// Opens the project-level canvas and default-node appearance editor.
-bool editCanvasColors(QWidget* parent, Graph* graph, bool dark) {
+// Opens the project-level canvas, default-node and text-output appearance editor.
+bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     if (!graph) return false;
+    const bool dark = palette.color(QPalette::Base).lightness() < 128;
+    const QFont fixedFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    const QString fallbackFamily = fixedFont.family();
+    const int fallbackSize = fixedFont.pointSize() > 0 ? fixedFont.pointSize() : 10;
+
     QDialog dialog(parent);
     dialog.setWindowTitle(QStringLiteral("Canvas Colors"));
     auto* layout = new QVBoxLayout(&dialog);
@@ -282,6 +291,45 @@ bool editCanvasColors(QWidget* parent, Graph* graph, bool dark) {
                           QString::fromLatin1(field.label), fallback, color);
     }
     tabs->addTab(nodesPage, QStringLiteral("Default Node Colors"));
+
+    auto* textPage = new QWidget(tabs);
+    auto* textForm = new QFormLayout(textPage);
+    QVector<ColorDialogRow> textRows;
+    struct TextColorField {
+        const char* key;
+        const char* label;
+        QColor fallback;
+    };
+    const QVector<TextColorField> textFields = {
+        {"background", "Background", econograph::theme::logBackground(palette)},
+        {"text", "Text", econograph::theme::logText(palette)},
+        {"heading", "Heading", econograph::theme::headerText(palette)},
+        {"status", "Status", econograph::theme::mutedText(palette)},
+    };
+    const QJsonObject textStyle =
+        graph->style.value(QStringLiteral("text")).toObject();
+    for (const TextColorField& field : textFields) {
+        const QColor color = styleColor(textStyle, field.key, field.fallback);
+        addColorDialogRow(&dialog, textForm, &textRows,
+                          QString::fromLatin1(field.key),
+                          QString::fromLatin1(field.label), field.fallback, color);
+    }
+    auto* familyBox = new QFontComboBox(textPage);
+    familyBox->setAccessibleName(QStringLiteral("Text output font family"));
+    const QString currentFamily = textStyle.value(QStringLiteral("fontFamily"))
+                                      .toString(fallbackFamily);
+    familyBox->setCurrentFont(QFont(currentFamily.isEmpty() ? fallbackFamily
+                                                            : currentFamily));
+    auto* sizeBox = new QSpinBox(textPage);
+    sizeBox->setRange(6, 72);
+    sizeBox->setSuffix(QStringLiteral(" pt"));
+    sizeBox->setAccessibleName(QStringLiteral("Text output font size"));
+    const int currentSize = textStyle.value(QStringLiteral("fontSize"))
+                                .toInt(fallbackSize);
+    sizeBox->setValue(currentSize > 0 ? currentSize : fallbackSize);
+    textForm->addRow(QStringLiteral("Font family:"), familyBox);
+    textForm->addRow(QStringLiteral("Font size:"), sizeBox);
+    tabs->addTab(textPage, QStringLiteral("Text Output"));
     layout->addWidget(tabs);
 
     auto* buttons = new QDialogButtonBox(
@@ -289,7 +337,8 @@ bool editCanvasColors(QWidget* parent, Graph* graph, bool dark) {
     QPushButton* reset = buttons->addButton(
         QStringLiteral("Reset Defaults"), QDialogButtonBox::ResetRole);
     QObject::connect(reset, &QPushButton::clicked, &dialog,
-                     [&canvasRows, &nodeRows]() {
+                     [&canvasRows, &nodeRows, &textRows, familyBox, sizeBox,
+                      fallbackFamily, fallbackSize]() {
         for (ColorDialogRow& row : canvasRows) {
             row.color = row.fallback;
             paintColorButton(row.button, row.color);
@@ -298,6 +347,12 @@ bool editCanvasColors(QWidget* parent, Graph* graph, bool dark) {
             row.color = row.fallback;
             paintColorButton(row.button, row.color);
         }
+        for (ColorDialogRow& row : textRows) {
+            row.color = row.fallback;
+            paintColorButton(row.button, row.color);
+        }
+        familyBox->setCurrentFont(QFont(fallbackFamily));
+        sizeBox->setValue(fallbackSize);
     });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
                      &QDialog::accept);
@@ -330,6 +385,27 @@ bool editCanvasColors(QWidget* parent, Graph* graph, bool dark) {
         style.remove(QStringLiteral("node"));
     else
         style[QStringLiteral("node")] = nodeStyle;
+
+    QJsonObject outTextStyle = style.value(QStringLiteral("text")).toObject();
+    for (const ColorDialogRow& row : textRows) {
+        if (row.color == row.fallback)
+            outTextStyle.remove(row.key);
+        else
+            outTextStyle[row.key] = colorToStyleValue(row.color);
+    }
+    const QString chosenFamily = familyBox->currentFont().family();
+    if (chosenFamily.isEmpty() || chosenFamily == fallbackFamily)
+        outTextStyle.remove(QStringLiteral("fontFamily"));
+    else
+        outTextStyle[QStringLiteral("fontFamily")] = chosenFamily;
+    if (sizeBox->value() == fallbackSize)
+        outTextStyle.remove(QStringLiteral("fontSize"));
+    else
+        outTextStyle[QStringLiteral("fontSize")] = sizeBox->value();
+    if (outTextStyle.isEmpty())
+        style.remove(QStringLiteral("text"));
+    else
+        style[QStringLiteral("text")] = outTextStyle;
 
     if (style == graph->style) return false;
     graph->style = style;
@@ -1863,11 +1939,11 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
             }
         }
         if (chosen == canvasColors) {
-            const bool dark = palette().color(QPalette::Base).lightness() < 128;
-            if (editCanvasColors(this, graph_, dark)) {
+            if (editCanvasColors(this, graph_, palette())) {
                 applyCanvasStyle();
                 if (scene_) scene_->update();
                 viewport()->update();
+                emit appearanceChanged();
                 notifyGraphChanged();
             }
         }

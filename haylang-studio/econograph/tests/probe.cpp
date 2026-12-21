@@ -37,6 +37,7 @@
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QElapsedTimer>
+#include <QFontDatabase>
 #include <QTimer>
 #include <QPluginLoader>
 
@@ -9005,6 +9006,61 @@ void runCanvasAppearanceTest() {
           "canvas colors and default node colors persist in the project JSON");
 }
 
+void runTextViewAppearanceTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int id = graph->addNode(0, 0, NodeType::Dedicated);
+    Node* node = graph->find(id);
+    node->nIn = 0;
+    node->nOut = 1;
+    node->outputs.assign(1, PortValue{});
+    node->outputs[0].kind = PortKind::Text;
+    node->outputs[0].hasValue = true;
+    node->outputs[0].text = QStringLiteral("OLS summary\nR2 = 0.81");
+    const QString family =
+        QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    graph->style = QJsonObject{
+        {QStringLiteral("text"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#102030")},
+                     {QStringLiteral("text"), QStringLiteral("#f0f0f0")},
+                     {QStringLiteral("heading"), QStringLiteral("#ff8800")},
+                     {QStringLiteral("status"), QStringLiteral("#00aa88")},
+                     {QStringLiteral("fontFamily"), family},
+                     {QStringLiteral("fontSize"), 14}}}};
+    GraphCanvas canvas(graph);
+    LiveTextView view(&canvas, id, 0, QStringLiteral("OLS summary"), false);
+    auto* textEdit = view.findChild<QPlainTextEdit*>(
+        QStringLiteral("econographTextView"));
+    auto* heading = view.findChild<QLabel*>(
+        QStringLiteral("econographTextHeading"));
+    auto* status = view.findChild<QLabel*>(
+        QStringLiteral("econographTextStatus"));
+    check(textEdit && textEdit->font().pointSize() == 14 &&
+              textEdit->font().family() == family &&
+              textEdit->styleSheet().contains(QStringLiteral("#102030")) &&
+              textEdit->styleSheet().contains(QStringLiteral("#f0f0f0")),
+          "Text output applies project background, text color and font");
+    check(heading && heading->styleSheet().contains(QStringLiteral("#ff8800")) &&
+              status && status->styleSheet().contains(QStringLiteral("#00aa88")) &&
+              view.styleSheet().contains(QStringLiteral("#102030")),
+          "Text output applies heading, status and panel background colors");
+
+    graph->style[QStringLiteral("text")] = QJsonObject{
+        {QStringLiteral("background"), QStringLiteral("#010203")},
+        {QStringLiteral("fontSize"), 18}};
+    emit canvas.appearanceChanged();
+    check(textEdit && textEdit->font().pointSize() == 18 &&
+              textEdit->styleSheet().contains(QStringLiteral("#010203")),
+          "open Text views follow project appearance changes live");
+
+    Graph loaded;
+    const bool loadedOk = loaded.fromJson(graph->toJson());
+    check(loadedOk &&
+              loaded.style.value(QStringLiteral("text")).toObject()
+                      .value(QStringLiteral("fontSize")).toInt() == 18,
+          "Text appearance persists in the project JSON");
+}
+
 void runGraphModificationTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -9048,6 +9104,7 @@ public:
         runCanvasTests();
         runNodeStyleTest();
         runCanvasAppearanceTest();
+        runTextViewAppearanceTest();
         runSelectiveMaterializationTest();
         runGraphModificationTest();
         runCanvasChainTest();

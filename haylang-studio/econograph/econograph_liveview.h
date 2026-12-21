@@ -68,6 +68,8 @@ protected:
 
 private:
     void applyText();
+    void applyAppearance();
+    void applyStatusStyle(bool error);
     void updateStatus();
 
     QPointer<GraphCanvas> source_;
@@ -79,6 +81,7 @@ private:
     bool wrap_ = false;
     int refreshIntervalMs_ = 0;
     quint64 lastVersion_ = 0;
+    bool applyingAppearance_ = false;
     QLabel* heading_ = nullptr;
     QLabel* status_ = nullptr;
     QPlainTextEdit* text_ = nullptr;
