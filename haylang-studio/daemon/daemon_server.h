@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QString>
 
 class QLocalServer;
@@ -41,6 +42,9 @@ private:
     void fail(const QJsonObject& request, const QString& error);
     void sendState();
     void publish();
+    void applyWatchFilter();
+    bool isObservedOutput(int nodeId, int port) const;
+    void replyOutput(const QJsonObject& request, int nodeId, int port);
 
     DaemonProject* project_ = nullptr;
     QLocalServer* server_ = nullptr;
@@ -48,6 +52,10 @@ private:
     QByteArray buffer_;
     GraphRunner* attached_ = nullptr;
     quint64 version_ = 0;
+    // Selective materialization filter for GUI clients. Headless/legacy
+    // clients that never send `watch` keep the historical all-outputs mode.
+    QSet<quint64> watchedOutputs_;
+    bool watchAll_ = true;
 };
 
 } // namespace econograph

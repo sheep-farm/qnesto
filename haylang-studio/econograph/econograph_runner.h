@@ -13,9 +13,11 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <set>
 #include <string>
 #include <vector>
@@ -36,6 +38,16 @@ public:
     ~GraphRunner() override;
 
     Graph* graph() const { return graph_; }
+
+    // Selective output materialization. When enabled, only observed outputs
+    // (and small scalar outputs) are exported from the Hay session as full
+    // envelopes; other rich outputs keep their session reference and a
+    // lightweight {kind, summary} descriptor. Disabled by default so headless
+    // runs and legacy callers still receive every output.
+    void setObservedOutputs(const QSet<quint64>& outputs, bool selective);
+    // Fetches a rich output from the Hay session after a selective run.
+    void materializeOutput(int nodeId, int port,
+                           std::function<void(bool, const QString&)> callback = {});
 
     // Dirty tracking shared with the editor.
     void markNodeDirty(int nodeId);
@@ -102,8 +114,13 @@ private:
     void launchScriptWithServer(Node& node, const QString& title);
     void finishServerScript(int nodeId, const QString& title,
                             const QJsonObject& result, const QString& error);
+    void finishAfterSummaries(int nodeId, const QString& title,
+                              const QJsonObject& result,
+                              const QStringList& summaryNames, quint64 token);
 
     Graph* graph_ = nullptr;
+    QSet<quint64> observedOutputs_;
+    bool selectiveOutputs_ = false;
     std::vector<int> order_;
     size_t orderIndex_ = 0;
     int stepCount_ = 0;

@@ -8840,6 +8840,90 @@ void runCanvasShowTest() {
     check(found, "canvas logs console output");
 }
 
+void runSelectiveMaterializationTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int unobserved = graph->addNode(0, 0, NodeType::Script);
+    Node* hidden = graph->find(unobserved);
+    hidden->title = "Hidden data";
+    hidden->script =
+        "input df x y\n"
+        "  1 3\n"
+        "  2 5\n"
+        "  3 7\n"
+        "  4 9\n"
+        "end\n"
+        "@OUT[data,1,DataFrame] = df";
+    graph->setupHayScriptNode(*hidden);
+
+    const int observed = graph->addNode(0, 220, NodeType::Script);
+    Node* shown = graph->find(observed);
+    shown->title = "Shown data";
+    shown->script =
+        "input df x y\n"
+        "  1 10\n"
+        "  2 20\n"
+        "end\n"
+        "@OUT[data,1,DataFrame] = df\n"
+        "@DATAFRAME(data)";
+    graph->setupHayScriptNode(*shown);
+
+    const int scalarNode = graph->addNode(0, 320, NodeType::Script);
+    Node* scalar = graph->find(scalarNode);
+    scalar->title = "Scalar";
+    scalar->script = "@OUT[value,1] = 42";
+    graph->setupHayScriptNode(*scalar);
+
+    GraphCanvas canvas(graph);
+    canvas.setHost(testHost);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(25000);
+    canvas.startRun();
+    loop.exec();
+
+    const Node* scalarResult = graph->find(scalarNode);
+    check(scalarResult && scalarResult->outputs[0].hasValue &&
+              scalarResult->outputs[0].materialized &&
+              std::abs(scalarResult->outputs[0].number - 42.0) < 1e-9,
+          "unobserved scalar outputs are still materialized eagerly");
+    const Node* hiddenNode = graph->find(unobserved);
+    const Node* shownNode = graph->find(observed);
+    check(hiddenNode && hiddenNode->outputs[0].hasValue &&
+              hiddenNode->outputs[0].kind == PortKind::DataFrame &&
+              !hiddenNode->outputs[0].materialized &&
+              !hiddenNode->outputs[0].sessionRef.isEmpty() &&
+              hiddenNode->outputs[0].summary.contains(QStringLiteral("DataFrame")),
+          "unobserved DataFrame keeps only a session reference and descriptor");
+    check(shownNode && shownNode->outputs[0].hasValue &&
+              shownNode->outputs[0].materialized &&
+              shownNode->outputs[0].rich.value("n").toInt() == 2,
+          "@DATAFRAME output is materialized for observation");
+
+    QEventLoop materializeLoop;
+    QTimer materializeGuard;
+    materializeGuard.setSingleShot(true);
+    QObject::connect(&materializeGuard, &QTimer::timeout,
+                     &materializeLoop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::outputMaterialized,
+                     &materializeLoop,
+                     [&](int nodeId, int port) {
+                         if (nodeId == unobserved && port == 0)
+                             materializeLoop.quit();
+                     });
+    materializeGuard.start(10000);
+    canvas.ensureOutputMaterialized(unobserved, 0);
+    materializeLoop.exec();
+    hiddenNode = graph->find(unobserved);
+    check(hiddenNode && hiddenNode->outputs[0].materialized &&
+              hiddenNode->outputs[0].rich.value("n").toInt() == 4 &&
+              !hiddenNode->outputs[0].sessionRef.isEmpty(),
+          "an unobserved rich output materializes on demand from the session");
+}
+
 void runNodeStyleTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -8916,6 +9000,7 @@ public:
         runServerTests();
         runCanvasTests();
         runNodeStyleTest();
+        runSelectiveMaterializationTest();
         runGraphModificationTest();
         runCanvasChainTest();
         runDaemonCanvasTest();

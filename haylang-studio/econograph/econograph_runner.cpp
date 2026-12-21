@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QMap>
 #include <QStandardPaths>
 #include <QTemporaryFile>
 
@@ -15,6 +16,7 @@
 #endif
 
 #include <cmath>
+#include <memory>
 #include <set>
 #include <vector>
 
@@ -40,6 +42,66 @@ GraphRunner::~GraphRunner() {
 #endif
     delete server_;
     server_ = nullptr;
+}
+
+void GraphRunner::setObservedOutputs(const QSet<quint64>& outputs,
+                                     bool selective) {
+    observedOutputs_ = outputs;
+    selectiveOutputs_ = selective;
+}
+
+void GraphRunner::materializeOutput(int nodeId, int port,
+                                    std::function<void(bool, const QString&)> callback) {
+    auto finish = [&callback](bool ok, const QString& error) {
+        if (callback) callback(ok, error);
+    };
+    Node* node = graph_ ? graph_->find(nodeId) : nullptr;
+    if (!node || port < 0 || port >= int(node->outputs.size())) {
+        finish(false, QStringLiteral("unknown output"));
+        return;
+    }
+    PortValue& current = node->outputs[port];
+    if (!current.hasValue) {
+        finish(false, QStringLiteral("output has no value"));
+        return;
+    }
+    if (current.materialized) {
+        finish(true, QString());
+        return;
+    }
+    if (current.sessionRef.isEmpty()) {
+        finish(false, QStringLiteral("output has no session reference"));
+        return;
+    }
+    if (!server_ || !server_->isReady()) {
+        finish(false, QStringLiteral("Hayashi session is not available"));
+        return;
+    }
+    const QString reference = current.sessionRef;
+    server_->get(reference, [this, nodeId, port, reference,
+                             callback](const QJsonObject& result,
+                                       const QString& error) {
+        if (!error.isEmpty()) {
+            if (callback) callback(false, error);
+            return;
+        }
+        Node* node = graph_ ? graph_->find(nodeId) : nullptr;
+        if (!node || port < 0 || port >= int(node->outputs.size())) {
+            if (callback) callback(false, QStringLiteral("node no longer exists"));
+            return;
+        }
+        PortValue value = portFromEnvelope(result);
+        value.sessionRef = reference;
+        value.materialized = true;
+        node->outputs[port] = value;
+        emit nodeStateChanged(nodeId);
+        if (callback) callback(true, QString());
+    });
+}
+
+static bool isCheapServerOutputKind(const QString& kind) {
+    return kind == QLatin1String("number") || kind == QLatin1String("int") ||
+           kind == QLatin1String("bool") || kind == QLatin1String("text");
 }
 
 void GraphRunner::beginSession() {
@@ -618,20 +680,100 @@ void GraphRunner::launchScriptWithServer(Node& node, const QString& title) {
             inputs[listName] = QJsonObject{{"value", listEnvelope(bound)}};
     }
 
+    // In selective mode rich unobserved outputs stay in the session: their
+    // names are cleared before the run and then inspected through
+    // get_summary; small scalar outputs are still fetched in full so the
+    // canvas keeps its usual scalar visibility.
+    const bool selective = selectiveOutputs_ && !graph_->hasFeedback();
     QStringList outputs;
-    for (int i = 0; i < node.nOut; ++i)
-        outputs << QString::fromStdString(outputPrefix) + QString::number(i + 1);
+    QStringList summaryNames;
+    QString prelude;
+    for (int i = 0; i < node.nOut; ++i) {
+        const QString name = QString::fromStdString(outputPrefix) +
+                             QString::number(i + 1);
+        if (!selective || observedOutputs_.contains(outputKey(nodeId, i))) {
+            outputs << name;
+        } else {
+            summaryNames << name;
+            prelude += name + QStringLiteral(" = nil\n");
+        }
+    }
+    const QString source = prelude + QString::fromStdString(program);
 
     const quint64 token = ++serverToken_;
     emit logMessage(QStringLiteral("debug: running %1").arg(title));
 
-    server_->execute(QString::fromStdString(program), inputs, outputs,
-                     [this, nodeId, title, token](const QJsonObject& result,
-                                                  const QString& error) {
+    server_->execute(source, inputs, outputs,
+                     [this, nodeId, title, token, summaryNames](
+                         const QJsonObject& result, const QString& error) {
         if (token != serverToken_ || !sessionActive_) return;
-        finishServerScript(nodeId, title, result, error);
+        if (!error.isEmpty() || !result.value("error").toString().isEmpty() ||
+            summaryNames.isEmpty()) {
+            finishServerScript(nodeId, title, result, error);
+            return;
+        }
+        finishAfterSummaries(nodeId, title, result, summaryNames, token);
     });
 }
+
+void GraphRunner::finishAfterSummaries(int nodeId, const QString& title,
+                                       const QJsonObject& result,
+                                       const QStringList& summaryNames,
+                                       quint64 token) {
+    auto combined = std::make_shared<QJsonObject>(
+        result.value(QStringLiteral("outputs")).toObject());
+    // Phase 1: collect lightweight descriptors for every unobserved output.
+    auto summaries = std::make_shared<QMap<QString, QJsonObject>>();
+    auto pendingSummaries = std::make_shared<int>(summaryNames.size());
+    for (const QString& name : summaryNames) {
+        server_->getSummary(name, [this, nodeId, title, token, result, combined,
+                                   summaries, pendingSummaries, name](
+                                      const QJsonObject& summary,
+                                      const QString& summaryError) {
+            if (token != serverToken_ || !sessionActive_) return;
+            if (summaryError.isEmpty() && !summary.isEmpty())
+                summaries->insert(name, summary);
+            if (--(*pendingSummaries) > 0) return;
+
+            // Phase 2: scalar outputs are cheap enough to materialize eagerly;
+            // rich outputs keep only their descriptor and session reference.
+            QStringList scalarNames;
+            for (auto it = summaries->constBegin(); it != summaries->constEnd(); ++it) {
+                const QJsonObject& summary = it.value();
+                const QString kind = summary.value(QStringLiteral("kind")).toString();
+                if (isCheapServerOutputKind(kind)) {
+                    scalarNames.append(it.key());
+                } else {
+                    QJsonObject descriptor = summary;
+                    descriptor[QStringLiteral("_qnestoSummaryOnly")] = true;
+                    combined->insert(it.key(), descriptor);
+                }
+            }
+            auto finish = [this, nodeId, title, token, result, combined]() {
+                if (token != serverToken_ || !sessionActive_) return;
+                QJsonObject patched = result;
+                patched[QStringLiteral("outputs")] = *combined;
+                finishServerScript(nodeId, title, patched, QString());
+            };
+            if (scalarNames.isEmpty()) {
+                finish();
+                return;
+            }
+            auto pendingScalars = std::make_shared<int>(scalarNames.size());
+            for (const QString& scalar : scalarNames) {
+                server_->get(scalar, [this, token, combined, pendingScalars,
+                                      scalar, finish](const QJsonObject& value,
+                                                      const QString& getError) {
+                    if (token != serverToken_ || !sessionActive_) return;
+                    if (getError.isEmpty() && !value.isEmpty())
+                        combined->insert(scalar, value);
+                    if (--(*pendingScalars) == 0) finish();
+                });
+            }
+        });
+    }
+}
+
 
 void GraphRunner::finishServerScript(int nodeId, const QString& title,
                                      const QJsonObject& result,
@@ -654,8 +796,15 @@ void GraphRunner::finishServerScript(int nodeId, const QString& title,
     for (int i = 0; i < node->nOut; ++i) {
         const QString name = prefix + QString::number(i + 1);
         if (outputs.contains(name)) {
-            PortValue value = portFromEnvelope(outputs.value(name).toObject());
+            const QJsonObject envelope = outputs.value(name).toObject();
+            PortValue value = portFromEnvelope(envelope);
             value.sessionRef = name;
+            if (envelope.value(QStringLiteral("_qnestoSummaryOnly")).toBool(false)) {
+                value.materialized = false;
+                value.summary = envelope.value(QStringLiteral("summary"))
+                                    .toString(value.summary);
+                value.rich = QJsonObject{};
+            }
             node->outputs[i] = value;
         } else {
             node->outputs[i] = PortValue{};

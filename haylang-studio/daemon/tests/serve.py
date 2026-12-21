@@ -83,6 +83,17 @@ def main():
         if not any(entry.get("node") == 2 for entry in published.get("outputs", [])):
             fail("published event did not carry the model output")
 
+        # Selective materialization: observe only node 2 / port 1. Node 1's
+        # DataFrame must be published as a descriptor without a full envelope.
+        send({"id": 19, "op": "watch", "all": False,
+              "outputs": [{"node": 2, "port": 1}]})
+        while True:
+            message = read()
+            if message.get("id") == 19:
+                if not message.get("ok"):
+                    fail(f"watch failed: {message}")
+                break
+
         # A second setGraph must reconnect the runner even when the allocator
         # reuses the old GraphRunner address.
         with open(project, "r", encoding="utf-8") as handle:
@@ -96,14 +107,26 @@ def main():
                 break
         send({"id": 21, "op": "run"})
         second = None
+        selected_published = None
         deadline = time.time() + 60
         while time.time() < deadline:
             message = read()
             if message.get("event") == "published":
                 second = message.get("version")
+                selected_published = message
                 break
         if second is None or second <= version:
             fail("a second run after setGraph did not publish a new version")
+        entries = {(e.get("node"), e.get("port")): e
+                   for e in selected_published.get("outputs", [])}
+        data_entry = entries.get((1, 1), {})
+        model_entry = entries.get((2, 1), {})
+        if data_entry.get("materialized") is not False or "value" in data_entry:
+            fail(f"unobserved DataFrame was materialized: {data_entry}")
+        if data_entry.get("kind") != "dataframe" or "DataFrame" not in data_entry.get("summary", ""):
+            fail(f"unobserved DataFrame lost its descriptor: {data_entry}")
+        if model_entry.get("materialized") is not True or "value" not in model_entry:
+            fail(f"observed model was not materialized: {model_entry}")
 
         send({"id": 3, "op": "output", "node": 2, "port": 1})
         output = None
@@ -118,6 +141,20 @@ def main():
         if value.get("kind") != "model":
             fail(f"expected a model envelope, got {value.get('kind')}")
 
+        # The unobserved DataFrame is fetched on demand from the session.
+        send({"id": 5, "op": "output", "node": 1, "port": 1})
+        data_output = None
+        while True:
+            message = read()
+            if message.get("id") == 5:
+                data_output = message
+                break
+        if not data_output.get("ok") or not data_output.get("hasValue"):
+            fail(f"on-demand output request failed: {data_output}")
+        data_value = data_output.get("value", {})
+        if data_value.get("kind") != "dataframe" or not data_value.get("columns"):
+            fail(f"on-demand DataFrame fetch failed: {data_value}")
+
         if graph_project:
             send({"id": 30, "op": "open", "path": graph_project})
             while True:
@@ -125,6 +162,13 @@ def main():
                 if message.get("id") == 30:
                     if not message.get("ok"):
                         fail(f"open failed: {message}")
+                    break
+            send({"id": 33, "op": "watch", "all": True, "outputs": []})
+            while True:
+                message = read()
+                if message.get("id") == 33:
+                    if not message.get("ok"):
+                        fail(f"watch all failed: {message}")
                     break
             send({"id": 31, "op": "run"})
             rendered_version = None

@@ -16,6 +16,28 @@
 
 namespace econograph {
 
+namespace {
+bool cheapPublishedKind(PortKind kind) {
+    return kind == PortKind::Number || kind == PortKind::Bool ||
+           kind == PortKind::Text;
+}
+
+QString portKindName(PortKind kind) {
+    switch (kind) {
+    case PortKind::Number: return QStringLiteral("number");
+    case PortKind::Bool: return QStringLiteral("bool");
+    case PortKind::Text: return QStringLiteral("text");
+    case PortKind::List: return QStringLiteral("list");
+    case PortKind::Matrix: return QStringLiteral("list");
+    case PortKind::Series: return QStringLiteral("series");
+    case PortKind::DataFrame: return QStringLiteral("dataframe");
+    case PortKind::Model: return QStringLiteral("model");
+    case PortKind::Json: return QStringLiteral("dict");
+    }
+    return QStringLiteral("dict");
+}
+} // namespace
+
 DaemonServer::DaemonServer(DaemonProject* project, QObject* parent)
     : QObject(parent), project_(project) {
     if (project_) attachRunner();
@@ -100,6 +122,7 @@ void DaemonServer::attachRunner() {
     GraphRunner* runner = project_ ? project_->runner() : nullptr;
     if (!runner || runner == attached_) return;
     attached_ = runner;
+    applyWatchFilter();
     connect(runner, &GraphRunner::logMessage, this, [this](const QString& text) {
         sendEvent(QStringLiteral("log"),
                   QJsonObject{{QStringLiteral("text"), text}});
@@ -165,6 +188,15 @@ void DaemonServer::attachRunner() {
             });
 }
 
+void DaemonServer::applyWatchFilter() {
+    GraphRunner* runner = project_ ? project_->runner() : nullptr;
+    if (runner) runner->setObservedOutputs(watchedOutputs_, !watchAll_);
+}
+
+bool DaemonServer::isObservedOutput(int nodeId, int port) const {
+    return watchAll_ || watchedOutputs_.contains(outputKey(nodeId, port));
+}
+
 void DaemonServer::send(const QJsonObject& message) {
     if (!client_ || client_->state() != QLocalSocket::ConnectedState) return;
     client_->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
@@ -225,14 +257,25 @@ void DaemonServer::publish() {
             for (int port = 0; port < int(node.outputs.size()); ++port) {
                 const PortValue& value = node.outputs[port];
                 if (!value.hasValue) continue;
+                const bool includeValue =
+                    value.materialized &&
+                    (isObservedOutput(node.id, port) ||
+                     cheapPublishedKind(value.kind));
                 QJsonObject entry{
                     {QStringLiteral("node"), node.id},
                     {QStringLiteral("port"), port + 1},
-                    {QStringLiteral("value"), portValueEnvelope(value)}};
+                    {QStringLiteral("hasValue"), true},
+                    {QStringLiteral("kind"), portKindName(value.kind)},
+                    {QStringLiteral("summary"), value.summary},
+                    {QStringLiteral("materialized"), includeValue}};
+                if (!value.sessionRef.isEmpty())
+                    entry[QStringLiteral("sessionRef")] = value.sessionRef;
                 if (port < int(node.outLabels.size()) &&
                     !node.outLabels[port].empty())
                     entry[QStringLiteral("label")] =
                         QString::fromStdString(node.outLabels[port]);
+                if (includeValue)
+                    entry[QStringLiteral("value")] = portValueEnvelope(value);
                 outputs.append(entry);
             }
         }
@@ -241,6 +284,32 @@ void DaemonServer::publish() {
                        {QStringLiteral("outputs"), outputs}};
     if (!errors.isEmpty()) fields[QStringLiteral("errors")] = errors;
     sendEvent(QStringLiteral("published"), fields);
+}
+
+void DaemonServer::replyOutput(const QJsonObject& request, int nodeId,
+                               int port) {
+    Node* node = project_ && project_->graph()
+        ? project_->graph()->find(nodeId) : nullptr;
+    if (!node || port < 1 || port > int(node->outputs.size())) {
+        fail(request, QStringLiteral("unknown output"));
+        return;
+    }
+    const PortValue& value = node->outputs[port - 1];
+    QJsonObject fields{{QStringLiteral("node"), nodeId},
+                       {QStringLiteral("port"), port},
+                       {QStringLiteral("hasValue"), value.hasValue},
+                       {QStringLiteral("materialized"), value.materialized}};
+    if (port <= int(node->outLabels.size()) &&
+        !node->outLabels[port - 1].empty())
+        fields[QStringLiteral("label")] =
+            QString::fromStdString(node->outLabels[port - 1]);
+    if (value.hasValue) {
+        const QJsonObject envelope = portValueEnvelope(value);
+        fields[QStringLiteral("value")] = envelope;
+        fields[QStringLiteral("kind")] =
+            envelope.value(QStringLiteral("kind")).toString();
+    }
+    reply(request, fields);
 }
 
 void DaemonServer::handle(const QJsonObject& request) {
@@ -342,6 +411,21 @@ void DaemonServer::handle(const QJsonObject& request) {
         sendState();
         return;
     }
+    if (op == QLatin1String("watch")) {
+        watchAll_ = request.value(QStringLiteral("all")).toBool(false);
+        watchedOutputs_.clear();
+        for (const QJsonValue& value :
+             request.value(QStringLiteral("outputs")).toArray()) {
+            const QJsonObject entry = value.toObject();
+            const int nodeId = entry.value(QStringLiteral("node")).toInt(-1);
+            const int port = entry.value(QStringLiteral("port")).toInt(0);
+            if (nodeId >= 0 && port >= 1)
+                watchedOutputs_.insert(outputKey(nodeId, port - 1));
+        }
+        applyWatchFilter();
+        reply(request);
+        return;
+    }
     if (op == QLatin1String("output")) {
         if (!project_ || !project_->graph()) {
             fail(request, QStringLiteral("no graph loaded"));
@@ -355,20 +439,23 @@ void DaemonServer::handle(const QJsonObject& request) {
             return;
         }
         const PortValue& value = node->outputs[port - 1];
-        QJsonObject fields{{QStringLiteral("node"), nodeId},
-                           {QStringLiteral("port"), port},
-                           {QStringLiteral("hasValue"), value.hasValue}};
-        if (port <= int(node->outLabels.size()) &&
-            !node->outLabels[port - 1].empty())
-            fields[QStringLiteral("label")] =
-                QString::fromStdString(node->outLabels[port - 1]);
-        if (value.hasValue) {
-            const QJsonObject envelope = portValueEnvelope(value);
-            fields[QStringLiteral("value")] = envelope;
-            fields[QStringLiteral("kind")] =
-                envelope.value(QStringLiteral("kind")).toString();
+        if (value.hasValue && !value.materialized && runner) {
+            const QJsonObject requestCopy = request;
+            runner->materializeOutput(
+                nodeId, port - 1,
+                [this, requestCopy, nodeId, port](bool ok,
+                                                  const QString& error) {
+                    if (!ok) {
+                        fail(requestCopy, error.isEmpty()
+                                              ? QStringLiteral("cannot materialize output")
+                                              : error);
+                        return;
+                    }
+                    replyOutput(requestCopy, nodeId, port);
+                });
+            return;
         }
-        reply(request, fields);
+        replyOutput(request, nodeId, port);
         return;
     }
     if (op == QLatin1String("render")) {

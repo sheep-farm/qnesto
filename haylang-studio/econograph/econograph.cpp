@@ -228,6 +228,7 @@ struct EconographController {
                       {QStringLiteral("title"), title},
                       {QStringLiteral("chart"), chart},
                       {QStringLiteral("limit"), maxRows}});
+        canvas->refreshObservedOutputs();
         return page;
     }
 
@@ -246,6 +247,7 @@ struct EconographController {
                       {QStringLiteral("port"), port},
                       {QStringLiteral("title"), title},
                       {QStringLiteral("wrap"), wrap}});
+        canvas->refreshObservedOutputs();
         return page;
     }
 
@@ -259,6 +261,7 @@ struct EconographController {
                       {QStringLiteral("projectId"), projectIdFor(canvas)},
                       {QStringLiteral("nodeId"), nodeId},
                       {QStringLiteral("port"), port}});
+        canvas->refreshObservedOutputs();
         return page;
     }
 
@@ -317,6 +320,7 @@ struct EconographController {
         host->shell()->addTopComponent("center", page,
                                        title + QStringLiteral(" (graph)"),
                                        qnesto::sdk::caps::Closeable);
+        source->refreshObservedOutputs();
         if (previous && tabs && tabs->indexOf(previous) >= 0)
             tabs->setCurrentWidget(previous);
     }
@@ -369,6 +373,7 @@ struct EconographController {
             "center", page,
             label + (chart ? QStringLiteral(" (chart)") : QStringLiteral(" (table)")),
             qnesto::sdk::caps::Closeable);
+        source->refreshObservedOutputs();
         if (previous && tabs && tabs->indexOf(previous) >= 0)
             tabs->setCurrentWidget(previous);
     }
@@ -421,6 +426,7 @@ struct EconographController {
         host->shell()->addTopComponent(
             "center", page, label + QStringLiteral(" (text)"),
             qnesto::sdk::caps::Closeable);
+        source->refreshObservedOutputs();
         if (previous && tabs && tabs->indexOf(previous) >= 0)
             tabs->setCurrentWidget(previous);
     }
@@ -1862,10 +1868,25 @@ public slots:
             controller_.closeProjectViews(canvas);
             canvas->deleteLater();
         } else if (w && w->property("econographGraphView").toBool()) {
+            QPointer<econograph::GraphCanvas> source =
+                qobject_cast<econograph::GraphCanvas*>(
+                    w->property("econographCanvas").value<QObject*>());
+            w->setProperty("econographCanvas", QVariant());
+            if (source) source->refreshObservedOutputs();
             w->deleteLater();
         } else if (w && w->property("econographDataFrameView").toBool()) {
+            QPointer<econograph::GraphCanvas> source =
+                qobject_cast<econograph::GraphCanvas*>(
+                    w->property("econographCanvas").value<QObject*>());
+            w->setProperty("econographCanvas", QVariant());
+            if (source) source->refreshObservedOutputs();
             w->deleteLater();
         } else if (w && w->property("econographTextView").toBool()) {
+            QPointer<econograph::GraphCanvas> source =
+                qobject_cast<econograph::GraphCanvas*>(
+                    w->property("econographCanvas").value<QObject*>());
+            w->setProperty("econographCanvas", QVariant());
+            if (source) source->refreshObservedOutputs();
             w->deleteLater();
         } else if (w && w->property("econographLog").toBool()) {
             w->deleteLater();

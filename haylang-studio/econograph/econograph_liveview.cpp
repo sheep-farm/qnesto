@@ -200,6 +200,12 @@ LiveTextView::LiveTextView(GraphCanvas* source, int nodeId, int port,
             setProperty("econographCanvas", QVariant());
             updateStatus();
         });
+        connect(source_, &GraphCanvas::outputMaterialized, this,
+                [this](int nodeId, int port) {
+                    if (nodeId != nodeId_ || port != port_) return;
+                    applyText();
+                    updateStatus();
+                });
     }
 
     applyRefreshInterval(LiveGraphView::refreshInterval());
@@ -232,6 +238,11 @@ void LiveTextView::applyText() {
     const PortValue& value = node->outputs[port_];
     if (!value.hasValue) {
         text_->setPlainText(QStringLiteral("No text output in the last run"));
+        return;
+    }
+    if (!value.materialized) {
+        source_->ensureOutputMaterialized(nodeId_, port_);
+        text_->setPlainText(QStringLiteral("Loading output\u2026"));
         return;
     }
     if (value.kind != PortKind::Text) {
@@ -391,6 +402,12 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
             setProperty("econographCanvas", QVariant());
             updateStatus();
         });
+        connect(source_, &GraphCanvas::outputMaterialized, this,
+                [this](int nodeId, int port) {
+                    if (nodeId != nodeId_ || port != port_) return;
+                    applyFrame();
+                    updateStatus();
+                });
     }
 
     applyRefreshInterval(LiveGraphView::refreshInterval());
@@ -494,6 +511,15 @@ void LiveDataFrameView::applyFrame() {
     const PortValue* value = nullptr;
     if (node && port_ >= 0 && port_ < (int)node->outputs.size())
         value = &node->outputs[port_];
+    if (value && value->hasValue && !value->materialized) {
+        if (model_) model_->clear();
+        if (chart_) chart_->setData(title_, {}, {});
+        heading_->setText(title_);
+        appliedColumns_.clear();
+        note_->setText(QStringLiteral("Loading output\u2026"));
+        source_->ensureOutputMaterialized(nodeId_, port_);
+        return;
+    }
     if (!value || !value->hasValue ||
         value->kind != PortKind::DataFrame) {
         if (model_) model_->clear();

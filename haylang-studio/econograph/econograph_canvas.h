@@ -8,6 +8,8 @@
 
 #include <QGraphicsView>
 #include <QHash>
+#include <QSet>
+#include <functional>
 #include <map>
 #include <memory>
 #include "sdk/qnesto_contract.h"
@@ -137,6 +139,12 @@ public:
     QUndoStack* undoStack() { return &undoStack_; }
     void addNode(NodeType type, float x, float y);
     void rebuildFromGraph();
+    // Observation materialization: directives and open live panels mark the
+    // outputs that must be exported in full; other rich outputs keep only a
+    // session reference/descriptor and can be fetched on demand.
+    QSet<quint64> observedOutputKeys() const;
+    void refreshObservedOutputs();
+    void ensureOutputMaterialized(int nodeId, int port);
     void startWiring(PortItem* port, bool reversed = false);
     // Whether two ports can be wired: direction, structure and declared types.
     bool canConnectPorts(PortItem* from, PortItem* to, QString* reason = nullptr) const;
@@ -174,6 +182,7 @@ signals:
     // Emitted after a remote/daemon published batch has been copied into the
     // local graph outputs, so declarative views can open on the first run.
     void outputsPublished();
+    void outputMaterialized(int nodeId, int port);
     void scriptEditRequested(int nodeId);
     void saveRequested();
     void logMessage(const QString& text);
@@ -213,6 +222,8 @@ private:
     void flushDaemonCommand();
     void daemonFailed(const QString& reason);
     void daemonRunState(bool running, bool session);
+    bool usesSelectiveMaterialization() const;
+    void pushDaemonWatch();
     void applyPublished(const QJsonArray& outputs, const QJsonArray& errors);
     void updateDaemonStale();
     bool connectionTypesCompatible(const Node& source, int sourcePort,
@@ -239,6 +250,8 @@ private:
     std::unique_ptr<qnesto::sdk::Connection> viewConn_;
     QPointF dragStartPos_;
     QString projectPath_;
+    QSet<quint64> pendingMaterializations_;
+    quint64 materializationEpoch_ = 0;
     GraphRunner* runner_ = nullptr;
     NodeItem* draggingNode_ = nullptr;
 #if !defined(Q_OS_WASM)
@@ -247,6 +260,7 @@ private:
     QString daemonSocket_;
     QByteArray daemonStdout_;
     DaemonOp pendingDaemonOp_ = DaemonOp::None;
+    bool daemonWatchDirty_ = true;
     bool daemonStarting_ = false;
     bool daemonReady_ = false;
     bool daemonFailed_ = false;

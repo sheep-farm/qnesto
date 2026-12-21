@@ -989,6 +989,12 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             plot_->setDataError(QStringLiteral("Source project closed"));
             updateStatus();
         });
+        connect(source_, &GraphCanvas::outputMaterialized, this,
+                [this](int nodeId, int port) {
+                    if (nodeId != nodeId_ || port != port_) return;
+                    applyFrame();
+                    updateStatus();
+                });
     }
 
     connect(exportButton, &QPushButton::clicked, this,
@@ -1501,6 +1507,13 @@ void LiveGraphView::applyFrame() {
     heading_->setText(graphTitle(styledSpec));
     if (!spec.error.isEmpty()) {
         plot_->setDataError(spec.error);
+        return;
+    }
+    if (port_ < (int)node->outputs.size() &&
+        node->outputs[port_].hasValue &&
+        !node->outputs[port_].materialized) {
+        source_->ensureOutputMaterialized(nodeId_, port_);
+        plot_->setDataError(QStringLiteral("Loading DataFrame\u2026"));
         return;
     }
     if (port_ >= (int)node->outputs.size() ||

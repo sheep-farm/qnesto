@@ -90,6 +90,19 @@ void DaemonClient::reset(Reply reply) {
          std::move(reply));
 }
 
+void DaemonClient::watch(const QList<QPair<int, int>>& outputs, bool all,
+                         Reply reply) {
+    QJsonArray array;
+    for (const auto& entry : outputs) {
+        array.append(QJsonObject{{QStringLiteral("node"), entry.first},
+                                 {QStringLiteral("port"), entry.second + 1}});
+    }
+    send(QJsonObject{{QStringLiteral("op"), QStringLiteral("watch")},
+                     {QStringLiteral("all"), all},
+                     {QStringLiteral("outputs"), array}},
+         std::move(reply));
+}
+
 void DaemonClient::requestOutput(int node, int port, Reply reply) {
     send(QJsonObject{{QStringLiteral("op"), QStringLiteral("output")},
                      {QStringLiteral("node"), node},

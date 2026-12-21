@@ -31,6 +31,10 @@ public:
 
     void execute(const QString& source, const QJsonObject& inputs,
                  const QStringList& outputs, Callback callback);
+    // Fetch a value (full envelope) or a lightweight {kind, summary}
+    // descriptor from the persistent session after a node has run.
+    void get(const QString& name, Callback callback);
+    void getSummary(const QString& name, Callback callback);
     void resetSession();
     void stop();
 

@@ -90,6 +90,32 @@ void HayServerClient::execute(const QString& source, const QJsonObject& inputs,
                             {QStringLiteral("outputs"), outputArray}});
 }
 
+void HayServerClient::get(const QString& name, Callback callback) {
+    if (!isReady()) {
+        if (callback) callback({}, QStringLiteral("hay-server is not ready"));
+        return;
+    }
+    const quint64 id = nextId_++;
+    pending_[id] = std::move(callback);
+    sendRequest(QJsonObject{{QStringLiteral("id"), (qint64)id},
+                            {QStringLiteral("cmd"), QStringLiteral("get")},
+                            {QStringLiteral("session"), session_},
+                            {QStringLiteral("name"), name}});
+}
+
+void HayServerClient::getSummary(const QString& name, Callback callback) {
+    if (!isReady()) {
+        if (callback) callback({}, QStringLiteral("hay-server is not ready"));
+        return;
+    }
+    const quint64 id = nextId_++;
+    pending_[id] = std::move(callback);
+    sendRequest(QJsonObject{{QStringLiteral("id"), (qint64)id},
+                            {QStringLiteral("cmd"), QStringLiteral("get_summary")},
+                            {QStringLiteral("session"), session_},
+                            {QStringLiteral("name"), name}});
+}
+
 void HayServerClient::resetSession() {
     if (!isReady()) return;
     sendRequest(QJsonObject{{QStringLiteral("id"), (qint64)nextId_++},

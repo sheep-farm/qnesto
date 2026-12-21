@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QVariant>
+#include <QtGlobal>
 
 #include <functional>
 #include <map>
@@ -16,6 +17,13 @@
 #include <vector>
 
 namespace econograph {
+
+// Stable identity for an output port (zero-based port index). Used by the
+// observation materialization filter shared by GraphRunner, GraphCanvas and
+// the project daemon.
+inline quint64 outputKey(int nodeId, int port) {
+    return (quint64(quint32(nodeId)) << 32) | quint32(port);
+}
 
 // Generous but finite: directives and project files cannot allocate an
 // unbounded number of ports.
@@ -54,6 +62,10 @@ struct PortValue {
     std::shared_ptr<const std::vector<double>> vec;
     int rows = 0, cols = 0;
     bool hasValue = false;   // false until a run actually produces/copies a value
+    // False when only the lightweight descriptor (kind/summary/sessionRef) was
+    // delivered; the full rich envelope stays in the Hay session and can be
+    // fetched on demand. Always true for locally produced values.
+    bool materialized = true;
     QJsonObject rich;        // DataFrame/Model/Series envelope from the runtime
     QString summary;         // display text for rich values
     QString sessionRef;      // variable holding the object in the Hay session

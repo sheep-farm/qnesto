@@ -99,6 +99,22 @@ void HayWasmClient::execute(const QString& source, const QJsonObject& inputs,
         });
 }
 
+void HayWasmClient::get(const QString& name, Callback callback) {
+    Q_UNUSED(name);
+    if (callback)
+        QTimer::singleShot(0, this, [callback]() {
+            callback({}, QStringLiteral("wasm runtime has no session get"));
+        });
+}
+
+void HayWasmClient::getSummary(const QString& name, Callback callback) {
+    Q_UNUSED(name);
+    if (callback)
+        QTimer::singleShot(0, this, [callback]() {
+            callback({}, QStringLiteral("wasm runtime has no session summary"));
+        });
+}
+
 void HayWasmClient::resetSession() {
 #if defined(Q_OS_WASM)
     qnesto_hay_reset();

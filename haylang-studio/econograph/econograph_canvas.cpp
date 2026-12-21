@@ -3,6 +3,7 @@
 #include "econograph_hayclient.h"
 #include "econograph_runtime.h"
 
+#include <QApplication>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QGraphicsSceneMouseEvent>
@@ -773,6 +774,8 @@ bool GraphCanvas::hasSession() const {
 
 void GraphCanvas::dispatchLocal(DaemonOp op) {
     if (!runner_) return;
+    runner_->setObservedOutputs(observedOutputKeys(),
+                                usesSelectiveMaterialization());
     switch (op) {
     case DaemonOp::Run: runner_->startRun(); break;
     case DaemonOp::Debug: runner_->startDebug(); break;
@@ -835,6 +838,147 @@ void GraphCanvas::markSaved() {
 
 void GraphCanvas::notifyGraphChanged() {
     emit graphChanged();
+}
+
+bool GraphCanvas::usesSelectiveMaterialization() const {
+#if defined(Q_OS_WASM)
+    return false;
+#else
+    if (!host_) return false;
+    if (graph_) {
+        for (const Node& node : graph_->nodes) {
+            for (const std::string& label : node.outLabels)
+                if (label == "selection") return false;
+        }
+    }
+    return true;
+#endif
+}
+
+QSet<quint64> GraphCanvas::observedOutputKeys() const {
+    QSet<quint64> keys;
+    if (!graph_) return keys;
+    for (const Node& node : graph_->nodes) {
+        for (int port = 0; port < int(node.outGraphs.size()); ++port)
+            if (node.outGraphs[port].present)
+                keys.insert(outputKey(node.id, port));
+        for (const DataFrameViewSpec& spec : node.dataFrameViews)
+            if (spec.error.isEmpty() && spec.port >= 0 && spec.port < node.nOut)
+                keys.insert(outputKey(node.id, spec.port));
+        for (const TextViewSpec& spec : node.textViews)
+            if (spec.error.isEmpty() && spec.port >= 0 && spec.port < node.nOut)
+                keys.insert(outputKey(node.id, spec.port));
+    }
+    // Open live panels are observed too (for example a restored view whose
+    // directive was removed from the script).
+    for (QWidget* page : QApplication::allWidgets()) {
+        if (!page) continue;
+        if (page->property("econographCanvas").value<QObject*>() != this)
+            continue;
+        int nodeId = -1;
+        int port = -1;
+        if (page->property("econographGraphView").toBool()) {
+            nodeId = page->property("econographGraphNode").toInt();
+            port = page->property("econographGraphPort").toInt();
+        } else if (page->property("econographDataFrameView").toBool()) {
+            nodeId = page->property("econographDataFrameNode").toInt();
+            port = page->property("econographDataFramePort").toInt();
+        } else if (page->property("econographTextView").toBool()) {
+            nodeId = page->property("econographTextNode").toInt();
+            port = page->property("econographTextPort").toInt();
+        }
+        if (nodeId >= 0 && port >= 0)
+            keys.insert(outputKey(nodeId, port));
+    }
+    return keys;
+}
+
+void GraphCanvas::refreshObservedOutputs() {
+    if (runner_) runner_->setObservedOutputs(observedOutputKeys(),
+                                             usesSelectiveMaterialization());
+#if !defined(Q_OS_WASM)
+    daemonWatchDirty_ = true;
+    pushDaemonWatch();
+#endif
+}
+
+void GraphCanvas::pushDaemonWatch() {
+#if !defined(Q_OS_WASM)
+    if (!daemon_ || !daemonReady_ || !daemonWatchDirty_) return;
+    daemonWatchDirty_ = false;
+    if (!usesSelectiveMaterialization()) {
+        daemon_->watch({}, true);
+        return;
+    }
+    QList<QPair<int, int>> outputs;
+    const QSet<quint64> keys = observedOutputKeys();
+    for (quint64 key : keys) {
+        outputs.append({int(key >> 32), int(key & 0xffffffffu)});
+    }
+    daemon_->watch(outputs, false);
+#endif
+}
+
+void GraphCanvas::ensureOutputMaterialized(int nodeId, int port) {
+    if (!graph_ || nodeId < 0 || port < 0) return;
+    Node* node = graph_->find(nodeId);
+    if (!node || port >= int(node->outputs.size())) return;
+    const PortValue& current = node->outputs[port];
+    if (!current.hasValue || current.materialized || current.sessionRef.isEmpty())
+        return;
+    const quint64 key = outputKey(nodeId, port);
+    if (pendingMaterializations_.contains(key)) return;
+    const quint64 epoch = materializationEpoch_;
+    pendingMaterializations_.insert(key);
+    QPointer<GraphCanvas> guard(this);
+#if !defined(Q_OS_WASM)
+    if (daemonReady_ && daemon_ && daemon_->isConnected()) {
+        daemon_->requestOutput(
+            nodeId, port + 1,
+            [guard, nodeId, port, key, epoch](bool ok,
+                                              const QJsonObject& response,
+                                              const QString& error) {
+                if (!guard) return;
+                guard->pendingMaterializations_.remove(key);
+                if (epoch != guard->materializationEpoch_) return;
+                if (!ok) {
+                    emit guard->logMessage(
+                        QStringLiteral("cannot fetch output: %1").arg(error));
+                    return;
+                }
+                Node* node = guard->graph_ ? guard->graph_->find(nodeId)
+                                           : nullptr;
+                if (!node || port < 0 || port >= int(node->outputs.size()))
+                    return;
+                const QString reference = node->outputs[port].sessionRef;
+                PortValue value = portFromEnvelope(
+                    response.value(QStringLiteral("value")).toObject());
+                value.sessionRef = reference;
+                if (value.sessionRef.isEmpty())
+                    value.sessionRef = QStringLiteral("__n%1_out_%2")
+                                           .arg(nodeId).arg(port + 1);
+                value.materialized = true;
+                node->outputs[port] = value;
+                emit guard->outputMaterialized(nodeId, port);
+            });
+        return;
+    }
+#endif
+    if (runner_) {
+        runner_->materializeOutput(
+            nodeId, port,
+            [guard, nodeId, port, key, epoch](bool ok, const QString& error) {
+                if (!guard) return;
+                guard->pendingMaterializations_.remove(key);
+                if (epoch != guard->materializationEpoch_) return;
+                if (!ok) {
+                    emit guard->logMessage(
+                        QStringLiteral("cannot fetch output: %1").arg(error));
+                    return;
+                }
+                emit guard->outputMaterialized(nodeId, port);
+            });
+    }
 }
 
 static quint64 selectionHash(int nodeId, int port) {
@@ -1121,6 +1265,7 @@ bool GraphCanvas::ensureDaemon() {
         }
         daemonStarting_ = false;
         daemonReady_ = true;
+        daemonWatchDirty_ = true;
         flushDaemonCommand();
     });
     connect(daemonProcess_, &QProcess::errorOccurred, this,
@@ -1155,6 +1300,7 @@ void GraphCanvas::flushDaemonCommand() {
     const DaemonOp op = pendingDaemonOp_;
     pendingDaemonOp_ = DaemonOp::None;
     if (op == DaemonOp::None || !daemonReady_ || !daemon_) return;
+    pushDaemonWatch();
     auto sendOp = [this, op]() {
         switch (op) {
         case DaemonOp::Run:
@@ -1199,6 +1345,7 @@ void GraphCanvas::daemonFailed(const QString& reason) {
     daemonStarting_ = false;
     daemonReady_ = false;
     daemonAwaitingRun_ = false;
+    daemonWatchDirty_ = true;
     remoteRunning_ = false;
     remoteSession_ = false;
     if (daemonProcess_) {
@@ -1250,6 +1397,8 @@ void GraphCanvas::applyPublished(const QJsonArray& outputs,
 #else
     Graph* graph = graph_;
     if (!graph) return;
+    ++materializationEpoch_;
+    pendingMaterializations_.clear();
     for (Node& node : graph->nodes) {
         node.scriptError.clear();
         for (PortValue& value : node.outputs) value = PortValue{};
@@ -1265,8 +1414,26 @@ void GraphCanvas::applyPublished(const QJsonArray& outputs,
         Node* node = graph->find(object.value(QStringLiteral("node")).toInt());
         const int port = object.value(QStringLiteral("port")).toInt() - 1;
         if (!node || port < 0 || port >= int(node->outputs.size())) continue;
-        node->outputs[port] = portFromEnvelope(
-            object.value(QStringLiteral("value")).toObject());
+        PortValue value;
+        if (object.contains(QStringLiteral("value"))) {
+            value = portFromEnvelope(object.value(QStringLiteral("value")).toObject());
+            value.materialized = true;
+        } else {
+            QJsonObject descriptor;
+            const QString kind = object.value(QStringLiteral("kind")).toString();
+            const QString summary = object.value(QStringLiteral("summary")).toString();
+            if (!kind.isEmpty()) descriptor[QStringLiteral("kind")] = kind;
+            if (!summary.isEmpty()) descriptor[QStringLiteral("summary")] = summary;
+            value = portFromEnvelope(descriptor);
+            if (!summary.isEmpty()) value.summary = summary;
+            value.rich = QJsonObject{};
+            value.materialized = false;
+        }
+        value.sessionRef = object.value(QStringLiteral("sessionRef")).toString();
+        if (value.sessionRef.isEmpty() && value.hasValue)
+            value.sessionRef = QStringLiteral("__n%1_out_%2")
+                                   .arg(node->id).arg(port + 1);
+        node->outputs[port] = value;
         node->executed = true;
     }
     for (Node& node : graph->nodes)

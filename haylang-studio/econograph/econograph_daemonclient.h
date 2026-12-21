@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QPair>
 #include <QString>
 
 #include <functional>
@@ -39,6 +40,10 @@ public:
     void step(Reply reply = {});
     void stop(Reply reply = {});
     void reset(Reply reply = {});
+    // Selects which output ports are materialized by the daemon. `outputs`
+    // holds (nodeId, zero-based port) pairs; with `all` false, unobserved rich
+    // outputs are published as lightweight descriptors only.
+    void watch(const QList<QPair<int, int>>& outputs, bool all, Reply reply = {});
     void requestOutput(int node, int port, Reply reply = {});
     void shutdown();
 

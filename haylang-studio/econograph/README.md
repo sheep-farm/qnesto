@@ -141,6 +141,16 @@ A node passes a rich object to a downstream node by **reference**, not by
 serializing the DataFrame. Feedback edges are different: they carry a JSON
 snapshot because they represent the previous iteration.
 
+Only **observed** outputs are materialized as full envelopes for the host/UI:
+outputs declared by `@GRAPH`, `@DATAFRAME` or `@TEXT`, outputs referenced by an
+open live panel, and small scalar outputs. Other rich outputs keep just a
+lightweight descriptor (`kind`, `summary`) plus their session reference and
+are fetched on demand when a panel opens or an output request asks for them. This
+keeps large intermediate DataFrames out of the daemon publication channel
+without changing the reference-based calculation path. Feedback graphs still
+materialize every output because convergence needs snapshots; legacy daemon
+clients that never send the `watch` request keep the all-outputs behavior.
+
 > A live view is attached to its canvas. Closing the source project invalidates
 > its views instead of keeping a model running in the background. Moving the
 > session and scheduler to a project daemon is the next architectural step.
@@ -1767,6 +1777,7 @@ Requests:
 | `{"id":8,"op":"output","node":1,"port":1}` | returns the port envelope |
 | `{"id":9,"op":"render","path":"graph.svg","node":1,"port":1}` | exports a `@GRAPH` panel (PDF/SVG/PNG) and returns its path, byte count and format |
 | `{"id":10,"op":"shutdown"}` | closes the session and exits |
+| `{"id":11,"op":"watch","all":false,"outputs":[{"node":2,"port":1}]}` | selects observed outputs for selective materialization (`all:false` by default; without `watch` the daemon keeps materializing all outputs) |
 
 Events are interleaved with replies: `ready`, `log`, `runState`, `stepped`,
 `paused`, `published` (`version` plus per-node `errors`), `reset`, `finished`,
@@ -1817,13 +1828,15 @@ The interpreter is the same one the console uses. Representative numbers
 | DataFrame envelope for inspection at 200k×2 | ~95 ms |
 | DataFrame envelope for inspection at 1M×2 | ~400 ms |
 
-Scalar and model nodes run at console speed. DataFrame-heavy nodes pay the
-inspection copy. The view projects the envelope to at most 5000 rows; the full
-transport is still the session reference.
+Scalar nodes run at console speed. Observed DataFrame outputs pay the
+inspection copy when their envelope is published; unobserved rich outputs stay
+reference-only in the session and are fetched on demand (`op:"output"` or when
+a live panel needs them). The view projects an observed envelope to at most
+5000 rows; the calculation transport is always the session reference.
 
-For large live data, use fewer DataFrame nodes and choose a sensible refresh
-interval. Server-side windowing, decimation and Arrow transport are future
-work.
+For large live data, keep few panels observing large frames and choose a
+sensible refresh interval. Server-side windowing, decimation and Arrow
+transport remain future work.
 
 ---
 
@@ -2076,9 +2089,10 @@ dependencies are refreshed. If an old object tree is suspect, remove
 `haylang-studio/build` and rebuild once.
 
 **A graph or project is slow.**
-Reduce DataFrame-heavy nodes, lower the refresh frequency, or inspect fewer
-rows. The current view caps at 5000 rows and still serializes the output
-envelope for inspection.
+Close live panels that observe large DataFrames or lower the refresh
+frequency; unobserved rich outputs are descriptor-only and fetched on demand.
+Observed view envelopes are projected to 5000 rows client-side, but the full
+inspection envelope is still transferred for each observed output.
 
 ---
 
