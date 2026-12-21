@@ -23,6 +23,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QTableView>
+#include <QPlainTextEdit>
 #include <QHeaderView>
 #include <QImage>
 #include <QComboBox>
@@ -4634,6 +4635,45 @@ void runGraphSpecTest() {
     check(badDataFrameView.dataFrameError.contains(QStringLiteral("DataFrame")),
           "@DATAFRAME rejects non-DataFrame outputs");
 
+    Node textViewsGraph;
+    textViewsGraph.type = NodeType::Script;
+    textViewsGraph.script =
+        "const heading = \"OLS summary\"\n"
+        "@OUT[fit,1,Model] = 1\n"
+        "@OUT[summary,2,Text] = 2\n"
+        "@TEXT(summary)\n"
+        "@TEXT(summary, title = $heading, wrap = true)\n"
+        "@TEXT(2) {\n"
+        "  title = \"Block summary\"\n"
+        "  wrap = false\n"
+        "}\n";
+    graph.setupHayScriptNode(textViewsGraph);
+    const std::string textProgram = graph.scriptProgram(textViewsGraph);
+    check(textViewsGraph.textError.isEmpty() &&
+              textViewsGraph.textViews.size() == 3 &&
+              textViewsGraph.textViews[0].port == 1 &&
+              textViewsGraph.textViews[0].title.isEmpty() &&
+              !textViewsGraph.textViews[0].wrap &&
+              textViewsGraph.textViews[1].title ==
+                  QStringLiteral("OLS summary") &&
+              textViewsGraph.textViews[1].wrap &&
+              textViewsGraph.textViews[2].title ==
+                  QStringLiteral("Block summary") &&
+              !textViewsGraph.textViews[2].wrap,
+          "@TEXT exposes Text outputs with title and wrap options");
+    check(textProgram.find("@TEXT") == std::string::npos &&
+              textProgram.find("Block summary") == std::string::npos,
+          "@TEXT metadata is stripped before Hayashi runs");
+
+    Node badTextView;
+    badTextView.type = NodeType::Script;
+    badTextView.script =
+        "@OUT[fit,1,Model] = 1\n"
+        "@TEXT(fit)\n";
+    graph.setupHayScriptNode(badTextView);
+    check(badTextView.textError.contains(QStringLiteral("Text")),
+          "@TEXT rejects non-Text outputs");
+
     Node stackedDensityGraph;
     stackedDensityGraph.type = NodeType::Script;
     stackedDensityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -8558,6 +8598,33 @@ void runLiveViewTest() {
               limitedTable->model()->rowCount() == 1 &&
               limitedView.property("econographDataFrameMaxRows").toInt() == 1,
           "@DATAFRAME row limit caps the projected table");
+
+    auto* textGraph = new Graph;
+    const int textId = textGraph->addNode(0, 0, NodeType::Dedicated);
+    Node* textNode = textGraph->find(textId);
+    textNode->nIn = 0;
+    textNode->nOut = 1;
+    textNode->outputs.assign(1, PortValue{});
+    textNode->outputs[0].kind = PortKind::Text;
+    textNode->outputs[0].hasValue = true;
+    textNode->outputs[0].text = QStringLiteral("OLS summary\nR2 = 0.81");
+    GraphCanvas textCanvas(textGraph);
+    LiveTextView textView(&textCanvas, textId, 0,
+                          QStringLiteral("OLS summary"), false);
+    auto* textEdit = textView.findChild<QPlainTextEdit*>(
+        QStringLiteral("econographTextView"));
+    check(textView.property("econographTextView").toBool() && textEdit &&
+              textEdit->isReadOnly() &&
+              textEdit->toPlainText().contains(QStringLiteral("R2 = 0.81")) &&
+              textEdit->lineWrapMode() == QPlainTextEdit::NoWrap,
+          "@TEXT view displays a read-only Text output without wrapping");
+    LiveTextView wrappingTextView(&textCanvas, textId, 0,
+                                  QStringLiteral("Wrapped summary"), true);
+    auto* wrappedEdit = wrappingTextView.findChild<QPlainTextEdit*>(
+        QStringLiteral("econographTextView"));
+    check(wrappedEdit &&
+              wrappedEdit->lineWrapMode() == QPlainTextEdit::WidgetWidth,
+          "@TEXT wrap option enables word wrapping");
 }
 
 void runLoadedProjectTest() {

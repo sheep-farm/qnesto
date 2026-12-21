@@ -17,6 +17,7 @@
 class QComboBox;
 class QLabel;
 class QPushButton;
+class QPlainTextEdit;
 class QTableView;
 class QTimer;
 class DataChartView;
@@ -47,6 +48,34 @@ private:
 QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                                  const QString& title, bool chart,
                                  int maxRows = 5000);
+
+QWidget* createLiveTextView(GraphCanvas* source, int nodeId, int port,
+                            const QString& title, bool wrap = false);
+
+class LiveTextView : public QWidget {
+public:
+    LiveTextView(GraphCanvas* source, int nodeId, int port,
+                 const QString& title, bool wrap = false,
+                 QWidget* parent = nullptr);
+
+protected:
+    void changeEvent(QEvent* event) override;
+
+private:
+    void applyText();
+    void updateStatus();
+
+    QPointer<GraphCanvas> source_;
+    QPointer<ModelRuntime> runtime_;
+    int nodeId_ = -1;
+    int port_ = 0;
+    QString title_;
+    bool wrap_ = false;
+    quint64 lastVersion_ = 0;
+    QLabel* heading_ = nullptr;
+    QLabel* status_ = nullptr;
+    QPlainTextEdit* text_ = nullptr;
+};
 
 class LiveDataFrameView : public QWidget {
 public:

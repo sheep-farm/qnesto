@@ -216,6 +216,24 @@ struct EconographController {
         return page;
     }
 
+    QWidget* makeTextView(econograph::GraphCanvas* canvas, int nodeId, int port,
+                          const QString& title, bool wrap = false) {
+        if (!canvas || !host || !host->shell()) return nullptr;
+        auto* page = econograph::createLiveTextView(
+            canvas, nodeId, port, title, wrap);
+        if (!page) return nullptr;
+        page->setProperty("econographTextTitle", title);
+        host->shell()->setWorkspaceState(
+            page, QJsonObject{
+                      {QStringLiteral("type"), QStringLiteral("econograph.text")},
+                      {QStringLiteral("projectId"), projectIdFor(canvas)},
+                      {QStringLiteral("nodeId"), nodeId},
+                      {QStringLiteral("port"), port},
+                      {QStringLiteral("title"), title},
+                      {QStringLiteral("wrap"), wrap}});
+        return page;
+    }
+
     QWidget* makeGraphView(econograph::GraphCanvas* canvas, int nodeId,
                            int port) {
         if (!canvas || !host || !host->shell()) return nullptr;
@@ -357,6 +375,56 @@ struct EconographController {
                 ? outputTitle(*node, spec.port) : spec.title;
             openDataFrameView(source, nodeId, spec.port, title, spec.chart,
                               spec.limit, false);
+        }
+    }
+
+    void openTextView(econograph::GraphCanvas* source, int nodeId, int port,
+                      const QString& title, bool wrap, bool focus = true) {
+        if (!host || !host->shell() || !source) return;
+        auto* graph = source->graph();
+        const econograph::Node* node = graph ? graph->find(nodeId) : nullptr;
+        if (!node || port < 0 || port >= (int)node->outputs.size()) return;
+        for (QTabWidget* owner : allTabWidgets()) {
+            for (int i = 0; i < owner->count(); ++i) {
+                QWidget* page = owner->widget(i);
+                if (!page || !page->property("econographTextView").toBool())
+                    continue;
+                if (page->property("econographCanvas").value<QObject*>() == source &&
+                    page->property("econographTextNode").toInt() == nodeId &&
+                    page->property("econographTextPort").toInt() == port &&
+                    page->property("econographTextWrap").toBool() == wrap &&
+                    page->property("econographTextTitle").toString() == title) {
+                    if (focus) focusExistingTab(owner, i, page);
+                    return;
+                }
+            }
+        }
+        const QString label = title.isEmpty() ? outputTitle(*node, port) : title;
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        QWidget* previous = (tabs && !focus) ? tabs->currentWidget() : nullptr;
+        auto* page = makeTextView(source, nodeId, port, label, wrap);
+        if (!page) return;
+        host->shell()->addTopComponent(
+            "center", page, label + QStringLiteral(" (text)"),
+            qnesto::sdk::caps::Closeable);
+        if (previous && tabs && tabs->indexOf(previous) >= 0)
+            tabs->setCurrentWidget(previous);
+    }
+
+    void openTextViewsForNode(econograph::GraphCanvas* source, int nodeId) {
+        if (!source || !source->graph() || !host || !host->shell()) return;
+        const econograph::Node* node = source->graph()->find(nodeId);
+        if (!node) return;
+        for (const econograph::TextViewSpec& spec : node->textViews) {
+            if (!spec.error.isEmpty() || spec.port < 0 ||
+                spec.port >= (int)node->outputs.size())
+                continue;
+            const econograph::PortValue& value = node->outputs[spec.port];
+            if (!value.hasValue || value.kind != econograph::PortKind::Text)
+                continue;
+            const QString title = spec.title.isEmpty()
+                ? outputTitle(*node, spec.port) : spec.title;
+            openTextView(source, nodeId, spec.port, title, spec.wrap, false);
         }
     }
 
@@ -1122,6 +1190,7 @@ public:
                          [this, canvas](int nodeId, int, int, const QString&) {
             openGraphViewsForNode(canvas, nodeId);
             openDataFrameViewsForNode(canvas, nodeId);
+            openTextViewsForNode(canvas, nodeId);
         });
         QObject::connect(canvas, &econograph::GraphCanvas::debugStoppedByMacro,
                          [this](int, int, int, const QString&, const QString&, bool) {
@@ -1206,6 +1275,20 @@ public:
         return makeDataFrameView(canvas, nodeId, port,
                                  title.isEmpty() ? outputTitle(*node, port) : title,
                                  chart, maxRows > 0 ? maxRows : 5000);
+    }
+
+    QWidget* restoreText(const QJsonObject& state) {
+        auto* canvas = canvasForProjectId(state.value(QStringLiteral("projectId")).toString());
+        if (!canvas || !canvas->graph()) return nullptr;
+        const int nodeId = state.value(QStringLiteral("nodeId")).toInt();
+        const int port = state.value(QStringLiteral("port")).toInt();
+        const econograph::Node* node = canvas->graph()->find(nodeId);
+        if (!node || port < 0 || port >= node->nOut) return nullptr;
+        const QString title = state.value(QStringLiteral("title")).toString();
+        const bool wrap = state.value(QStringLiteral("wrap")).toBool(false);
+        return makeTextView(canvas, nodeId, port,
+                            title.isEmpty() ? outputTitle(*node, port) : title,
+                            wrap);
     }
 
     QString scriptTabLabel(const econograph::Node& node) const {
@@ -1399,6 +1482,9 @@ public:
                 QStringLiteral("econograph.dataframe"),
                 [this](const QJsonObject& state) { return controller_.restoreDataFrame(state); });
             host->shell()->registerWorkspaceFactory(
+                QStringLiteral("econograph.text"),
+                [this](const QJsonObject& state) { return controller_.restoreText(state); });
+            host->shell()->registerWorkspaceFactory(
                 QStringLiteral("econograph.log"),
                 [this](const QJsonObject& state) { return controller_.restoreGraphLog(state); });
             QTimer::singleShot(100, [this]() { controller_.updateMenuState(); });
@@ -1430,6 +1516,8 @@ public slots:
         } else if (w && w->property("econographGraphView").toBool()) {
             w->deleteLater();
         } else if (w && w->property("econographDataFrameView").toBool()) {
+            w->deleteLater();
+        } else if (w && w->property("econographTextView").toBool()) {
             w->deleteLater();
         } else if (w && w->property("econographLog").toBool()) {
             controller_.forgetGraphLog(w);

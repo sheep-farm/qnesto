@@ -55,8 +55,8 @@ the default discovery list), or in XDG data dirs.
 ## Model graphs
 
 The `econograph` plugin turns Hayashi workflows into a node graph with typed
-ports, persistent sessions, incremental runs, declarative `@DATAFRAME` live
-views and declarative `@GRAPH` views:
+ports, persistent sessions, incremental runs, declarative `@DATAFRAME`,
+`@TEXT` and `@GRAPH` views:
 
 ```hay
 @OUT[fit, 1, DataFrame] = fit

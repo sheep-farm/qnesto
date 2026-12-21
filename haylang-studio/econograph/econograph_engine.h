@@ -148,6 +148,16 @@ struct DataFrameViewSpec {
     QString error;            // parse/semantic error for this view
 };
 
+// Declarative read-only text view attached to a Text output by @TEXT.
+// Intended for estimator summaries (str(model)) and other textual outputs.
+struct TextViewSpec {
+    int port = -1;
+    QString title;
+    bool wrap = false;        // summaries keep fixed-width alignment by default
+    QJsonObject options;
+    QString error;
+};
+
 enum class NodeType { Dedicated = 0, Script = 1, Scope = 2, Mux = 3 };
 
 // Runtime signals produced by graph macros embedded in a script.
@@ -187,6 +197,8 @@ struct Node {
     QString graphError;                       // bad @GRAPH selector/block
     std::vector<DataFrameViewSpec> dataFrameViews;  // @DATAFRAME views
     QString dataFrameError;                   // bad @DATAFRAME selector/block
+    std::vector<TextViewSpec> textViews;      // @TEXT views
+    QString textError;                        // bad @TEXT selector/block
     bool traceAll = false;                    // @TRACE without a filter
     std::vector<std::string> traceTokens;     // @TRACE(in1, out2, ...)
     bool hasSeed = false;                     // @SEED(n)

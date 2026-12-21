@@ -24,6 +24,7 @@ QNesto shell
         ├── ModelRuntime (clock, versions, coalesced runs)
         └── Views
               ├── @DATAFRAME table / chart
+              ├── @TEXT summary panel
               └── @GRAPH panel
 ```
 
@@ -382,6 +383,43 @@ The table keeps content-width columns capped at 320 px, never stretches the
 last column, and reports when a row limit truncates the projection. Chart
 views expose the Auto/Lines/Points selector. Both keep the live header with
 refresh policy, manual Refresh and **Export data**.
+
+## Declarative text: `@TEXT`
+
+`@TEXT` exposes a `Text` output as a read-only, selectable monospace panel.
+It is intended for estimator summaries and other textual results such as
+`str(model)`. Like `@GRAPH` and `@DATAFRAME`, it is studio metadata parsed by
+Econograph and stripped from the Hayashi program.
+
+```hay
+let m = ols(lwage ~ educ, df)
+@OUT[summary, 1, Text] = str(m)
+@TEXT(summary, title = "OLS summary")
+```
+
+The selector is the output label or its one-based port index; the output must
+be declared `Text` (or left untyped/`Any` until runtime). Multiple text views
+may be attached to the same output:
+
+```hay
+@TEXT(summary, title = "OLS summary")
+@TEXT(summary) {
+  title = "Wrapped summary"
+  wrap = true
+}
+```
+
+| Option | Values | Meaning |
+| --- | --- | --- |
+| `title` (`label`) | string or `$const` | Custom view/tab title; defaults to the node/output label |
+| `wrap` | `true` / `false` (default `false`) | Word-wrap long lines; off keeps fixed-width summary tables aligned |
+
+Text views open in the background when the owning node produces a `Text`
+output, reuse their existing tab on later runs, and restore through the
+workspace state (`econograph.text`). They update with each published
+`ModelRuntime` version (for example after **Graph → Refresh** reruns), follow
+the active White/Dark theme, and let the user select/copy the summary with the
+normal text-editing shortcuts.
 
 ### Live panels
 
@@ -1634,9 +1672,9 @@ The QNEsto workspace restores open Econograph tabs on the next launch (for
 every workspace window, with each window's own project/script/view tabs)
 through the shell's workspace factories: project canvases (saved path, or inline graph
 JSON for an unsaved project), script editors, live graph views, DataFrame
-views and the Graph log page. Script and view tabs reference their project by
+views, text views and the Graph log page. Script and view tabs reference their project by
 a session id, so they reconnect to the restored canvas; missing projects,
-nodes or `@GRAPH`/`@DATAFRAME` specs are skipped. Transient run
+nodes or `@GRAPH`/`@DATAFRAME`/`@TEXT` specs are skipped. Transient run
 outputs are not persisted: restored graph/DataFrame views show their source
 until the project runs again. The shell workspace format is documented in the
 repository `README.md`.

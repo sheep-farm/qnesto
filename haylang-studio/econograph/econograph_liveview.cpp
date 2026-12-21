@@ -11,6 +11,7 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QEvent>
+#include <QFontDatabase>
 #if !defined(Q_OS_WASM)
 #include <QDir>
 #include <QFileDialog>
@@ -21,6 +22,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -118,6 +120,145 @@ QVariant DataFrameTableModel::headerData(int section, Qt::Orientation orientatio
         return section >= 0 && section < columns_.size()
             ? columns_[section] : QVariant();
     return section + 1;
+}
+
+QWidget* createLiveTextView(GraphCanvas* source, int nodeId, int port,
+                            const QString& title, bool wrap) {
+    return new LiveTextView(source, nodeId, port, title, wrap);
+}
+
+LiveTextView::LiveTextView(GraphCanvas* source, int nodeId, int port,
+                           const QString& title, bool wrap, QWidget* parent)
+    : QWidget(parent), source_(source), nodeId_(nodeId), port_(port),
+      title_(title), wrap_(wrap) {
+    setProperty("econographTextView", true);
+    setProperty("econographTextNode", nodeId_);
+    setProperty("econographTextPort", port_);
+    setProperty("econographTextTitle", title_);
+    setProperty("econographTextWrap", wrap_);
+    if (source_) setProperty("econographCanvas", QVariant::fromValue<QObject*>(source_));
+
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(6, 6, 6, 6);
+    layout->setSpacing(6);
+
+    auto* header = new QHBoxLayout;
+    heading_ = new QLabel(title_, this);
+    heading_->setObjectName(QStringLiteral("econographTextHeading"));
+    QFont headingFont = heading_->font();
+    headingFont.setBold(true);
+    heading_->setFont(headingFont);
+    heading_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    header->addWidget(heading_, 1);
+
+    status_ = new QLabel(this);
+    status_->setObjectName(QStringLiteral("econographTextStatus"));
+    status_->setStyleSheet(
+        econograph::theme::statusLabelStyle(status_->palette()));
+    status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    status_->setMinimumWidth(90);
+    status_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    header->addWidget(status_);
+    layout->addLayout(header);
+
+    text_ = new QPlainTextEdit(this);
+    text_->setObjectName(QStringLiteral("econographTextView"));
+    text_->setReadOnly(true);
+    text_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    text_->setLineWrapMode(wrap_ ? QPlainTextEdit::WidgetWidth
+                                 : QPlainTextEdit::NoWrap);
+    text_->setStyleSheet(
+        econograph::theme::graphLogStyle(text_->palette()));
+    layout->addWidget(text_, 1);
+
+    runtime_ = source_ ? source_->liveRuntime() : nullptr;
+    if (runtime_) {
+        connect(runtime_, &ModelRuntime::published, this,
+                [this](quint64 version) {
+                    if (version <= lastVersion_) return;
+                    lastVersion_ = version;
+                    applyText();
+                    updateStatus();
+                });
+        connect(runtime_, &ModelRuntime::stateChanged, this,
+                [this]() { updateStatus(); });
+        connect(runtime_, &QObject::destroyed, this, [this]() {
+            runtime_ = nullptr;
+            updateStatus();
+        });
+    }
+    if (source_) {
+        connect(source_, &QObject::destroyed, this, [this]() {
+            source_ = nullptr;
+            setProperty("econographCanvas", QVariant());
+            updateStatus();
+        });
+    }
+
+    lastVersion_ = runtime_ ? runtime_->version() : 0;
+    applyText();
+    updateStatus();
+}
+
+void LiveTextView::applyText() {
+    if (!text_) return;
+    if (!source_) {
+        text_->setPlainText(QStringLiteral("Source project closed"));
+        return;
+    }
+    Graph* graph = source_->graph();
+    Node* node = graph ? graph->find(nodeId_) : nullptr;
+    if (!node || port_ < 0 || port_ >= (int)node->outputs.size()) {
+        text_->setPlainText(QStringLiteral("No text output in the last run"));
+        return;
+    }
+    const PortValue& value = node->outputs[port_];
+    if (!value.hasValue) {
+        text_->setPlainText(QStringLiteral("No text output in the last run"));
+        return;
+    }
+    if (value.kind != PortKind::Text) {
+        text_->setPlainText(QStringLiteral("Output is not Text"));
+        return;
+    }
+    text_->setPlainText(value.text);
+}
+
+void LiveTextView::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event && event->type() == QEvent::PaletteChange) {
+        if (text_)
+            text_->setStyleSheet(
+                econograph::theme::graphLogStyle(text_->palette()));
+        updateStatus();
+    }
+}
+
+void LiveTextView::updateStatus() {
+    if (!status_) return;
+    if (!runtime_ || !source_) {
+        status_->setText(QStringLiteral("Source closed"));
+        status_->setStyleSheet(
+            econograph::theme::statusLabelStyle(status_->palette(), true));
+        return;
+    }
+    QString state;
+    if (!runtime_->lastError().isEmpty()) {
+        state = QStringLiteral("Error \u00b7 %1").arg(runtime_->lastError());
+    } else if (runtime_->isRunning()) {
+        state = QStringLiteral("Refreshing\u2026");
+    } else if (runtime_->hasPublished()) {
+        state = QStringLiteral("v%1 \u00b7 %2")
+                    .arg(lastVersion_ <= 0 ? runtime_->version() : lastVersion_)
+                    .arg(runtime_->updatedAt().toString(
+                        QStringLiteral("HH:mm:ss")));
+    } else {
+        state = QStringLiteral("Snapshot");
+    }
+    status_->setText(state);
+    status_->setToolTip(state);
+    status_->setStyleSheet(econograph::theme::statusLabelStyle(
+        status_->palette(), !runtime_->lastError().isEmpty()));
 }
 
 QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,

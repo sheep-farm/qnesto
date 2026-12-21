@@ -1096,8 +1096,72 @@ std::string stripDataFrameDirectives(std::string text) {
     return text;
 }
 
+bool scanTextDirective(const std::string& text, size_t from, size_t& begin,
+                       size_t& end, std::string& selector, std::string& body,
+                       bool& hasBody, std::string& error) {
+    begin = end = std::string::npos;
+    error.clear();
+    hasBody = false;
+    const size_t pos = findAtToken(text, from, "@TEXT");
+    if (pos == std::string::npos) return false;
+    begin = pos;
+    size_t cursor = pos + 5;
+    while (cursor < text.size() &&
+           (text[cursor] == ' ' || text[cursor] == '\t'))
+        ++cursor;
+    if (cursor < text.size() && text[cursor] == '(') {
+        const size_t close = findClosing(text, cursor);
+        if (close == std::string::npos) {
+            end = text.size();
+            error = "@TEXT selector is not closed";
+            return true;
+        }
+        selector = trimCopy(text.substr(cursor + 1, close - cursor - 1));
+        cursor = close + 1;
+    } else {
+        end = cursor;
+        error = "@TEXT needs an output selector, e.g. @TEXT(summary)";
+        return true;
+    }
+    size_t lookahead = cursor;
+    while (lookahead < text.size() &&
+           (text[lookahead] == ' ' || text[lookahead] == '\t' ||
+            text[lookahead] == '\r' || text[lookahead] == '\n'))
+        ++lookahead;
+    if (lookahead < text.size() && text[lookahead] == '{') {
+        hasBody = true;
+        const size_t close = findGraphBrace(text, lookahead);
+        if (close == std::string::npos) {
+            body = text.substr(lookahead + 1);
+            end = text.size();
+            error = "@TEXT block is not closed";
+            return true;
+        }
+        body = text.substr(lookahead + 1, close - lookahead - 1);
+        end = close + 1;
+    } else {
+        end = cursor;
+    }
+    return true;
+}
+
+std::string stripTextDirectives(std::string text) {
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, body, error;
+    bool hasBody = false;
+    while (scanTextDirective(text, from, begin, end, selector, body, hasBody,
+                             error)) {
+        if (begin == std::string::npos) break;
+        if (end <= begin) end = begin + 5;
+        stripMetadataBlockRange(text, begin, end, from);
+    }
+    return text;
+}
+
 std::string stripMetadataDirectives(std::string text) {
-    return stripDataFrameDirectives(stripGraphBlocks(std::move(text)));
+    return stripTextDirectives(
+        stripDataFrameDirectives(stripGraphBlocks(std::move(text))));
 }
 
 struct GraphConstant {
@@ -3349,11 +3413,121 @@ void parseDataFrameSpecs(
     }
 }
 
+void setTextViewOption(TextViewSpec& spec, const std::string& keyRaw,
+                       const std::string& rawValue,
+                       const std::map<std::string, GraphConstant>& constants,
+                       QString* error) {
+    const QString key = QString::fromStdString(trimCopy(keyRaw)).toLower();
+    const std::string substituted = substituteGraphConstants(rawValue, constants);
+    QString valueError;
+    const QJsonValue value = parseGraphValue(substituted, &valueError);
+    if (!valueError.isEmpty()) {
+        *error = valueError;
+        return;
+    }
+    if (key == QLatin1String("title") || key == QLatin1String("label")) {
+        if (!value.isString()) {
+            *error = QStringLiteral("@TEXT title must be a string");
+            return;
+        }
+        spec.title = value.toString();
+        spec.options[QStringLiteral("title")] = spec.title;
+    } else if (key == QLatin1String("wrap")) {
+        if (!value.isBool()) {
+            *error = QStringLiteral("@TEXT wrap must be true or false");
+            return;
+        }
+        spec.wrap = value.toBool();
+        spec.options[QStringLiteral("wrap")] = spec.wrap;
+    } else {
+        *error = QStringLiteral("@TEXT unsupported option '%1'")
+                     .arg(QString::fromStdString(trimCopy(keyRaw)));
+    }
+}
+
+void parseTextViewSpecs(
+    Node& node, const std::string& source,
+    const std::map<std::string, GraphConstant>& constants) {
+    node.textViews.clear();
+    node.textError.clear();
+    auto fail = [&node](const QString& message) {
+        if (node.textError.isEmpty()) node.textError = message;
+    };
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, body, scanError;
+    bool hasBody = false;
+    while (scanTextDirective(source, from, begin, end, selector, body,
+                             hasBody, scanError)) {
+        if (begin == std::string::npos) break;
+        if (!scanError.empty()) {
+            fail(QString::fromStdString(scanError));
+            break;
+        }
+        TextViewSpec spec;
+        QString error;
+        const std::vector<std::string> selectorArgs = splitArguments(selector);
+        const std::string portSelector = selectorArgs.empty()
+            ? selector : selectorArgs.front();
+        for (size_t i = 1; i < selectorArgs.size() && error.isEmpty(); ++i) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(selectorArgs[i], &key, &raw)) {
+                error = QStringLiteral("@TEXT option '%1' must use key = value")
+                            .arg(QString::fromStdString(selectorArgs[i]));
+                break;
+            }
+            setTextViewOption(spec, key, raw, constants, &error);
+        }
+        if (error.isEmpty() && hasBody) {
+            const std::string substituted = substituteGraphConstants(body, constants);
+            size_t lineStart = 0;
+            while (lineStart <= substituted.size() && error.isEmpty()) {
+                size_t lineEnd = substituted.find('\n', lineStart);
+                if (lineEnd == std::string::npos) lineEnd = substituted.size();
+                std::string line = trimCopy(stripGraphLineComment(
+                    substituted.substr(lineStart, lineEnd - lineStart)));
+                while (!line.empty() &&
+                       (line.back() == ';' || line.back() == ','))
+                    line.pop_back();
+                line = trimCopy(line);
+                if (!line.empty()) {
+                    std::string key, raw;
+                    if (!splitNamedGraphArg(line, &key, &raw))
+                        error = QStringLiteral("@TEXT option '%1' must use key = value")
+                                    .arg(QString::fromStdString(line));
+                    else
+                        setTextViewOption(spec, key, raw, constants, &error);
+                }
+                if (lineEnd >= substituted.size()) break;
+                lineStart = lineEnd + 1;
+            }
+        }
+        int port = -1;
+        if (error.isEmpty())
+            port = resolveOutputPort(node, portSelector, "@TEXT", &error);
+        if (!error.isEmpty()) {
+            fail(error);
+            from = end;
+            continue;
+        }
+        spec.port = port;
+        if (port < (int)node.outTypes.size() &&
+            node.outTypes[port].kind != PortTypeKind::Any &&
+            node.outTypes[port].kind != PortTypeKind::Text) {
+            spec.error = QStringLiteral("@TEXT output must be Text");
+            fail(spec.error);
+        }
+        node.textViews.push_back(std::move(spec));
+        from = end;
+    }
+}
+
 void parseGraphSpecs(Node& node, const std::string& source) {
     node.outGraphs.assign(node.nOut, GraphSpec{});
     node.graphError.clear();
     const auto constants = extractGraphConstants(source);
     parseDataFrameSpecs(node, source, constants);
+    parseTextViewSpecs(node, source, constants);
     size_t from = 0;
     size_t begin = 0, end = 0;
     std::string selector, body, scanError;
