@@ -163,11 +163,12 @@ state connected to the original center tab widget is forwarded
 automatically.
 
 `View → Toggle Console` controls the bottom console; it starts hidden and
-stays hidden until toggled, even when plugins add pages to it. The Console is
-only available in workspace windows that contain a project tab: toggling it
-in a window with only editor or other non-project tabs is ignored, and the
-Console is hidden automatically when the last project leaves the window. Each
-project owns its own Console tab in its window. The menu action publishes
+stays hidden until toggled, even when plugins add pages to it. Workspace windows with a project tab carry the full menu bar and may show the
+Console. Windows holding only editor or other non-project tabs hide the menu
+bar and ignore `Toggle Console`; the Console also hides automatically when the
+last project leaves a window. Empty windows kept open after closing a project
+retain the menu bar so another project can be picked from File. Each project
+owns its own Console tab in its window. The menu action publishes
 `cmd=toggle` intents on `app.console` (also accepting `cmd=show|hide`), and the
 shell broadcasts the resulting visibility state on the same channel. The
 right-hand Debug sidebar was removed together with the Graph Debug inspector

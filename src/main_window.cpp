@@ -1002,6 +1002,17 @@ void WorkspaceWindow::updateConsoleAvailability()
     }
 }
 
+void WorkspaceWindow::updateMenubarVisibility()
+{
+    if (!menuBar()) return;
+    // Project windows (and empty workspace windows kept open to choose the
+    // next project) carry the full menu bar. A window holding only tabs of
+    // other elements is not a project workspace and shows no menu bar.
+    const bool show = hasProjectTab() || centerTabCount() == 0;
+    if (menuBar()->isVisible() != show)
+        menuBar()->setVisible(show);
+}
+
 CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
     auto* pane = new CenterTabs(parent);
     pane->setObjectName("editorArea");
@@ -1020,6 +1031,7 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
     connect(pane, &CenterTabs::pageInserted, this, [this]() {
         keepOpenAfterProjectClose_ = false;
         updateConsoleAvailability();
+        updateMenubarVisibility();
     });
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
         QWidget* widget = pane->widget(idx);
@@ -1052,6 +1064,7 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
             QTimer::singleShot(0, this, [this, pane]() {
                 collapseCenterPane(pane);
                 updateConsoleAvailability();
+                updateMenubarVisibility();
                 if (centerTabCount() > 0) {
                     keepOpenAfterProjectClose_ = false;
                     return;
@@ -1663,8 +1676,11 @@ void MainApplicationWindow::forwardTabClosed(QWidget* widget) {
 
 void MainApplicationWindow::buildMenus() {
     menusBuilt_ = true;
-    for (WorkspaceWindow* window : liveWindows())
-        if (window) menuRegistry_.construir(window);
+    for (WorkspaceWindow* window : liveWindows()) {
+        if (!window) continue;
+        menuRegistry_.construir(window);
+        window->updateMenubarVisibility();
+    }
     menuRegistry_.setActiveWindow(activeWindow_ ? activeWindow_ : this);
 }
 
@@ -1698,6 +1714,7 @@ WorkspaceWindow* MainApplicationWindow::createWorkspaceWindow(const QPoint& pos,
     });
     if (menusBuilt_) {
         menuRegistry_.construir(window);
+        window->updateMenubarVisibility();
         menuRegistry_.setActiveWindow(activeWindow_ ? activeWindow_ : this);
     }
     if (pos.x() != 0 || pos.y() != 0) window->move(pos);

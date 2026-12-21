@@ -174,6 +174,7 @@ private:
     void detachClosedTab(QWidget* widget);
     void applyBottomPanelHeight();
     void updateConsoleAvailability();
+    void updateMenubarVisibility();
     void rememberPanelSizes();
     void schedulePanelSizeSave();
     void savePanelSizes();
