@@ -48,7 +48,6 @@
 #include "sdk/qnesto_plugin.h"
 #include "sdk/qnesto_menu.h"
 #include "sdk/qnesto_topcomponent.h"
-#include "sdk/qnesto_shell.h"
 
 #include "econograph_engine.h"
 #include "econograph_theme.h"
@@ -475,8 +474,8 @@ struct EconographController {
             page = createGraphLogPage(projectId);
             if (!page) return nullptr;
             const QString label = projectLabel(canvas);
-            host->shell()->addBottomWidget(
-                page, label + QStringLiteral(" (Console)"), 1 | 2);
+            host->shell()->addBottomWidgetFor(
+                canvas, page, label + QStringLiteral(" (Console)"), 1 | 2);
         }
         page->setProperty("econographCanvas",
                           QVariant::fromValue<QObject*>(canvas));
@@ -536,8 +535,7 @@ struct EconographController {
         log->appendPlainText(text);
         if (!consoleShownThisRun_) {
             consoleShownThisRun_ = true;
-            if (auto* channel = host->ensure_channel(qnesto::shell::kConsole))
-                channel->set_content(std::string("cmd=show"));
+            host->shell()->showConsoleFor(canvas);
         }
     }
 
@@ -1290,6 +1288,7 @@ public:
         canvas->setHost(host);
         canvas->setProjectPath(QString());
         canvas->setProperty("graphCanvas", true);
+        canvas->setProperty("projectTab", true);
         // Closing a project tab closes its related views but keeps the
         // workspace window open so another project can be opened from the menu.
         canvas->setProperty("keepWindowOpenOnClose", true);

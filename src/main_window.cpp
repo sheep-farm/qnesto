@@ -505,7 +505,19 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
 
 bool WorkspaceWindow::consoleVisible() const
 {
-    return bottomTabs_ && !bottomTabs_->isHidden();
+    return bottomTabs_ && !bottomTabs_->isHidden() && hasProjectTab();
+}
+
+bool WorkspaceWindow::hasProjectTab() const
+{
+    for (CenterTabs* pane : centerPanes_) {
+        if (!pane) continue;
+        for (int i = 0; i < pane->count(); ++i) {
+            QWidget* page = pane->widget(i);
+            if (page && page->property("projectTab").toBool()) return true;
+        }
+    }
+    return false;
 }
 
 QJsonObject WorkspaceWindow::captureWindowState() const
@@ -963,6 +975,10 @@ void WorkspaceWindow::publishLayoutState()
 void WorkspaceWindow::setConsoleVisible(bool visible)
 {
     if (!bottomTabs_) return;
+    if (visible && !hasProjectTab()) {
+        updateConsoleAvailability();
+        return;
+    }
     const bool currently = !bottomTabs_->isHidden();
     if (visible) {
         const bool wasHidden = bottomTabs_->isHidden();
@@ -974,6 +990,16 @@ void WorkspaceWindow::setConsoleVisible(bool visible)
         bottomTabs_->hide();
     }
     publishLayoutState();
+}
+
+void WorkspaceWindow::updateConsoleAvailability()
+{
+    if (!bottomTabs_ || hasProjectTab()) return;
+    if (!bottomTabs_->isHidden()) {
+        rememberPanelSizes();
+        bottomTabs_->hide();
+        publishLayoutState();
+    }
 }
 
 CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
@@ -991,8 +1017,10 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
     connect(pane, &CenterTabs::maximizeToggleRequested, this,
             [this, pane]() { toggleMaximizeCenterPane(pane); });
 
-    connect(pane, &CenterTabs::pageInserted, this,
-            [this]() { keepOpenAfterProjectClose_ = false; });
+    connect(pane, &CenterTabs::pageInserted, this, [this]() {
+        keepOpenAfterProjectClose_ = false;
+        updateConsoleAvailability();
+    });
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
         QWidget* widget = pane->widget(idx);
         if (widget && widget->property("keepWindowOpenOnClose").toBool())
@@ -1023,6 +1051,7 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
             // into another pane or window over the next event-loop turn.
             QTimer::singleShot(0, this, [this, pane]() {
                 collapseCenterPane(pane);
+                updateConsoleAvailability();
                 if (centerTabCount() > 0) {
                     keepOpenAfterProjectClose_ = false;
                     return;
@@ -1528,6 +1557,30 @@ void MainApplicationWindow::splitCenterRight() {
 
 void MainApplicationWindow::addBottomWidget(QWidget* w, const QString& title, int caps) {
     if (WorkspaceWindow* window = targetWindow()) window->addBottomWidget(w, title, caps);
+}
+
+WorkspaceWindow* MainApplicationWindow::windowForAnchor(QWidget* anchor) const {
+    if (anchor) {
+        if (auto* window = qobject_cast<WorkspaceWindow*>(anchor->window())) {
+            if (windows_.contains(window)) return window;
+        }
+        for (WorkspaceWindow* window : liveWindows()) {
+            if (window && (window == anchor || window->isAncestorOf(anchor)))
+                return window;
+        }
+    }
+    return targetWindow();
+}
+
+void MainApplicationWindow::addBottomWidgetFor(QWidget* anchor, QWidget* w,
+                                               const QString& title, int caps) {
+    if (WorkspaceWindow* window = windowForAnchor(anchor))
+        window->addBottomWidget(w, title, caps);
+}
+
+void MainApplicationWindow::showConsoleFor(QWidget* anchor) {
+    if (WorkspaceWindow* window = windowForAnchor(anchor))
+        window->setConsoleVisible(true);
 }
 
 void MainApplicationWindow::addTopComponent(const QString& area, QWidget* widget,

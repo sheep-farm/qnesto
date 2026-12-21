@@ -92,6 +92,14 @@ public:
     virtual void setWorkspaceStateCapture(QWidget*, WorkspaceCapture) {}
     // Appended for multi-window shells: open a new empty workspace window.
     virtual void openNewWindow() {}
+    // Window-scoped bottom Console helpers. `anchor` is a widget (normally a
+    // project canvas) whose workspace window owns the Console tab.
+    virtual void addBottomWidgetFor(QWidget* anchor, QWidget* w,
+                                    const QString& title, int caps = 0) {
+        Q_UNUSED(anchor);
+        addBottomWidget(w, title, caps);
+    }
+    virtual void showConsoleFor(QWidget* anchor) { Q_UNUSED(anchor); }
 };
 
 class HostContext {

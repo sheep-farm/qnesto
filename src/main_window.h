@@ -131,6 +131,7 @@ public:
 
     bool consoleVisible() const;
     void setConsoleVisible(bool visible);
+    bool hasProjectTab() const;
     void publishLayoutState();
 
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0);
@@ -172,6 +173,7 @@ private:
     void updatePaneActivity();
     void detachClosedTab(QWidget* widget);
     void applyBottomPanelHeight();
+    void updateConsoleAvailability();
     void rememberPanelSizes();
     void schedulePanelSizeSave();
     void savePanelSizes();
@@ -218,6 +220,9 @@ public:
     void splitCenterDown() override;
     void splitCenterRight() override;
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
+    void addBottomWidgetFor(QWidget* anchor, QWidget* w, const QString& title,
+                            int caps = 0) override;
+    void showConsoleFor(QWidget* anchor) override;
     void addTopComponent(const QString& area, QWidget* widget, const QString& title,
                          int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
     void closeTab(QWidget* widget) override;
@@ -259,6 +264,7 @@ private:
     void trackWorkspaceWidget(QWidget* widget);
     QJsonObject workspaceStateFor(QWidget* widget) const;
     void forwardTabClosed(QWidget* widget);
+    WorkspaceWindow* windowForAnchor(QWidget* anchor) const;
     QList<WorkspaceWindow*> liveWindows() const;
 
     QList<QPointer<WorkspaceWindow>> windows_;

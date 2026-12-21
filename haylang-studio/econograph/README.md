@@ -328,13 +328,15 @@ or external files. Use `@IN` for data dependencies.
 ### Console and traces
 
 Every open project owns its own tab in the bottom **Console**, titled
-`<project> (Console)`. Every line printed by that project's scripts reaches
-its Console tab under the node title: `print`, `summarize`, `display`,
-warnings and errors. Logs from different projects never mix. Internal
-`ECONO_*` lines are filtered. The first log line of a run opens the Console
-automatically (and the user can close it while the run continues). Closing a
-project also closes its Console tab; restoring a workspace restores each
-project's Console text.
+`<project> (Console)`, in the same workspace window as its project canvas.
+Every line printed by that project's scripts reaches its Console tab under
+the node title: `print`, `summarize`, `display`, warnings and errors. Logs
+from different projects never mix. Internal `ECONO_*` lines are filtered.
+The first log line of a run opens the Console in the project's own window
+automatically (and the user can close it while the run continues). The
+Console is only available in windows that contain at least one project tab;
+editor-only windows never show it. Closing a project also closes its Console
+tab; restoring a workspace restores each project's Console text.
 
 `@TRACE` has two forms:
 
