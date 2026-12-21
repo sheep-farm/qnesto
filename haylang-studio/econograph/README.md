@@ -186,6 +186,16 @@ unit delay). Feedback graphs iterate until the largest output change is below
 the tolerance or the iteration limit is reached. Models cannot cross feedback
 edges because they cannot be reconstructed from a JSON snapshot.
 
+### Node appearance
+
+Right-click a node and choose **Node Colors...** to open the appearance
+dialog. It edits the node background, border, title and type-label colors,
+selected background/border, port outline and labels, execution borders
+(running/finished/error), and breakpoint colors. Colors may include alpha;
+**Reset Defaults** restores the built-in palette. Custom values are stored per
+node under `style.node` in the project JSON, so they survive save/restore and
+do not overwrite the plot style overrides under `style.ports`.
+
 ---
 
 ## Script directives

@@ -13,7 +13,10 @@
 #include <QPen>
 #include <QBrush>
 #include <QColor>
+#include <QColorDialog>
 #include <QCursor>
+#include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QMenu>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -51,6 +54,138 @@ QColor portTypeColor(const PortType& type) {
     case PortTypeKind::Any: return QColor("#8b949e");
     }
     return QColor("#8b949e");
+}
+
+QColor nodeStyleColor(const Node* node, const char* key, const QColor& fallback) {
+    if (!node) return fallback;
+    const QJsonObject nodeStyle = node->style.value(QStringLiteral("node")).toObject();
+    const QJsonValue value = nodeStyle.value(QString::fromLatin1(key));
+    if (!value.isString()) return fallback;
+    const QColor color(value.toString());
+    return color.isValid() ? color : fallback;
+}
+
+QString colorToStyleValue(const QColor& color) {
+    return color.alpha() == 255 ? color.name(QColor::HexRgb)
+                                : color.name(QColor::HexArgb);
+}
+
+struct NodeColorField {
+    const char* key;
+    const char* label;
+    const char* fallback;
+};
+
+const QVector<NodeColorField>& nodeColorFields() {
+    static const QVector<NodeColorField> fields = {
+        {"background", "Node background", "#1e293b"},
+        {"border", "Node border", "#475569"},
+        {"title", "Title text", "#e2e8f0"},
+        {"subtitle", "Type label", "#94a3b8"},
+        {"selectedBackground", "Selected background", "#1e3a5f"},
+        {"selectedBorder", "Selected border", "#3b82f6"},
+        {"portOutline", "Port outline", "#1e293b"},
+        {"portText", "Port labels", "#e2e8f0"},
+        {"runningBorder", "Running border", "#f59e0b"},
+        {"doneBorder", "Finished border", "#22c55e"},
+        {"errorBorder", "Error border", "#f85149"},
+        {"breakpoint", "Breakpoint dot", "#ef4444"},
+        {"breakpointOutline", "Breakpoint outline", "#7f1d1d"},
+    };
+    return fields;
+}
+
+void paintColorButton(QPushButton* button, const QColor& color) {
+    if (!button) return;
+    const QString foreground = color.lightness() < 128 ? QStringLiteral("#ffffff")
+                                                       : QStringLiteral("#111827");
+    QString display = color.name(QColor::HexRgb);
+    if (color.alpha() != 255)
+        display += QStringLiteral(" (%1%)").arg(qRound(color.alphaF() * 100));
+    button->setText(display);
+    button->setStyleSheet(
+        QStringLiteral("QPushButton { background-color: rgba(%1,%2,%3,%4); "
+                       "color: %5; border: 1px solid palette(mid); "
+                       "border-radius: 3px; padding: 4px 8px; }")
+            .arg(color.red()).arg(color.green()).arg(color.blue())
+            .arg(color.alpha()).arg(foreground));
+}
+
+// Opens the node appearance editor. Returns true when the style changed.
+bool editNodeColors(QWidget* parent, Node* node) {
+    if (!node) return false;
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QStringLiteral("Node Colors"));
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* form = new QFormLayout;
+    struct Row {
+        QString key;
+        QString label;
+        QColor fallback;
+        QColor color;
+        QPushButton* button = nullptr;
+    };
+    QVector<Row> rows;
+    for (const NodeColorField& field : nodeColorFields()) {
+        Row row;
+        row.key = QString::fromLatin1(field.key);
+        row.label = QString::fromLatin1(field.label);
+        row.fallback = QColor(field.fallback);
+        row.color = nodeStyleColor(node, field.key, row.fallback);
+        auto* button = new QPushButton(&dialog);
+        button->setMinimumWidth(150);
+        button->setAccessibleName(row.label + QStringLiteral(" color"));
+        button->setToolTip(QStringLiteral("Choose %1 color").arg(row.label.toLower()));
+        row.button = button;
+        paintColorButton(button, row.color);
+        rows.append(row);
+        form->addRow(row.label + QStringLiteral(":"), button);
+        QObject::connect(button, &QPushButton::clicked, &dialog,
+                         [&dialog, &rows, button]() {
+            for (Row& candidate : rows) {
+                if (candidate.button != button) continue;
+                const QColor chosen = QColorDialog::getColor(
+                    candidate.color, &dialog,
+                    candidate.label + QStringLiteral(" Color"),
+                    QColorDialog::ShowAlphaChannel);
+                if (!chosen.isValid()) return;
+                candidate.color = chosen;
+                paintColorButton(candidate.button, candidate.color);
+                return;
+            }
+        });
+    }
+    layout->addLayout(form);
+    auto* buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    QPushButton* reset = buttons->addButton(
+        QStringLiteral("Reset Defaults"), QDialogButtonBox::ResetRole);
+    QObject::connect(reset, &QPushButton::clicked, &dialog, [&rows]() {
+        for (Row& row : rows) {
+            row.color = row.fallback;
+            paintColorButton(row.button, row.color);
+        }
+    });
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
+                     &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog,
+                     &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) return false;
+
+    QJsonObject nodeStyle;
+    for (const Row& row : rows) {
+        if (row.color != row.fallback)
+            nodeStyle[row.key] = colorToStyleValue(row.color);
+    }
+    QJsonObject style = node->style;
+    if (nodeStyle.isEmpty())
+        style.remove(QStringLiteral("node"));
+    else
+        style[QStringLiteral("node")] = nodeStyle;
+    if (style == node->style) return false;
+    node->style = style;
+    return true;
 }
 
 #if !defined(Q_OS_WASM)
@@ -96,6 +231,7 @@ void PortItem::setType(const PortType& type) {
 
 void PortItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) {
     Q_UNUSED(option); Q_UNUSED(widget);
+    const Node* owner = nodeItem_ ? nodeItem_->node() : nullptr;
     if (dimmed_) {
         painter->setBrush(QBrush(QColor("#475569")));
         painter->setPen(QPen(QColor("#334155"), 1));
@@ -104,12 +240,13 @@ void PortItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
         painter->setPen(QPen(QColor("#ffffff"), 2));
     } else {
         painter->setBrush(brush());
-        painter->setPen(pen());
+        painter->setPen(QPen(nodeStyleColor(owner, "portOutline", QColor("#1e293b")), 1));
     }
     painter->drawEllipse(rect());
     // Draw label or cardinal inside the node
     QString display = label_.isEmpty() ? QString::number(index_ + 1) : label_;
-    painter->setPen(QPen(dimmed_ ? QColor("#64748b") : QColor("#e2e8f0")));
+    painter->setPen(QPen(dimmed_ ? QColor("#64748b")
+                                 : nodeStyleColor(owner, "portText", QColor("#e2e8f0"))));
     QFont font = painter->font();
     font.setPointSize(8);
     painter->setFont(font);
@@ -224,34 +361,39 @@ PortItem* NodeItem::outputPort(int idx) const {
 
 void NodeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) {
     Q_UNUSED(option); Q_UNUSED(widget);
+    Node* state = node();
+    const QColor background = nodeStyleColor(state, "background", QColor("#1e293b"));
+    const QColor border = nodeStyleColor(state, "border", QColor("#475569"));
     // Selection highlight
     if (isSelected()) {
-        painter->setPen(QPen(QColor("#3b82f6"), 2.5));
-        painter->setBrush(QBrush(QColor("#1e3a5f")));
+        painter->setPen(QPen(nodeStyleColor(state, "selectedBorder",
+                                            QColor("#3b82f6")), 2.5));
+        painter->setBrush(QBrush(nodeStyleColor(state, "selectedBackground",
+                                                QColor("#1e3a5f"))));
     } else {
-        painter->setBrush(brush());
-        painter->setPen(pen());
+        painter->setBrush(QBrush(background));
+        painter->setPen(QPen(border, 1.5));
     }
     painter->drawRoundedRect(rect(), 6, 6);
-    Node* state = node();
     QColor executionBorder;
     if (state && !state->scriptError.empty())
-        executionBorder = QColor("#f85149");
+        executionBorder = nodeStyleColor(state, "errorBorder", QColor("#f85149"));
     else if (executing_)
-        executionBorder = QColor("#f59e0b");
+        executionBorder = nodeStyleColor(state, "runningBorder", QColor("#f59e0b"));
     else if (lastExecuted_)
-        executionBorder = QColor("#22c55e");
+        executionBorder = nodeStyleColor(state, "doneBorder", QColor("#22c55e"));
     if (executionBorder.isValid()) {
         painter->setPen(QPen(executionBorder, 2.5));
         painter->setBrush(Qt::NoBrush);
         painter->drawRoundedRect(rect(), 6, 6);
     }
     if (state && state->breakpoint) {
-        painter->setPen(QPen(QColor("#7f1d1d"), 1));
-        painter->setBrush(QColor("#ef4444"));
+        painter->setPen(QPen(nodeStyleColor(state, "breakpointOutline",
+                                            QColor("#7f1d1d")), 1));
+        painter->setBrush(nodeStyleColor(state, "breakpoint", QColor("#ef4444")));
         painter->drawEllipse(QPointF(rect().right() - 10, 10), 5, 5);
     }
-    painter->setPen(QPen(QColor("#e2e8f0")));
+    painter->setPen(QPen(nodeStyleColor(state, "title", QColor("#e2e8f0"))));
     QFont font = painter->font();
     font.setBold(true);
     font.setPointSize(9);
@@ -269,7 +411,7 @@ void NodeItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, 
     font.setBold(false);
     font.setPointSize(8);
     painter->setFont(font);
-    painter->setPen(QPen(QColor("#94a3b8")));
+    painter->setPen(QPen(nodeStyleColor(state, "subtitle", QColor("#94a3b8"))));
     QString typeLabel = (n && n->type == NodeType::Script) ? "script" :
                         (n && n->type == NodeType::Scope) ? "scope" : "node";
     painter->drawText(rect().adjusted(8, 18, -8, -4), Qt::AlignTop | Qt::AlignLeft, typeLabel);
@@ -1340,10 +1482,12 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
         if (auto* wireItem = dynamic_cast<WireItem*>(item))
             deleteWire = menu.addAction("Delete Connection");
         QAction* renameNode = nullptr;
+        QAction* colorsNode = nullptr;
         QAction* breakpointNode = nullptr;
         QAction* selectionOutput = nullptr;
         if (nodeItem && nodeItem->node()) {
             renameNode = menu.addAction("Rename");
+            colorsNode = menu.addAction("Node Colors...");
             if (selectionPortFor(nodeItem->nodeId()) < 0)
                 selectionOutput = menu.addAction("Add Selection Output");
             menu.addSeparator();
@@ -1390,6 +1534,14 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                     nodeItem->update();
                     emit nodeTitleChanged(n->id, newName);
                 }
+            }
+        }
+        if (chosen == colorsNode && nodeItem) {
+            if (editNodeColors(this, nodeItem->node())) {
+                nodeItem->update();
+                for (QGraphicsItem* child : nodeItem->childItems())
+                    child->update();
+                viewport()->update();
             }
         }
         return;

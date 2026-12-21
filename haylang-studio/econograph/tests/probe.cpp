@@ -8840,6 +8840,40 @@ void runCanvasShowTest() {
     check(found, "canvas logs console output");
 }
 
+void runNodeStyleTest() {
+    using namespace econograph;
+    auto* graph = new Graph;
+    const int id = graph->addNode(80, 80, NodeType::Script);
+    Node* node = graph->find(id);
+    node->title = "Styled node";
+    node->nIn = 0;
+    node->nOut = 1;
+    node->outputs.assign(1, PortValue{});
+    GraphCanvas canvas(graph);
+    canvas.resize(420, 300);
+    const QImage defaultImage = canvas.grab().toImage();
+    node->style = QJsonObject{
+        {QStringLiteral("node"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#f8fafc")},
+                     {QStringLiteral("border"), QStringLiteral("#dc2626")},
+                     {QStringLiteral("title"), QStringLiteral("#111827")},
+                     {QStringLiteral("subtitle"), QStringLiteral("#475569")}}}};
+    canvas.rebuildFromGraph();
+    const QImage styledImage = canvas.grab().toImage();
+    check(!defaultImage.isNull() && !styledImage.isNull() &&
+              defaultImage != styledImage,
+          "custom node colors repaint the canvas node");
+    const QJsonObject saved = graph->toJson();
+    Graph loaded;
+    const bool loadedOk = loaded.fromJson(saved);
+    const Node* reloaded = loaded.find(id);
+    check(loadedOk && reloaded &&
+              reloaded->style.value(QStringLiteral("node")).toObject()
+                      .value(QStringLiteral("background")).toString() ==
+                  QStringLiteral("#f8fafc"),
+          "custom node colors persist in the project JSON");
+}
+
 class ProbePlugin : public QObject, public PluginInterface {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "dev.qnesto.QNesto.Plugin/1.0" FILE "probe.json")
@@ -8851,6 +8885,7 @@ public:
         runTests();
         runServerTests();
         runCanvasTests();
+        runNodeStyleTest();
         runCanvasChainTest();
         runDaemonCanvasTest();
         runCanvasFanInTest();
