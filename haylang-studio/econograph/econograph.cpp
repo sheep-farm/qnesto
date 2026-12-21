@@ -265,14 +265,31 @@ struct EconographController {
         return page;
     }
 
+    void applyConsoleAppearance(QWidget* page,
+                                const econograph::Graph* graph) {
+        if (!page) return;
+        auto* log = page->findChild<QPlainTextEdit*>();
+        if (!log) return;
+        const QJsonObject style = graph
+            ? graph->style.value(QStringLiteral("console")).toObject()
+            : QJsonObject{};
+        log->setFont(econograph::theme::consoleFont(style));
+        log->setStyleSheet(
+            econograph::theme::consoleStyleSheet(log->palette(), style));
+        page->setStyleSheet(
+            QStringLiteral("#econographConsolePage { background: %1; }")
+                .arg(econograph::theme::cssColor(
+                    econograph::theme::consoleBackground(log->palette(), style))));
+    }
+
     void applyTheme() {
         for (QWidget* top : QApplication::topLevelWidgets()) {
             if (!top) continue;
             for (QWidget* page : top->findChildren<QWidget*>()) {
                 if (!page->property("econographLog").toBool()) continue;
-                if (auto* log = page->findChild<QPlainTextEdit*>())
-                    log->setStyleSheet(
-                        econograph::theme::graphLogStyle(log->palette()));
+                auto* canvas = qobject_cast<econograph::GraphCanvas*>(
+                    page->property("econographCanvas").value<QObject*>());
+                applyConsoleAppearance(page, canvas ? canvas->graph() : nullptr);
             }
         }
     }
@@ -464,6 +481,7 @@ struct EconographController {
     QWidget* createGraphLogPage(const QString& projectId) {
         if (!host || !host->shell()) return nullptr;
         auto* page = new QWidget;
+        page->setObjectName(QStringLiteral("econographConsolePage"));
         page->setProperty("econographLog", true);
         page->setProperty("econographProjectId", projectId);
         auto* layout = new QVBoxLayout(page);
@@ -482,9 +500,7 @@ struct EconographController {
                 {QStringLiteral("projectId"), projectId},
                 {QStringLiteral("text"), logGuard ? logGuard->toPlainText() : QString()}};
         });
-        if (auto* styleLog = page->findChild<QPlainTextEdit*>())
-            styleLog->setStyleSheet(
-                econograph::theme::graphLogStyle(styleLog->palette()));
+        applyConsoleAppearance(page, nullptr);
         return page;
     }
 
@@ -505,6 +521,7 @@ struct EconographController {
         }
         page->setProperty("econographCanvas",
                           QVariant::fromValue<QObject*>(canvas));
+        applyConsoleAppearance(page, canvas->graph());
         return page;
     }
 
@@ -546,6 +563,11 @@ struct EconographController {
         }
         QWidget* page = createGraphLogPage(projectId);
         if (page) {
+            if (auto* canvas = canvasForProjectId(projectId)) {
+                page->setProperty("econographCanvas",
+                                  QVariant::fromValue<QObject*>(canvas));
+                applyConsoleAppearance(page, canvas->graph());
+            }
             if (auto* log = page->findChild<QPlainTextEdit*>())
                 log->setPlainText(text);
         }
@@ -953,6 +975,8 @@ public:
         canvas->undoStack()->clear();
         canvas->markSaved();
         renameTab(canvas, path);
+        if (auto* logPage = graphLogPageForProject(projectIdFor(canvas)))
+            applyConsoleAppearance(logPage, canvas->graph());
         tabs->setCurrentWidget(canvas);
         rememberRecentProject(path);
         updateMenuState();
@@ -1505,6 +1529,12 @@ public:
         QObject::connect(canvas, &econograph::GraphCanvas::debugStoppedByMacro,
                          [this](int, int, int, const QString&, const QString&, bool) {
             updateMenuState();
+        });
+        QObject::connect(canvas, &econograph::GraphCanvas::appearanceChanged,
+                         [this, canvas]() {
+            if (!canvas) return;
+            if (auto* page = graphLogPageForProject(projectIdFor(canvas)))
+                applyConsoleAppearance(page, canvas->graph());
         });
         tagProjectCanvas(canvas);
         return canvas;

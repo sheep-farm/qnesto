@@ -14,6 +14,7 @@
 #include "econograph_runtime.h"
 #include "econograph_liveview.h"
 #include "econograph_graphview.h"
+#include "econograph_theme.h"
 
 #include <QJsonDocument>
 #include <QKeyEvent>
@@ -9146,6 +9147,37 @@ void runCodeEditorAppearanceTest() {
           "code editor highlights and font persist in the project JSON");
 }
 
+void runConsoleAppearanceTest() {
+    using namespace econograph;
+    const QString family =
+        QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    const QJsonObject style{
+        {QStringLiteral("background"), QStringLiteral("#111213")},
+        {QStringLiteral("text"), QStringLiteral("#e1e2e3")},
+        {QStringLiteral("selection"), QStringLiteral("#445566")},
+        {QStringLiteral("fontFamily"), family},
+        {QStringLiteral("fontSize"), 13}};
+    QPlainTextEdit log;
+    log.setFont(econograph::theme::consoleFont(style));
+    log.setStyleSheet(econograph::theme::consoleStyleSheet(log.palette(), style));
+    check(log.font().pointSize() == 13 && log.font().family() == family &&
+              log.styleSheet().contains(QStringLiteral("#111213")) &&
+              log.styleSheet().contains(QStringLiteral("#e1e2e3")) &&
+              log.styleSheet().contains(QStringLiteral("#445566")),
+          "Console applies project background, text, selection and font");
+    Graph graph;
+    graph.style = QJsonObject{{QStringLiteral("console"), style}};
+    Graph loaded;
+    const bool loadedOk = loaded.fromJson(graph.toJson());
+    check(loadedOk &&
+              loaded.style.value(QStringLiteral("console")).toObject()
+                      .value(QStringLiteral("background")).toString() ==
+                  QStringLiteral("#111213") &&
+              loaded.style.value(QStringLiteral("console")).toObject()
+                      .value(QStringLiteral("fontSize")).toInt() == 13,
+          "Console appearance persists in the project JSON");
+}
+
 void runGraphModificationTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -9191,6 +9223,7 @@ public:
         runCanvasAppearanceTest();
         runTextViewAppearanceTest();
         runCodeEditorAppearanceTest();
+        runConsoleAppearanceTest();
         runSelectiveMaterializationTest();
         runGraphModificationTest();
         runCanvasChainTest();

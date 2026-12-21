@@ -7,6 +7,10 @@
 // value inspector, graph log and live-view labels as well as the main chrome.
 
 #include <QColor>
+#include <QFont>
+#include <QFontDatabase>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QPalette>
 #include <QString>
 
@@ -119,6 +123,57 @@ inline QString graphLogStyle(const QPalette& palette) {
 inline QString statusLabelStyle(const QPalette& palette, bool error = false) {
     return QStringLiteral("QLabel { color: %1; }")
         .arg((error ? warningText(palette) : mutedText(palette)).name());
+}
+
+inline QString cssColor(const QColor& color) {
+    if (color.alpha() == 255) return color.name(QColor::HexRgb);
+    return QStringLiteral("rgba(%1,%2,%3,%4)")
+        .arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.alpha());
+}
+
+inline QColor styleColor(const QJsonObject& style, const char* key,
+                         const QColor& fallback) {
+    const QJsonValue value = style.value(QString::fromLatin1(key));
+    if (!value.isString()) return fallback;
+    const QColor color(value.toString());
+    return color.isValid() ? color : fallback;
+}
+
+inline QColor consoleBackground(const QPalette& palette,
+                                const QJsonObject& style) {
+    return styleColor(style, "background", logBackground(palette));
+}
+
+inline QColor consoleText(const QPalette& palette, const QJsonObject& style) {
+    return styleColor(style, "text", logText(palette));
+}
+
+inline QColor consoleSelection(const QPalette& palette,
+                               const QJsonObject& style) {
+    return styleColor(style, "selection", palette.color(QPalette::Highlight));
+}
+
+inline QString consoleStyleSheet(const QPalette& palette,
+                                 const QJsonObject& style) {
+    return QStringLiteral(
+               "QPlainTextEdit { background: %1; color: %2; border: none; "
+               "selection-background-color: %3; }")
+        .arg(cssColor(consoleBackground(palette, style)),
+             cssColor(consoleText(palette, style)),
+             cssColor(consoleSelection(palette, style)));
+}
+
+inline QFont consoleFont(const QJsonObject& style) {
+    const QFont fixed = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    QString family = style.value(QStringLiteral("fontFamily"))
+                         .toString(fixed.family());
+    if (family.isEmpty()) family = fixed.family();
+    int size = style.value(QStringLiteral("fontSize")).toInt(0);
+    if (size <= 0) size = fixed.pointSize() > 0 ? fixed.pointSize() : 10;
+    QFont font(family);
+    font.setStyleHint(QFont::Monospace);
+    font.setPointSize(size);
+    return font;
 }
 
 } // namespace econograph::theme

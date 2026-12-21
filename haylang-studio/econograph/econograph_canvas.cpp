@@ -385,6 +385,46 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     editorForm->addRow(QStringLiteral("Font family:"), editorFamilyBox);
     editorForm->addRow(QStringLiteral("Font size:"), editorSizeBox);
     tabs->addTab(editorPage, QStringLiteral("Code Editor"));
+
+    auto* consolePage = new QWidget(tabs);
+    auto* consoleForm = new QFormLayout(consolePage);
+    QVector<ColorDialogRow> consoleRows;
+    struct ConsoleColorField {
+        const char* key;
+        const char* label;
+        QColor fallback;
+    };
+    const QVector<ConsoleColorField> consoleFields = {
+        {"background", "Background", econograph::theme::logBackground(palette)},
+        {"text", "Text", econograph::theme::logText(palette)},
+        {"selection", "Selection", palette.color(QPalette::Highlight)},
+    };
+    const QJsonObject consoleStyle =
+        graph->style.value(QStringLiteral("console")).toObject();
+    for (const ConsoleColorField& field : consoleFields) {
+        const QColor color = styleColor(consoleStyle, field.key, field.fallback);
+        addColorDialogRow(&dialog, consoleForm, &consoleRows,
+                          QString::fromLatin1(field.key),
+                          QString::fromLatin1(field.label), field.fallback, color);
+    }
+    auto* consoleFamilyBox = new QFontComboBox(consolePage);
+    consoleFamilyBox->setAccessibleName(QStringLiteral("Console font family"));
+    const QString currentConsoleFamily =
+        consoleStyle.value(QStringLiteral("fontFamily")).toString(fallbackFamily);
+    consoleFamilyBox->setCurrentFont(
+        QFont(currentConsoleFamily.isEmpty() ? fallbackFamily
+                                             : currentConsoleFamily));
+    auto* consoleSizeBox = new QSpinBox(consolePage);
+    consoleSizeBox->setRange(6, 72);
+    consoleSizeBox->setSuffix(QStringLiteral(" pt"));
+    consoleSizeBox->setAccessibleName(QStringLiteral("Console font size"));
+    const int currentConsoleSize =
+        consoleStyle.value(QStringLiteral("fontSize")).toInt(fallbackSize);
+    consoleSizeBox->setValue(currentConsoleSize > 0 ? currentConsoleSize
+                                                    : fallbackSize);
+    consoleForm->addRow(QStringLiteral("Font family:"), consoleFamilyBox);
+    consoleForm->addRow(QStringLiteral("Font size:"), consoleSizeBox);
+    tabs->addTab(consolePage, QStringLiteral("Console"));
     layout->addWidget(tabs);
 
     auto* buttons = new QDialogButtonBox(
@@ -393,7 +433,8 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
         QStringLiteral("Reset Defaults"), QDialogButtonBox::ResetRole);
     QObject::connect(reset, &QPushButton::clicked, &dialog,
                      [&canvasRows, &nodeRows, &textRows, &editorRows,
-                      familyBox, sizeBox, editorFamilyBox, editorSizeBox,
+                      &consoleRows, familyBox, sizeBox, editorFamilyBox,
+                      editorSizeBox, consoleFamilyBox, consoleSizeBox,
                       fallbackFamily, fallbackSize]() {
         for (ColorDialogRow& row : canvasRows) {
             row.color = row.fallback;
@@ -411,10 +452,16 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
             row.color = row.fallback;
             paintColorButton(row.button, row.color);
         }
+        for (ColorDialogRow& row : consoleRows) {
+            row.color = row.fallback;
+            paintColorButton(row.button, row.color);
+        }
         familyBox->setCurrentFont(QFont(fallbackFamily));
         sizeBox->setValue(fallbackSize);
         editorFamilyBox->setCurrentFont(QFont(fallbackFamily));
         editorSizeBox->setValue(fallbackSize);
+        consoleFamilyBox->setCurrentFont(QFont(fallbackFamily));
+        consoleSizeBox->setValue(fallbackSize);
     });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
                      &QDialog::accept);
@@ -489,6 +536,27 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
         style.remove(QStringLiteral("editor"));
     else
         style[QStringLiteral("editor")] = outEditorStyle;
+
+    QJsonObject outConsoleStyle = style.value(QStringLiteral("console")).toObject();
+    for (const ColorDialogRow& row : consoleRows) {
+        if (row.color == row.fallback)
+            outConsoleStyle.remove(row.key);
+        else
+            outConsoleStyle[row.key] = colorToStyleValue(row.color);
+    }
+    const QString chosenConsoleFamily = consoleFamilyBox->currentFont().family();
+    if (chosenConsoleFamily.isEmpty() || chosenConsoleFamily == fallbackFamily)
+        outConsoleStyle.remove(QStringLiteral("fontFamily"));
+    else
+        outConsoleStyle[QStringLiteral("fontFamily")] = chosenConsoleFamily;
+    if (consoleSizeBox->value() == fallbackSize)
+        outConsoleStyle.remove(QStringLiteral("fontSize"));
+    else
+        outConsoleStyle[QStringLiteral("fontSize")] = consoleSizeBox->value();
+    if (outConsoleStyle.isEmpty())
+        style.remove(QStringLiteral("console"));
+    else
+        style[QStringLiteral("console")] = outConsoleStyle;
 
     if (style == graph->style) return false;
     graph->style = style;
