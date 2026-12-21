@@ -97,8 +97,8 @@ examples and the README are the source of truth.
 
 \econ{} is the model-graph plugin for QNesto. It turns a \hay{} workflow into
 a canvas of \emph{nodes}, \emph{ports} and \emph{wires}, keeps the data in a
-persistent session and provides views: tables, an inspector and live graph
-panels. The graph is declarative 2D graphics, inspired by the grammar of
+persistent session and provides views: declarative tables/charts and live
+graph panels. The graph is declarative 2D graphics, inspired by the grammar of
 graphics (ggplot2), but it is an original implementation with its own
 language surface.
 
@@ -113,9 +113,8 @@ QNesto shell
     Hayashi session (hay-server / hay / wasm)
     ModelRuntime (clock, versions, coalesced runs)
     Views
-      DataFrame table
+      @DATAFRAME table / chart
       @GRAPH panel
-      Graph Debug inspector
 \end{lstlisting}
 
 \begin{longtable}{@{}p{3.2cm}p{11cm}@{}}
@@ -127,7 +126,7 @@ Node & A computation with input/output ports and a script.\\
 Port & A typed value slot. Outputs can feed several inputs.\\
 Edge & A wire from an output port to an input port.\\
 Session & The \hay{} runtime holding DataFrames, models and references.\\
-View & A table, inspector or graph panel attached to an output.\\
+View & A table, chart or graph panel attached to an output.\\
 Backend & The renderer plugin. \ggn{} is the only implementation.\\
 \bottomrule
 \end{longtable}
@@ -285,9 +284,9 @@ graphs fall back to full runs.
         \code{@GRAPH} block executes, its graph tab opens automatically in
         the background (the canvas stays active). In a debug run the tabs open
         step by step as nodes execute.
-  \item If a graph tab was closed, open the \textbf{Graph Debug} panel,
-        double-click the output (or right-click and choose
-        \textbf{Open graph}); this focuses/opens the tab without duplicating it.
+  \item If a graph or DataFrame view was closed, run the node again
+        (\textbf{F5}); declared \code{@GRAPH}/\code{@DATAFRAME} tabs reopen
+        without duplicating existing ones.
   \item A graph tab's header has a refresh policy
         (\code{Off}, 1 s, 2 s, \dots), a backend box, \textbf{Style},
         \textbf{Refresh} and \textbf{Export}.

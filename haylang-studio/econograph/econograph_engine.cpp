@@ -920,7 +920,8 @@ size_t findGraphBrace(const std::string& text, size_t openIndex) {
     return std::string::npos;
 }
 
-size_t findGraphToken(const std::string& text, size_t from) {
+size_t findAtToken(const std::string& text, size_t from,
+                   const std::string& token) {
     bool quoted = false;
     bool lineComment = false;
     bool blockComment = false;
@@ -953,14 +954,18 @@ size_t findGraphToken(const std::string& text, size_t from) {
             ++i;
             continue;
         }
-        if (c == '@' && text.compare(i, 6, "@GRAPH") == 0) {
-            const size_t after = i + 6;
+        if (c == '@' && text.compare(i, token.size(), token) == 0) {
+            const size_t after = i + token.size();
             if (after >= text.size() ||
                 (!std::isalnum((unsigned char)text[after]) && text[after] != '_'))
                 return i;
         }
     }
     return std::string::npos;
+}
+
+size_t findGraphToken(const std::string& text, size_t from) {
+    return findAtToken(text, from, "@GRAPH");
 }
 
 bool scanGraphBlock(const std::string& text, size_t from, size_t& begin,
@@ -1008,19 +1013,91 @@ bool scanGraphBlock(const std::string& text, size_t from, size_t& begin,
     return true;
 }
 
+bool scanDataFrameDirective(const std::string& text, size_t from, size_t& begin,
+                            size_t& end, std::string& selector, std::string& body,
+                            bool& hasBody, std::string& error) {
+    begin = end = std::string::npos;
+    error.clear();
+    hasBody = false;
+    const size_t pos = findAtToken(text, from, "@DATAFRAME");
+    if (pos == std::string::npos) return false;
+    begin = pos;
+    size_t cursor = pos + 10;
+    while (cursor < text.size() &&
+           (text[cursor] == ' ' || text[cursor] == '\t'))
+        ++cursor;
+    if (cursor < text.size() && text[cursor] == '(') {
+        const size_t close = findClosing(text, cursor);
+        if (close == std::string::npos) {
+            end = text.size();
+            error = "@DATAFRAME selector is not closed";
+            return true;
+        }
+        selector = trimCopy(text.substr(cursor + 1, close - cursor - 1));
+        cursor = close + 1;
+    } else {
+        end = cursor;
+        error = "@DATAFRAME needs an output selector, e.g. @DATAFRAME(fit)";
+        return true;
+    }
+    size_t lookahead = cursor;
+    while (lookahead < text.size() &&
+           (text[lookahead] == ' ' || text[lookahead] == '\t' ||
+            text[lookahead] == '\r' || text[lookahead] == '\n'))
+        ++lookahead;
+    if (lookahead < text.size() && text[lookahead] == '{') {
+        hasBody = true;
+        const size_t close = findGraphBrace(text, lookahead);
+        if (close == std::string::npos) {
+            body = text.substr(lookahead + 1);
+            end = text.size();
+            error = "@DATAFRAME block is not closed";
+            return true;
+        }
+        body = text.substr(lookahead + 1, close - lookahead - 1);
+        end = close + 1;
+    } else {
+        end = cursor;
+    }
+    return true;
+}
+
+void stripMetadataBlockRange(std::string& text, size_t begin, size_t end,
+                             size_t& from) {
+    int newlines = 0;
+    for (size_t i = begin; i < end && i < text.size(); ++i)
+        if (text[i] == '\n') ++newlines;
+    text.replace(begin, end - begin, std::string(newlines, '\n'));
+    from = begin + newlines;
+}
+
 std::string stripGraphBlocks(std::string text) {
     size_t from = 0;
     size_t begin = 0, end = 0;
     std::string selector, body, error;
     while (scanGraphBlock(text, from, begin, end, selector, body, error)) {
         if (begin == std::string::npos) break;
-        int newlines = 0;
-        for (size_t i = begin; i < end && i < text.size(); ++i)
-            if (text[i] == '\n') ++newlines;
-        text.replace(begin, end - begin, std::string(newlines, '\n'));
-        from = begin + newlines;
+        stripMetadataBlockRange(text, begin, end, from);
     }
     return text;
+}
+
+std::string stripDataFrameDirectives(std::string text) {
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, body, error;
+    bool hasBody = false;
+    while (scanDataFrameDirective(text, from, begin, end, selector, body,
+                                  hasBody, error)) {
+        if (begin == std::string::npos) break;
+        if (end <= begin) end = begin + 10;
+        stripMetadataBlockRange(text, begin, end, from);
+    }
+    return text;
+}
+
+std::string stripMetadataDirectives(std::string text) {
+    return stripDataFrameDirectives(stripGraphBlocks(std::move(text)));
 }
 
 struct GraphConstant {
@@ -1285,7 +1362,7 @@ std::string stripGraphLineComment(const std::string& line) {
 std::map<std::string, GraphConstant> extractGraphConstants(
     const std::string& script) {
     std::map<std::string, GraphConstant> constants;
-    const std::string masked = stripGraphBlocks(script);
+    const std::string masked = stripMetadataDirectives(script);
     size_t lineStart = 0;
     while (lineStart <= masked.size()) {
         size_t lineEnd = masked.find('\n', lineStart);
@@ -3107,13 +3184,14 @@ void parseGraphBody(const std::string& body, GraphSpec& spec) {
     }
 }
 
-int resolveGraphPort(const Node& node, const std::string& rawSelector,
-                     QString* error) {
+int resolveOutputPort(const Node& node, const std::string& rawSelector,
+                      const std::string& directive, QString* error) {
     QString selector = QString::fromStdString(trimCopy(rawSelector));
     if (selector.size() >= 2 && selector.startsWith('"') && selector.endsWith('"'))
         selector = selector.mid(1, selector.size() - 2);
     if (selector.trimmed().isEmpty()) {
-        *error = QStringLiteral("@GRAPH needs an output label or port index");
+        *error = QStringLiteral("%1 needs an output label or port index")
+                     .arg(QString::fromStdString(directive));
         return -1;
     }
     bool numeric = false;
@@ -3123,21 +3201,159 @@ int resolveGraphPort(const Node& node, const std::string& rawSelector,
     for (int i = 0; i < (int)node.outLabels.size() && i < node.nOut; ++i) {
         if (QString::fromStdString(node.outLabels[i]) != selector) continue;
         if (found >= 0) {
-            *error = QStringLiteral("@GRAPH selector '%1' matches more than one output")
-                         .arg(selector);
+            *error = QStringLiteral("%1 selector '%2' matches more than one output")
+                         .arg(QString::fromStdString(directive), selector);
             return -1;
         }
         found = i;
     }
     if (found < 0)
-        *error = QStringLiteral("@GRAPH refers to unknown output '%1'").arg(selector);
+        *error = QStringLiteral("%1 refers to unknown output '%2'")
+                     .arg(QString::fromStdString(directive), selector);
     return found;
+}
+
+int resolveGraphPort(const Node& node, const std::string& rawSelector,
+                     QString* error) {
+    return resolveOutputPort(node, rawSelector, "@GRAPH", error);
+}
+
+void setDataFrameOption(DataFrameViewSpec& spec, const std::string& keyRaw,
+                        const std::string& rawValue,
+                        const std::map<std::string, GraphConstant>& constants,
+                        QString* error) {
+    const QString key = QString::fromStdString(trimCopy(keyRaw)).toLower();
+    const std::string substituted =
+        substituteGraphConstants(rawValue, constants);
+    QString valueError;
+    const QJsonValue value = parseGraphValue(substituted, &valueError);
+    if (!valueError.isEmpty()) {
+        *error = valueError;
+        return;
+    }
+    if (key == QLatin1String("title") || key == QLatin1String("label")) {
+        if (!value.isString()) {
+            *error = QStringLiteral("@DATAFRAME title must be a string");
+            return;
+        }
+        spec.title = value.toString();
+        spec.options[QStringLiteral("title")] = spec.title;
+    } else if (key == QLatin1String("view") || key == QLatin1String("mode")) {
+        if (!value.isString()) {
+            *error = QStringLiteral("@DATAFRAME view must be \"table\" or \"chart\"");
+            return;
+        }
+        const QString view = value.toString().trimmed().toLower();
+        if (view == QLatin1String("table")) {
+            spec.chart = false;
+        } else if (view == QLatin1String("chart") ||
+                   view == QLatin1String("plot")) {
+            spec.chart = true;
+        } else {
+            *error = QStringLiteral("@DATAFRAME unknown view '%1' (use \"table\" or \"chart\")")
+                         .arg(view);
+            return;
+        }
+        spec.options[QStringLiteral("view")] =
+            spec.chart ? QStringLiteral("chart") : QStringLiteral("table");
+    } else if (key == QLatin1String("limit") || key == QLatin1String("rows")) {
+        if (!value.isDouble() || value.toDouble() < 1.0 ||
+            !std::isfinite(value.toDouble())) {
+            *error = QStringLiteral("@DATAFRAME limit must be a positive number");
+            return;
+        }
+        spec.limit = std::clamp(
+            int(std::lround(value.toDouble())), 1, 1000000);
+        spec.options[QStringLiteral("limit")] = spec.limit;
+    } else {
+        *error = QStringLiteral("@DATAFRAME unsupported option '%1'")
+                     .arg(QString::fromStdString(trimCopy(keyRaw)));
+    }
+}
+
+void parseDataFrameSpecs(
+    Node& node, const std::string& source,
+    const std::map<std::string, GraphConstant>& constants) {
+    node.dataFrameViews.clear();
+    node.dataFrameError.clear();
+    auto fail = [&node](const QString& message) {
+        if (node.dataFrameError.isEmpty()) node.dataFrameError = message;
+    };
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, body, scanError;
+    bool hasBody = false;
+    while (scanDataFrameDirective(source, from, begin, end, selector, body,
+                                  hasBody, scanError)) {
+        if (begin == std::string::npos) break;
+        if (!scanError.empty()) {
+            fail(QString::fromStdString(scanError));
+            break;
+        }
+        DataFrameViewSpec spec;
+        QString error;
+        const std::vector<std::string> selectorArgs = splitArguments(selector);
+        const std::string portSelector = selectorArgs.empty()
+            ? selector : selectorArgs.front();
+        for (size_t i = 1; i < selectorArgs.size() && error.isEmpty(); ++i) {
+            std::string key, raw;
+            if (!splitNamedGraphArg(selectorArgs[i], &key, &raw)) {
+                error = QStringLiteral("@DATAFRAME option '%1' must use key = value")
+                            .arg(QString::fromStdString(selectorArgs[i]));
+                break;
+            }
+            setDataFrameOption(spec, key, raw, constants, &error);
+        }
+        if (error.isEmpty() && hasBody) {
+            const std::string substituted = substituteGraphConstants(body, constants);
+            size_t lineStart = 0;
+            while (lineStart <= substituted.size() && error.isEmpty()) {
+                size_t lineEnd = substituted.find('\n', lineStart);
+                if (lineEnd == std::string::npos) lineEnd = substituted.size();
+                std::string line = trimCopy(stripGraphLineComment(
+                    substituted.substr(lineStart, lineEnd - lineStart)));
+                while (!line.empty() &&
+                       (line.back() == ';' || line.back() == ','))
+                    line.pop_back();
+                line = trimCopy(line);
+                if (!line.empty()) {
+                    std::string key, raw;
+                    if (!splitNamedGraphArg(line, &key, &raw))
+                        error = QStringLiteral("@DATAFRAME option '%1' must use key = value")
+                                    .arg(QString::fromStdString(line));
+                    else
+                        setDataFrameOption(spec, key, raw, constants, &error);
+                }
+                if (lineEnd >= substituted.size()) break;
+                lineStart = lineEnd + 1;
+            }
+        }
+        int port = -1;
+        if (error.isEmpty()) {
+            port = resolveOutputPort(node, portSelector, "@DATAFRAME", &error);
+        }
+        if (!error.isEmpty()) {
+            fail(error);
+            from = end;
+            continue;
+        }
+        spec.port = port;
+        if (port < (int)node.outTypes.size() &&
+            node.outTypes[port].kind != PortTypeKind::Any &&
+            node.outTypes[port].kind != PortTypeKind::DataFrame) {
+            spec.error = QStringLiteral("@DATAFRAME output must be a DataFrame");
+            fail(spec.error);
+        }
+        node.dataFrameViews.push_back(std::move(spec));
+        from = end;
+    }
 }
 
 void parseGraphSpecs(Node& node, const std::string& source) {
     node.outGraphs.assign(node.nOut, GraphSpec{});
     node.graphError.clear();
     const auto constants = extractGraphConstants(source);
+    parseDataFrameSpecs(node, source, constants);
     size_t from = 0;
     size_t begin = 0, end = 0;
     std::string selector, body, scanError;
@@ -4383,7 +4599,7 @@ void Graph::setupHayScriptNode(Node& node) {
 
 std::string Graph::scriptProgram(const Node& node) const {
     std::string processed = expandUserMacros(node.script, macroBaseDir, nullptr);
-    processed = stripGraphBlocks(processed);
+    processed = stripMetadataDirectives(processed);
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");
@@ -4576,7 +4792,7 @@ std::string Graph::scriptProgramBound(const Node& node,
                                       const std::string& outputPrefix,
                                       BoundMacroStyle style) const {
     std::string processed = expandUserMacros(node.script, macroBaseDir, nullptr);
-    processed = stripGraphBlocks(processed);
+    processed = stripMetadataDirectives(processed);
     processed = stripDirectives(processed, "@INIT");
     processed = rewriteTraceExpressions(node, processed);
     processed = stripDirectives(processed, "@TRACE");

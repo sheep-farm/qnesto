@@ -134,6 +134,20 @@ struct GraphSpec {
 // Merge persisted style overrides (labs/theme/layer params) into a spec.
 GraphSpec applyStyleOverrides(const GraphSpec& spec, const QJsonObject& style);
 
+// Declarative live DataFrame view attached to an output by @DATAFRAME.
+// Like @GRAPH, the script remains the source of truth and the spec is parsed
+// from the script metadata. Options are intentionally kept in a spec object
+// so new view capabilities can be added without changing the directive
+// grammar.
+struct DataFrameViewSpec {
+    int port = -1;            // zero-based output port
+    QString title;            // optional custom view/tab title
+    bool chart = false;       // false = table, true = chart
+    int limit = 5000;         // maximum rows displayed (and charted)
+    QJsonObject options;      // parsed options, kept for future extensions
+    QString error;            // parse/semantic error for this view
+};
+
 enum class NodeType { Dedicated = 0, Script = 1, Scope = 2, Mux = 3 };
 
 // Runtime signals produced by graph macros embedded in a script.
@@ -171,6 +185,8 @@ struct Node {
     std::vector<PortValue> initialOutputs;   // @INIT seeds, sized to nOut
     std::vector<GraphSpec> outGraphs;        // @GRAPH views, sized to nOut
     QString graphError;                       // bad @GRAPH selector/block
+    std::vector<DataFrameViewSpec> dataFrameViews;  // @DATAFRAME views
+    QString dataFrameError;                   // bad @DATAFRAME selector/block
     bool traceAll = false;                    // @TRACE without a filter
     std::vector<std::string> traceTokens;     // @TRACE(in1, out2, ...)
     bool hasSeed = false;                     // @SEED(n)

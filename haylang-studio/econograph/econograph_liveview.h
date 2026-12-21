@@ -45,13 +45,14 @@ private:
 };
 
 QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,
-                                 const QString& title, bool chart);
+                                 const QString& title, bool chart,
+                                 int maxRows = 5000);
 
 class LiveDataFrameView : public QWidget {
 public:
     LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                       const QString& title, bool chart,
-                      QWidget* parent = nullptr);
+                      QWidget* parent = nullptr, int maxRows = 5000);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -72,6 +73,7 @@ private:
     int port_ = 0;
     QString title_;
     bool chartMode_ = false;
+    int maxRows_ = 5000;
     int intervalMs_ = 0;
     quint64 lastVersion_ = 0;
     bool manualPending_ = false;

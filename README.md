@@ -55,11 +55,14 @@ the default discovery list), or in XDG data dirs.
 ## Model graphs
 
 The `econograph` plugin turns Hayashi workflows into a node graph with typed
-ports, persistent sessions, incremental runs, a lazy value inspector, live
-DataFrame tables and declarative `@GRAPH` views:
+ports, persistent sessions, incremental runs, declarative `@DATAFRAME` live
+views and declarative `@GRAPH` views:
 
 ```hay
 @OUT[fit, 1, DataFrame] = fit
+
+@DATAFRAME(fit, title = "Fitted data")
+@DATAFRAME(fit, view = "chart", title = "Fitted chart")
 
 @GRAPH(fit) {
   aes(x = educ, y = lwage, color = factor(female))
@@ -175,9 +178,9 @@ buttons, editors, status bar, placeholders), and `ShellInterface::themeObject()`
 broadcasts `darkChanged` so plugins (including QML panels) follow the active
 mode. The editor gutters/current-line highlight and the Econograph canvas
 background/grid also adapt to the palette, and plots render with the active
-surface mode. Econograph's Graph Debug tree, inspector/value tree, Graph log,
-live graph/DataFrame labels and Hayashi syntax palettes have light variants
-too, switching live when the theme changes. `ShellInterface::setTheme(bool dark)`
+surface mode. Econograph's Graph log, live graph/DataFrame labels and
+Hayashi syntax palettes have light variants too, switching live when the
+theme changes. `ShellInterface::setTheme(bool dark)`
 is the programmatic entry point used by the menu actions.
 
 ## Workspace persistence
@@ -228,7 +231,7 @@ Built-in participants:
 | Plugin | Types persisted |
 | --- | --- |
 | Editor | `editor.file` — file-backed tabs reload from disk; untitled tabs keep their text |
-| Econograph | `econograph.project` (saved path, or inline JSON for untitled projects), `econograph.script`, `econograph.graph`, `econograph.dataframe`, `econograph.log`, `econograph.debug` |
+| Econograph | `econograph.project` (saved path, or inline JSON for untitled projects), `econograph.script`, `econograph.graph`, `econograph.dataframe`, `econograph.log` |
 | Quote Watch | `quotewatch.main`, `quotewatch.hayashi` |
 | Runner | `runner.log` (including log text) |
 

@@ -51,7 +51,6 @@
 
 #include "econograph_engine.h"
 #include "econograph_theme.h"
-#include "econograph_inspector.h"
 #include "econograph_liveview.h"
 #include "econograph_graphview.h"
 #include "econograph_canvas.h"
@@ -198,17 +197,22 @@ struct EconographController {
     }
 
     QWidget* makeDataFrameView(econograph::GraphCanvas* canvas, int nodeId,
-                               int port, const QString& title) {
+                               int port, const QString& title, bool chart = false,
+                               int maxRows = 5000) {
         if (!canvas || !host || !host->shell()) return nullptr;
         auto* page = econograph::createLiveDataFrameView(
-            canvas, nodeId, port, title, false);
+            canvas, nodeId, port, title, chart, maxRows);
+        if (!page) return nullptr;
+        page->setProperty("econographDataFrameTitle", title);
         host->shell()->setWorkspaceState(
             page, QJsonObject{
                       {QStringLiteral("type"), QStringLiteral("econograph.dataframe")},
                       {QStringLiteral("projectId"), projectIdFor(canvas)},
                       {QStringLiteral("nodeId"), nodeId},
                       {QStringLiteral("port"), port},
-                      {QStringLiteral("title"), title}});
+                      {QStringLiteral("title"), title},
+                      {QStringLiteral("chart"), chart},
+                      {QStringLiteral("limit"), maxRows}});
         return page;
     }
 
@@ -225,61 +229,10 @@ struct EconographController {
         return page;
     }
 
-    QPointer<QWidget> debugPanel;
-    QPointer<QTreeWidget> debugTree;
-    QPointer<QLabel> debugHeader;
-    QPointer<econograph::GraphCanvas> debugSource;
-    std::map<int, QTreeWidgetItem*> debugItems;
-    QPointer<QSplitter> debugSplitter;
-    QPointer<QWidget> debugInspectorHost;
-    QPointer<QVBoxLayout> debugInspectorLayout;
-    QPointer<QLabel> debugInspectorEmpty;
-    QPointer<QLabel> debugInspectorTitle;
-    QPointer<econograph::ValueInspector> debugInspector;
-    int debugSelectionNode = -1;
-    int debugSelectionPort = -1;
-
-    void forgetDebugPanel(QWidget* closing = nullptr) {
-        if (closing && debugPanel && debugPanel != closing) return;
-        debugPanel = nullptr;
-        debugTree = nullptr;
-        debugHeader = nullptr;
-        debugSource = nullptr;
-        debugItems.clear();
-        debugSplitter = nullptr;
-        debugInspectorHost = nullptr;
-        debugInspectorLayout = nullptr;
-        debugInspectorEmpty = nullptr;
-        debugInspectorTitle = nullptr;
-        debugInspector = nullptr;
-        debugSelectionNode = -1;
-        debugSelectionPort = -1;
-    }
-
-    void setDebugHeader(const QString& text) {
-        if (debugHeader) debugHeader->setText(text);
-    }
-
     void applyTheme() {
-        if (debugHeader)
-            debugHeader->setStyleSheet(
-                econograph::theme::debugHeaderStyle(debugHeader->palette()));
-        if (debugTree)
-            debugTree->setStyleSheet(
-                econograph::theme::treeStyle(debugTree->palette()));
-        if (debugInspectorTitle)
-            debugInspectorTitle->setStyleSheet(
-                econograph::theme::inspectorTitleStyle(
-                    debugInspectorTitle->palette()));
-        if (debugInspectorEmpty)
-            debugInspectorEmpty->setStyleSheet(
-                econograph::theme::emptyInspectorStyle(
-                    debugInspectorEmpty->palette()));
-        if (debugInspector) debugInspector->applyTheme();
         if (graphLog)
             graphLog->setStyleSheet(
                 econograph::theme::graphLogStyle(graphLog->palette()));
-        if (debugTree) refreshDebugPanel();
     }
 
     bool isPanelAttached(QWidget* panel) const {
@@ -297,50 +250,6 @@ struct EconographController {
             title += QStringLiteral(" / %1")
                          .arg(QString::fromStdString(node.outLabels[port]));
         return title;
-    }
-
-    bool isDataFrameOutput(QTreeWidgetItem* item) const {
-        if (!item || !debugSource) return false;
-        const QVariant nodeId = item->data(0, Qt::UserRole);
-        const QVariant port = item->data(0, Qt::UserRole + 1);
-        if (!nodeId.isValid() || !port.isValid()) return false;
-        auto* graph = debugSource->graph();
-        const econograph::Node* node = graph ? graph->find(nodeId.toInt()) : nullptr;
-        const int index = port.toInt();
-        return node && index >= 0 && index < (int)node->outputs.size() &&
-               node->outputs[index].hasValue &&
-               node->outputs[index].kind == econograph::PortKind::DataFrame;
-    }
-
-    bool graphSpecFor(QTreeWidgetItem* item, econograph::GraphSpec* out = nullptr) const {
-        if (!item || !debugSource) return false;
-        const QVariant nodeId = item->data(0, Qt::UserRole);
-        const QVariant port = item->data(0, Qt::UserRole + 1);
-        if (!nodeId.isValid() || !port.isValid()) return false;
-        auto* graph = debugSource->graph();
-        const econograph::Node* node = graph ? graph->find(nodeId.toInt()) : nullptr;
-        const int index = port.toInt();
-        if (!node || index < 0 || index >= (int)node->outGraphs.size() ||
-            !node->outGraphs[index].present)
-            return false;
-        if (out) *out = node->outGraphs[index];
-        return true;
-    }
-
-    void openDataFrameView(int nodeId, int port) {
-        if (!host || !host->shell() || !debugSource) return;
-        auto* graph = debugSource->graph();
-        auto* node = graph ? graph->find(nodeId) : nullptr;
-        if (!node || port < 0 || port >= (int)node->outputs.size()) return;
-        const econograph::PortValue& value = node->outputs[port];
-        if (!value.hasValue || value.kind != econograph::PortKind::DataFrame)
-            return;
-
-        const QString title = outputTitle(*node, port);
-        auto* page = makeDataFrameView(debugSource, nodeId, port, title);
-        if (!page) return;
-        host->shell()->addTopComponent("center", page, title,
-                                       qnesto::sdk::caps::Closeable);
     }
 
     void openGraphView(econograph::GraphCanvas* source, int nodeId, int port,
@@ -393,315 +302,61 @@ struct EconographController {
         }
     }
 
-    QWidget* createDebugPanel() {
-        if (!host || !host->shell()) return nullptr;
-        auto* panel = new QWidget;
-        panel->setProperty("econographDebug", true);
-        auto* layout = new QVBoxLayout(panel);
-        layout->setContentsMargins(0, 0, 0, 0);
-        auto* header = new QLabel(QStringLiteral("Debug ready"), panel);
-        header->setContentsMargins(8, 6, 8, 6);
-        layout->addWidget(header);
-        auto* tree = new QTreeWidget(panel);
-        tree->setObjectName("econographDebugTree");
-        tree->setHeaderHidden(true);
-        tree->setRootIsDecorated(true);
-        tree->setUniformRowHeights(true);
-        tree->setIndentation(14);
-        tree->setAlternatingRowColors(false);
-
-        auto* splitter = new QSplitter(Qt::Vertical, panel);
-        splitter->setObjectName("econographDebugSplitter");
-        splitter->setChildrenCollapsible(false);
-        splitter->addWidget(tree);
-
-        auto* inspectorHost = new QWidget(splitter);
-        auto* inspectorLayout = new QVBoxLayout(inspectorHost);
-        inspectorLayout->setContentsMargins(0, 0, 0, 0);
-        inspectorLayout->setSpacing(0);
-        auto* inspectorTitle = new QLabel(inspectorHost);
-        inspectorTitle->setWordWrap(true);
-        inspectorTitle->hide();
-        auto* inspectorEmpty = new QLabel(
-            QStringLiteral("Select an output to inspect"), inspectorHost);
-        inspectorEmpty->setAlignment(Qt::AlignCenter);
-        inspectorLayout->addWidget(inspectorTitle);
-        inspectorLayout->addWidget(inspectorEmpty, 1);
-        splitter->addWidget(inspectorHost);
-        splitter->setStretchFactor(0, 2);
-        splitter->setStretchFactor(1, 3);
-        splitter->setSizes({220, 340});
-        layout->addWidget(splitter, 1);
-
-        debugPanel = panel;
-        debugTree = tree;
-        debugHeader = header;
-        debugSplitter = splitter;
-        debugInspectorHost = inspectorHost;
-        debugInspectorLayout = inspectorLayout;
-        debugInspectorEmpty = inspectorEmpty;
-        debugInspectorTitle = inspectorTitle;
-        QObject::connect(tree, &QTreeWidget::currentItemChanged, tree,
-                         [this](QTreeWidgetItem* current, QTreeWidgetItem*) {
-            inspectorSelectionChanged(current);
-        });
-        tree->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(tree, &QTreeWidget::customContextMenuRequested, tree,
-                         [this, tree](const QPoint& pos) {
-            QTreeWidgetItem* item = tree->itemAt(pos);
-            const bool hasTable = isDataFrameOutput(item);
-            const bool hasGraph = graphSpecFor(item);
-            if (!hasTable && !hasGraph) return;
-            const int nodeId = item->data(0, Qt::UserRole).toInt();
-            const int port = item->data(0, Qt::UserRole + 1).toInt();
-            auto* menu = new QMenu(tree);
-            menu->setAttribute(Qt::WA_DeleteOnClose);
-            if (hasGraph) {
-                QAction* graphAction =
-                    menu->addAction(QStringLiteral("Open graph"));
-                QObject::connect(graphAction, &QAction::triggered, tree,
-                                 [this, nodeId, port]() {
-                    openGraphView(debugSource, nodeId, port);
-                });
+    // One DataFrame view tab per (canvas, node, port, view mode, title,
+    // row limit) across every workspace window. Re-running a node focuses
+    // nothing in background mode and never duplicates the tab.
+    void openDataFrameView(econograph::GraphCanvas* source, int nodeId, int port,
+                           const QString& title, bool chart, int maxRows,
+                           bool focus = true) {
+        if (!host || !host->shell() || !source) return;
+        auto* graph = source->graph();
+        const econograph::Node* node = graph ? graph->find(nodeId) : nullptr;
+        if (!node || port < 0 || port >= (int)node->outputs.size()) return;
+        for (QTabWidget* owner : allTabWidgets()) {
+            for (int i = 0; i < owner->count(); ++i) {
+                QWidget* page = owner->widget(i);
+                if (!page || !page->property("econographDataFrameView").toBool())
+                    continue;
+                if (page->property("econographCanvas").value<QObject*>() == source &&
+                    page->property("econographDataFrameNode").toInt() == nodeId &&
+                    page->property("econographDataFramePort").toInt() == port &&
+                    page->property("econographDataFrameChart").toBool() == chart &&
+                    page->property("econographDataFrameMaxRows").toInt() == maxRows &&
+                    page->property("econographDataFrameTitle").toString() == title) {
+                    if (focus) focusExistingTab(owner, i, page);
+                    return;
+                }
             }
-            if (hasTable) {
-                QAction* tableAction =
-                    menu->addAction(QStringLiteral("View DataFrame..."));
-                QObject::connect(tableAction, &QAction::triggered, tree,
-                                 [this, nodeId, port]() {
-                    openDataFrameView(nodeId, port);
-                });
-            }
-            menu->popup(tree->viewport()->mapToGlobal(pos));
-        });
-        QObject::connect(tree, &QTreeWidget::itemDoubleClicked, tree,
-                         [this](QTreeWidgetItem* item, int) {
-            if (graphSpecFor(item)) {
-                openGraphView(debugSource,
-                              item->data(0, Qt::UserRole).toInt(),
-                              item->data(0, Qt::UserRole + 1).toInt());
-                return;
-            }
-            if (isDataFrameOutput(item))
-                openDataFrameView(item->data(0, Qt::UserRole).toInt(),
-                                  item->data(0, Qt::UserRole + 1).toInt());
-        });
-        host->shell()->setWorkspaceState(
-            panel, QJsonObject{{QStringLiteral("type"), QStringLiteral("econograph.debug")}});
-        applyTheme();
-        return panel;
+        }
+        const QString label = title.isEmpty() ? outputTitle(*node, port) : title;
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        QWidget* previous = (tabs && !focus) ? tabs->currentWidget() : nullptr;
+        auto* page = makeDataFrameView(source, nodeId, port, label, chart, maxRows);
+        if (!page) return;
+        host->shell()->addTopComponent(
+            "center", page,
+            label + (chart ? QStringLiteral(" (chart)") : QStringLiteral(" (table)")),
+            qnesto::sdk::caps::Closeable);
+        if (previous && tabs && tabs->indexOf(previous) >= 0)
+            tabs->setCurrentWidget(previous);
     }
 
-    QWidget* restoreDebugPanel() {
-        if (debugPanel) {
-            if (isPanelAttached(debugPanel)) return nullptr;
-            forgetDebugPanel();
-        }
-        return createDebugPanel();
-    }
-
-    void ensureDebugPanel() {
-        if (!host || !host->shell()) return;
-        if (debugPanel && isPanelAttached(debugPanel)) return;
-        if (debugPanel) forgetDebugPanel();
-        auto* panel = createDebugPanel();
-        if (panel) host->shell()->addRightWidget(panel, "Graph Debug", 1 | 2);
-    }
-
-    void clearInspector() {
-        if (debugInspector) {
-            delete debugInspector;
-            debugInspector = nullptr;
-        }
-        if (debugInspectorTitle) debugInspectorTitle->hide();
-        if (debugInspectorEmpty) debugInspectorEmpty->show();
-    }
-
-    void rebuildInspector() {
-        if (!debugInspectorHost || !debugInspectorLayout) return;
-        if (debugInspector) {
-            delete debugInspector;
-            debugInspector = nullptr;
-        }
-        if (debugSelectionNode < 0 || !debugSource) {
-            clearInspector();
-            return;
-        }
-        auto* graph = debugSource->graph();
-        econograph::Node* node = graph ? graph->find(debugSelectionNode) : nullptr;
-        if (!node || debugSelectionPort < 0 ||
-            debugSelectionPort >= (int)node->outputs.size()) {
-            clearInspector();
-            return;
-        }
-        const econograph::PortValue& value = node->outputs[debugSelectionPort];
-        if (!value.hasValue) {
-            clearInspector();
-            return;
-        }
-
-        QString title = node->title.empty() ? QStringLiteral("node")
-                                            : QString::fromStdString(node->title);
-        if (debugSelectionPort < (int)node->outLabels.size() &&
-            !node->outLabels[debugSelectionPort].empty()) {
-            title += QStringLiteral(" / %1")
-                         .arg(QString::fromStdString(node->outLabels[debugSelectionPort]));
-        }
-        if (debugInspectorTitle) {
-            debugInspectorTitle->setText(
-                title + QStringLiteral(" \u2014 ") + econograph::portValueText(value));
-            debugInspectorTitle->show();
-        }
-        if (debugInspectorEmpty) debugInspectorEmpty->hide();
-        debugInspector = new econograph::ValueInspector(value, debugInspectorHost);
-        debugInspectorLayout->addWidget(debugInspector, 1);
-    }
-
-    void inspectorSelectionChanged(QTreeWidgetItem* item) {
-        if (!item) {
-            debugSelectionNode = -1;
-            debugSelectionPort = -1;
-            clearInspector();
-            return;
-        }
-        const QVariant nodeId = item->data(0, Qt::UserRole);
-        const QVariant port = item->data(0, Qt::UserRole + 1);
-        if (!nodeId.isValid() || !port.isValid()) {
-            debugSelectionNode = -1;
-            debugSelectionPort = -1;
-            clearInspector();
-            return;
-        }
-        debugSelectionNode = nodeId.toInt();
-        debugSelectionPort = port.toInt();
-        rebuildInspector();
-    }
-
-    void refreshInspectorForNode(int nodeId) {
-        if (debugSelectionNode == nodeId) rebuildInspector();
-    }
-
-    // Mirrors the active project's outputs. Runs on every pass and whenever
-    // the active tab changes, so the right panel follows the canvas.
-    void refreshDebugPanel() {
-        if (!debugTree) return;
-        auto* canvas = activeCanvas();
-        if (!canvas || !canvas->graph()) {
-            debugItems.clear();
-            debugTree->clear();
-            debugSource = nullptr;
-            debugSelectionNode = -1;
-            debugSelectionPort = -1;
-            clearInspector();
-            return;
-        }
-        if (debugSource != canvas) {
-            debugItems.clear();
-            debugTree->clear();
-            debugSource = canvas;
-            debugSelectionNode = -1;
-            debugSelectionPort = -1;
-            clearInspector();
-        }
-        auto* graph = canvas->graph();
-        const QPalette palette = debugTree->palette();
-        const QColor accent = econograph::theme::accentText(palette);
-        const QColor normalText = econograph::theme::panelText(palette);
-        const QColor dimText = econograph::theme::dimText(palette);
-        std::set<int> present;
-        for (const auto& node : graph->nodes) {
-            if (node.nOut <= 0) continue;
-            present.insert(node.id);
-            QTreeWidgetItem* item = nullptr;
-            auto it = debugItems.find(node.id);
-            if (it == debugItems.end()) {
-                item = new QTreeWidgetItem(debugTree);
-                debugItems[node.id] = item;
-            } else {
-                item = it->second;
-            }
-            QString title = node.title.empty()
-                ? (node.type == econograph::NodeType::Script ? QStringLiteral("script")
-                                                             : QStringLiteral("node"))
-                : QString::fromStdString(node.title);
-            const int last = canvas->lastExecutedNode();
-            if (node.id == canvas->pausedNode())
-                title = QStringLiteral("\u23f8 ") + title;
-            else if (node.id == last) title = QStringLiteral("\u25b8 ") + title;
-            else if (node.executed) title = QStringLiteral("\u2713 ") + title;
-            if (!node.graphError.isEmpty())
-                title += QStringLiteral("  \u00b7 graph error");
-            item->setText(0, title);
-            item->setToolTip(0, node.graphError);
-            item->setForeground(0, QBrush(node.id == last ? accent : normalText));
-            QFont font = item->font(0);
-            font.setBold(true);
-            item->setFont(0, font);
-
-            while (item->childCount() > node.nOut)
-                delete item->takeChild(item->childCount() - 1);
-            for (int i = 0; i < node.nOut; ++i) {
-                QString label = QStringLiteral("output %1").arg(i + 1);
-                if (i < (int)node.outLabels.size() && !node.outLabels[i].empty())
-                    label += QStringLiteral(" (%1)").arg(QString::fromStdString(node.outLabels[i]));
-                const bool hasGraphSpec = i < (int)node.outGraphs.size() &&
-                                          node.outGraphs[i].present;
-                if (hasGraphSpec) label += QStringLiteral("  \u00b7 graph");
-                QString value;
-                if (i < (int)node.outputs.size() && node.outputs[i].hasValue)
-                    value = econograph::portValueText(node.outputs[i]);
-                const bool hasValue = !value.isEmpty();
-                if (!hasValue) value = QStringLiteral("\u2014");
-                QTreeWidgetItem* child = item->child(i);
-                if (!child) child = new QTreeWidgetItem(item);
-                child->setText(0, label + QStringLiteral(" - ") + value);
-                child->setData(0, Qt::UserRole, node.id);
-                child->setData(0, Qt::UserRole + 1, i);
-                const bool rich = i < (int)node.outputs.size() &&
-                    (node.outputs[i].kind == econograph::PortKind::DataFrame ||
-                     node.outputs[i].kind == econograph::PortKind::Model ||
-                     node.outputs[i].kind == econograph::PortKind::Series ||
-                     node.outputs[i].kind == econograph::PortKind::Json ||
-                     node.outputs[i].kind == econograph::PortKind::List);
-                const bool isDataFrame =
-                    i < (int)node.outputs.size() &&
-                    node.outputs[i].kind == econograph::PortKind::DataFrame;
-                const bool graphSpec = i < (int)node.outGraphs.size() &&
-                                       node.outGraphs[i].present;
-                child->setToolTip(0, !hasValue ? QString()
-                                               : graphSpec
-                                                     ? QStringLiteral("Double-click for the @GRAPH view; right-click for graph or table")
-                                                     : isDataFrame
-                                                           ? QStringLiteral("Double-click for the table")
-                                                           : rich ? QStringLiteral("Select to inspect")
-                                                                  : QString());
-                child->setForeground(0, QBrush(hasValue ? accent : dimText));
-            }
-            item->setExpanded(true);
-        }
-        for (auto it = debugItems.begin(); it != debugItems.end(); ) {
-            if (present.count(it->first)) { ++it; continue; }
-            int index = debugTree->indexOfTopLevelItem(it->second);
-            if (index >= 0) delete debugTree->takeTopLevelItem(index);
-            it = debugItems.erase(it);
-        }
-
-        // Keep the inspector pointed at the selected output, if it still
-        // exists; the value itself is refreshed by the run signals.
-        if (debugSelectionNode >= 0) {
-            auto it = debugItems.find(debugSelectionNode);
-            QTreeWidgetItem* wanted = nullptr;
-            if (it != debugItems.end() && debugSelectionPort >= 0 &&
-                debugSelectionPort < it->second->childCount())
-                wanted = it->second->child(debugSelectionPort);
-            if (!wanted) {
-                debugSelectionNode = -1;
-                debugSelectionPort = -1;
-                clearInspector();
-            } else if (debugTree->currentItem() != wanted) {
-                QSignalBlocker blocker(debugTree);
-                debugTree->setCurrentItem(wanted);
-            }
+    void openDataFrameViewsForNode(econograph::GraphCanvas* source, int nodeId) {
+        if (!source || !source->graph() || !host || !host->shell()) return;
+        const econograph::Node* node = source->graph()->find(nodeId);
+        if (!node) return;
+        for (const econograph::DataFrameViewSpec& spec : node->dataFrameViews) {
+            if (!spec.error.isEmpty() || spec.port < 0 ||
+                spec.port >= (int)node->outputs.size())
+                continue;
+            const econograph::PortValue& value = node->outputs[spec.port];
+            if (!value.hasValue ||
+                value.kind != econograph::PortKind::DataFrame)
+                continue;
+            const QString title = spec.title.isEmpty()
+                ? outputTitle(*node, spec.port) : spec.title;
+            openDataFrameView(source, nodeId, spec.port, title, spec.chart,
+                              spec.limit, false);
         }
     }
 
@@ -1270,29 +925,22 @@ public:
 
     QNESTO_MENU("GRAPH/RUN", "Run &All (Rebuild)", "F5", 20, true)
     void runGraph() {
-        ensureDebugPanel();
-        setDebugHeader(QStringLiteral("Running\u2026"));
         if (auto* canvas = activeCanvas()) canvas->startRun();
     }
 
     QNESTO_MENU("GRAPH/RUN_DIRTY", "Run &Changed", "F6", 20)
     void runDirtyGraph() {
-        ensureDebugPanel();
-        setDebugHeader(QStringLiteral("Running dirty\u2026"));
         if (auto* canvas = activeCanvas()) canvas->startDirtyRun();
         updateMenuState();
     }
 
     QNESTO_MENU("GRAPH/DEBUG", "&Debug Graph", "Ctrl+F5", 21)
     void debugGraph() {
-        ensureDebugPanel();
-        setDebugHeader(QStringLiteral("Debugging\u2026"));
         if (auto* canvas = activeCanvas()) canvas->startDebug();
     }
 
     QNESTO_MENU("GRAPH/STEP", "S&tep Node", "F10", 22)
     void stepGraph() {
-        ensureDebugPanel();
         if (auto* canvas = activeCanvas()) canvas->stepRun();
     }
 
@@ -1303,10 +951,7 @@ public:
 
     QNESTO_MENU("GRAPH/RESET", "&Reset Graph", "Ctrl+Shift+F5", 24)
     void resetGraph() {
-        ensureDebugPanel();
         if (auto* canvas = activeCanvas()) canvas->resetRun();
-        setDebugHeader(QStringLiteral("Reset \u00b7 ready"));
-        refreshDebugPanel();
         updateMenuState();
     }
 
@@ -1468,98 +1113,19 @@ public:
             appendGraphLog(projectLabel(canvas) + QStringLiteral(" › ") + text);
         });
         QObject::connect(canvas, &econograph::GraphCanvas::runStateChanged,
-                         [this](bool running) {
-            if (running) ensureDebugPanel();
-            refreshDebugPanel();
-            updateMenuState();
-        });
+                         [this](bool) { updateMenuState(); });
         QObject::connect(canvas, &econograph::GraphCanvas::dirtyStateChanged,
                          [this](bool) { updateMenuState(); });
-        QObject::connect(canvas, &econograph::GraphCanvas::stepped,
-                         [this]() { refreshDebugPanel(); });
         QObject::connect(canvas->scene(), &QGraphicsScene::selectionChanged,
                          [this]() { updateMenuState(); });
         QObject::connect(canvas, &econograph::GraphCanvas::stepExecuted,
-                         [this, canvas](int nodeId, int iteration, int step, const QString& title) {
-            ensureDebugPanel();
-            if (canvas->graphHasFeedback())
-                setDebugHeader(QStringLiteral("Iteration %1 \u00b7 Step %2 \u00b7 %3")
-                                   .arg(iteration).arg(step).arg(title));
-            else
-                setDebugHeader(QStringLiteral("Step %1 \u00b7 %2").arg(step).arg(title));
-            refreshDebugPanel();
-            refreshInspectorForNode(nodeId);
+                         [this, canvas](int nodeId, int, int, const QString&) {
             openGraphViewsForNode(canvas, nodeId);
-        });
-        QObject::connect(canvas, &econograph::GraphCanvas::iterationStarted,
-                         [this, canvas](int iteration) {
-            if (canvas->graphHasFeedback())
-                setDebugHeader(QStringLiteral("Iteration %1 \u00b7 ready").arg(iteration));
-        });
-        QObject::connect(canvas, &econograph::GraphCanvas::debugPausedAfter,
-                         [this, canvas](int, int iteration, int step, const QString& title) {
-            ensureDebugPanel();
-            if (canvas->graphHasFeedback())
-                setDebugHeader(QStringLiteral("Paused after %1 \u00b7 Iteration %2 \u00b7 Step %3")
-                                   .arg(title).arg(iteration).arg(step));
-            else
-                setDebugHeader(QStringLiteral("Paused after %1 \u00b7 %2 steps")
-                                   .arg(title).arg(step));
-            refreshDebugPanel();
+            openDataFrameViewsForNode(canvas, nodeId);
         });
         QObject::connect(canvas, &econograph::GraphCanvas::debugStoppedByMacro,
-                         [this, canvas](int, int iteration, int step, const QString& title,
-                                        const QString& reason, bool assertFailure) {
-            ensureDebugPanel();
-            QString head;
-            if (assertFailure)
-                head = QStringLiteral("Assert failed \u00b7 %1").arg(title);
-            else
-                head = QStringLiteral("Stopped by @STOP \u00b7 %1").arg(title);
-            if (canvas->graphHasFeedback())
-                head += QStringLiteral(" \u00b7 Iteration %1 \u00b7 Step %2")
-                            .arg(iteration).arg(step);
-            if (!reason.isEmpty()) head += QStringLiteral(" \u2014 ") + reason;
-            setDebugHeader(head);
-            refreshDebugPanel();
-            rebuildInspector();
+                         [this](int, int, int, const QString&, const QString&, bool) {
             updateMenuState();
-        });
-        QObject::connect(canvas, &econograph::GraphCanvas::debugPaused,
-                         [this, canvas](int, int iteration, int step, const QString& title) {
-            ensureDebugPanel();
-            if (canvas->graphHasFeedback())
-                setDebugHeader(QStringLiteral("Paused at %1 \u00b7 Iteration %2 \u00b7 Step %3")
-                                   .arg(title).arg(iteration).arg(step));
-            else
-                setDebugHeader(QStringLiteral("Paused at %1 \u00b7 %2 steps")
-                                   .arg(title).arg(step));
-            refreshDebugPanel();
-        });
-        QObject::connect(canvas, &econograph::GraphCanvas::debugFinished,
-                         [this, canvas]() {
-            if (canvas->graphHasFeedback()) {
-                if (canvas->converged())
-                    setDebugHeader(QStringLiteral("Converged \u00b7 %1 iterations \u00b7 %2 steps")
-                                       .arg(canvas->iterationsDone())
-                                       .arg(canvas->executedSteps()));
-                else
-                    setDebugHeader(QStringLiteral("Iteration limit \u00b7 %1 iterations \u00b7 %2 steps")
-                                       .arg(canvas->iterationsDone())
-                                       .arg(canvas->executedSteps()));
-            } else {
-                setDebugHeader(QStringLiteral("Finished \u00b7 %1 steps")
-                                   .arg(canvas->executedSteps()));
-            }
-            refreshDebugPanel();
-            rebuildInspector();
-        });
-        QObject::connect(canvas, &econograph::GraphCanvas::debugStopped,
-                         [this, canvas]() {
-            setDebugHeader(QStringLiteral("Stopped \u00b7 %1 steps")
-                               .arg(canvas->executedSteps()));
-            refreshDebugPanel();
-            rebuildInspector();
         });
         tagProjectCanvas(canvas);
         return canvas;
@@ -1635,8 +1201,11 @@ public:
         const econograph::Node* node = canvas->graph()->find(nodeId);
         if (!node || port < 0 || port >= node->nOut) return nullptr;
         const QString title = state.value(QStringLiteral("title")).toString();
+        const bool chart = state.value(QStringLiteral("chart")).toBool(false);
+        const int maxRows = state.value(QStringLiteral("limit")).toInt(5000);
         return makeDataFrameView(canvas, nodeId, port,
-                                 title.isEmpty() ? outputTitle(*node, port) : title);
+                                 title.isEmpty() ? outputTitle(*node, port) : title,
+                                 chart, maxRows > 0 ? maxRows : 5000);
     }
 
     QString scriptTabLabel(const econograph::Node& node) const {
@@ -1815,10 +1384,7 @@ public:
 #endif
             if (auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center())) {
                 QObject::connect(tabs, &QTabWidget::currentChanged, this,
-                                 [this](int) {
-                    controller_.updateMenuState();
-                    controller_.refreshDebugPanel();
-                });
+                                 [this](int) { controller_.updateMenuState(); });
             }
             host->shell()->registerWorkspaceFactory(
                 QStringLiteral("econograph.project"),
@@ -1835,9 +1401,6 @@ public:
             host->shell()->registerWorkspaceFactory(
                 QStringLiteral("econograph.log"),
                 [this](const QJsonObject& state) { return controller_.restoreGraphLog(state); });
-            host->shell()->registerWorkspaceFactory(
-                QStringLiteral("econograph.debug"),
-                [this](const QJsonObject&) { return controller_.restoreDebugPanel(); });
             QTimer::singleShot(100, [this]() { controller_.updateMenuState(); });
             // Open a project passed positionally on the QNEsto command line
             // after the shell has restored its workspace and shown the window.
@@ -1868,9 +1431,6 @@ public slots:
             w->deleteLater();
         } else if (w && w->property("econographDataFrameView").toBool()) {
             w->deleteLater();
-        } else if (w && w->property("econographDebug").toBool()) {
-            controller_.forgetDebugPanel(w);
-            w->deleteLater();
         } else if (w && w->property("econographLog").toBool()) {
             controller_.forgetGraphLog(w);
             w->deleteLater();
@@ -1878,7 +1438,6 @@ public slots:
             w->deleteLater();   // script editor owned by a project canvas
         }
         controller_.updateMenuState();
-        controller_.refreshDebugPanel();
     }
 private:
     EconographController controller_;

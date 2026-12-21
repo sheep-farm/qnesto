@@ -121,16 +121,23 @@ QVariant DataFrameTableModel::headerData(int section, Qt::Orientation orientatio
 }
 
 QWidget* createLiveDataFrameView(GraphCanvas* source, int nodeId, int port,
-                                 const QString& title, bool chart) {
-    return new LiveDataFrameView(source, nodeId, port, title, chart);
+                                 const QString& title, bool chart,
+                                 int maxRows) {
+    return new LiveDataFrameView(source, nodeId, port, title, chart, nullptr,
+                                 maxRows);
 }
 
 LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                                      const QString& title, bool chart,
-                                     QWidget* parent)
+                                     QWidget* parent, int maxRows)
     : QWidget(parent), source_(source), nodeId_(nodeId), port_(port),
-      title_(title), chartMode_(chart) {
+      title_(title), chartMode_(chart),
+      maxRows_(maxRows > 0 ? maxRows : kMaxViewRows) {
     setProperty("econographDataFrameView", true);
+    setProperty("econographDataFrameNode", nodeId_);
+    setProperty("econographDataFramePort", port_);
+    setProperty("econographDataFrameChart", chartMode_);
+    setProperty("econographDataFrameMaxRows", maxRows_);
     if (source_) setProperty("econographCanvas", QVariant::fromValue<QObject*>(source_));
 
     auto* layout = new QVBoxLayout(this);
@@ -385,14 +392,14 @@ void LiveDataFrameView::applyFrame() {
 
     QStringList columns;
     const QVector<QStringList> rows =
-        dataFrameTable(*value, &columns, kMaxViewRows);
+        dataFrameTable(*value, &columns, maxRows_);
     const int totalRows = std::max(
         value->rich.value(QStringLiteral("n")).toInt(),
         (int)rows.size());
     heading_->setText(QStringLiteral("%1  \u00b7  DataFrame %2 \u00d7 %3")
                           .arg(title_).arg(totalRows).arg(columns.size()));
 
-    if (model_) model_->setFrame(*value, kMaxViewRows);
+    if (model_) model_->setFrame(*value, maxRows_);
     if (chart_)
         chart_->setData(QStringLiteral("%1  \u00b7  DataFrame %2 \u00d7 %3")
                             .arg(title_).arg(totalRows).arg(columns.size()),

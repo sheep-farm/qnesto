@@ -4592,6 +4592,48 @@ void runGraphSpecTest() {
                   QStringLiteral("BTC-USD vs SPY"),
           "@GRAPH resolves $const text concatenation in graph labels");
 
+    Node dataFrameViewsGraph;
+    dataFrameViewsGraph.type = NodeType::Script;
+    dataFrameViewsGraph.script =
+        "const label = \"Returns\"\n"
+        "@OUT[df,1,DataFrame] = 1\n"
+        "@DATAFRAME(df)\n"
+        "@DATAFRAME(df, title = $label, view = \"chart\", limit = 250)\n"
+        "@DATAFRAME(1) {\n"
+        "  title = \"Returns table\"\n"
+        "  view = \"table\"\n"
+        "  limit = 100\n"
+        "}\n";
+    graph.setupHayScriptNode(dataFrameViewsGraph);
+    const std::string dataFrameProgram = graph.scriptProgram(dataFrameViewsGraph);
+    check(dataFrameViewsGraph.dataFrameError.isEmpty() &&
+              dataFrameViewsGraph.dataFrameViews.size() == 3 &&
+              dataFrameViewsGraph.dataFrameViews[0].port == 0 &&
+              dataFrameViewsGraph.dataFrameViews[0].title.isEmpty() &&
+              !dataFrameViewsGraph.dataFrameViews[0].chart &&
+              dataFrameViewsGraph.dataFrameViews[0].limit == 5000 &&
+              dataFrameViewsGraph.dataFrameViews[1].title ==
+                  QStringLiteral("Returns") &&
+              dataFrameViewsGraph.dataFrameViews[1].chart &&
+              dataFrameViewsGraph.dataFrameViews[1].limit == 250 &&
+              dataFrameViewsGraph.dataFrameViews[2].title ==
+                  QStringLiteral("Returns table") &&
+              !dataFrameViewsGraph.dataFrameViews[2].chart &&
+              dataFrameViewsGraph.dataFrameViews[2].limit == 100,
+          "@DATAFRAME exposes table/chart views with title and row limit");
+    check(dataFrameProgram.find("@DATAFRAME") == std::string::npos &&
+              dataFrameProgram.find("Returns table") == std::string::npos,
+          "@DATAFRAME metadata is stripped before Hayashi runs");
+
+    Node badDataFrameView;
+    badDataFrameView.type = NodeType::Script;
+    badDataFrameView.script =
+        "@OUT[count,1,Number] = 1\n"
+        "@DATAFRAME(count)\n";
+    graph.setupHayScriptNode(badDataFrameView);
+    check(badDataFrameView.dataFrameError.contains(QStringLiteral("DataFrame")),
+          "@DATAFRAME rejects non-DataFrame outputs");
+
     Node stackedDensityGraph;
     stackedDensityGraph.type = NodeType::Script;
     stackedDensityGraph.script = "@OUT[fit,1,DataFrame] = 1\n"
@@ -8506,6 +8548,16 @@ void runLiveViewTest() {
         QStringLiteral("econographChartStyle"));
     check(style && style->count() == 3,
           "chart panels keep the Auto/Lines/Points selector");
+
+    LiveDataFrameView limitedView(&canvas, source, 0,
+                                  QStringLiteral("Limited table"), false,
+                                  nullptr, 1);
+    auto* limitedTable = limitedView.findChild<QTableView*>(
+        QStringLiteral("econographDataFrameTable"));
+    check(limitedTable && limitedTable->model() &&
+              limitedTable->model()->rowCount() == 1 &&
+              limitedView.property("econographDataFrameMaxRows").toInt() == 1,
+          "@DATAFRAME row limit caps the projected table");
 }
 
 void runLoadedProjectTest() {

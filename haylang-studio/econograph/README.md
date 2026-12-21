@@ -2,7 +2,7 @@
 
 Econograph is the model-graph plugin for QNesto. It turns a Hayashi workflow
 into a canvas of nodes, ports and wires, keeps the data in a persistent
-session, and gives the results table, inspector and live graph views.
+session, and gives declarative table/chart views and live graph views.
 
 This document is both a tutorial and a reference. Start with *Quick start*;
 then use the grammar section when you are writing an `@GRAPH` block.
@@ -23,9 +23,8 @@ QNesto shell
         ├── Hayashi session (hay-server / hay / wasm)
         ├── ModelRuntime (clock, versions, coalesced runs)
         └── Views
-              ├── DataFrame table
-              ├── @GRAPH panel
-              └── Graph Debug inspector
+              ├── @DATAFRAME table / chart
+              └── @GRAPH panel
 ```
 
 | Concept | Meaning |
@@ -86,8 +85,9 @@ With `examples/graph_macro.json` open, then:
 2. Press **F5** to run the graph. As each node with a declared `@GRAPH`
    output executes, its graph tab opens in the background (debug runs open
    them step by step as nodes execute) without stealing focus from the canvas.
-3. If a graph tab was closed, open the **Graph Debug** panel and double-click
-   the output (or right-click and choose **Open graph**) to reopen/focus it.
+3. If a graph or DataFrame view was closed, run the node again (F5): the
+   declared `@GRAPH`/`@DATAFRAME` tabs reopen without duplicating existing
+   ones.
 4. Choose **Graph → Refresh** and pick `Off`, `Every 1 second`, `Every 2
    seconds`, etc. The active policy carries a check mark and applies to the
    open graph panels; `Off` is the default and still applies results from
@@ -333,31 +333,55 @@ are filtered.
 
 ---
 
-## Graph Debug
+## Declarative DataFrames: `@DATAFRAME`
 
-The right-hand **Graph Debug** panel has outputs and an inspector.
+Like `@GRAPH`, `@DATAFRAME` attaches a live studio view to a DataFrame output
+without becoming Hayashi code. It is parsed by Econograph and stripped from
+the script before execution. When the owning node produces a DataFrame, the
+view opens in the background as a center tab; re-running the node reuses the
+existing tab instead of opening duplicates.
 
-- **Outputs** lists each node output with summary and execution status.
-- **Inspector** shows the selected value below it.
-- **DataFrame** outputs can open a read-only table.
-- Outputs with an `@GRAPH` spec open their graph tab automatically when the
-  owning node executes; double-clicking (or **Open graph**) focuses/opens it
-  when closed.
-- The inspector is lazy: sections load on expansion and long values page
-  through 200 rows at a time.
+```hay
+@OUT[df, 1, DataFrame] = df
 
-The inspector reads the envelope stored on the port and refreshes when the
-selected node runs or the run finishes/stops. Large DataFrames still pay the
-inspection copy per run.
+@DATAFRAME(df)
+```
 
-### DataFrame view
+The selector is the output label or its one-based port index, just like
+`@GRAPH`. Multiple views can be attached to the same output (for example a
+table and a chart) and each opens its own tab:
 
-Right-click a DataFrame output and choose **View DataFrame...** for a read-only
-table. The table:
+```hay
+@DATAFRAME(df, title = "Returns")
+@DATAFRAME(df, view = "chart", title = "Returns chart", limit = 500)
+```
 
-- keeps content-width columns, capped at 320 px;
-- does not stretch the last column;
-- shows the first 5000 rows and says so in the header.
+Options can also be written in an optional block:
+
+```hay
+@DATAFRAME(df) {
+  title = "Returns table"
+  view = "table"
+  limit = 1000
+}
+```
+
+| Option | Values | Meaning |
+| --- | --- | --- |
+| `title` (`label`) | string or `$const` | Custom view/tab title; defaults to the node/output label |
+| `view` (`mode`) | `"table"` (default) / `"chart"` | Read-only table or numeric-series chart |
+| `limit` (`rows`) | positive integer (default `5000`) | Maximum rows projected into the table/chart |
+
+`@DATAFRAME` shares the `$const` substitution rules of `@GRAPH`; definitions
+may appear before or after the directive. Concepts that later options need
+(such as column projection, sorting or formatting) belong in this spec and
+directive block, so new view capabilities can be added without another
+directive.
+
+The table keeps content-width columns capped at 320 px, never stretches the
+last column, and reports when a row limit truncates the projection. Chart
+views expose the Auto/Lines/Points selector. Both keep the live header with
+refresh policy, manual Refresh and **Export data**.
 
 ### Live panels
 
@@ -408,7 +432,7 @@ dialog and a summary of failures.
 
 The direct export saves the visible panel as PDF, SVG or PNG.
 
-The **View DataFrame** window has its own **Export data** button. It runs
+The DataFrame view has its own **Export data** button. It runs
 `qnesto-daemon run <project> --out DIR` and writes every DataFrame as CSV plus
 `results.json` in the chosen directory. PDF and SVG are truly
 vector when the active backend implements `VectorPlotBackendInterface`
@@ -1610,9 +1634,9 @@ The QNEsto workspace restores open Econograph tabs on the next launch (for
 every workspace window, with each window's own project/script/view tabs)
 through the shell's workspace factories: project canvases (saved path, or inline graph
 JSON for an unsaved project), script editors, live graph views, DataFrame
-views, the Graph log page and the Graph Debug panel. Script and view tabs
-reference their project by a session id, so they reconnect to the restored
-canvas; missing projects, nodes or `@GRAPH` specs are skipped. Transient run
+views and the Graph log page. Script and view tabs reference their project by
+a session id, so they reconnect to the restored canvas; missing projects,
+nodes or `@GRAPH`/`@DATAFRAME` specs are skipped. Transient run
 outputs are not persisted: restored graph/DataFrame views show their source
 until the project runs again. The shell workspace format is documented in the
 repository `README.md`.
@@ -1691,7 +1715,7 @@ On desktop, a saved project (one with a project path) runs through
 - before each full run, it sends `setGraph` with the current scripts and
   breakpoints;
 - `published` carries every output, which the canvas mirrors back into the
-  graph so the live panels, inspector and the next wiring check keep working;
+  graph so the live panels and the next wiring check keep working;
 - `stepped`, `paused`, `finished` and `macroStop` feed the same canvas signals
   as the local runner, so the debugger and execution highlight are unchanged;
 - closing the canvas/project kills the daemon and with it the Hay session.
@@ -1734,8 +1758,6 @@ work.
 - Models cannot cross feedback edges.
 - Nested lists are rejected.
 - No session persistence, run manifest or headless CLI yet.
-- The inspector consumes the in-memory envelope; large frames pay the copy per
-  run.
 - Live panels are tied to the canvas that owns the session; closing the canvas
   invalidates them.
 - The GUI daemon path currently applies to saved projects on desktop; new
@@ -1948,8 +1970,9 @@ cd wasm
 
 **The graph does not open.**
 Check that the output has an `@GRAPH` spec and that the output is a
-`DataFrame`. Double-click the output in Graph Debug. If the spec has an error,
-the panel shows the error.
+`DataFrame`, then run the node again (or use **Graph → Run All**). If the spec
+has an error, the graph panel shows the error. For a DataFrame table/chart,
+declare `@DATAFRAME(output)` and run the node.
 
 **The panel says the backend is missing or cannot render the spec.**
 `ggnative` is the only renderer. Check that `libggnative.so` is installed next
