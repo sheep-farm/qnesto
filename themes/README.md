@@ -1,8 +1,9 @@
 # QNEsto Themes
 
 Themes are JSON files loaded by the shell and selected from **View → Theme**.
-The bundled `default.json` is the fallback; `everforest.json` is a full
-themed example (based on Omarchy's Everforest palette). Put user themes in:
+The bundled `default.json` is the fallback; `everforest.json` and
+`retropc.json` are full themed examples (based on Omarchy's Everforest and
+Omarchy RetroPC palettes). Put user themes in:
 
 ```text
 ~/.config/QNEsto/themes/<id>.json
