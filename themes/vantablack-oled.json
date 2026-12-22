@@ -1,0 +1,70 @@
+{
+  "name": "Vantablack OLED",
+  "dark": true,
+  "source": "https://github.com/AdamIshbib/vantablack-oled",
+  "palette": {
+    "window": "#000000",
+    "windowText": "#ffffff",
+    "base": "#000000",
+    "alternateBase": "#1a1a1a",
+    "toolTipBase": "#1a1a1a",
+    "toolTipText": "#ffffff",
+    "text": "#ffffff",
+    "button": "#1a1a1a",
+    "buttonText": "#ffffff",
+    "brightText": "#ffffff",
+    "link": "#e8e8e8",
+    "highlight": "#e8e8e8",
+    "highlightedText": "#070707",
+    "placeholderText": "#505050",
+    "disabledText": "#7a7a7a",
+    "disabledWindowText": "#7a7a7a",
+    "disabledButtonText": "#7a7a7a"
+  },
+  "stylesheet": "QMenuBar { background: palette(window); border: none; }\nQToolBar { border: none; background: palette(window); padding: 2px; spacing: 2px; }\nQToolButton { border: none; border-radius: 3px; padding: 4px 12px; background: transparent; }\nQToolButton:hover { background: rgba(255, 255, 255, 24); }\nQToolButton:pressed, QToolButton:checked { background: palette(highlight); color: palette(highlightedText); }\nQTabWidget::pane { border: none; border-top: 1px solid #7a7a7a; }\nQTabWidget#editorArea::pane { background: #000000; }\nQTabBar::tab { background: transparent; border: none; padding: 5px 14px; }\nQTabBar::tab:selected { border-bottom: 2px solid palette(highlight); }\nQTabWidget#editorArea QTabBar::tab:hover { background: #1a1a1a; }\nQTabWidget#editorArea[paneActive=\"true\"] QTabBar::tab { color: #ffffff; }\nQTabWidget#editorArea[paneActive=\"true\"] QTabBar::tab:selected {\n    color: #ffffff;\n    border-bottom: 2px solid palette(highlight);\n}\nQTabWidget#editorArea[paneActive=\"false\"] QTabBar::tab { color: #7a7a7a; }\nQTabWidget#editorArea[paneActive=\"false\"] QTabBar::tab:selected {\n    color: #505050;\n    border-bottom: 2px solid rgba(232, 232, 232, 90);\n}\nQTabWidget#editorArea[paneActive=\"true\"][paneGrouped=\"true\"]::pane {\n    border: 1px solid rgba(232, 232, 232, 120);\n}\nQWidget#centerTabControls { background: transparent; }\nQToolButton#centerTabMaximize, QToolButton#centerTabClose {\n    border: none; border-radius: 3px; background: transparent; padding: 0;\n}\nQToolButton#centerTabMaximize:hover,\nQToolButton#centerTabClose:hover { background: rgba(255, 255, 255, 42); }\nQToolButton#centerTabMaximize:pressed,\nQToolButton#centerTabClose:pressed { background: rgba(255, 255, 255, 62); }\nQListWidget { border: none; background: palette(window); }\nQPlainTextEdit { border: none; background: palette(base); selection-background-color: #1a1a1a; selection-color: #ffffff; }\nQLineEdit { border: 1px solid #7a7a7a; border-radius: 3px; background: palette(base); selection-background-color: #1a1a1a; selection-color: #ffffff; }\nQStatusBar { background: palette(window); }\nActivityBar { background: #070707; }\nActivityBar QToolButton {\n    border: none; border-left: 2px solid transparent; border-radius: 0;\n    background: transparent; padding: 0;\n}\nActivityBar QToolButton:hover { background: rgba(255, 255, 255, 22); border-left-color: transparent; }\nActivityBar QToolButton:checked { background: rgba(255, 255, 255, 12); border-left: 2px solid palette(highlight); }\nActivityBar QToolButton:pressed { background: rgba(255, 255, 255, 26); }\nQToolButton#panelButton { border: none; border-radius: 3px; padding: 3px; }\nQToolButton#panelButton:hover { background: rgba(255, 255, 255, 22); }\nQToolButton#panelButton:checked { background: rgba(255, 255, 255, 12); }\nQLabel#placeholder { color: #7a7a7a; font-style: italic; }\nQLabel#sidebarTitle { color: #ffffff; background: #070707; padding: 2px 0; font-size: 11px; font-weight: 600; }\nQStatusBar QLabel#statusTag { color: #7a7a7a; padding: 0 8px; }\nQStatusBar QLabel#statusMessage { color: #ffffff; padding: 0 6px; }\n",
+  "appearance": {
+    "canvas": {
+      "background": "#070707",
+      "gridMinor": "#090909",
+      "gridMajor": "#1a1a1a"
+    },
+    "node": {
+      "background": "#1a1a1a",
+      "border": "#7a7a7a",
+      "title": "#ffffff",
+      "subtitle": "#e8e8e8",
+      "selectedBackground": "#1a1a1a",
+      "selectedBorder": "#e8e8e8",
+      "portOutline": "#070707",
+      "portText": "#ffffff",
+      "runningBorder": "#cecece",
+      "doneBorder": "#b6b6b6",
+      "errorBorder": "#a4a4a4",
+      "breakpoint": "#a4a4a4",
+      "breakpointOutline": "#5c5c5c"
+    },
+    "text": {
+      "background": "#090909",
+      "text": "#ffffff",
+      "heading": "#ffffff",
+      "status": "#505050"
+    },
+    "editor": {
+      "background": "#000000",
+      "text": "#ffffff",
+      "gutterBackground": "#090909",
+      "gutterText": "#7a7a7a",
+      "currentLine": "#1a1a1a",
+      "keyword": "#e8e8e8",
+      "directive": "#ffffff",
+      "string": "#b6b6b6",
+      "number": "#cecece",
+      "comment": "#7a7a7a"
+    },
+    "console": {
+      "background": "#090909",
+      "text": "#ffffff",
+      "selection": "#1a1a1a"
+    }
+  }
+}

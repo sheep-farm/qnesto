@@ -4,11 +4,13 @@ Themes are JSON files loaded by the shell and selected from **View → Theme**.
 The bundled `default.json` is the fallback; `everforest.json`,
 `retropc.json`, `tokyo-night.json`, `sunset-drive.json`, `guardian.json`,
 `josef.json`, `braun.json`, `olivetti.json`, `miasma.json`, `lumon.json`,
-`blade-runner-2049.json`, `cool-dawn.json`, `cyberphunk.json` and
-`darkroom-night-vision.json` are full themed examples (based on those Omarchy
-palettes, Elwood Radley's Josef/Braun/Olivetti themes, OldJobobo's
-Miasma/Lumon themes, the Blade Runner 2049 theme, and the Cool Dawn,
-CyberPhunk and Darkroom Night Vision themes). Put user themes in:
+`blade-runner-2049.json`, `cool-dawn.json`, `cyberphunk.json`,
+`darkroom-night-vision.json`, `sumi.json`, `white-v2.json`,
+`vantablack-oled.json` and `dos-moos.json` are full themed examples (based on
+those Omarchy palettes, Elwood Radley's Josef/Braun/Olivetti themes,
+OldJobobo's Miasma/Lumon themes, and the Blade Runner 2049, Cool Dawn,
+CyberPhunk, Darkroom Night Vision, Sumi, White v2, Vantablack OLED and
+Dos-Moos themes). Put user themes in:
 
 ```text
 ~/.config/QNEsto/themes/<id>.json
