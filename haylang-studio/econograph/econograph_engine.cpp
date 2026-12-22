@@ -736,9 +736,33 @@ std::string collectMacros(const std::string& text, const QString& baseDir,
 std::string expandMacroInvocations(const std::string& text,
                                    const MacroRegistry& registry,
                                    std::vector<std::string>& stack,
-                                   int depth, std::string& error) {
+                                   int depth, std::string& error,
+                                   std::vector<int>* outLineMap = nullptr) {
     std::string out;
     out.reserve(text.size());
+    if (outLineMap) {
+        outLineMap->clear();
+        outLineMap->push_back(1);
+    }
+    auto appendCopy = [&](size_t begin, size_t length) {
+        if (!outLineMap) {
+            out.append(text, begin, length);
+            return;
+        }
+        int line = macroLineAt(text, begin);
+        out.append(text, begin, length);
+        for (size_t k = begin; k < begin + length; ++k) {
+            if (text[k] == '\n') outLineMap->push_back(++line);
+        }
+    };
+    auto appendGenerated = [&](const std::string& generated, int originLine) {
+        out += generated;
+        if (!outLineMap) return;
+        size_t breaks = 0;
+        for (char ch : generated)
+            if (ch == '\n') ++breaks;
+        outLineMap->insert(outLineMap->end(), breaks, originLine);
+    };
     auto report = [&error](const std::string& message) {
         if (error.empty()) error = message;
     };
@@ -751,34 +775,34 @@ std::string expandMacroInvocations(const std::string& text,
                 if (text[end] == '\\' && end + 1 < text.size()) { end += 2; continue; }
                 if (text[end++] == '"') break;
             }
-            out.append(text, i, end - i);
+            appendCopy(i, end - i);
             i = end;
             continue;
         }
         if (c == '#' || (c == '/' && i + 1 < text.size() && text[i + 1] == '/')) {
             size_t end = text.find('\n', i);
             if (end == std::string::npos) end = text.size();
-            out.append(text, i, end - i);
+            appendCopy(i, end - i);
             i = end;
             continue;
         }
         if (c == '/' && i + 1 < text.size() && text[i + 1] == '*') {
             size_t end = text.find("*/", i + 2);
             end = end == std::string::npos ? text.size() : end + 2;
-            out.append(text, i, end - i);
+            appendCopy(i, end - i);
             i = end;
             continue;
         }
         if (c == '@' && i + 1 < text.size() && text[i + 1] == '[') {
             const size_t closeName = text.find(']', i + 2);
             if (closeName == std::string::npos) {
-                out += c;
+                appendCopy(i, 1);
                 ++i;
                 continue;
             }
             const std::string name = trimCopy(text.substr(i + 2, closeName - i - 2));
             if (!isMacroIdentifier(name)) {
-                out += c;
+                appendCopy(i, 1);
                 ++i;
                 continue;
             }
@@ -795,7 +819,7 @@ std::string expandMacroInvocations(const std::string& text,
                         std::to_string(macroLineAt(text, i)) +
                         ": macro call '@[" + name + "]' is not closed";
                     report(message);
-                    out += macroErrorAssert(message);
+                    appendGenerated(macroErrorAssert(message), macroLineAt(text, i));
                     i = text.size();
                     continue;
                 }
@@ -808,7 +832,7 @@ std::string expandMacroInvocations(const std::string& text,
                 const std::string message =
                     location + ": unknown macro '@[" + name + "]'";
                 report(message);
-                out += macroErrorAssert(message);
+                appendGenerated(macroErrorAssert(message), macroLineAt(text, i));
                 i = end;
                 continue;
             }
@@ -819,14 +843,14 @@ std::string expandMacroInvocations(const std::string& text,
                 chain += name;
                 const std::string message = location + ": macro recursion: " + chain;
                 report(message);
-                out += macroErrorAssert(message);
+                appendGenerated(macroErrorAssert(message), macroLineAt(text, i));
                 i = end;
                 continue;
             }
             if (depth >= 32) {
                 const std::string message = location + ": macro expansion too deep";
                 report(message);
-                out += macroErrorAssert(message);
+                appendGenerated(macroErrorAssert(message), macroLineAt(text, i));
                 i = end;
                 continue;
             }
@@ -835,7 +859,7 @@ std::string expandMacroInvocations(const std::string& text,
             if (!bindMacroArguments(definition, argsRaw, &values, &bindError)) {
                 const std::string message = location + ": macro '" + name + "': " + bindError;
                 report(message);
-                out += macroErrorAssert(message);
+                appendGenerated(macroErrorAssert(message), macroLineAt(text, i));
                 i = end;
                 continue;
             }
@@ -844,7 +868,7 @@ std::string expandMacroInvocations(const std::string& text,
                 const std::string message = location + ": macro '" + name +
                                             "' expansion exceeds 1 MB";
                 report(message);
-                out += macroErrorAssert(message);
+                appendGenerated(macroErrorAssert(message), macroLineAt(text, i));
                 i = end;
                 continue;
             }
@@ -852,36 +876,46 @@ std::string expandMacroInvocations(const std::string& text,
             std::string expanded = expandMacroInvocations(body, registry, stack,
                                                            depth + 1, error);
             stack.pop_back();
-            out += expanded;
+            appendGenerated(expanded, macroLineAt(text, i));
             if (out.size() > 1000000) {
                 const std::string message = location + ": macro expansion exceeds 1 MB";
                 report(message);
-                out += macroErrorAssert(message);
+                appendGenerated(macroErrorAssert(message), macroLineAt(text, i));
                 i = text.size();
                 continue;
             }
             i = end;
             continue;
         }
-        out += c;
+        appendCopy(i, 1);
         ++i;
     }
     return out;
 }
 
 std::string expandUserMacros(const std::string& script, const QString& baseDir,
-                             std::string* errorOut) {
+                             std::string* errorOut,
+                             std::vector<int>* lineMap = nullptr) {
     if (errorOut) errorOut->clear();
+    if (lineMap) lineMap->clear();
     if (script.find("@MACRO") == std::string::npos &&
         script.find("@LOAD_MACRO") == std::string::npos &&
-        script.find("@[") == std::string::npos)
+        script.find("@[") == std::string::npos) {
+        if (lineMap) {
+            int line = 1;
+            lineMap->push_back(line);
+            for (char c : script)
+                if (c == '\n') lineMap->push_back(++line);
+        }
         return script;
+    }
     MacroRegistry registry;
     std::string error;
     const std::string cleaned = collectMacros(script, baseDir, false, QString(),
                                               registry, 0, error);
     std::vector<std::string> stack;
-    std::string expanded = expandMacroInvocations(cleaned, registry, stack, 0, error);
+    std::string expanded = expandMacroInvocations(cleaned, registry, stack, 0,
+                                                  error, lineMap);
     if (errorOut) *errorOut = error;
     return expanded;
 }
@@ -5094,13 +5128,83 @@ void Graph::setupHayScriptNode(Node& node) {
     node.execute = nullptr;
 }
 
-std::string Graph::scriptProgram(const Node& node) const {
-    std::string processed = expandUserMacros(node.script, macroBaseDir, nullptr);
-    processed = stripMetadataDirectives(processed);
-    processed = stripDirectives(processed, "@INIT");
-    processed = rewriteTraceExpressions(node, processed);
-    processed = stripDirectives(processed, "@TRACE");
-    processed = stripDirectives(processed, "@SEED");
+namespace {
+
+std::string traceReplacementText(const Node& node, const DirectiveCall& call) {
+    std::string replacement;
+    for (const auto& arg : call.args) {
+        if (traceTokenIsPort(node, unquoteCopy(arg))) continue;
+        if (!replacement.empty()) replacement += "\n";
+        replacement += "print((" + arg + "))";
+    }
+    return replacement;
+}
+
+std::string buildScriptProgram(const Graph& graph, const Node& node,
+                               std::vector<int>* lineMapOut) {
+    const bool tracking = lineMapOut != nullptr;
+    if (tracking) lineMapOut->clear();
+    std::vector<int> lineMap;
+    std::string processed = tracking
+        ? expandUserMacros(node.script, graph.macroBaseDir, nullptr, &lineMap)
+        : expandUserMacros(node.script, graph.macroBaseDir, nullptr);
+    if (tracking && lineMap.empty()) lineMap.push_back(1);
+
+    auto countBreaks = [](const std::string& text, size_t begin, size_t end) {
+        int breaks = 0;
+        const size_t limit = std::min(end, text.size());
+        for (size_t i = begin; i < limit; ++i)
+            if (text[i] == '\n') ++breaks;
+        return breaks;
+    };
+    auto replaceRange = [&](size_t begin, size_t end, const std::string& replacement) {
+        if (tracking) {
+            const int oldBreaks = countBreaks(processed, begin, end);
+            const int newBreaks = countBreaks(replacement, 0, replacement.size());
+            size_t startLine = 0;
+            for (size_t i = 0; i < begin && i < processed.size(); ++i)
+                if (processed[i] == '\n') ++startLine;
+            if (lineMap.empty()) lineMap.push_back(1);
+            if (startLine >= lineMap.size()) startLine = lineMap.size() - 1;
+            const int origin = lineMap[startLine];
+            const int delta = newBreaks - oldBreaks;
+            if (delta > 0) {
+                lineMap.insert(lineMap.begin() + (std::ptrdiff_t)startLine + 1,
+                               (size_t)delta, origin);
+            } else if (delta < 0 && lineMap.size() > startLine + 1) {
+                const size_t remove = std::min(
+                    (size_t)(-delta), lineMap.size() - (startLine + 1));
+                lineMap.erase(lineMap.begin() + (std::ptrdiff_t)startLine + 1,
+                              lineMap.begin() + (std::ptrdiff_t)startLine + 1 +
+                                  (std::ptrdiff_t)remove);
+            }
+        }
+        processed.replace(begin, end - begin, replacement);
+    };
+
+    processed = stripMetadataDirectives(std::move(processed));
+
+    auto stripNamedDirectives = [&](const char* name) {
+        DirectiveCall call;
+        size_t from = 0;
+        while (scanDirective(processed, name, from, call)) {
+            const int breaks = countBreaks(processed, call.begin, call.end);
+            replaceRange(call.begin, call.end, std::string((size_t)breaks, '\n'));
+            from = call.begin + (size_t)breaks;
+        }
+    };
+    stripNamedDirectives("@INIT");
+    {
+        DirectiveCall call;
+        size_t from = 0;
+        while (scanDirective(processed, "@TRACE", from, call)) {
+            const std::string replacement = traceReplacementText(node, call);
+            replaceRange(call.begin, call.end, replacement);
+            from = call.begin + replacement.size();
+        }
+    }
+    stripNamedDirectives("@TRACE");
+    stripNamedDirectives("@SEED");
 
     // @INLIST[label,index[,default]] -> always a Hay list.
     size_t pos = 0;
@@ -5121,7 +5225,7 @@ std::string Graph::scriptProgram(const Node& node) const {
         std::string replacement = valueToHay(value);
         if (replacement.empty() || replacement.front() != '[')
             replacement = "[" + replacement + "]";
-        processed.replace(pos, end - pos + 1, replacement);
+        replaceRange(pos, end + 1, replacement);
         pos += replacement.size();
     }
 
@@ -5142,17 +5246,17 @@ std::string Graph::scriptProgram(const Node& node) const {
         if (idx >= 1 && idx <= node.nIn && idx <= (int)node.inputs.size())
             value = node.inputs[idx - 1];
         const std::string replacement = valueToHay(value);
-        processed.replace(pos, end - pos + 1, replacement);
+        replaceRange(pos, end + 1, replacement);
         pos += replacement.size();
     }
 
     // Runtime graph macros become ordinary prints consumed by the canvas.
-    auto rewriteMacro = [&processed](const char* name, auto makeReplacement) {
+    auto rewriteMacro = [&](const char* name, auto makeReplacement) {
         size_t from = 0;
         DirectiveCall call;
         while (scanDirective(processed, name, from, call)) {
             const std::string replacement = makeReplacement(call.args);
-            processed.replace(call.begin, call.end - call.begin, replacement);
+            replaceRange(call.begin, call.end, replacement);
             from = call.begin + replacement.size();
         }
     };
@@ -5187,8 +5291,10 @@ std::string Graph::scriptProgram(const Node& node) const {
                ", (" + value + "))";
     });
 
-    if (node.hasSeed)
+    if (node.hasSeed) {
+        if (tracking) lineMap.insert(lineMap.begin(), 0);
         processed = "set_seed(" + std::to_string(node.seed) + ")\n" + processed;
+    }
 
     // @OUT[label,index] = expr -> print("OUT_index", expr)
     for (const char* tag : {"@OUT[", "@OU["}) {
@@ -5210,7 +5316,7 @@ std::string Graph::scriptProgram(const Node& node) const {
             size_t eqPos = processed.find('=', bracketEnd);
             if (eqPos == std::string::npos || eqPos > lineEnd) {
                 // A directive without assignment only declares the port.
-                processed.erase(pos, bracketEnd - pos + 1);
+                replaceRange(pos, bracketEnd + 1, std::string());
                 continue;
             }
             std::string expr = processed.substr(eqPos + 1, lineEnd - eqPos - 1);
@@ -5218,11 +5324,23 @@ std::string Graph::scriptProgram(const Node& node) const {
             while (!expr.empty() && (expr.back() == ' ' || expr.back() == '\t' || expr.back() == '\r')) expr.pop_back();
             if (expr.empty()) { pos = lineEnd; continue; }
             std::string replacement = "print(\"OUT_" + std::to_string(idx) + "\", " + expr + ")";
-            processed.replace(pos, lineEnd - pos, replacement);
+            replaceRange(pos, lineEnd, replacement);
             pos += replacement.size();
         }
     }
+    if (tracking) *lineMapOut = std::move(lineMap);
     return processed;
+}
+
+} // namespace
+
+std::string Graph::scriptProgram(const Node& node) const {
+    return buildScriptProgram(*this, node, nullptr);
+}
+
+std::string Graph::scriptProgramForDebug(const Node& node,
+                                         std::vector<int>* sourceLines) const {
+    return buildScriptProgram(*this, node, sourceLines);
 }
 
 void Graph::parseScriptEvents(const QString& stdoutText, ScriptEvents* events) const {

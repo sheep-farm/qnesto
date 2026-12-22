@@ -21,6 +21,7 @@
 #include <QJsonObject>
 #include <QUuid>
 #include <QDir>
+#include <QTemporaryFile>
 #include <QFont>
 #include <QFontDatabase>
 #include <QPlainTextEdit>
@@ -55,6 +56,7 @@
 #include "econograph_liveview.h"
 #include "econograph_graphview.h"
 #include "econograph_canvas.h"
+#include "../common/hay_debug_session.h"
 
 using qnesto::sdk::HostContext;
 using qnesto::sdk::PluginInterface;
@@ -92,6 +94,15 @@ QString projectPathFromCommandLine() {
     }
     return {};
 }
+
+struct NodeScriptDebugHandle : public econograph::ScriptDebugHandle {
+    explicit NodeScriptDebugHandle(std::function<void()> fn)
+        : cancelCallback(std::move(fn)) {}
+    void cancel() override {
+        if (cancelCallback) cancelCallback();
+    }
+    std::function<void()> cancelCallback;
+};
 
 struct EconographController {
     HostContext* host = nullptr;
@@ -885,6 +896,245 @@ struct EconographController {
         return c ? c->graph() : nullptr;
     }
 
+    CodeEditor* activeScriptEditor() {
+        if (!host || !host->shell()) return nullptr;
+        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
+        QWidget* current = tabs ? tabs->currentWidget() : nullptr;
+        if (!current || !current->property("econographScriptEditor").toBool())
+            return nullptr;
+        return dynamic_cast<CodeEditor*>(current);
+    }
+
+    // ------------------------------------------------------- script debugger
+    std::unique_ptr<HayDebugSession> debug_;
+    QPointer<CodeEditor> debugEditor_;
+    QPointer<econograph::GraphCanvas> debugCanvas_;
+    QPointer<QTemporaryFile> debugTempFile_;
+    int debugNodeId_ = -1;
+    QString debugStdout_;
+    QString debugStderr_;
+    QString debugLastError_;
+    bool debugActiveRun_ = false;
+    bool debugCancelling_ = false;
+    econograph::GraphRunner::ScriptDebugDone debugDone_;
+
+    void initDebug() {
+        if (!host || !host->shell()) return;
+        debug_ = std::make_unique<HayDebugSession>(host);
+        debug_->onStateChanged = [this]() { updateMenuState(); };
+        debug_->onOutput = [this](const QString& category, const QString& text) {
+            if (!debugActiveRun_) return;
+            if (category == QLatin1String("stderr")) debugStderr_ += text;
+            else debugStdout_ += text;
+        };
+        debug_->onTerminated = [this]() { finishNodeDebug(); };
+        debug_->onStopped = [this]() { stoppedNodeDebug(); };
+        debug_->onFailed = [this](const QString& message) {
+            debugLastError_ = message;
+        };
+    }
+
+    void shutdown() {
+        for (econograph::GraphCanvas* canvas : allProjectCanvases())
+            if (canvas) canvas->cancelScriptDebug();
+        if (debug_) debug_->shutdown();
+        clearNodeDebugState();
+    }
+
+    void clearNodeDebugState() {
+        if (debugTempFile_) {
+            delete debugTempFile_.data();
+            debugTempFile_ = nullptr;
+        }
+        debugEditor_ = nullptr;
+        debugCanvas_ = nullptr;
+        debugNodeId_ = -1;
+        debugStdout_.clear();
+        debugStderr_.clear();
+        debugLastError_.clear();
+        debugActiveRun_ = false;
+        debugDone_ = nullptr;
+    }
+
+    void finishNodeDebug() {
+        if (!debugActiveRun_) return;
+        auto done = std::move(debugDone_);
+        const QString out = debugStdout_;
+        const QString err = debugStderr_.trimmed();
+        clearNodeDebugState();
+        updateMenuState();
+        if (done) done(out, err);
+    }
+
+    void stoppedNodeDebug() {
+        if (!debugActiveRun_) return;
+        const bool cancelledByRunner = debugCancelling_;
+        QPointer<econograph::GraphCanvas> canvas = debugCanvas_;
+        clearNodeDebugState();
+        updateMenuState();
+        if (!cancelledByRunner && canvas) canvas->stopRun();
+    }
+
+    void cancelNodeScriptDebugFromRunner() {
+        debugCancelling_ = true;
+        if (debug_ && debug_->isActive()) debug_->stop();
+        debugCancelling_ = false;
+        clearNodeDebugState();
+        updateMenuState();
+    }
+
+    void stopNodeDebugSession() {
+        if (debug_ && debug_->isActive()) {
+            debug_->stop();
+        } else {
+            clearNodeDebugState();
+            updateMenuState();
+        }
+    }
+
+    void debugScriptStart() {
+        auto* editor = activeScriptEditor();
+        if (!editor) return;
+        auto* canvas = qobject_cast<econograph::GraphCanvas*>(
+            editor->property("econographCanvas").value<QObject*>());
+        const int nodeId = editor->property("econographNodeId").toInt();
+        if (!canvas || !canvas->graph()) return;
+        econograph::Node* node = canvas->graph()->find(nodeId);
+        if (!node || node->type != econograph::NodeType::Script) return;
+        if (debug_ && debug_->isActive()) {
+            if (debugEditor_ == editor && debugCanvas_ == canvas &&
+                debugNodeId_ == nodeId) {
+                if (!debug_->isPaused()) return;
+                debug_->continueExecution();
+                updateMenuState();
+                return;
+            }
+            stopNodeDebugSession();
+        }
+        if (node->script.empty()) return;
+        canvas->setScriptBreakpoints(nodeId, editor->breakpoints());
+        if (canvas->isRunning() || canvas->hasSession()) canvas->stopRun();
+        canvas->debugScriptNode(nodeId);
+        updateMenuState();
+    }
+
+    void nodeDebugStep(void (HayDebugSession::*command)()) {
+        if (!debug_ || !debug_->isPaused()) return;
+        (debug_.get()->*command)();
+        updateMenuState();
+    }
+
+    void toggleScriptBreakpointAtCursor() {
+        auto* editor = activeScriptEditor();
+        if (!editor) return;
+        editor->toggleBreakpoint(editor->textCursor().blockNumber() + 1);
+    }
+
+    bool handleDebugTabClosed(QWidget* widget) {
+        if (!widget) return false;
+        if (debug_ && debug_->handleTabClosed(widget)) return true;
+        if (debug_ && debug_->panelWidget() == widget) {
+            stopNodeDebugSession();
+            return true;
+        }
+        if (debugEditor_ && widget == (QWidget*)debugEditor_) {
+            stopNodeDebugSession();
+            return false;
+        }
+        if (debugCanvas_ && widget == (QWidget*)debugCanvas_) {
+            stopNodeDebugSession();
+            return false;
+        }
+        return false;
+    }
+
+    std::shared_ptr<econograph::ScriptDebugHandle> launchNodeScriptDebug(
+        econograph::GraphCanvas* canvas, econograph::Node& node,
+        const QString&, bool, econograph::GraphRunner::ScriptDebugDone done) {
+        if (!canvas || !canvas->graph()) return nullptr;
+        if (!debug_) initDebug();
+        if (!debug_) return nullptr;
+        if (debug_->isActive()) stopNodeDebugSession();
+        clearNodeDebugState();
+        CodeEditor* editor = openScriptEditor(canvas, node.id);
+        if (!editor) return nullptr;
+
+        const int nodeId = node.id;
+        std::vector<int> lineMap;
+        const std::string program =
+            canvas->graph()->scriptProgramForDebug(node, &lineMap);
+        auto* temp = new QTemporaryFile(
+            QDir::tempPath() + QStringLiteral("/qnesto_debug_XXXXXX.hay"),
+            canvas);
+        if (!temp->open()) {
+            delete temp;
+            const QString error =
+                QStringLiteral("cannot create temporary debug script");
+            QTimer::singleShot(0, canvas, [done, error]() {
+                if (done) done(QString(), error);
+            });
+            return std::make_shared<NodeScriptDebugHandle>([]() {});
+        }
+        temp->write(program.data(), (qint64)program.size());
+        temp->flush();
+
+        const QStringList lines =
+            QString::fromStdString(program).split(QLatin1Char('\n'));
+        auto sourceMap = std::make_shared<QHash<int, QList<int>>>();
+        auto programMap = std::make_shared<QVector<int>>(lineMap.size(), 0);
+        for (int i = 0; i < (int)lineMap.size(); ++i) {
+            const int source = lineMap[(size_t)i];
+            (*programMap)[i] = source;
+            if (source <= 0) continue;
+            const QString text = i < lines.size() ? lines.at(i) : QString();
+            if (text.trimmed().isEmpty()) continue;
+            (*sourceMap)[source].append(i + 1);
+        }
+        debug_->setLineMapping(
+            [sourceMap](int line) { return sourceMap->value(line); },
+            [programMap](int line) {
+                if (line >= 1 && line <= programMap->size()) {
+                    const int source = programMap->at(line - 1);
+                    return source > 0 ? source : 0;
+                }
+                return 0;
+            });
+
+        debugTempFile_ = temp;
+        debugCanvas_ = canvas;
+        debugEditor_ = editor;
+        debugNodeId_ = nodeId;
+        debugActiveRun_ = true;
+        debugDone_ = std::move(done);
+        debugStdout_.clear();
+        debugStderr_.clear();
+        debugLastError_.clear();
+        debugCancelling_ = false;
+
+        QString workingDir;
+        if (!canvas->projectPath().isEmpty())
+            workingDir = QFileInfo(canvas->projectPath()).absolutePath();
+
+        const bool started = debug_->start(
+            temp->fileName(), editor, editor->breakpoints(), workingDir);
+        if (!started) {
+            const QString error = debugLastError_.isEmpty()
+                ? QStringLiteral("failed to start debugger")
+                : debugLastError_;
+            auto pendingDone = std::move(debugDone_);
+            clearNodeDebugState();
+            updateMenuState();
+            QTimer::singleShot(0, canvas, [pendingDone, error]() {
+                if (pendingDone) pendingDone(QString(), error);
+            });
+            return std::make_shared<NodeScriptDebugHandle>([]() {});
+        }
+        updateMenuState();
+        return std::make_shared<NodeScriptDebugHandle>([this]() {
+            cancelNodeScriptDebugFromRunner();
+        });
+    }
+
     void updateMenuState() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -963,6 +1213,44 @@ struct EconographController {
                 a->setChecked(ms == refresh);
             }
         }
+
+        // Node script debugging only applies to a script editor tab (or while
+        // a script debug session is paused in the background).
+        CodeEditor* scriptEditor = activeScriptEditor();
+        econograph::GraphCanvas* scriptCanvas = nullptr;
+        econograph::Node* scriptNode = nullptr;
+        int scriptNodeId = -1;
+        if (scriptEditor) {
+            scriptCanvas = qobject_cast<econograph::GraphCanvas*>(
+                scriptEditor->property("econographCanvas").value<QObject*>());
+            scriptNodeId = scriptEditor->property("econographNodeId").toInt();
+            if (scriptCanvas && scriptCanvas->graph())
+                scriptNode = scriptCanvas->graph()->find(scriptNodeId);
+        }
+        const bool nodeDebugActive = debug_ && debug_->isActive();
+        const bool nodeDebugPaused = nodeDebugActive && debug_->isPaused();
+        const bool nodeDebugRunning = nodeDebugActive && !nodeDebugPaused;
+        const bool onDebugNode = scriptEditor && debug_ &&
+            debugEditor_ == scriptEditor && debugCanvas_ == scriptCanvas &&
+            debugNodeId_ == scriptNodeId;
+        const bool canNodeDebug = scriptEditor && scriptCanvas && scriptNode &&
+            scriptNode->type == econograph::NodeType::Script &&
+            !scriptNode->script.empty() &&
+            (!scriptCanvas->isRunning() || onDebugNode);
+        reg->setMenuVisible("DEBUG/SCRIPT",
+                            scriptEditor != nullptr || nodeDebugActive);
+        if (auto* a = reg->action("DEBUG/SCRIPT/START"))
+            a->setEnabled(canNodeDebug && !nodeDebugRunning);
+        if (auto* a = reg->action("DEBUG/SCRIPT/STOP"))
+            a->setEnabled(onDebugNode && nodeDebugActive);
+        if (auto* a = reg->action("DEBUG/SCRIPT/NEXT"))
+            a->setEnabled(onDebugNode && nodeDebugPaused);
+        if (auto* a = reg->action("DEBUG/SCRIPT/STEP_IN"))
+            a->setEnabled(onDebugNode && nodeDebugPaused);
+        if (auto* a = reg->action("DEBUG/SCRIPT/STEP_OUT"))
+            a->setEnabled(onDebugNode && nodeDebugPaused);
+        if (auto* a = reg->action("DEBUG/SCRIPT/BREAKPOINT"))
+            a->setEnabled(canNodeDebug && !nodeDebugRunning);
     }
 
     void setRefreshPolicy(int milliseconds) {
@@ -1589,6 +1877,13 @@ public:
         });
         QObject::connect(canvas->scene(), &QGraphicsScene::selectionChanged,
                          [this]() { updateMenuState(); });
+        canvas->setScriptDebugLauncher(
+            [this, canvas](econograph::Node& node, const QString& title,
+                           bool stopAtBreakpoints,
+                           econograph::GraphRunner::ScriptDebugDone done) {
+                return launchNodeScriptDebug(canvas, node, title,
+                                             stopAtBreakpoints, std::move(done));
+            });
         QObject::connect(canvas, &econograph::GraphCanvas::stepExecuted,
                          [this, canvas](int nodeId, int, int, const QString&) {
             openGraphViewsForNode(canvas, nodeId);
@@ -1747,6 +2042,11 @@ public:
         editor->setProperty("econographNodeId", nodeId);
         editor->applyAppearance();
         editor->setPlainText(QString::fromStdString(node->script));
+        {
+            QSet<int> points;
+            for (int line : node->debugBreakpoints) points.insert(line);
+            editor->setBreakpoints(points);
+        }
         host->shell()->setWorkspaceState(
             editor, QJsonObject{
                         {QStringLiteral("type"), QStringLiteral("econograph.script")},
@@ -1770,6 +2070,16 @@ public:
             editorGuard->deleteLater();
         });
 
+        editor->onBreakpointsChanged =
+            [this, canvasGuard, editorGuard, graph, nodeId]() {
+                if (!canvasGuard || !editorGuard) return;
+                canvasGuard->setScriptBreakpoints(nodeId,
+                                                  editorGuard->breakpoints());
+                if (debug_ && debug_->isActive() &&
+                    debugEditor_ == editorGuard && debugNodeId_ == nodeId)
+                    debug_->syncBreakpoints(editorGuard->breakpoints());
+            };
+
         // Sync changes back to the node.
         QObject::connect(editor, &QPlainTextEdit::textChanged,
                          [this, canvasGuard, editorGuard, graph, nodeId]() {
@@ -1785,14 +2095,14 @@ public:
     }
 
     // Opens (or focuses) the script editor tab for a node of a given canvas.
-    void openScriptEditor(econograph::GraphCanvas* canvas, int nodeId) {
-        if (!canvas || !host || !host->shell()) return;
+    CodeEditor* openScriptEditor(econograph::GraphCanvas* canvas, int nodeId) {
+        if (!canvas || !host || !host->shell()) return nullptr;
         auto* graph = canvas->graph();
-        if (!graph) return;
+        if (!graph) return nullptr;
         econograph::Node* node = graph->find(nodeId);
-        if (!node || node->type != econograph::NodeType::Script) return;
+        if (!node || node->type != econograph::NodeType::Script) return nullptr;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        if (!tabs) return;
+        if (!tabs) return nullptr;
 
         // One editor per (canvas, node), even after the tab was dragged to
         // another center pane: focus the existing page instead of cloning it.
@@ -1804,18 +2114,19 @@ public:
                     w->property("econographCanvas").value<QObject*>() == canvas &&
                     w->property("econographNodeId").toInt() == nodeId) {
                     focusExistingTab(owner, i, w);
-                    return;
+                    return dynamic_cast<CodeEditor*>(w);
                 }
             }
         }
 
         auto* editor = createScriptEditor(canvas, nodeId);
-        if (!editor) return;
+        if (!editor) return nullptr;
         const QString label = scriptTabLabel(*node);
         int idx = tabs->addTab(editor, label);
         tabs->setTabToolTip(idx, QStringLiteral("%1 \u00b7 node %2")
                                     .arg(label).arg(nodeId));
         tabs->setCurrentIndex(idx);
+        return editor;
     }
 
     // Keeps a script node's ports and execution in sync with its text. The
@@ -1841,6 +2152,27 @@ public:
             if (auto* ni = dynamic_cast<econograph::NodeItem*>(item))
                 ni->setSelected(std::find(selected.begin(), selected.end(), ni->nodeId()) != selected.end());
     }
+
+    QNESTO_MENU("DEBUG/SCRIPT", "&Node Script", "", 6, true)
+    void nodeScriptDebugMenu() {}
+
+    QNESTO_MENU("DEBUG/SCRIPT/START", "Start/&Continue Script Debugging", "F5", 0, false, false, false)
+    void nodeScriptDebugStart() { debugScriptStart(); }
+
+    QNESTO_MENU("DEBUG/SCRIPT/STOP", "&Stop Script Debugging", "Shift+F5", 1, false, false, false)
+    void nodeScriptDebugStop() { stopNodeDebugSession(); }
+
+    QNESTO_MENU("DEBUG/SCRIPT/NEXT", "Step &Over", "F10", 2, false, false, false)
+    void nodeScriptDebugNext() { nodeDebugStep(&HayDebugSession::next); }
+
+    QNESTO_MENU("DEBUG/SCRIPT/STEP_IN", "Step &Into", "Ctrl+F11", 3, false, false, false)
+    void nodeScriptDebugStepIn() { nodeDebugStep(&HayDebugSession::stepIn); }
+
+    QNESTO_MENU("DEBUG/SCRIPT/STEP_OUT", "Step O&ut", "Shift+F11", 4, false, false, false)
+    void nodeScriptDebugStepOut() { nodeDebugStep(&HayDebugSession::stepOut); }
+
+    QNESTO_MENU("DEBUG/SCRIPT/BREAKPOINT", "Toggle &Breakpoint", "F9", 5, false, false, true)
+    void nodeScriptDebugBreakpoint() { toggleScriptBreakpointAtCursor(); }
 
 #if !QNESTO_HAS_REFLECTION
     void registerStatic(HostContext* host) {
@@ -1879,6 +2211,7 @@ class EconographPlugin : public QObject, public PluginInterface {
 public:
     void initialize(HostContext* host) override {
         controller_.host = host;
+        controller_.initDebug();
         if (host && host->shell()) {
             econograph::theme::setGlobalAppearance(host->shell()->themeAppearance());
 #if QNESTO_HAS_REFLECTION
@@ -1966,6 +2299,9 @@ public:
             });
         }
     }
+    void shutdown() override {
+        controller_.shutdown();
+    }
     QList<QObject*> extensions() override { return {}; }
 public slots:
     void onThemeChanged() {
@@ -1978,6 +2314,10 @@ public slots:
         // The shell detaches a tab but does not own its widget. Everything
         // econograph put in the tab area is deleted here (deferred, because
         // the signal arrives while the shell is still closing the tab).
+        if (controller_.handleDebugTabClosed(w)) {
+            controller_.updateMenuState();
+            return;
+        }
         if (auto* canvas = qobject_cast<econograph::GraphCanvas*>(w)) {
             canvas->stopRun();
             controller_.closeProjectViews(canvas);

@@ -362,6 +362,32 @@ A breakpoint pauses **before** the node runs. `@PAUSE` pauses **after** the
 node and only in a debug run. A paused session can be resumed with `F5`; `F6`
 stops it before starting an incremental run.
 
+### Debugging script nodes with DAP
+
+A script node's editor tab supports line-level debugging through `hay dap`.
+Click the gutter (or press `F9` on the cursor line) to set breakpoints inside
+the script, then use **Debug → Node Script** (the same shortcuts as the pure
+Hayashi editor):
+
+| Action | Shortcut |
+| --- | --- |
+| Start / Continue script debugging | `F5` |
+| Toggle breakpoint at cursor | `F9` |
+| Step over | `F10` |
+| Step into | `Ctrl+F11` |
+| Step out | `Shift+F11` |
+| Stop script debugging | `Shift+F5` |
+
+The plugin binds `@IN` / `@INLIST` values from the graph, writes a temporary
+Hayashi program with a source-line map, and displays the shared **Debug**
+sidebar panel (Locals/Globals, lazy expansion, Evaluate, DataFrame/Graph
+snapshots). When the session ends, `@OUT` values are applied to the node.
+During **Debug Graph** (`Ctrl+F5`), a script node with line breakpoints runs
+under the DAP debugger and pauses in its script editor; resuming finishes the
+node and continues the graph. Line breakpoints force the local runner for
+that debug run, while normal runs and debug runs without script line
+breakpoints keep using the background daemon when a project is saved.
+
 ### Incremental runs
 
 A node is dirty when:
@@ -390,9 +416,9 @@ automatically until the user explicitly closes it. Closing the Console tab (or
 toggling the Console off) keeps future log output from reopening it; it only
 returns on an explicit `View → Toggle Console`, with its log preserved. The
 Console is only available in windows that contain at least one project tab;
-editor-only windows never show it and hide the menu bar as well. Closing a
-project also closes its Console tab; restoring a workspace restores each
-project's Console text.
+editor-only windows keep the menu bar for their `.hay` commands (with
+`Graph` hidden) but not the Console. Closing a project also closes its
+Console tab; restoring a workspace restores each project's Console text.
 
 `@TRACE` has two forms:
 

@@ -11,7 +11,7 @@
 HayDapClient::HayDapClient(QObject* parent) : QObject(parent) {}
 HayDapClient::~HayDapClient() = default;
 
-bool HayDapClient::start(const QString&, const QList<int>&) {
+bool HayDapClient::start(const QString&, const QList<int>&, const QString&) {
     emit failed(QStringLiteral("Debugging is not available in the web build"));
     return false;
 }
@@ -64,7 +64,8 @@ QString HayDapClient::locateHay() const {
     return {};
 }
 
-bool HayDapClient::start(const QString& program, const QList<int>& breakpoints) {
+bool HayDapClient::start(const QString& program, const QList<int>& breakpoints,
+                        const QString& workingDirectory) {
     stop();
     const QString hay = locateHay();
     if (hay.isEmpty()) {
@@ -84,7 +85,9 @@ bool HayDapClient::start(const QString& program, const QList<int>& breakpoints) 
 
     process_ = new QProcess(this);
     process_->setProcessChannelMode(QProcess::SeparateChannels);
-    process_->setWorkingDirectory(QFileInfo(program).absolutePath());
+    process_->setWorkingDirectory(workingDirectory.isEmpty()
+                                      ? QFileInfo(program).absolutePath()
+                                      : workingDirectory);
     connect(process_, &QProcess::readyReadStandardOutput, this, [this]() { flush(); });
     connect(process_, &QProcess::readyReadStandardError, this, [this]() {
         if (!process_) return;

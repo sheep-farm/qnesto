@@ -219,6 +219,36 @@ void runTests() {
         const std::string program = graph.scriptProgram(node);
         check(program.find("print(\"OUT_1\", 3.5 * 2)") != std::string::npos,
               "scriptProgram substitutes inputs and rewrites outputs");
+
+        std::vector<int> lineMap;
+        const std::string debugProgram = graph.scriptProgramForDebug(node, &lineMap);
+        check(debugProgram == program && lineMap.size() == 2 &&
+                  lineMap[0] == 1 && lineMap[1] == 2,
+              "scriptProgramForDebug keeps the generated program and source line map");
+    }
+
+    // Debug line mapping survives @SEED, metadata blocks and @GRAPH blocks.
+    {
+        Graph graph;
+        Node node = scriptNode(
+            "@IN[x,1]\n"
+            "let a = 2\n"
+            "@SEED(7)\n"
+            "@OUT[y,1] = @IN[x,1] + a");
+        node.nIn = 1;
+        node.inputs.resize(1);
+        node.inputs[0].kind = PortKind::Number;
+        node.inputs[0].number = 5;
+        node.inputs[0].hasValue = true;
+        node.hasSeed = true;
+        node.seed = 7;
+        std::vector<int> lineMap;
+        const std::string program = graph.scriptProgramForDebug(node, &lineMap);
+        check(program.rfind("set_seed(7)\n", 0) == 0 && lineMap.size() == 5 &&
+                  lineMap[0] == 0 && lineMap[1] == 1 && lineMap[2] == 2 &&
+                  lineMap[3] == 3 && lineMap[4] == 4 &&
+                  program.find("print(\"OUT_1\", 5 + a)") != std::string::npos,
+              "scriptProgramForDebug maps @SEED padding and directives to source lines");
     }
 
     // applyScriptOutput parses the declared port.

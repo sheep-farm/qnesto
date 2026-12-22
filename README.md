@@ -91,14 +91,23 @@ inline hex color swatches, save/dirty tracking and workspace restore. The
 bottom Log pane) and stops it with `Ctrl+Shift+F5`.
 
 For real debugging, **Debug → Start/Continue Debugging** (`F5`) saves the file
-and launches `hay dap <file>` through the editor's Debug Adapter Protocol
-client. The right-hand **Sidebar** (shown with `View → Toggle Sidebar`) holds
+and launches `hay dap <file>` through the shared Debug Adapter Protocol
+session. The right-hand **Sidebar** (shown with `View → Toggle Sidebar`) holds
 the **Debug** panel: Continue/Stop/Step Over/Step Into/Step Out controls,
 clickable gutter breakpoints (`F9`), a debug-line highlight, lazy Locals and
 Globals variables, expression evaluation, and DataFrame/Graph snapshot views
 for DataFrame variables. Shortcuts: `F10` step over, `Ctrl+F11` step into,
 `Shift+F11` step out, `Shift+F5` stop. See
 [`haylang-studio/editor/README.md`](haylang-studio/editor/README.md).
+
+The same debugger is available for Econograph **script nodes**. Open a node's
+script editor tab, set gutter breakpoints, and use **Debug → Node Script** or
+the same shortcuts (`F5` start/continue, `F9` breakpoint, `F10` step over,
+`Ctrl+F11` step into, `Shift+F11` step out, `Shift+F5` stop). The plugin
+generates the node's bound Hayashi program in a temporary file, maps debugger
+lines back to the editor, and passes `@IN` values from the graph. Line
+breakpoints also pause **Debug Graph** (`Ctrl+F5`) inside the script node;
+when the session ends, the node outputs are applied and the graph continues.
 
 ## Center split
 
@@ -195,11 +204,12 @@ a Node Graph project).
 stays hidden until toggled, even when plugins add pages to it. When the user
 explicitly closes the Console (closing its tab or toggling it off), automatic
 log output never reopens it: it only returns on an explicit `Toggle Console`
-action. Workspace windows with a project tab carry the full menu bar and may
-show the Console. Windows holding only editor or other non-project tabs hide
-the menu bar and ignore `Toggle Console`; the Console also hides automatically
-when the last project leaves a window. Empty windows kept open after closing
-a project retain the menu bar so another project can be picked from File.
+action. Workspace windows with a project tab may show the Console. Windows
+holding only editor or other non-project tabs keep the menu bar so pure `.hay`
+commands stay reachable but ignore `Toggle Console`; the Console also hides
+automatically when the last project leaves a window. Empty windows kept open
+after closing a project retain the menu bar so another project can be picked
+from File.
 Each project owns its own Console tab in its window. The menu action publishes
 `cmd=toggle` intents on `app.console` (also accepting `cmd=show|hide`), and the
 shell broadcasts the resulting visibility state on the same channel.

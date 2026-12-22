@@ -152,6 +152,8 @@ public:
     void stepOnce();      // one node (same as stepRun)
     void startRun();      // F5: run all remaining nodes, ignoring breakpoints
     void startDebug();    // Ctrl+F5: run until a breakpoint or the end
+    void debugScriptNode(int nodeId); // debug one script node with hay dap
+    void cancelScriptDebug();
     void startDirtyRun(); // F6: run only dirty nodes and their descendants
     void stepRun();       // F10: execute exactly one node
     void stopRun();       // Shift+F5
@@ -178,6 +180,11 @@ public:
     QList<int> selectionFor(int nodeId, int port) const;
     void addSelectionOutput(int nodeId);
     bool hasDirtyNodes() const;
+    // DAP debugging for script nodes.
+    void setScriptDebugLauncher(GraphRunner::ScriptDebugLauncher launcher);
+    void setScriptBreakpoints(int nodeId, const QList<int>& lines);
+    QList<int> scriptBreakpoints(int nodeId) const;
+    bool graphHasScriptBreakpoints() const;
 signals:
     void stepped();
     // Emitted after a remote/daemon published batch has been copied into the
@@ -224,6 +231,7 @@ private:
     void daemonFailed(const QString& reason);
     void daemonRunState(bool running, bool session);
     bool usesSelectiveMaterialization() const;
+    bool localRunnerActive() const;
     void pushDaemonWatch();
     void applyPublished(const QJsonArray& outputs, const QJsonArray& errors);
     void updateDaemonStale();

@@ -23,7 +23,8 @@ public:
     explicit HayDapClient(QObject* parent = nullptr);
     ~HayDapClient() override;
 
-    bool start(const QString& program, const QList<int>& breakpoints);
+    bool start(const QString& program, const QList<int>& breakpoints,
+               const QString& workingDirectory = QString());
     bool isRunning() const;
     void stop();
 

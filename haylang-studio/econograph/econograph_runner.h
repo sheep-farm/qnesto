@@ -18,6 +18,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -30,6 +31,14 @@ class QProcess;
 #endif
 
 namespace econograph {
+
+// A DAP script debug run owned by the plugin controller. Returning a handle
+// lets the runner cancel the session when the graph is stopped or destroyed.
+class ScriptDebugHandle {
+public:
+    virtual ~ScriptDebugHandle() = default;
+    virtual void cancel() = 0;
+};
 
 class GraphRunner : public QObject {
     Q_OBJECT
@@ -60,6 +69,25 @@ public:
     void markAllDirty();
     bool hasDirtyNodes() const;
     void toggleBreakpoint(int nodeId);
+
+    // Optional DAP hook for Node scripts. It is called for script nodes with
+    // line breakpoints during a debug run, and for debugScriptNode(). The
+    // callback returns an empty function when debugging is not handled (the
+    // runner then falls back to the normal Hayashi execution path).
+    using ScriptDebugDone = std::function<void(const QString& stdoutText,
+                                               const QString& error)>;
+    using ScriptDebugLauncher = std::function<std::shared_ptr<ScriptDebugHandle>(
+        Node& node, const QString& title, bool stopAtBreakpoints,
+        ScriptDebugDone done)>;
+    void setScriptDebugLauncher(ScriptDebugLauncher launcher) {
+        scriptDebugLauncher_ = std::move(launcher);
+    }
+
+    // Runs one script node under the debugger without touching upstream
+    // outputs. Used by the script editor "Debug Script" action.
+    void debugScriptNode(int nodeId);
+    void cancelScriptDebug();
+    bool scriptDebugging() const { return scriptDebugHandle_ != nullptr; }
 
     // Execution controls mirror the old GraphCanvas API.
     void startRun();      // F5: run all remaining nodes
@@ -118,6 +146,9 @@ private:
     bool traceWanted(const Node& node, bool output, int index);
     void runNodeExports(Node& node, const QString& title);
     void launchScript(Node& node);
+    void finishScriptRun(int nodeId, const QString& title,
+                         const QString& stdoutText, const QString& errorMessage,
+                         bool ok);
     void launchScriptWithServer(Node& node, const QString& title);
     void finishServerScript(int nodeId, const QString& title,
                             const QJsonObject& result, const QString& error);
@@ -160,6 +191,10 @@ private:
     HayClient* server_ = nullptr;
     bool serverTried_ = false;
     quint64 serverToken_ = 0;
+    ScriptDebugLauncher scriptDebugLauncher_;
+    std::shared_ptr<ScriptDebugHandle> scriptDebugHandle_;
+    quint64 scriptDebugToken_ = 0;
+    int scriptDebugForcedNode_ = -1;
 };
 
 } // namespace econograph

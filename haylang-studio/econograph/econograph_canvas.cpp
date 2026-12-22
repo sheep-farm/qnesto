@@ -873,7 +873,7 @@ GraphCanvas::~GraphCanvas() {
 
 void GraphCanvas::refreshExecutionHighlight() {
 #if !defined(Q_OS_WASM)
-    const bool remote = daemon_ || daemonStarting_;
+    const bool remote = !localRunnerActive() && (daemon_ || daemonStarting_);
     const int executing = remote ? -1 : executingNode();
     const int lastExecuted = remote ? remoteLast_ : lastExecutedNode();
 #else
@@ -902,8 +902,13 @@ void GraphCanvas::updateNodeItem(int nodeId) {
             }
 }
 
+bool GraphCanvas::localRunnerActive() const {
+    return runner_ && (runner_->isRunning() || runner_->hasSession());
+}
+
 bool GraphCanvas::isRunning() const {
 #if !defined(Q_OS_WASM)
+    if (localRunnerActive()) return runner_->isRunning();
     if (daemon_ || daemonStarting_)
         return remoteRunning_ || daemonStarting_;
 #endif
@@ -912,6 +917,7 @@ bool GraphCanvas::isRunning() const {
 
 bool GraphCanvas::hasSession() const {
 #if !defined(Q_OS_WASM)
+    if (localRunnerActive()) return runner_->hasSession();
     if (daemon_ || daemonStarting_)
         return remoteSession_ || daemonStarting_;
 #endif
@@ -935,6 +941,10 @@ void GraphCanvas::dispatchLocal(DaemonOp op) {
 
 void GraphCanvas::startDaemonOrLocal(DaemonOp op) {
     if (op == DaemonOp::None) return;
+    if (localRunnerActive()) {
+        dispatchLocal(op);
+        return;
+    }
 #if !defined(Q_OS_WASM)
     if (daemonUsable()) {
         pendingDaemonOp_ = op;
@@ -953,12 +963,79 @@ void GraphCanvas::startDaemonOrLocal(DaemonOp op) {
 }
 
 void GraphCanvas::startRun() { startDaemonOrLocal(DaemonOp::Run); }
-void GraphCanvas::startDebug() { startDaemonOrLocal(DaemonOp::Debug); }
+void GraphCanvas::startDebug() {
+#if !defined(Q_OS_WASM)
+    // Line breakpoints inside script nodes require the local runner (the
+    // daemon does not host hay dap sessions).
+    if (graphHasScriptBreakpoints()) {
+        if (daemon_ && daemon_->isConnected() && (remoteRunning_ || remoteSession_)) {
+            daemon_->stop();
+            remoteRunning_ = false;
+            remoteSession_ = false;
+            emit runStateChanged(false);
+        }
+        dispatchLocal(DaemonOp::Debug);
+        return;
+    }
+#endif
+    startDaemonOrLocal(DaemonOp::Debug);
+}
+void GraphCanvas::cancelScriptDebug() {
+    if (runner_) runner_->cancelScriptDebug();
+}
+
+void GraphCanvas::debugScriptNode(int nodeId) {
+    if (!runner_) return;
+#if !defined(Q_OS_WASM)
+    if (daemon_ && daemon_->isConnected() && (remoteRunning_ || remoteSession_)) {
+        daemon_->stop();
+        remoteRunning_ = false;
+        remoteSession_ = false;
+        emit runStateChanged(false);
+    }
+#endif
+    runner_->debugScriptNode(nodeId);
+}
 void GraphCanvas::startDirtyRun() { startDaemonOrLocal(DaemonOp::DirtyRun); }
 void GraphCanvas::stepRun() { startDaemonOrLocal(DaemonOp::Step); }
 void GraphCanvas::stepOnce() { startDaemonOrLocal(DaemonOp::Step); }
-void GraphCanvas::stopRun() { startDaemonOrLocal(DaemonOp::Stop); }
+void GraphCanvas::stopRun() {
+    if (localRunnerActive()) {
+        dispatchLocal(DaemonOp::Stop);
+        return;
+    }
+    startDaemonOrLocal(DaemonOp::Stop);
+}
 void GraphCanvas::resetRun() { startDaemonOrLocal(DaemonOp::Reset); }
+
+void GraphCanvas::setScriptDebugLauncher(
+    GraphRunner::ScriptDebugLauncher launcher) {
+    if (runner_) runner_->setScriptDebugLauncher(std::move(launcher));
+}
+
+void GraphCanvas::setScriptBreakpoints(int nodeId, const QList<int>& lines) {
+    Node* node = graph_ ? graph_->find(nodeId) : nullptr;
+    if (!node) return;
+    node->debugBreakpoints.clear();
+    for (int line : lines)
+        if (line > 0) node->debugBreakpoints.insert(line);
+    updateDaemonStale();
+}
+
+QList<int> GraphCanvas::scriptBreakpoints(int nodeId) const {
+    QList<int> lines;
+    const Node* node = graph_ ? graph_->find(nodeId) : nullptr;
+    if (!node) return lines;
+    for (int line : node->debugBreakpoints) lines.append(line);
+    return lines;
+}
+
+bool GraphCanvas::graphHasScriptBreakpoints() const {
+    if (!graph_) return false;
+    for (const Node& node : graph_->nodes)
+        if (!node.debugBreakpoints.empty()) return true;
+    return false;
+}
 
 void GraphCanvas::toggleBreakpoint(int nodeId) {
 #if !defined(Q_OS_WASM)

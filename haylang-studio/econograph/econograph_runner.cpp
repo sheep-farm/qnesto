@@ -137,6 +137,8 @@ GraphRunner::~GraphRunner() {
     // may already be tearing down.
     ++serverToken_;
     sessionActive_ = false;
+    cancelScriptDebug();
+    scriptDebugLauncher_ = nullptr;
 #if !defined(Q_OS_WASM)
     if (process_) {
         process_->setProperty("cancelled", true);
@@ -405,6 +407,48 @@ void GraphRunner::toggleBreakpoint(int nodeId) {
     emit nodeStateChanged(nodeId);
 }
 
+void GraphRunner::debugScriptNode(int nodeId) {
+    if (!graph_ || running_) return;
+    Node* node = graph_->find(nodeId);
+    if (!node || node->type != NodeType::Script || node->script.empty()) return;
+    if (!scriptDebugLauncher_) return;
+    if (sessionActive_) stopRun();
+
+    order_ = {nodeId};
+    orderIndex_ = 0;
+    stepCount_ = 0;
+    iterationStep_ = 0;
+    iteration_ = 1;
+    iterationsDone_ = 0;
+    converged_ = false;
+    lastExecuted_ = -1;
+    executing_ = -1;
+    pausedNode_ = -1;
+    feedbackGraph_ = false;
+    runAll_ = true;
+    stopAtBreakpoints_ = true;
+    previousOutputs_ = graph_->snapshotOutputs();
+    sessionActive_ = true;
+    scriptDebugForcedNode_ = nodeId;
+    const QString title = node->title.empty()
+        ? QStringLiteral("script")
+        : QString::fromStdString(node->title);
+    emit logMessage(QStringLiteral("debug: debugging %1").arg(title));
+    emit iterationStarted(iteration_);
+    emit stepped();
+    advance();
+}
+
+void GraphRunner::cancelScriptDebug() {
+    ++scriptDebugToken_;
+    if (scriptDebugHandle_) {
+        auto handle = std::move(scriptDebugHandle_);
+        scriptDebugHandle_.reset();
+        handle->cancel();
+    }
+    scriptDebugForcedNode_ = -1;
+}
+
 void GraphRunner::pauseExecution() {
     running_ = false;
     executing_ = -1;
@@ -463,7 +507,8 @@ void GraphRunner::advance() {
             : QString::fromStdString(node->title);
 
         // A breakpoint pauses before the node runs; resuming executes it.
-        if (stopAtBreakpoints_ && node->breakpoint && pausedNode_ != nodeId) {
+        if (stopAtBreakpoints_ && node->breakpoint && pausedNode_ != nodeId &&
+            scriptDebugForcedNode_ != nodeId) {
             pausedNode_ = nodeId;
             executing_ = nodeId;
             running_ = false;
@@ -667,6 +712,7 @@ void GraphRunner::finishSession() {
     pauseAfterNode_ = false;
     macroStop_ = false;
     macroAssert_ = false;
+    scriptDebugForcedNode_ = -1;
     emit executionStateChanged();
     if (hadSession) {
         if (feedbackGraph_)
@@ -681,6 +727,7 @@ void GraphRunner::finishSession() {
 
 void GraphRunner::stopRun() {
     ++serverToken_;
+    cancelScriptDebug();
     const bool active = running_ || sessionActive_;
     running_ = false;
     runAll_ = false;
@@ -808,6 +855,7 @@ void GraphRunner::finishByMacro() {
     macroStopTitle_.clear();
     macroStopReason_.clear();
     pauseAfterNode_ = false;
+    scriptDebugForcedNode_ = -1;
 
     sessionActive_ = false;
     runAll_ = false;
@@ -1064,11 +1112,88 @@ void GraphRunner::finishServerScript(int nodeId, const QString& title,
     finishNodeRun(nodeId, title);
 }
 
+void GraphRunner::finishScriptRun(int nodeId, const QString& title,
+                                  const QString& stdoutText,
+                                  const QString& errorMessage, bool ok) {
+    if (!sessionActive_) return;
+    if (Node* n = graph_ ? graph_->find(nodeId) : nullptr) {
+        if (ok) {
+            ScriptEvents events;
+            graph_->applyScriptOutput(*n, stdoutText, &events);
+            QString outputTypeError;
+            if (!graph_->validateOutputTypes(*n, &outputTypeError)) {
+                failType(*n, title, outputTypeError);
+                return;
+            }
+            n->scriptError.clear();
+            traceNode(*n, true);
+            emit logMessage(QStringLiteral("[%1] ok").arg(title));
+            for (const auto& entry : events.logs)
+                emit logMessage(QStringLiteral("[%1] %2 = %3")
+                                    .arg(title, entry.first, entry.second));
+            if (!events.console.trimmed().isEmpty())
+                emit logMessage(QStringLiteral("[%1]\n%2")
+                                    .arg(title, events.console.trimmed()));
+            if (events.assertFailed) {
+                macroAssert_ = true;
+                macroStop_ = true;
+                macroStopNode_ = nodeId;
+                macroStopTitle_ = title;
+                macroStopReason_ = QStringLiteral("assert: %1")
+                                       .arg(events.assertMessage);
+                n->scriptError = macroStopReason_.toStdString();
+                emit logMessage(QStringLiteral("[%1] %2").arg(title, macroStopReason_));
+            } else if (events.stopRequested) {
+                macroStop_ = true;
+                macroStopNode_ = nodeId;
+                macroStopTitle_ = title;
+                macroStopReason_ = events.stopReason;
+            }
+            if (events.pauseRequested && stopAtBreakpoints_) {
+                pauseAfterNode_ = true;
+            } else if (events.pauseRequested) {
+                emit logMessage(QStringLiteral("[%1] @PAUSE ignored outside debug")
+                                    .arg(title));
+            }
+        } else {
+            QString message = errorMessage.trimmed();
+            if (message.isEmpty())
+                message = QStringLiteral("script failed");
+            n->scriptError = message.toStdString();
+            emit logMessage(QStringLiteral("[%1] error: %2").arg(title, message));
+        }
+        emit nodeStateChanged(nodeId);
+    }
+    finishNodeRun(nodeId, title);
+}
+
 void GraphRunner::launchScript(Node& node) {
     const int nodeId = node.id;
     const QString title = node.title.empty()
         ? QStringLiteral("script")
         : QString::fromStdString(node.title);
+
+    const bool debugScript = scriptDebugLauncher_ &&
+        (scriptDebugForcedNode_ == nodeId ||
+         (stopAtBreakpoints_ && !node.debugBreakpoints.empty()));
+    if (debugScript) {
+        const quint64 token = ++scriptDebugToken_;
+        auto done = [this, nodeId, title, token](const QString& stdoutText,
+                                                  const QString& error) {
+            if (token != scriptDebugToken_) return;
+            scriptDebugHandle_.reset();
+            if (!sessionActive_) return;
+            finishScriptRun(nodeId, title, stdoutText, error,
+                            error.trimmed().isEmpty());
+        };
+        auto handle = scriptDebugLauncher_(node, title, stopAtBreakpoints_, done);
+        if (handle) {
+            scriptDebugHandle_ = std::move(handle);
+            emit logMessage(QStringLiteral("debug: running %1").arg(title));
+            return;
+        }
+    }
+
     if (!serverTried_) {
         serverTried_ = true;
         auto* candidate = new HayClient(this);
@@ -1127,61 +1252,13 @@ void GraphRunner::launchScript(Node& node) {
             process_ = nullptr;
             processNodeId_ = -1;
         }
-        if (cancelled || !sessionActive_) {
-            proc->deleteLater();
-            return;
-        }
-        if (Node* n = graph_ ? graph_->find(nodeId) : nullptr) {
-            if (status == QProcess::NormalExit && code == 0) {
-                ScriptEvents events;
-                graph_->applyScriptOutput(*n, QString::fromUtf8(out), &events);
-                QString outputTypeError;
-                if (!graph_->validateOutputTypes(*n, &outputTypeError)) {
-                    failType(*n, title, outputTypeError);
-                    proc->deleteLater();
-                    return;
-                }
-                n->scriptError.clear();
-                traceNode(*n, true);
-                emit logMessage(QStringLiteral("[%1] ok").arg(title));
-                for (const auto& entry : events.logs)
-                    emit logMessage(QStringLiteral("[%1] %2 = %3")
-                                        .arg(title, entry.first, entry.second));
-                if (!events.console.trimmed().isEmpty())
-                    emit logMessage(QStringLiteral("[%1]\n%2")
-                                        .arg(title, events.console.trimmed()));
-                if (events.assertFailed) {
-                    macroAssert_ = true;
-                    macroStop_ = true;
-                    macroStopNode_ = nodeId;
-                    macroStopTitle_ = title;
-                    macroStopReason_ = QStringLiteral("assert: %1")
-                                           .arg(events.assertMessage);
-                    n->scriptError = macroStopReason_.toStdString();
-                    emit logMessage(QStringLiteral("[%1] %2").arg(title, macroStopReason_));
-                } else if (events.stopRequested) {
-                    macroStop_ = true;
-                    macroStopNode_ = nodeId;
-                    macroStopTitle_ = title;
-                    macroStopReason_ = events.stopReason;
-                }
-                if (events.pauseRequested && stopAtBreakpoints_) {
-                    pauseAfterNode_ = true;
-                } else if (events.pauseRequested) {
-                    emit logMessage(QStringLiteral("[%1] @PAUSE ignored outside debug")
-                                        .arg(title));
-                }
-            } else {
-                QString message = QString::fromUtf8(err).trimmed();
-                if (message.isEmpty())
-                    message = QStringLiteral("hay exited with code %1").arg(code);
-                n->scriptError = message.toStdString();
-                emit logMessage(QStringLiteral("[%1] error: %2").arg(title, message));
-            }
-            emit nodeStateChanged(nodeId);
-        }
         proc->deleteLater();
-        finishNodeRun(nodeId, title);
+        if (cancelled || !sessionActive_) return;
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        QString message = QString::fromUtf8(err).trimmed();
+        if (!ok && message.isEmpty())
+            message = QStringLiteral("hay exited with code %1").arg(code);
+        finishScriptRun(nodeId, title, QString::fromUtf8(out), message, ok);
     });
 
     QObject::connect(proc, &QProcess::errorOccurred, this,

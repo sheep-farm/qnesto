@@ -8,10 +8,11 @@ only.
 
 | File | Role |
 | --- | --- |
-| `editor.cpp` | `EditorWidget` (tab), controller, menus, debug panel |
+| `editor.cpp` | `EditorWidget` (tab), controller and menus |
+| `../common/hay_debug_session.h/.cpp` | Shared DAP debugger panel/session used by this editor and Econograph node script tabs |
+| `../common/hay_dap_client.h/.cpp` | Debug Adapter Protocol client for `hay dap <script>` |
 | `../common/code_editor.h` | Shared `CodeEditor` + Hayashi highlighter (gutter, breakpoints, debug line, hex swatches) also used by Econograph script tabs |
 | `../common/editor_appearance.h` | Per-module active JSON theme `editor` appearance bridge |
-| `hay_dap_client.h/.cpp` | Debug Adapter Protocol client for `hay dap <script>` |
 | `editor.pro` | Plugin build (Qt Widgets) |
 
 ## Menus
@@ -32,8 +33,8 @@ debug adapter is a child process speaking DAP over stdin/stdout. Open `.hay`
 and `.mhay` files from **File → Open...** (the file dialog lists Hayashi
 scripts first), or switch back to node graphs for Econograph projects.
 
-The editor uses the same shared `CodeEditor`/Hayashi highlighter as the
-Econograph script tabs. Colors and font come from the active global JSON
+The editor uses the same shared `CodeEditor`/Hayashi highlighter and
+`HayDebugSession` as the Econograph node script tabs. Colors and font come from the active global JSON
 theme's `editor` section (`background`, `text`, `gutterBackground`,
 `gutterText`, `currentLine`, `keyword`, `directive`, `string`, `number`,
 `comment`, `fontFamily`, `fontSize`) and update live when **View → Theme**
@@ -110,6 +111,6 @@ adapter needs a file path.
 
 ## WebAssembly
 
-`QProcess` does not exist on Qt for WebAssembly. `hay_dap_client.cpp`
+`QProcess` does not exist on Qt for WebAssembly. `../common/hay_dap_client.cpp`
 compiles a stub there: the debug menu and panel still exist, but Start
 reports that debugging is unavailable in the web build.

@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -246,6 +247,7 @@ struct Node {
     bool executed = false;    // runtime: already visited in the current debug session
     bool breakpoint = false;  // runtime: pause before executing this node in a debug run
     bool dirty = true;        // runtime: must run in the next incremental run
+    std::set<int> debugBreakpoints;  // runtime: source lines debugged with hay dap
 };
 
 struct Edge {
@@ -310,6 +312,11 @@ struct Graph {
     void setupHayScriptNode(Node& node);
     // Turns a script node into the Hay program for its current inputs.
     std::string scriptProgram(const Node& node) const;
+    // Debugging variant: same program plus a line map. sourceLines[i] is the
+    // 1-based original script line for generated line i+1 (0 = synthetic,
+    // e.g. the injected @SEED line).
+    std::string scriptProgramForDebug(const Node& node,
+                                      std::vector<int>* sourceLines = nullptr) const;
     // How engine macros are rewritten when binding to variables. Canvas
     // mode keeps ECONO_* control prints for the runtime; Export mode emits
     // plain Hayashi (asserts and prints) for a standalone script.
