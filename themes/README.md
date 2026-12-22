@@ -7,9 +7,11 @@ The bundled `default.json` is the fallback. Put user themes in:
 ~/.config/QNEsto/themes/<id>.json
 ```
 
-The file name without `.json` is the theme id; use **Open Themes Folder...**
-in the Theme submenu to create/edit files there. The menu reloads the list
-whenever it opens.
+The file name without `.json` is the theme id. Use **Theme Editor...** in the
+Theme submenu to edit the active theme by dialog (palette, stylesheet and
+Canvas/Node/Text/Code Editor/Console appearance) or **Save as New Theme...**
+to create another id; **Open Themes Folder...** opens the directory for direct
+file editing. The menu reloads the list whenever it opens.
 
 ## Schema
 

@@ -11,6 +11,7 @@
 #include <QJsonValue>
 #include <QPalette>
 #include <QSettings>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QStyleFactory>
@@ -222,6 +223,48 @@ QString current_app_theme_id() { return g_currentId; }
 QString current_app_theme_name() { return g_currentName; }
 bool current_app_theme_dark() { return g_currentDark; }
 QJsonObject current_app_theme_appearance() { return g_currentAppearance; }
+
+QJsonObject app_theme_object(const QString& id) {
+    QString wanted = id;
+    if (wanted.isEmpty()) wanted = g_currentId;
+    for (const AppThemeInfo& theme : app_themes()) {
+        if (theme.id != wanted) continue;
+        QJsonObject object;
+        if (readThemeObject(theme.path, &object)) return object;
+    }
+    return QJsonObject{};
+}
+
+bool save_app_theme_object(const QString& id, const QJsonObject& object,
+                           QString* error) {
+    const QString clean = id.trimmed();
+    if (clean.isEmpty()) {
+        if (error) *error = QStringLiteral("theme id is empty");
+        return false;
+    }
+    static const QRegularExpression validId(
+        QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]*$"));
+    if (!validId.match(clean).hasMatch()) {
+        if (error)
+            *error = QStringLiteral(
+                "theme id must use letters, digits, '.', '_' or '-'");
+        return false;
+    }
+    const QDir dir(app_themes_dir());
+    if (!dir.exists() && !QDir().mkpath(dir.absolutePath())) {
+        if (error) *error = QStringLiteral("cannot create themes directory");
+        return false;
+    }
+    const QString path = dir.filePath(clean + QStringLiteral(".json"));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    file.write(QJsonDocument(object).toJson(QJsonDocument::Indented));
+    file.close();
+    return true;
+}
 
 void apply_qtcreator_theme() {
     apply_app_theme(QStringLiteral("default"));

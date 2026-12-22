@@ -122,6 +122,7 @@ public:
     virtual std::vector<ThemeInfo> themeList() const { return {}; }
     virtual bool applyTheme(const QString& id) { Q_UNUSED(id); return false; }
     virtual QString themesDirectory() const { return QString(); }
+    virtual void editTheme() {}
 };
 
 class HostContext {

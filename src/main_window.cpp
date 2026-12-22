@@ -33,6 +33,7 @@
 #include <QTimer>
 
 #include "app_theme.h"
+#include "theme_editor.h"
 #include "host/host_api.h"
 #include "sdk/qnesto_shell.h"
 
@@ -1958,6 +1959,13 @@ bool MainApplicationWindow::applyTheme(const QString& id)
 QString MainApplicationWindow::themesDirectory() const
 {
     return app_themes_dir();
+}
+
+void MainApplicationWindow::editTheme()
+{
+    QString savedId;
+    if (run_theme_editor(this, &savedId) && !savedId.isEmpty())
+        applyTheme(savedId);
 }
 
 void MainApplicationWindow::closeEvent(QCloseEvent* event) {

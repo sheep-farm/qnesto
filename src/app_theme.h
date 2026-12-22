@@ -35,5 +35,11 @@ QString current_app_theme_name();
 bool current_app_theme_dark();
 QJsonObject current_app_theme_appearance();
 
+// Loads/saves a theme JSON object by id. Saving always writes into the
+// writable user themes directory (overriding a bundled theme of the same id).
+QJsonObject app_theme_object(const QString& id);
+bool save_app_theme_object(const QString& id, const QJsonObject& object,
+                           QString* error = nullptr);
+
 // Kept for older callers that just want the default look.
 void apply_qtcreator_theme();

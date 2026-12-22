@@ -264,6 +264,7 @@ public:
     std::vector<sdk::ThemeInfo> themeList() const override;
     bool applyTheme(const QString& id) override;
     QString themesDirectory() const override;
+    void editTheme() override;
 
     void add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget);
     void buildMenus();

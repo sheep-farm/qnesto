@@ -174,6 +174,12 @@ public:
                         separator.separator = true;
                         items.push_back(std::move(separator));
                     }
+                    qnesto::sdk::DynamicMenuItem editor;
+                    editor.label = QStringLiteral("Theme Editor...");
+                    editor.onClick = [host]() {
+                        if (host && host->shell()) host->shell()->editTheme();
+                    };
+                    items.push_back(std::move(editor));
                     qnesto::sdk::DynamicMenuItem folder;
                     folder.label = QStringLiteral("Open Themes Folder...");
                     folder.onClick = [host]() {

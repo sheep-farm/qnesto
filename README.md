@@ -186,9 +186,16 @@ $XDG_DATA_HOME/qnesto/themes/*.json
 ```
 
 `View → Theme` is a dynamic checkable list of every valid JSON theme plus
-**Open Themes Folder...**. The selected theme id (the JSON filename without
-`.json`) is applied immediately to every window and persisted in
-`QSettings("QNEsto", "QNesto")` under `appearance/themeId`.
+**Theme Editor...** and **Open Themes Folder...**. The selected theme id (the
+JSON filename without `.json`) is applied immediately to every window and
+persisted in `QSettings("QNEsto", "QNesto")` under `appearance/themeId`.
+
+**Theme Editor...** edits the active theme in a dialog: display name, theme
+id/file name, dark flag, palette roles, QSS stylesheet and all appearance
+sections (Canvas, Node, Text Output, Code Editor, Console). **Save** writes
+`~/.config/QNEsto/themes/<id>.json` (overriding a bundled theme of the same
+id); **Save as New Theme...** asks for a new id. The saved theme is applied
+live immediately and appears in the Theme submenu.
 
 A theme JSON object supports:
 
