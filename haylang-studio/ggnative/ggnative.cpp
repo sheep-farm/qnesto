@@ -2389,11 +2389,12 @@ public:
                 const double position = yAxis ? ay(tick) : fx(tick);
                 const double value =
                     offset + multiplier * untransform(tick, kind);
-                painter.drawLine(QPointF(plot.right(), position),
-                                 QPointF(plot.right() + 3, position));
+                // No detached tick dash: next to a unsigned label it reads
+                // like a minus sign. The rotated title and alignment already
+                // identify this as the right-hand secondary axis.
                 painter.drawText(
-                    QRectF(plot.right() + 6,
-                           position - metrics.height() / 2.0, 62,
+                    QRectF(plot.right() + 8,
+                           position - metrics.height() / 2.0, 60,
                            metrics.height()),
                     Qt::AlignLeft | Qt::AlignVCenter,
                     format(value, span));
