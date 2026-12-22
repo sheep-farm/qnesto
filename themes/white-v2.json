@@ -55,11 +55,11 @@
       "gutterBackground": "#f5f5f5",
       "gutterText": "#808080",
       "currentLine": "#c0c0c0",
-      "keyword": "#1a1a1a",
-      "directive": "#6e6e6e",
-      "string": "#3a3a3a",
-      "number": "#4a4a4a",
-      "comment": "#808080"
+      "keyword": "#7c3aed",
+      "directive": "#c2410c",
+      "string": "#15803d",
+      "number": "#1d4ed8",
+      "comment": "#6b7280"
     },
     "console": {
       "background": "#f5f5f5",
