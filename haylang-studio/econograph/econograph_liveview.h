@@ -101,7 +101,6 @@ protected:
 private:
     void applyFrame();
     void updateStatus();
-    void exportAllDataViaDaemon();
 
     QPointer<GraphCanvas> source_;
     QPointer<ModelRuntime> runtime_;

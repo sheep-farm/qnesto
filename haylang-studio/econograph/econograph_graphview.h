@@ -144,14 +144,7 @@ protected:
 private:
     void applyFrame();
     void updateStatus();
-    void openStyleEditor();
     void applyExternalSelection(const QList<int>& rows);
-    void exportGraph();
-    void exportViaDaemon();
-    void exportAllPanelsViaDaemon();
-    bool runDaemonRender(const QString& project, const QString& daemon,
-                         const QString& backend, const QString& path,
-                         int nodeId, int port, QString* error);
     void setInterval(int milliseconds);
     QString chosenBackend(const GraphSpec& spec) const;
     QString graphTitle(const GraphSpec& spec) const;

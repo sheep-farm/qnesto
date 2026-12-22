@@ -450,8 +450,9 @@ directive.
 The table keeps content-width columns capped at 320 px, never stretches the
 last column, and reports when a row limit truncates the projection. Chart
 views draw the numeric series with the default Auto style. Both keep the live
-header with title/status and **Export** only; refresh follows the global
-**Graph → Refresh** submenu like `@GRAPH` panels.
+header with title/status only; style and export controls are not exposed in
+the panel (exports are declared with `@EXPORT` or run through the daemon).
+Refresh follows the global **Graph → Refresh** submenu like `@GRAPH` panels.
 
 ## Declarative text: `@TEXT`
 
@@ -527,12 +528,12 @@ require an `@GRAPH` on the target; incompatible combinations are reported as
 
 ### Live panels
 
-DataFrame, `@TEXT` and `@GRAPH` views are live. `@GRAPH` headers have no
-backend selector and no refresh controls; they keep the title/status and the
-**Style** and **Export** buttons. DataFrame headers keep the title/status and
-only the **Export** button; their old style selector, interval combo and
-Refresh button were removed. All live views follow the same global refresh
-policy.
+DataFrame, `@TEXT` and `@GRAPH` views are live. `@GRAPH` headers keep only
+title/status: there is no backend selector, refresh control, **Style** button
+or **Export** button. DataFrame headers also keep only title/status, with no
+style/export/refresh controls. Styling is programmatic in `@GRAPH` blocks and
+global JSON themes; file exports are declared with `@EXPORT` or run through
+`qnesto-daemon`. All live views follow the same global refresh policy.
 
 The project option **Graph → Run on Open** is a checkable action saved in
 the project JSON as `"runOnOpen": true`. When such a project is opened
@@ -567,25 +568,21 @@ output only when the version changes:
 Backend images are cached per spec/data/size and invalidated by a new
 publication or a resize.
 
-**Export** opens a menu: the first action exports the visible panel directly
-from the loaded backend; on desktop, a second action exports the **saved
-project** through `qnesto-daemon run ... --render`, using exactly the headless
-vector path (a saved project and `qnesto-daemon` are required). A third action
-exports **all panels** to a directory as PDF, SVG or PNG, with a progress
-dialog and a summary of failures.
+Graph and DataFrame panels no longer expose Export or Style controls. Files
+are produced programmatically:
 
-The direct export saves the panel as PDF, SVG or PNG, using the size from
-`@GRAPH(..., export_size = [width, height])` when present and the visible panel
-size otherwise.
+- `@EXPORT(fit, "exports/fit.csv")` / `.tsv` / `.json` writes DataFrame outputs
+  after a successful run;
+- `@EXPORT(fit, "exports/chart.png")` / `.svg` / `.pdf` renders the attached
+  `@GRAPH` at its `export_size` (or 960×640 when unset);
+- `qnesto-daemon run <project> --render graph.pdf --backend libggnative.so`
+  exports a saved graph panel headlessly;
+- `qnesto-daemon run <project> --out DIR` writes every DataFrame as CSV plus
+  `results.json`.
 
-The DataFrame view has an **Export** button. It runs
-`qnesto-daemon run <project> --out DIR` and writes every DataFrame as CSV plus
-`results.json` in the chosen directory. PDF and SVG are truly
-vector when the active backend implements `VectorPlotBackendInterface`
-(`ggnative` does): the backend paints directly into the PDF/SVG painter.
-Other backends fall back to the widget raster image embedded in the PDF. SVG
-is desktop-only (the wasm build has no QtSvg). The exported image matches the
-active backend, theme and size; the dialog defaults to the node/output name.
+PDF and SVG are truly vector when the active backend implements
+`VectorPlotBackendInterface` (`ggnative` does); other backends fall back to a
+raster image in the PDF. SVG is desktop-only (the wasm build has no QtSvg).
 
 ---
 
@@ -1496,11 +1493,11 @@ backends can also stream it directly. `ggnative` opts in.
 - annotated rectangles through `geom_rect` without x/y;
 - 2D density contours (lines and filled bands), binned axes/colors, spokes,
   connector labels, horizontal error bars, linetype and linewidth
-  mappings/legends, and batch panel/data export.
+  mappings/legends, and programmatic batch panel/data export.
 - ribbon/area outlines through `color`, `linewidth` and `linetype`;
 - configurable legend block order and spacing, with full-height vertical
   gradients;
-- direct and daemon-backed export from the panel menu.
+- programmatic `@EXPORT` files and daemon `--render` graph exports.
 - custom tick labels on continuous and date scales;
 - manual/brewer scales with limits, labels and titles;
 - linear secondary x/y axes through `sec_axis`, including `coord_flip()`.
@@ -1659,7 +1656,7 @@ Open one with **File → Open Project**; the panel header already shows
 ./qnesto-daemon run haylang-studio/econograph/examples/ggnative_dates.json
 ```
 
-and export from the graph header as PDF, SVG or PNG.
+and export graphs programmatically with `@EXPORT` or daemon `--render`.
 
 ### Backend API
 
@@ -1933,8 +1930,8 @@ transport remain future work.
   `label_wrap`.
 - `legend.box` is accepted, but all aesthetics share one legend box.
 - Manual numeric legends need `labels` (or fall back to the data keys).
-- The style editor works per layer/plot; it does not style individual points or
-  vertices. Rich text supports bold/italic/inline HTML, not arbitrary CSS.
+- Styling is programmatic at the layer/plot level; rich text supports
+  bold/italic/inline HTML, not arbitrary CSS.
 - Per-facet style overrides and custom grobs beyond the SDK extension hooks
   (annotations and custom guides) are not provided.
 - `geom_sf`/`geom_map` consume already-projected x/y/group rows; no CRS
@@ -1942,8 +1939,8 @@ transport remain future work.
 - `coord_curved` is not provided; cartesian, flip, fixed, polar/radial,
   `coord_sf` and post-stat `coord_trans` cover the core.
 - Interaction covers zoom, pan, reset, hover, rectangle brushing, selection
-  copy/export, focus dimming, a selection output port and sync across views of
-  the same output. Cross-dataset selection linking is not provided; facet
+  copy, focus dimming, a selection output port and sync across views of the
+  same output. Cross-dataset selection linking is not provided; facet
   panels support hover/brush but keep a fixed view.
 
 ---
@@ -1951,8 +1948,7 @@ transport remain future work.
 ## Interaction
 
 Interaction is opt-in per graph. Without it the panel is static: no zoom,
-pan, selection, hover or interaction keyboard shortcuts. The style editor and
-export remain available. Enable it explicitly:
+pan, selection, hover or interaction keyboard shortcuts. Enable it explicitly:
 
 ```hay
 @GRAPH(df, interactive = true) { ... }
@@ -1967,9 +1963,9 @@ backend's optional view/hit-test interfaces:
 - **Hover** shows the nearest point's x/y values as a tooltip.
 - **Shift+drag** brushes a rectangle; the selected points are ringed and the
   live header shows how many were selected. Right-click the selection to
-  **copy the rows**, **export them as CSV**, toggle **Focus selection** or
-  clear it. `PlotHitTestInterface::hitTestRect` exposes the same selection to
-  linked views.
+  **copy the rows**, toggle **Focus selection** or clear it.
+  `PlotHitTestInterface::hitTestRect` exposes the same selection to linked
+  views.
 - **Keyboard**: `+`/`-` zoom, arrow keys pan, `Esc` clears/reset, `R`/`0`
   resets. Key handling is announced through the plot's accessible name.
 
@@ -1977,13 +1973,12 @@ Point marker sizes scale with the zoom factor (clamped to 0.25–8x), so a
 zoomed scatter keeps its visual weight; legends and annotations stay at
 screen size. Facet plots support hover/brush but keep a fixed view.
 
-### Visual style editor
+### Styling
 
-Live graph panels have a **Style** button. The dialog edits the title,
-subtitle, axis labels, plot/panel backgrounds, and — per layer — colour, fill,
-line width, line type and alpha. Changes are stored on the node (persisted with
-the project), applied to the live panel, exports and headless renders, and can
-be reset per graph.
+Graph and DataFrame panels have no Style button or style editor. Styling is
+declared programmatically in the `@GRAPH` block (`labs`, `theme_*`, layer
+parameters) and in the active global JSON theme. Legacy per-port style
+overrides stored in older project files remain readable.
 
 ### Advanced styling
 
@@ -2010,9 +2005,8 @@ be reset per graph.
 ### Selection table and outputs
 
 - A brushed selection rings the points and shows the count in the live
-  header. The plot context menu can copy the selected rows, export them as
-  CSV, toggle **Focus selection** (dim everything outside the selection) or
-  clear the selection.
+  header. The plot context menu can copy the selected rows, toggle **Focus
+  selection** (dim everything outside the selection) or clear the selection.
 - Right-click a node and choose **Add Selection Output** to expose a
   `selection` DataFrame port. It carries the selected rows and can be wired
   to any downstream node. Graphs with a selection port run on the local

@@ -8566,12 +8566,10 @@ void runGraphSpecTest() {
           "the live graph panel renders an @GRAPH output");
     check(!view.findChild<QComboBox*>(QStringLiteral("econographGraphBackend")) &&
               !view.findChild<QComboBox*>(QStringLiteral("econographGraphInterval")) &&
-              !view.findChild<QPushButton*>(QStringLiteral("econographGraphRefresh")),
-          "the live graph panel relies on the default backend and Graph menu refresh policy");
-    auto* exportButton = view.findChild<QPushButton*>(
-        QStringLiteral("econographGraphExport"));
-    check(exportButton != nullptr,
-          "the live graph panel exposes an export button");
+              !view.findChild<QPushButton*>(QStringLiteral("econographGraphRefresh")) &&
+              !view.findChild<QPushButton*>(QStringLiteral("econographGraphStyle")) &&
+              !view.findChild<QPushButton*>(QStringLiteral("econographGraphExport")),
+          "the live graph panel has no style/export controls and uses the Graph menu refresh policy");
 }
 
 void runLiveViewTest() {
@@ -8613,11 +8611,10 @@ void runLiveViewTest() {
           "live table does not stretch its last column");
     check(!view.findChild<QComboBox*>(QStringLiteral("econographLiveInterval")) &&
               !view.findChild<QComboBox*>(QStringLiteral("econographChartStyle")) &&
-              !view.findChild<QPushButton*>(QStringLiteral("econographLiveRefresh")),
-          "dataframe header keeps only Export, using the global Graph menu refresh policy");
-    check(view.findChild<QPushButton*>(
-              QStringLiteral("econographDataFrameExport")) != nullptr,
-          "dataframe view exposes the Export button");
+              !view.findChild<QPushButton*>(QStringLiteral("econographLiveRefresh")) &&
+              !view.findChild<QPushButton*>(
+                  QStringLiteral("econographDataFrameExport")),
+          "dataframe header has no style/export controls and uses the Graph menu refresh policy");
 
     auto* status = view.findChild<QLabel*>(
         QStringLiteral("econographLiveStatus"));
@@ -8634,9 +8631,9 @@ void runLiveViewTest() {
                                 QStringLiteral("Live chart"), true);
     check(!chartView.findChild<QComboBox*>(
                QStringLiteral("econographChartStyle")) &&
-              chartView.findChild<QPushButton*>(
-                  QStringLiteral("econographDataFrameExport")) != nullptr,
-          "chart dataframe view also keeps only Export");
+              !chartView.findChild<QPushButton*>(
+                  QStringLiteral("econographDataFrameExport")),
+          "chart dataframe view also has no style/export controls");
 
     LiveDataFrameView limitedView(&canvas, source, 0,
                                   QStringLiteral("Limited table"), false,
