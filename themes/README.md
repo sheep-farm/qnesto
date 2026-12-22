@@ -3,9 +3,9 @@
 Themes are JSON files loaded by the shell and selected from **View → Theme**.
 The bundled `default.json` is the fallback; `everforest.json`,
 `retropc.json`, `tokyo-night.json`, `sunset-drive.json`, `guardian.json`,
-`josef.json`, `braun.json` and `olivetti.json` are full themed examples
-(based on those Omarchy palettes and Elwood Radley's Josef, Braun and
-Olivetti themes). Put user themes in:
+`josef.json`, `braun.json`, `olivetti.json` and `miasma.json` are full themed
+examples (based on those Omarchy palettes, Elwood Radley's Josef/Braun/Olivetti
+themes and OldJobobo's Miasma theme). Put user themes in:
 
 ```text
 ~/.config/QNEsto/themes/<id>.json
