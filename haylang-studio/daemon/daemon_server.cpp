@@ -471,11 +471,14 @@ void DaemonServer::handle(const QJsonObject& request) {
             request.value(QStringLiteral("path")).toString();
         options.backend =
             request.value(QStringLiteral("backend")).toString();
-        options.width = request.value(QStringLiteral("width")).toInt(960);
-        options.height = request.value(QStringLiteral("height")).toInt(640);
+        if (request.contains(QStringLiteral("width")))
+            options.width = request.value(QStringLiteral("width")).toInt();
+        if (request.contains(QStringLiteral("height")))
+            options.height = request.value(QStringLiteral("height")).toInt();
         options.dark = request.value(QStringLiteral("dark")).toBool(false);
         QString error;
-        if (!renderGraph(*project_, options, &error)) {
+        QSize renderedSize;
+        if (!renderGraph(*project_, options, &error, &renderedSize)) {
             fail(request, error.isEmpty() ? QStringLiteral("render failed")
                                           : error);
             return;
@@ -487,8 +490,8 @@ void DaemonServer::handle(const QJsonObject& request) {
                    double(QFileInfo(options.outputPath).size())},
                   {QStringLiteral("format"),
                    QFileInfo(options.outputPath).suffix().toLower()},
-                  {QStringLiteral("width"), options.width},
-                  {QStringLiteral("height"), options.height}});
+                  {QStringLiteral("width"), renderedSize.width()},
+                  {QStringLiteral("height"), renderedSize.height()}});
         return;
     }
     if (op == QLatin1String("shutdown")) {

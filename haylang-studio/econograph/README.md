@@ -253,7 +253,7 @@ modified marker/Auto Save, and do not overwrite the plot style overrides under
 | `@PAUSE(cond)` | Pause after this node in a debug run |
 | `@ASSERT(cond, "message")` | Stop with an assertion failure |
 | `@SEED(n)` | Seed this node's random generator |
-| `@GRAPH(output[, backend]) { ... }` | Declare a graph for an output |
+| `@GRAPH(output[, options]) { ... }` | Declare a graph for an output |
 | `@MACRO[name](params) { ... }` | Define a textual user macro in the script |
 | `@LOAD_MACRO("file"[, ...])` | Load `@MACRO` definitions from file(s) |
 | `@[name](args)` | Expand a user-defined macro |
@@ -538,7 +538,9 @@ vector path (a saved project and `qnesto-daemon` are required). A third action
 exports **all panels** to a directory as PDF, SVG or PNG, with a progress
 dialog and a summary of failures.
 
-The direct export saves the visible panel as PDF, SVG or PNG.
+The direct export saves the panel as PDF, SVG or PNG, using the size from
+`@GRAPH(..., export_size = [width, height])` when present and the visible panel
+size otherwise.
 
 The DataFrame view has an **Export** button. It runs
 `qnesto-daemon run <project> --out DIR` and writes every DataFrame as CSV plus
@@ -573,8 +575,14 @@ let fit = keep(df, educ, lwage, yhat)
 ```
 
 The argument points at the output label (`fit`) or its one-based index
-(`@GRAPH(1)`). The output must be a `DataFrame`. `aes(x)` alone is enough for
-`geom_histogram`, `geom_density` and `geom_ecdf`; `geom_rect` needs only
+(`@GRAPH(1)`). Optional selector arguments are `backend = "id"`,
+`interactive = true` and `export_size = [width, height]` (pixels). When
+`export_size` is present, direct panel exports and daemon renders use those
+dimensions; without it, direct export keeps the visible panel size and daemon
+render keeps its default 960×640 size (explicit `--width`/`--height` or the
+equivalent `render` request fields still override the graph value). The output
+must be a `DataFrame`. `aes(x)` alone is enough for `geom_histogram`,
+`geom_density` and `geom_ecdf`; `geom_rect` needs only
 `xmin`/`xmax`/`ymin`/`ymax`; every other layer needs both `x` and `y`.
 Multiple outputs can have their own graphs:
 
@@ -1772,7 +1780,9 @@ qnesto-daemon run project.json --render graph.pdf --backend libggnative.so
 - `--quiet` hides execution logs;
 - `--render PATH` saves a `@GRAPH` panel as `.pdf`, `.svg` or `.png` after the
   run (`--node`, `--port`, `--width`, `--height`, `--dark`); PDF and SVG are
-  truly vector through a backend that implements `VectorPlotBackendInterface`;
+  truly vector through a backend that implements `VectorPlotBackendInterface`.
+  Width and height come from `--width`/`--height` when given, else from the
+  graph's `@GRAPH(..., export_size = [width, height])`, else 960×640;
 - `--backend PATH` selects the plot backend for `--render` (defaults to
   `QNESTO_GGNATIVE`, then `libggnative.so` next to the daemon);
 - `--timeout SECONDS` aborts a stalled run (`0` disables it);
@@ -1809,9 +1819,11 @@ Events are interleaved with replies: `ready`, `log`, `runState`, `stepped`,
 so a client can cache outputs per version.
 
 `render` accepts the same optional fields as the CLI (`node`, `port`, `width`,
-`height`, `dark`, `backend`); the backend defaults to `QNESTO_GGNATIVE` or a
-`libggnative.so` next to the daemon. Unlike a run, it only exports the panel
-from the values already published, so call `run` first.
+`height`, `dark`, `backend`); omitted width/height fall back to the graph's
+`@GRAPH export_size` and then 960×640. The backend defaults to
+`QNESTO_GGNATIVE` or a `libggnative.so` next to the daemon. Unlike a run, it
+only exports the panel from the values already published, so call `run`
+first.
 
 The daemon exits when its client disconnects: closing the project ends the
 session.

@@ -348,8 +348,10 @@ int main(int argc, char* argv[]) {
         renderOptions.port = parser.value(portOption).toInt();
         renderOptions.outputPath = outputPath;
         renderOptions.backend = parser.value(backendOption);
-        renderOptions.width = parser.value(widthOption).toInt();
-        renderOptions.height = parser.value(heightOption).toInt();
+        if (parser.isSet(widthOption))
+            renderOptions.width = parser.value(widthOption).toInt();
+        if (parser.isSet(heightOption))
+            renderOptions.height = parser.value(heightOption).toInt();
         renderOptions.dark = parser.isSet(darkOption);
         if (!renderGraph(project, renderOptions, &renderError)) {
             failed = true;

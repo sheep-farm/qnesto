@@ -1869,6 +1869,47 @@ void runGraphSpecTest() {
               backendNode.outGraphs[0].backend == "ggnative",
           "@GRAPH carries an optional backend id");
 
+    Node exportSizeNode;
+    exportSizeNode.type = NodeType::Script;
+    exportSizeNode.script = "@OUT[fit,1,DataFrame] = 1\n"
+                            "@GRAPH(fit, export_size = [1600, 900]) {\n"
+                            "  aes(x = x, y = y)\n"
+                            "  geom_point()\n"
+                            "}\n";
+    graph.setupHayScriptNode(exportSizeNode);
+    check(exportSizeNode.outGraphs.size() == 1 &&
+              exportSizeNode.outGraphs[0].error.isEmpty() &&
+              exportSizeNode.outGraphs[0].exportWidth == 1600 &&
+              exportSizeNode.outGraphs[0].exportHeight == 900 &&
+              exportSizeNode.outGraphs[0].toJson()
+                      .value("exportSize").toArray().size() == 2,
+          "@GRAPH parses optional export_size dimensions");
+
+    Node badExportSizeNode;
+    badExportSizeNode.type = NodeType::Script;
+    badExportSizeNode.script = "@OUT[fit,1,DataFrame] = 1\n"
+                               "@GRAPH(fit, export_size = [0, 900]) {\n"
+                               "  aes(x = x, y = y)\n"
+                               "  geom_point()\n"
+                               "}\n";
+    graph.setupHayScriptNode(badExportSizeNode);
+    check(badExportSizeNode.outGraphs.size() == 1 &&
+              !badExportSizeNode.outGraphs[0].error.isEmpty(),
+          "@GRAPH rejects invalid export_size dimensions");
+
+    GraphSpec sizedSpec = spec;
+    sizedSpec.exportWidth = 320;
+    sizedSpec.exportHeight = 200;
+    plot.setSpec(sizedSpec);
+    plot.setFrame(frame);
+    plot.grab();
+    const QString sizedPngPath =
+        exportDir.filePath(QStringLiteral("graph_sized.png"));
+    const bool sizedPngSaved = plot.saveImage(sizedPngPath, &exportError);
+    const QImage sizedPng(sizedPngPath);
+    check(sizedPngSaved && sizedPng.size() == QSize(320, 200),
+          "PNG export honors @GRAPH export_size dimensions");
+
     Node flipGraph;
     flipGraph.type = NodeType::Script;
     flipGraph.script = "@OUT[fit,1,DataFrame] = 1\n"

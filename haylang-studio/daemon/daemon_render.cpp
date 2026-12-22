@@ -115,7 +115,7 @@ QString findBackendPlugin(const QString& requested) {
 }
 
 bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
-                 QString* error) {
+                 QString* error, QSize* renderedSize) {
     if (options.outputPath.isEmpty()) {
         if (error) *error = QStringLiteral("empty output path");
         return false;
@@ -237,8 +237,15 @@ bool renderGraph(DaemonProject& project, const GraphRenderOptions& options,
     if (auto* aware = dynamic_cast<qnesto::sdk::PlotExtensionAware*>(backend))
         aware->setPlotExtensions(&extensions);
 
-    const QSize size(std::max(80, options.width),
-                     std::max(60, options.height));
+    const int requestedWidth = options.width > 0
+        ? options.width
+        : (spec.exportWidth > 0 ? spec.exportWidth : 960);
+    const int requestedHeight = options.height > 0
+        ? options.height
+        : (spec.exportHeight > 0 ? spec.exportHeight : 640);
+    const QSize size(std::max(80, requestedWidth),
+                     std::max(60, requestedHeight));
+    if (renderedSize) *renderedSize = size;
     const bool darkSurface = options.dark || spec.theme == QLatin1String("dark");
     QString renderError;
     if (suffix == QLatin1String("png")) {

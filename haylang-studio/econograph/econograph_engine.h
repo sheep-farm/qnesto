@@ -133,6 +133,8 @@ struct GraphSpec {
     QJsonObject facet;       // wrap/grid settings
     QString backend;         // optional plot backend id, e.g. "ggnative"
     bool interactive = false; // opt-in zoom/pan/selection for this graph
+    int exportWidth = 0;     // optional export width in pixels (0 = default)
+    int exportHeight = 0;    // optional export height in pixels (0 = default)
     QJsonArray xlim;         // coord_cartesian limits
     QJsonArray ylim;
     QString coord = QStringLiteral("cartesian");

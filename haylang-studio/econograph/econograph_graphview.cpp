@@ -670,6 +670,28 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
         if (error) *error = QStringLiteral("empty file name");
         return false;
     }
+    const bool customSize = effective.exportWidth > 0 &&
+                            effective.exportHeight > 0;
+    const QSize exportDimensions = customSize
+        ? QSize(effective.exportWidth, effective.exportHeight)
+        : size();
+    const bool dark = spec_.theme == QLatin1String("dark") ||
+                      palette().color(QPalette::Window).lightness() < 128;
+    auto renderRaster = [&](const QSize& target, QString* renderError) -> QImage {
+        if (!backend_ || !value_.hasValue || value_.kind != PortKind::DataFrame) {
+            if (renderError)
+                *renderError = QStringLiteral(
+                    "PNG export needs a plot backend and a DataFrame");
+            return {};
+        }
+        QImage image = backend_->render(effective.toJson(),
+                                        portValueEnvelope(value_), target,
+                                        dark, renderError);
+        if (!image.isNull() && image.size() != target)
+            image = image.scaled(target, Qt::IgnoreAspectRatio,
+                                 Qt::SmoothTransformation);
+        return image;
+    };
     if (path.endsWith(QLatin1String(".svg"), Qt::CaseInsensitive)) {
 #if !defined(Q_OS_WASM)
         auto* vector = dynamic_cast<qnesto::sdk::VectorPlotBackendInterface*>(
@@ -682,8 +704,14 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
         }
         QSvgGenerator generator;
         generator.setFileName(path);
-        generator.setSize(QSize(size().width() * 2, size().height() * 2));
-        generator.setViewBox(QRect(0, 0, size().width(), size().height()));
+        if (customSize) {
+            generator.setSize(exportDimensions);
+            generator.setViewBox(QRect(0, 0, exportDimensions.width(),
+                                       exportDimensions.height()));
+        } else {
+            generator.setSize(QSize(size().width() * 2, size().height() * 2));
+            generator.setViewBox(QRect(0, 0, size().width(), size().height()));
+        }
         generator.setTitle(title().isEmpty() ? QStringLiteral("Graph") : title());
         generator.setDescription(graphDescription(effective.toJson()));
         QPainter painter;
@@ -691,12 +719,10 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
             if (error) *error = QStringLiteral("could not open the SVG file");
             return false;
         }
-        const bool dark = spec_.theme == QLatin1String("dark") ||
-                          palette().color(QPalette::Window).lightness() < 128;
         QString vectorError;
         const bool ok = vector->renderTo(
             &painter, effective.toJson(), portValueEnvelope(value_),
-            size(), dark, &vectorError);
+            exportDimensions, dark, &vectorError);
         painter.end();
         if (!ok) {
             QFile::remove(path);
@@ -711,17 +737,15 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
 #endif
     }
     if (path.endsWith(QLatin1String(".pdf"), Qt::CaseInsensitive)) {
-        const double scale = 2.0;
+        const double scale = customSize ? 1.0 : 2.0;
         auto configure = [&](QPdfWriter& writer) {
             writer.setResolution(96);
-            writer.setPageSize(QPageSize(QSizeF(size()) * scale * 0.75,
+            writer.setPageSize(QPageSize(QSizeF(exportDimensions) * scale * 0.75,
                                          QPageSize::Point, QString()));
             writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
             writer.setTitle(graphDescription(effective.toJson()));
             writer.setCreator(QStringLiteral("QNesto Econograph"));
         };
-        const bool dark = spec_.theme == QLatin1String("dark") ||
-                          palette().color(QPalette::Window).lightness() < 128;
         auto* vector = dynamic_cast<qnesto::sdk::VectorPlotBackendInterface*>(
             backend_);
         if (vector && value_.hasValue && value_.kind == PortKind::DataFrame) {
@@ -733,7 +757,8 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
                 QString vectorError;
                 const bool ok = vector->renderTo(
                     &painter, effective.toJson(),
-                    portValueEnvelope(value_), size(), dark, &vectorError);
+                    portValueEnvelope(value_), exportDimensions, dark,
+                    &vectorError);
                 painter.end();
                 if (ok) return true;
                 if (error) *error = vectorError;
@@ -750,11 +775,39 @@ bool GrammarPlot::saveImage(const QString& path, QString* error) {
             return false;
         }
         painter.scale(scale, scale);
-        render(&painter);
+        if (customSize) {
+            QString renderError;
+            const QImage fallback = renderRaster(exportDimensions, &renderError);
+            if (fallback.isNull()) {
+                painter.end();
+                QFile::remove(path);
+                if (error)
+                    *error = renderError.isEmpty()
+                        ? QStringLiteral("could not render the PDF image")
+                        : renderError;
+                return false;
+            }
+            painter.drawImage(QPointF(0, 0), fallback);
+        } else {
+            render(&painter);
+        }
         painter.end();
         return true;
     }
-    const QImage image = grab().toImage();
+    QImage image;
+    if (customSize) {
+        QString renderError;
+        image = renderRaster(exportDimensions, &renderError);
+        if (image.isNull()) {
+            if (error)
+                *error = renderError.isEmpty()
+                    ? QStringLiteral("could not render the image")
+                    : renderError;
+            return false;
+        }
+    } else {
+        image = grab().toImage();
+    }
     QImageWriter writer(path);
     writer.setText(QStringLiteral("Title"),
                    title().isEmpty() ? QStringLiteral("Graph") : title());

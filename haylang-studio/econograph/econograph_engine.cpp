@@ -3543,6 +3543,9 @@ void parseGraphSpecs(Node& node, const std::string& source) {
             ? selector : selectorArgs.front();
         QString backend;
         bool interactive = false;
+        bool hasExportSize = false;
+        QJsonValue exportSizeValue;
+        QString exportSizeError;
         for (size_t i = 1; i < selectorArgs.size(); ++i) {
             std::string key, raw;
             if (!splitNamedGraphArg(selectorArgs[i], &key, &raw)) continue;
@@ -3550,6 +3553,10 @@ void parseGraphSpecs(Node& node, const std::string& source) {
                 backend = parseGraphValue(raw, &error).toString();
             else if (key == "interactive" || key == "interaction")
                 interactive = parseGraphValue(raw, &error).toBool();
+            else if (key == "export_size") {
+                hasExportSize = true;
+                exportSizeValue = parseGraphValue(raw, &exportSizeError);
+            }
         }
         const int port = resolveGraphPort(node, portSelector, &error);
         if (port < 0) {
@@ -3563,6 +3570,29 @@ void parseGraphSpecs(Node& node, const std::string& source) {
             spec.port = port;
             spec.backend = backend;
             spec.interactive = interactive;
+            if (hasExportSize) {
+                QString sizeError = exportSizeError;
+                if (sizeError.isEmpty()) {
+                    const QJsonArray values = exportSizeValue.toArray();
+                    if (!exportSizeValue.isArray() || values.size() != 2 ||
+                        !values.at(0).isDouble() || !values.at(1).isDouble()) {
+                        sizeError = QStringLiteral(
+                            "@GRAPH export_size must be [width, height] in pixels");
+                    } else {
+                        const double width = values.at(0).toDouble();
+                        const double height = values.at(1).toDouble();
+                        if (!std::isfinite(width) || !std::isfinite(height) ||
+                            width < 1.0 || height < 1.0) {
+                            sizeError = QStringLiteral(
+                                "@GRAPH export_size must be [width, height] in pixels");
+                        } else {
+                            spec.exportWidth = int(std::lround(width));
+                            spec.exportHeight = int(std::lround(height));
+                        }
+                    }
+                }
+                if (!sizeError.isEmpty()) spec.error = sizeError;
+            }
             parseGraphBody(substituteGraphConstants(body, constants), spec);
             if (spec.error.isEmpty() && port < (int)node.outTypes.size() &&
                 node.outTypes[port].kind != PortTypeKind::Any &&
@@ -3665,6 +3695,12 @@ QJsonObject GraphSpec::toJson() const {
     if (!annotations.isEmpty()) out[QStringLiteral("annotations")] = annotations;
     out[QStringLiteral("facet")] = facet;
     if (!backend.isEmpty()) out[QStringLiteral("backend")] = backend;
+    if (exportWidth > 0 && exportHeight > 0) {
+        QJsonArray size;
+        size.append(exportWidth);
+        size.append(exportHeight);
+        out[QStringLiteral("exportSize")] = size;
+    }
     if (!xlim.isEmpty()) out[QStringLiteral("xlim")] = xlim;
     if (!ylim.isEmpty()) out[QStringLiteral("ylim")] = ylim;
     out[QStringLiteral("coord")] = coord;
