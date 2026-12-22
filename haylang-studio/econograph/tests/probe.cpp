@@ -8930,7 +8930,8 @@ void runExportDirectiveTest() {
         "@EXPORT(fit, \"numbers.tsv\")\n"
         "@EXPORT(fit, \"numbers.json\")\n"
         "@EXPORT(summary, \"summary.txt\")\n"
-        "@EXPORT(fit, \"chart.png\")\n";
+        "@EXPORT(fit, \"chart.png\")\n"
+        "@EXPORT(fit, \"~/qnesto_export_probe_" + QString::number(QCoreApplication::applicationPid()).toStdString() + ".csv\")\n";
     graph->setupHayScriptNode(*exportNode);
 
     GraphCanvas canvas(graph);
@@ -8965,6 +8966,14 @@ void runExportDirectiveTest() {
     const QImage chart(pngPath);
     check(chart.size() == QSize(320, 200),
           "@EXPORT renders the attached @GRAPH at export_size");
+    const QString tildeName = QStringLiteral("qnesto_export_probe_%1.csv")
+                                  .arg(QCoreApplication::applicationPid());
+    const QString homeExport = QDir(QDir::homePath()).filePath(tildeName);
+    check(QFileInfo::exists(homeExport) &&
+              !QFileInfo::exists(QDir(outDir.path()).filePath(
+                  QStringLiteral("~/") + tildeName)),
+          "@EXPORT expands ~/ against the home directory");
+    QFile::remove(homeExport);
     if (exportNode) {
         check(exportNode->scriptError.empty(),
               "@EXPORT run completes without script errors");

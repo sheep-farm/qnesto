@@ -88,10 +88,16 @@ bool writeDataFrameDelimited(const PortValue& value, const QString& path,
 }
 
 QString resolveExportPath(const Graph* graph, const QString& rawPath) {
-    if (!QDir::isRelativePath(rawPath)) return QDir::cleanPath(rawPath);
+    QString path = rawPath;
+    if (path == QLatin1String("~"))
+        path = QDir::homePath();
+    else if (path.startsWith(QLatin1String("~/")) ||
+             path.startsWith(QLatin1String("~\\")))
+        path = QDir::homePath() + path.mid(1);
+    if (!QDir::isRelativePath(path)) return QDir::cleanPath(path);
     const QString base = graph && !graph->macroBaseDir.isEmpty()
         ? graph->macroBaseDir : QDir::currentPath();
-    return QDir::cleanPath(QDir(base).filePath(rawPath));
+    return QDir::cleanPath(QDir(base).filePath(path));
 }
 
 QString exportTextContent(const PortValue& value) {

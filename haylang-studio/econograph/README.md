@@ -518,7 +518,8 @@ same output (for example CSV plus PNG).
 | `.png`, `.svg`, `.pdf` | `DataFrame` with `@GRAPH` on that port | Rendered graph (uses `@GRAPH export_size`, else 960×640) |
 
 Relative paths resolve against the project file directory (or the working
-directory for an untitled project); missing parent directories are created.
+directory for an untitled project); `~` and `~/...` expand to the home
+directory and missing parent directories are created.
 Exports run in the interactive canvas and in both `qnesto-daemon run` and
 `serve`; selective materialization keeps export targets materialized. Export
 errors are reported in the Console log and node tooltip without failing the
