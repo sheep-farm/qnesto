@@ -49,8 +49,9 @@ whenever it opens.
 
 Every field is optional; missing palette roles use the Fusion standard
 palette, a missing stylesheet leaves Qt's Fusion look, and missing appearance
-keys fall back to the active palette/system fixed font. `appearance` sections
-use the same keys exposed by Econograph's **Canvas Colors...** dialog (the
-full list of node/editor colors is visible there and in `default.json`).
-Project-level `style.*` overrides in Econograph projects are layered over the
-active global theme.
+keys fall back to the active palette/system fixed font. The complete list of
+appearance keys is in `default.json`. Global theme appearance sections are
+the defaults. The only project-local appearance override is node color:
+per-node `style.node` and project-level default node colors (top-level
+`style.node`) layer over `appearance.node`. Canvas, Text Output, Code Editor
+and Console follow the global theme only.

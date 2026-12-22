@@ -4306,7 +4306,10 @@ bool Graph::fromJson(const QJsonObject& obj) {
     const double toleranceValue = obj["tolerance"].toDouble(1e-6);
     tolerance = toleranceValue > 0.0 ? toleranceValue : 1e-6;
     runOnOpen = obj["runOnOpen"].toBool(false);
-    style = obj["style"].toObject();
+    const QJsonObject loadedStyle = obj["style"].toObject();
+    style = QJsonObject{};
+    const QJsonObject nodeDefaults = loadedStyle.value(QStringLiteral("node")).toObject();
+    if (!nodeDefaults.isEmpty()) style[QStringLiteral("node")] = nodeDefaults;
     // Setup script nodes and the pass-through callback used by dedicated
     // nodes. A project loaded headless must behave like one built in the
     // canvas, where addNode() installs that callback.

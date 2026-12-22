@@ -247,9 +247,8 @@ struct Graph {
     double tolerance = 1e-6;
     // Project option: run all nodes automatically when the project opens.
     bool runOnOpen = false;
-    // Project-level appearance overrides:
-    //   style.canvas = {background, gridMinor, gridMajor}
-    //   style.node   = default palette for nodes without per-node overrides
+    // Project-local appearance override (only node color):
+    //   style.node = default palette for nodes without per-node overrides
     QJsonObject style;
     // Directory of the project file, used to resolve relative @LOAD_MACRO
     // paths. Incidental context, not serialized into the project JSON.

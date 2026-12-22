@@ -101,11 +101,11 @@ inline CodeEditorPalette codeEditorPalette(const QJsonObject& style,
 class HayashiHighlighter : public QSyntaxHighlighter {
 public:
     explicit HayashiHighlighter(QTextDocument* doc) : QSyntaxHighlighter(doc) {
-        applyAppearance(QJsonObject{}, QApplication::palette());
+        applyTheme(QApplication::palette());
     }
 
     void applyTheme(const QPalette& palette) {
-        applyAppearance(QJsonObject{}, palette);
+        applyAppearance(econograph::theme::appearanceSection("editor"), palette);
     }
 
     void applyAppearance(const QJsonObject& style, const QPalette& palette) {
@@ -239,9 +239,9 @@ private:
 class CodeEditor : public QPlainTextEdit {
 public:
     explicit CodeEditor(QWidget* parent = nullptr);
-    // Applies project-level editor colors/font (graph style.editor). Missing
-    // keys fall back to the active palette and system fixed font.
-    void applyAppearance(const QJsonObject& style);
+    // Applies the active global JSON theme's editor colors/font. Missing keys
+    // fall back to the active palette and system fixed font.
+    void applyAppearance();
 
     int gutterWidth() const;
     void paintGutter(QPaintEvent* event, QWidget* area);
@@ -258,7 +258,6 @@ private:
 
     class GutterArea* gutter_;
     HayashiHighlighter* highlighter_ = nullptr;
-    QJsonObject appearanceStyle_;
     CodeEditorPalette palette_;
     bool applyingAppearance_ = false;
 };
@@ -295,15 +294,14 @@ inline CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent) {
             [this] { markCurrentLine(); });
 
     updateGutterWidth();
-    applyAppearance(QJsonObject{});
+    applyAppearance();
 }
 
-inline void CodeEditor::applyAppearance(const QJsonObject& style) {
+inline void CodeEditor::applyAppearance() {
     if (applyingAppearance_) return;
     applyingAppearance_ = true;
-    appearanceStyle_ = style;
     const QJsonObject effective =
-        econograph::theme::mergedAppearance("editor", style);
+        econograph::theme::appearanceSection("editor");
     palette_ = codeEditorPalette(effective, palette());
     setFont(palette_.font);
     setStyleSheet(
@@ -321,7 +319,7 @@ inline void CodeEditor::applyAppearance(const QJsonObject& style) {
 inline void CodeEditor::changeEvent(QEvent* event) {
     QPlainTextEdit::changeEvent(event);
     if (event && event->type() == QEvent::PaletteChange) {
-        applyAppearance(appearanceStyle_);
+        applyAppearance();
         markCurrentLine();
         if (gutter_) gutter_->update();
         viewport()->update();

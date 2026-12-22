@@ -265,16 +265,12 @@ struct EconographController {
         return page;
     }
 
-    void applyConsoleAppearance(QWidget* page,
-                                const econograph::Graph* graph) {
+    void applyConsoleAppearance(QWidget* page) {
         if (!page) return;
         auto* log = page->findChild<QPlainTextEdit*>();
         if (!log) return;
-        const QJsonObject projectStyle = graph
-            ? graph->style.value(QStringLiteral("console")).toObject()
-            : QJsonObject{};
         const QJsonObject style =
-            econograph::theme::mergedAppearance("console", projectStyle);
+            econograph::theme::appearanceSection("console");
         log->setFont(econograph::theme::consoleFont(style));
         log->setStyleSheet(
             econograph::theme::consoleStyleSheet(log->palette(), style));
@@ -288,16 +284,9 @@ struct EconographController {
         for (QWidget* widget : QApplication::allWidgets()) {
             if (!widget) continue;
             if (widget->property("econographLog").toBool()) {
-                auto* canvas = qobject_cast<econograph::GraphCanvas*>(
-                    widget->property("econographCanvas").value<QObject*>());
-                applyConsoleAppearance(widget, canvas ? canvas->graph() : nullptr);
+                applyConsoleAppearance(widget);
             } else if (auto* editor = dynamic_cast<CodeEditor*>(widget)) {
-                auto* canvas = qobject_cast<econograph::GraphCanvas*>(
-                    widget->property("econographCanvas").value<QObject*>());
-                const QJsonObject style = canvas && canvas->graph()
-                    ? canvas->graph()->style.value(QStringLiteral("editor")).toObject()
-                    : QJsonObject{};
-                editor->applyAppearance(style);
+                editor->applyAppearance();
             } else if (auto* textView = dynamic_cast<econograph::LiveTextView*>(widget)) {
                 textView->refreshAppearance();
             } else if (auto* canvas = qobject_cast<econograph::GraphCanvas*>(widget)) {
@@ -512,7 +501,7 @@ struct EconographController {
                 {QStringLiteral("projectId"), projectId},
                 {QStringLiteral("text"), logGuard ? logGuard->toPlainText() : QString()}};
         });
-        applyConsoleAppearance(page, nullptr);
+        applyConsoleAppearance(page);
         return page;
     }
 
@@ -533,7 +522,7 @@ struct EconographController {
         }
         page->setProperty("econographCanvas",
                           QVariant::fromValue<QObject*>(canvas));
-        applyConsoleAppearance(page, canvas->graph());
+        applyConsoleAppearance(page);
         return page;
     }
 
@@ -578,8 +567,8 @@ struct EconographController {
             if (auto* canvas = canvasForProjectId(projectId)) {
                 page->setProperty("econographCanvas",
                                   QVariant::fromValue<QObject*>(canvas));
-                applyConsoleAppearance(page, canvas->graph());
             }
+            applyConsoleAppearance(page);
             if (auto* log = page->findChild<QPlainTextEdit*>())
                 log->setPlainText(text);
         }
@@ -988,7 +977,7 @@ public:
         canvas->markSaved();
         renameTab(canvas, path);
         if (auto* logPage = graphLogPageForProject(projectIdFor(canvas)))
-            applyConsoleAppearance(logPage, canvas->graph());
+            applyConsoleAppearance(logPage);
         tabs->setCurrentWidget(canvas);
         rememberRecentProject(path);
         updateMenuState();
@@ -1542,12 +1531,6 @@ public:
                          [this](int, int, int, const QString&, const QString&, bool) {
             updateMenuState();
         });
-        QObject::connect(canvas, &econograph::GraphCanvas::appearanceChanged,
-                         [this, canvas]() {
-            if (!canvas) return;
-            if (auto* page = graphLogPageForProject(projectIdFor(canvas)))
-                applyConsoleAppearance(page, canvas->graph());
-        });
         tagProjectCanvas(canvas);
         return canvas;
     }
@@ -1683,7 +1666,7 @@ public:
         auto* editor = new CodeEditor;
         editor->setProperty("econographCanvas", QVariant::fromValue<QObject*>(canvas));
         editor->setProperty("econographNodeId", nodeId);
-        editor->applyAppearance(graph->style.value(QStringLiteral("editor")).toObject());
+        editor->applyAppearance();
         editor->setPlainText(QString::fromStdString(node->script));
         host->shell()->setWorkspaceState(
             editor, QJsonObject{
@@ -1693,12 +1676,6 @@ public:
 
         QPointer<econograph::GraphCanvas> canvasGuard(canvas);
         QPointer<CodeEditor> editorGuard(editor);
-        QObject::connect(canvas, &econograph::GraphCanvas::appearanceChanged,
-                         editor, [canvasGuard, editorGuard]() {
-            if (!canvasGuard || !editorGuard || !canvasGuard->graph()) return;
-            editorGuard->applyAppearance(
-                canvasGuard->graph()->style.value(QStringLiteral("editor")).toObject());
-        });
 
         // The editor never outlives its canvas.
         QObject::connect(canvas, &QObject::destroyed, editor, [editorGuard]() {

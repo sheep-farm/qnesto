@@ -208,38 +208,33 @@ edges because they cannot be reconstructed from a JSON snapshot.
 
 ### Node and canvas appearance
 
-Right-click a node and choose **Node Colors...** to open the appearance
-dialog. It edits the node background, border, title and type-label colors,
-selected background/border, port outline and labels, execution borders
+Node colors are the only project-local appearance override.
+
+Right-click a node and choose **Node Colors...** to open its appearance
+dialog: node background, border, title and type-label colors, selected
+background/border, port outline and labels, execution borders
 (running/finished/error), and breakpoint colors. Colors may include alpha;
 **Reset to Project Defaults** clears the node's overrides so it follows the
-project defaults (or the built-in palette when none are set).
+project defaults (or the global theme / built-in palette when none are set).
 
-Right-click the canvas and choose **Canvas Colors...** to edit the project's
-canvas background, minor grid line and major grid line colors; the
-**Default Node Colors** used by every node without its own override; the
-**Text Output** colors and font; the **Code Editor** colors, syntax highlights
-and font; and the **Console** colors and font. The Text Output tab edits the
-background, text, heading and status colors of `@TEXT` panels plus the body
-font family and point size. The Code Editor tab edits background, text, gutter
-background/text, current line, keywords, `@` directives, strings, numbers and
-comments, plus the editor font family and point size. Every `@NAME` directive
-(`@IN`, `@OUT`, `@GRAPH`, `@DATAFRAME`, `@TEXT`, macros, control directives,
-etc.) shares the bold directive highlight; text inside strings and comments
-keeps the string or comment color. The Console tab edits the project Console
-tab background, text selection and font family/size.
+Right-click the canvas and choose **Default Node Colors...** to edit the
+project's default node palette used by every node without its own override.
+**Reset to Theme Defaults** clears those project defaults.
 
-Defaults come from the active global JSON theme (`View → Theme`), using its
-`appearance.canvas`, `appearance.node`, `appearance.text`,
-`appearance.editor` and `appearance.console` sections and falling back to the
-palette and system fixed font. **Reset Defaults** returns to those global
-theme defaults. Per-node overrides remain under `style.node` on the node,
-while project-local appearance overrides live under `style.canvas`,
-`style.node`, `style.text`, `style.editor` and `style.console` in the project
-JSON. They survive save/restore, apply immediately to open `@TEXT` panels,
-script editors and project Console tabs (including when the global theme
-changes), trigger the normal modified marker/Auto Save, and do not overwrite
-the plot style overrides under `style.ports`.
+The precedence is:
+
+```text
+per-node style.node → project default style.node → global theme appearance.node → built-in palette
+```
+
+Everything else — canvas background and grid lines, `@TEXT` output colors and
+font, Code Editor colors/highlights/font, and Console colors/font — comes
+exclusively from the active global JSON theme (**View → Theme**). Those four
+sections are no longer stored as project-local overrides; only project node
+defaults (top-level `style.node`) and per-node overrides (`style.node` on the
+node) persist in a project JSON. They survive save/restore, trigger the normal
+modified marker/Auto Save, and do not overwrite the plot style overrides under
+`style.ports`.
 
 ---
 

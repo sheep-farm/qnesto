@@ -201,18 +201,19 @@ A theme JSON object supports:
   `disabledButtonText`;
 - `stylesheet` — optional Qt style sheet (may reference `palette(...)` roles);
 - `appearance` — optional default appearance sections consumed by plugins:
-  `canvas`, `node`, `text`, `editor`, `console` (the same keys used by
-  Econograph's **Canvas Colors...** dialog).
+  `canvas`, `node`, `text`, `editor`, `console` (the complete key list is in
+  `themes/default.json` and `themes/README.md`).
 
 The shell switches Fusion palette and stylesheet, and
 `ShellInterface::themeAppearance()`, `themeList()`, `currentThemeId()`,
 `applyTheme(id)` and `themesDirectory()` expose the theme system to plugins.
 `themeObject()` broadcasts `themeChanged` (and `darkChanged` when the surface
 mode changes) so open panels, Econograph script editors, `@TEXT` views,
-Consoles and canvases update live. A project's `style` sections
-(`canvas/node/text/editor/console`) remain local overrides layered over the
-active global theme; when a project does not override a key it follows the
-theme. See `themes/README.md` for the complete schema and an example.
+Consoles and canvases update live. The only project-local appearance override
+is **Node** color: per-node `style.node` and project default node colors
+(top-level `style.node`). Canvas, Text Output, Code Editor and Console
+appearance come exclusively from the active global JSON theme. See
+`themes/README.md` for the complete schema and an example.
 
 ## Workspace persistence
 

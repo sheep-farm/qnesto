@@ -139,9 +139,10 @@ inline QColor styleColor(const QJsonObject& style, const char* key,
     return color.isValid() ? color : fallback;
 }
 
-// Global JSON theme appearance (style.canvas/node/text/editor/console).
-// The shell owns the theme file; Econograph receives its appearance section
-// through ShellInterface::themeAppearance() and layers project overrides on top.
+// Global JSON theme appearance (canvas/node/text/editor/console).
+// The shell owns the theme file; Econograph receives its appearance sections
+// through ShellInterface::themeAppearance(). Only project node colors layer
+// over the global theme; canvas/text/editor/console stay theme-defined.
 inline QJsonObject& globalAppearance() {
     static QJsonObject appearance;
     return appearance;
@@ -153,14 +154,6 @@ inline void setGlobalAppearance(const QJsonObject& appearance) {
 
 inline QJsonObject appearanceSection(const char* section) {
     return globalAppearance().value(QString::fromLatin1(section)).toObject();
-}
-
-inline QJsonObject mergedAppearance(const char* section,
-                                    const QJsonObject& projectStyle) {
-    QJsonObject merged = appearanceSection(section);
-    for (auto it = projectStyle.constBegin(); it != projectStyle.constEnd(); ++it)
-        merged[it.key()] = it.value();
-    return merged;
 }
 
 inline QColor appearanceColor(const char* section, const char* key,

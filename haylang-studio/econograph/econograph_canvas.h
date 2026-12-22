@@ -183,7 +183,6 @@ signals:
     // Emitted after a remote/daemon published batch has been copied into the
     // local graph outputs, so declarative views can open on the first run.
     void outputsPublished();
-    void appearanceChanged();
     void outputMaterialized(int nodeId, int port);
     void scriptEditRequested(int nodeId);
     void saveRequested();
