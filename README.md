@@ -81,6 +81,23 @@ The planned boundary between the Hayashi econometric core and the
 presentation/orchestration layers is recorded in
 [`HAYASHI_SCOPE.md`](HAYASHI_SCOPE.md).
 
+## Pure Hayashi scripts and debugger
+
+The `editor` plugin handles standalone `.hay` / `.mhay` files: Hayashi syntax
+highlighting, inline hex color swatches, save/dirty tracking and workspace
+restore. The `runner` plugin runs the focused script with `hay` (`Ctrl+F5`,
+output in the bottom Log pane) and stops it with `Ctrl+Shift+F5`.
+
+For real debugging, **Debug → Start/Continue Debugging** (`F5`) saves the file
+and launches `hay dap <file>` through the editor's Debug Adapter Protocol
+client. The right-hand **Sidebar** (shown with `View → Toggle Sidebar`) holds
+the **Debug** panel: Continue/Stop/Step Over/Step Into/Step Out controls,
+clickable gutter breakpoints (`F9`), a debug-line highlight, lazy Locals and
+Globals variables, expression evaluation, and DataFrame/Graph snapshot views
+for DataFrame variables. Shortcuts: `F10` step over, `Ctrl+F11` step into,
+`Shift+F11` step out, `Shift+F5` stop. See
+[`haylang-studio/editor/README.md`](haylang-studio/editor/README.md).
+
 ## Center split
 
 `View → Split Below` (`Ctrl+\`) moves the active tab of the focused center
@@ -113,7 +130,8 @@ restores the tree first.
 
 Right-clicking a tab opens a popup menu listing the other tabs in that tab
 area; choosing one switches to it (and focuses that center pane). This works
-for center panes as well as the bottom Console tab bar. Context actions appear
+for center panes as well as the bottom Console and right Sidebar tab bars.
+Context actions appear
 when they can apply: **Split Below** (`Ctrl+\`) and **Split Right**
 (`Ctrl+Shift+\`) for center tabs when the pane has another tab to keep,
 **Move Tab to New Window** for center tabs, and **Close Tab**, **Close Tabs to
@@ -129,8 +147,8 @@ window. Every window has:
   actions are routed to the window whose menu is open (its active center pane
   and current tab are the shell target while the menu is open or an action
   fires);
-- its own center split tree and bottom Console (the layout channels act on
-  the active window);
+- its own center split tree, bottom Console and right Sidebar (the layout
+  channels act on the active window);
 - its own tab bars, tab context menu and drag-and-drop targets.
 
 Center tabs can be moved between windows by dragging them onto another
@@ -156,15 +174,15 @@ to the active/contextual window.
 
 Workspace state stores all windows in `workspace/state` as
 `{"windows": [ ... ], "activeWindow": N}`; each entry contains its window
-geometry, center split tree, tabs, active pane and Console state.
+geometry, center split tree, tabs, active pane and Console/Sidebar state.
 Single-window snapshots from older versions are still read and upgraded on
 the next save.
 
-The bottom Console height is remembered across runs and reapplied when a
-plugin brings the panel back. `ShellInterface::center()` returns the focused
-center pane, so plugins continue to use the same calls; plugin-level menu
-state connected to the original center tab widget is forwarded
-automatically.
+The bottom Console height and right Debug Sidebar width are remembered
+across runs and reapplied when a plugin brings the panels back.
+`ShellInterface::center()` returns the focused center pane, so plugins
+continue to use the same calls; plugin-level menu state connected to the
+original center tab widget is forwarded automatically.
 
 `View → Toggle Console` controls the bottom console; it starts hidden and
 stays hidden until toggled, even when plugins add pages to it. When the user
@@ -177,9 +195,10 @@ when the last project leaves a window. Empty windows kept open after closing
 a project retain the menu bar so another project can be picked from File.
 Each project owns its own Console tab in its window. The menu action publishes
 `cmd=toggle` intents on `app.console` (also accepting `cmd=show|hide`), and the
-shell broadcasts the resulting visibility state on the same channel. The
-right-hand Debug sidebar was removed together with the Graph Debug inspector
-and the editor debugger panel.
+shell broadcasts the resulting visibility state on the same channel.
+`View → Toggle Sidebar` controls the right side panel through `app.variables`
+(`cmd=toggle|show|hide` and `cmd=select view=<name>`); the editor Debug panel
+adds itself there on demand.
 
 ## Themes
 
@@ -242,6 +261,8 @@ QNEsto persists the current workspace across restarts in
   visible (`consoleVisible`), and whether it was explicitly closed
   (`consoleExplicitlyClosed`, which keeps automatic log output from reopening
   it);
+- the right Sidebar tabs (order, current tab) and whether it is visible
+  (`sidebarVisible`);
 - `activeWindow` indexes the window that had focus;
 - panel sizes remain in the existing `layout/*` settings keys.
 

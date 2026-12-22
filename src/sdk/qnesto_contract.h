@@ -130,6 +130,11 @@ public:
     virtual void addConsoleRevealHandler(std::function<void()> handler) {
         Q_UNUSED(handler);
     }
+    // Right-hand Sidebar panel (used by the editor Debug view). Appended for
+    // ABI compatibility; the sidebar starts hidden until the user toggles it.
+    virtual void addRightWidget(QWidget* w, const QString& title, int caps = 0) {
+        Q_UNUSED(w); Q_UNUSED(title); Q_UNUSED(caps);
+    }
 };
 
 class HostContext {

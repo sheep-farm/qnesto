@@ -8,7 +8,8 @@ only.
 
 | File | Role |
 | --- | --- |
-| `editor.cpp` | `EditorWidget` (tab), `CodeEditor` (gutter + current-line mark), controller, menus |
+| `editor.cpp` | `EditorWidget` (tab), `CodeEditor` (gutter + breakpoint dots), controller, menus, debug panel |
+| `hay_dap_client.h/.cpp` | Debug Adapter Protocol client for `hay dap <script>` |
 | `editor.pro` | Plugin build (Qt Widgets) |
 
 ## Menus
@@ -21,7 +22,84 @@ tab.
 Save writes the buffer and clears the dirty marker in the tab title.
 Untitled documents open the Save As dialog.
 
+## Debugging Hayashi scripts
+
+Open a `.hay` file in this editor, set breakpoints, then start debugging.
+The editor saves the document and launches `hay dap <file>`; the Hayashi
+debug adapter is a child process speaking DAP over stdin/stdout. Open `.hay`
+and `.mhay` files from **File → Open...** (the file dialog lists Hayashi
+scripts first), or switch back to node graphs for Econograph projects.
+
+The `hay` executable is looked up in this order:
+
+1. `$HAY` (if it points to an existing file)
+2. `PATH`
+3. `~/.local/bin/hay`
+
+### Shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Start / Continue | `F5` |
+| Toggle breakpoint (cursor line) | `F9` |
+| Step over | `F10` |
+| Step into | `Ctrl+F11` (F11 is Full Screen) |
+| Step out | `Shift+F11` |
+| Stop | `Shift+F5` |
+| Run without debug (runner plugin) | `Ctrl+F5` |
+| Stop console run (runner plugin) | `Ctrl+Shift+F5` |
+
+A breakpoint is also toggled by clicking the gutter. Breakpoints are
+line-based, survive closing and reopening a document, and are re-sent
+whenever they change; while the program is paused they are sent again before
+the next continue/step.
+
+### Debug panel
+
+The first debug start adds a **Debug** tab to the right side. The panel is
+deliberately minimal for now:
+
+- The stopped line gets a green arrow in the gutter and a yellow
+  full-width highlight.
+- **Controls**: the current status (`Paused (breakpoint)`, `Running…`,
+  `Finished`) plus icon buttons for Continue, Stop, Step Over, Step In and
+  Step Out; each tooltip carries the matching shortcut. Icons come from the
+  desktop theme (`media-playback-*`, `debug-step-*`), falling back to
+  Breeze when the active theme lacks the debug artwork, then to Qt glyphs.
+  While the script is running only Stop stays enabled; while it is paused
+  Start (Continue), the steps and the breakpoint toggle are available.
+- **Variables**: Locals and Globals of the innermost frame. Children are
+  requested lazily when a node is expanded, so large DataFrames are not
+  serialized up front.
+- **Evaluate**: one expression in the innermost frame; the result shows the
+  value and its type.
+- **DataFrame view**: right-click a variable whose type is `DataFrame` (or
+  double-click it) and choose *View DataFrame...* for a read-only table, or
+  *View Graph...* for a chart of its numeric columns (dates on the X axis
+  when the first column looks like dates). Auto mode draws cross-sectional
+  data as points and fitted/predicted series as lines; a date axis uses
+  lines. The Style selector switches Auto/Lines/Points. The tab is a
+  snapshot taken while paused; each column is capped at 100 values by the
+  debug adapter.
+
+The call stack list and the script console were removed on purpose; they
+will come back once the minimal panel feels right.
+
+An untitled document is saved (Save As) before debugging, because the
+adapter needs a file path.
+
+### Adapter behaviour worth knowing
+
+- `initialize`, `launch`, `setBreakpoints`, `stackTrace`, `scopes`,
+  `variables` and `evaluate` answer with a DAP response.
+- `continue`, `next`, `stepIn`, `stepOut`, `pause` and `disconnect` are
+  fire-and-forget in the Hayashi adapter: there is no response. The UI waits
+  for the `stopped` or `terminated` event instead.
+- Lines are 1-based; frame ids are 0-based.
+- Breakpoints remain active after `continue`, so a loop can stop repeatedly.
+
 ## WebAssembly
 
-`QProcess` does not exist on Qt for WebAssembly. Running scripts is handled by
-the separate runner/graph plugins; the editor itself is a plain text editor.
+`QProcess` does not exist on Qt for WebAssembly. `hay_dap_client.cpp`
+compiles a stub there: the debug menu and panel still exist, but Start
+reports that debugging is unavailable in the web build.

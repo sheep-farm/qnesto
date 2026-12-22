@@ -145,7 +145,9 @@ public:
     CenterTabs* centerHub() const { return centerTabs_; }
 
     bool consoleVisible() const;
+    bool sidebarVisible() const;
     void setConsoleVisible(bool visible);
+    void setSidebarVisible(bool visible);
     void showConsoleExplicitly();
     void hideConsoleExplicitly();
     void toggleConsoleExplicitly();
@@ -154,11 +156,13 @@ public:
     void publishLayoutState();
 
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0);
+    void addRightWidget(QWidget* w, const QString& title, int caps = 0);
     void addTopComponent(const QString& area, QWidget* widget, const QString& title,
                          int caps = 0, const QString& viewId = {}, const QString& iconId = {});
     bool closeTabWidget(QWidget* widget);
     bool closeCenterTab(CenterTabs* pane, int index);
     bool closeBottomTab(int index);
+    bool closeRightTab(int index);
     bool closeTabPage(QTabWidget* tabs, QWidget* page);
     void closeTabPages(QTabWidget* tabs, const QList<QPointer<QWidget>>& pages);
     void splitCenterDown();
@@ -196,6 +200,7 @@ private:
     void updatePaneActivity();
     void detachClosedTab(QWidget* widget);
     void applyBottomPanelHeight();
+    void applyRightPanelWidth();
     void updateConsoleAvailability();
     void updateMenubarVisibility();
     void rememberPanelSizes();
@@ -223,10 +228,13 @@ private:
     bool forwardingCenterChange_ = false;
     QStackedWidget* leftStack_ = nullptr;
     QTabWidget* bottomTabs_ = nullptr;
+    QTabWidget* rightTabs_ = nullptr;
     QSplitter* horizontalSplit_ = nullptr;
     QSplitter* verticalSplit_ = nullptr;
     QTimer* panelSizeSaveTimer_ = nullptr;
     int savedBottomHeight_ = 0;
+    int savedRightWidth_ = 0;
+    QString sidebarView_;
     bool keepOpenAfterProjectClose_ = false;
     bool consoleExplicitlyClosed_ = false;
 };
@@ -245,6 +253,7 @@ public:
     void splitCenterDown() override;
     void splitCenterRight() override;
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0) override;
+    void addRightWidget(QWidget* w, const QString& title, int caps = 0) override;
     void addBottomWidgetFor(QWidget* anchor, QWidget* w, const QString& title,
                             int caps = 0) override;
     void showConsoleFor(QWidget* anchor) override;
