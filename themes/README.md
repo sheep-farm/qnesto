@@ -2,9 +2,9 @@
 
 Themes are JSON files loaded by the shell and selected from **View → Theme**.
 The bundled `default.json` is the fallback; `everforest.json`,
-`retropc.json` and `tokyo-night.json` are full themed examples (based on
-Omarchy's Everforest, Omarchy RetroPC and Tokyo Night palettes). Put user
-themes in:
+`retropc.json`, `tokyo-night.json` and `sunset-drive.json` are full themed
+examples (based on Omarchy's Everforest, Omarchy RetroPC, Tokyo Night and
+Sunset Drive palettes). Put user themes in:
 
 ```text
 ~/.config/QNEsto/themes/<id>.json
