@@ -1802,12 +1802,15 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
         if (auto* wireItem = dynamic_cast<WireItem*>(item))
             deleteWire = menu.addAction("Delete Connection");
         QAction* defaultNodeColors = menu.addAction("Default Node Colors...");
+        QAction* viewCode = nullptr;
         QAction* renameNode = nullptr;
         QAction* colorsNode = nullptr;
         QAction* breakpointNode = nullptr;
         QAction* selectionOutput = nullptr;
         if (nodeItem && nodeItem->node()) {
             menu.addSeparator();
+            if (nodeItem->node()->type == NodeType::Script)
+                viewCode = menu.addAction("View Code");
             renameNode = menu.addAction("Rename");
             colorsNode = menu.addAction("Node Colors...");
             if (selectionPortFor(nodeItem->nodeId()) < 0)
@@ -1839,6 +1842,9 @@ void GraphCanvas::mousePressEvent(QMouseEvent* event) {
                     }
                 }
             }
+        }
+        if (viewCode && chosen == viewCode && nodeItem) {
+            emit scriptEditRequested(nodeItem->nodeId());
         }
         if (chosen == defaultNodeColors) {
             if (editDefaultNodeColors(this, graph_)) {

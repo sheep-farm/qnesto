@@ -1719,7 +1719,8 @@ public:
             for (int i = 0; i < tabs->count(); ++i) {
                 QWidget* page = tabs->widget(i);
                 if (!page) continue;
-                if (page->property("econographCanvas").value<QObject*>() == canvas &&
+                if (page->property("econographScriptEditor").toBool() &&
+                    page->property("econographCanvas").value<QObject*>() == canvas &&
                     page->property("econographNodeId").toInt() == nodeId) {
                     tabs->setTabText(i, label);
                     tabs->setTabToolTip(
@@ -1738,6 +1739,7 @@ public:
         if (!node || node->type != econograph::NodeType::Script) return nullptr;
 
         auto* editor = new CodeEditor;
+        editor->setProperty("econographScriptEditor", true);
         editor->setProperty("econographCanvas", QVariant::fromValue<QObject*>(canvas));
         editor->setProperty("econographNodeId", nodeId);
         editor->applyAppearance();
@@ -1795,7 +1797,8 @@ public:
             for (int i = 0; i < owner->count(); ++i) {
                 QWidget* w = owner->widget(i);
                 if (!w) continue;
-                if (w->property("econographCanvas").value<QObject*>() == canvas &&
+                if (w->property("econographScriptEditor").toBool() &&
+                    w->property("econographCanvas").value<QObject*>() == canvas &&
                     w->property("econographNodeId").toInt() == nodeId) {
                     focusExistingTab(owner, i, w);
                     return;
