@@ -1218,7 +1218,9 @@ along the arc instead of drawn as straight chords. `annotate("text" | "label" | 
 draws fixed-coordinate annotations without adding data rows; it accepts the
 usual `x`/`y`/`xend`/`yend` or `xmin`/`xmax`/`ymin`/`ymax`, plus `label`,
 `size`, `color`, `fill`, `alpha`, `angle`, `hjust`/`vjust`, `arrow` and
-`curvature`. `xlim(lo, hi)` and `ylim(lo, hi)` (or `xlim([lo, hi])`)
+`curvature`. On date axes, annotation coordinates (`x`, `xend`, `xmin`,
+`xmax`, and the `y` equivalents) also accept ISO date strings.
+`xlim(lo, hi)` and `ylim(lo, hi)` (or `xlim([lo, hi])`)
 set the axis limits directly; they are shorthands for the corresponding
 `scale_*_continuous(limits = ...)` and drop rows outside the window. Bar and
 column charts keep their baseline at zero, resting on the x axis. `start` is in degrees and `direction = -1` reverses the

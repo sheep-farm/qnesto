@@ -2112,6 +2112,16 @@ public:
                             return array.at(0).toDouble();
                         return fallback;
                     }
+                    if (value.isString()) {
+                        // Date axes store Julian days; let annotations use the
+                        // same ISO date strings as the data columns.
+                        const bool dateAxis =
+                            key && key[0] == 'x' ? xDate : yDate;
+                        if (dateAxis) {
+                            double days = 0.0;
+                            if (dateDays(value, &days)) return days;
+                        }
+                    }
                     return value.toDouble(fallback);
                 };
                 QColor color(annotation.value(QStringLiteral("color"))
