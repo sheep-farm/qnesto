@@ -22,6 +22,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include "econograph_theme.h"
+
 struct CodeEditorPalette {
     QColor background;
     QColor text;
@@ -300,7 +302,9 @@ inline void CodeEditor::applyAppearance(const QJsonObject& style) {
     if (applyingAppearance_) return;
     applyingAppearance_ = true;
     appearanceStyle_ = style;
-    palette_ = codeEditorPalette(style, palette());
+    const QJsonObject effective =
+        econograph::theme::mergedAppearance("editor", style);
+    palette_ = codeEditorPalette(effective, palette());
     setFont(palette_.font);
     setStyleSheet(
         QStringLiteral("QPlainTextEdit { background: %1; color: %2; border: none; }")

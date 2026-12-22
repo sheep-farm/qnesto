@@ -60,6 +60,8 @@ struct DynamicMenuItem {
     QString toolTip;
     bool enabled = true;
     bool separator = false;
+    bool checkable = false;
+    bool checked = false;
     std::function<void()> onClick;
 };
 
@@ -264,6 +266,10 @@ private:
                 }
                 QAction* a = menu->addAction(item.label);
                 a->setEnabled(item.enabled);
+                if (item.checkable) {
+                    a->setCheckable(true);
+                    a->setChecked(item.checked);
+                }
                 if (!item.toolTip.isEmpty()) a->setToolTip(item.toolTip);
                 std::function<void()> callback = item.onClick;
                 QObject::connect(a, &QAction::triggered, window,

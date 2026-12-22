@@ -121,3 +121,5 @@ wasm {
 
 DISTFILES += \
     README.md \
+    themes/README.md \
+    themes/default.json

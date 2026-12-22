@@ -30,14 +30,29 @@ namespace qnesto {
 
 class ThemeObject : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
+    Q_PROPERTY(QString id READ id NOTIFY themeChanged)
+    Q_PROPERTY(QString name READ name NOTIFY themeChanged)
+    Q_PROPERTY(bool dark READ dark NOTIFY darkChanged)
 public:
-    explicit ThemeObject(QObject* parent = nullptr) : QObject(parent), dark_(true) {}
+    explicit ThemeObject(QObject* parent = nullptr)
+        : QObject(parent), id_(), name_(), dark_(true) {}
+    QString id() const { return id_; }
+    QString name() const { return name_; }
     bool dark() const { return dark_; }
-    void setDark(bool v) { if (dark_ != v) { dark_ = v; emit darkChanged(); } }
+    void setThemeInfo(const QString& id, const QString& name, bool dark) {
+        const bool darkToggled = dark_ != dark;
+        id_ = id;
+        name_ = name;
+        dark_ = dark;
+        if (darkToggled) emit darkChanged();
+        emit themeChanged();
+    }
 signals:
     void darkChanged();
+    void themeChanged();
 private:
+    QString id_;
+    QString name_;
     bool dark_;
 };
 
@@ -244,7 +259,11 @@ public:
     sdk::PlotExtensionRegistry& plotExtensions() override { return plotExtensions_; }
     sdk::DaemonRegistry& daemonRegistry() override { return daemonRegistry_; }
     QObject* themeObject() override { return themeObject_; }
-    void setTheme(bool dark) override;
+    QJsonObject themeAppearance() const override;
+    QString currentThemeId() const override;
+    std::vector<sdk::ThemeInfo> themeList() const override;
+    bool applyTheme(const QString& id) override;
+    QString themesDirectory() const override;
 
     void add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget);
     void buildMenus();

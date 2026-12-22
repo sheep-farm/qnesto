@@ -139,6 +139,7 @@ public:
     QUndoStack* undoStack() { return &undoStack_; }
     void addNode(NodeType type, float x, float y);
     void rebuildFromGraph();
+    void refreshAppearance();
     // Observation materialization: directives and open live panels mark the
     // outputs that must be exported in full; other rich outputs keep only a
     // session reference/descriptor and can be fetched on demand.

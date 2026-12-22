@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QTimer>
 
 #include <string>
@@ -15,9 +16,10 @@
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
-    apply_app_theme(load_app_theme_dark());
     QCoreApplication::setApplicationName("QNesto");
     QCoreApplication::setApplicationVersion("0.1.0");
+    QDir().mkpath(app_themes_dir());
+    apply_app_theme();
 
     QCommandLineParser parser;
     parser.addHelpOption();

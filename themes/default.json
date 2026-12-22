@@ -1,0 +1,69 @@
+{
+  "name": "Default",
+  "dark": true,
+  "palette": {
+    "window": "#2b2b2b",
+    "windowText": "#d4d4d4",
+    "base": "#1e1e1e",
+    "alternateBase": "#2b2b2b",
+    "toolTipBase": "#2b2b2b",
+    "toolTipText": "#d4d4d4",
+    "text": "#d4d4d4",
+    "button": "#2b2b2b",
+    "buttonText": "#d4d4d4",
+    "brightText": "#ffffff",
+    "link": "#2a82da",
+    "highlight": "#2a82da",
+    "highlightedText": "#ffffff",
+    "placeholderText": "#8a8a8a",
+    "disabledText": "#8a8a8a",
+    "disabledWindowText": "#8a8a8a",
+    "disabledButtonText": "#8a8a8a"
+  },
+  "stylesheet": "\n        QMenuBar { background: palette(window); border: none; }\n        QToolBar { border: none; background: palette(window); padding: 2px; spacing: 2px; }\n        QToolButton { border: none; border-radius: 3px; padding: 4px 12px; background: transparent; }\n        QToolButton:hover { background: rgba(255, 255, 255, 26); }\n        QToolButton:pressed, QToolButton:checked { background: palette(highlight); color: palette(highlightedText); }\n        QTabWidget::pane { border: none; border-top: 1px solid rgba(255, 255, 255, 26); }\n        QTabWidget#editorArea::pane { background: #262626; }\n        QTabBar::tab { background: transparent; border: none; padding: 5px 14px; }\n        QTabBar::tab:selected { border-bottom: 2px solid palette(highlight); }\n        QTabWidget#editorArea QTabBar::tab:hover { background: rgba(255, 255, 255, 12); }\n        QTabWidget#editorArea[paneActive=\"true\"] QTabBar::tab { color: #c9d1d9; }\n        QTabWidget#editorArea[paneActive=\"true\"] QTabBar::tab:selected {\n            color: #e6edf3;\n            border-bottom: 2px solid palette(highlight);\n        }\n        QTabWidget#editorArea[paneActive=\"false\"] QTabBar::tab { color: #6b7280; }\n        QTabWidget#editorArea[paneActive=\"false\"] QTabBar::tab:selected {\n            color: #9aa4b2;\n            border-bottom: 2px solid rgba(255, 255, 255, 36);\n        }\n        QTabWidget#editorArea[paneActive=\"true\"][paneGrouped=\"true\"]::pane {\n            border: 1px solid rgba(42, 130, 218, 120);\n        }\n        QWidget#centerTabControls { background: transparent; }\n        QToolButton#centerTabMaximize, QToolButton#centerTabClose {\n            border: none; border-radius: 3px; background: transparent; padding: 0;\n        }\n        QToolButton#centerTabMaximize:hover,\n        QToolButton#centerTabClose:hover { background: rgba(255, 255, 255, 46); }\n        QToolButton#centerTabMaximize:pressed,\n        QToolButton#centerTabClose:pressed { background: rgba(255, 255, 255, 66); }\n        QListWidget { border: none; background: palette(window); }\n        QPlainTextEdit { border: none; background: palette(base); selection-background-color: palette(highlight); selection-color: palette(highlightedText); }\n        QLineEdit { border: 1px solid rgba(255, 255, 255, 38); border-radius: 3px; background: palette(base); selection-background-color: palette(highlight); selection-color: palette(highlightedText); }\n        QStatusBar { background: palette(window); }\n        ActivityBar { background: #252526; }\n        ActivityBar QToolButton {\n            border: none; border-left: 2px solid transparent; border-radius: 0;\n            background: transparent; padding: 0;\n        }\n        ActivityBar QToolButton:hover { background: rgba(255, 255, 255, 26); border-left-color: transparent; }\n        ActivityBar QToolButton:checked { background: rgba(255, 255, 255, 13); border-left: 2px solid palette(highlight); }\n        ActivityBar QToolButton:pressed { background: rgba(255, 255, 255, 26); }\n        QToolButton#panelButton { border: none; border-radius: 3px; padding: 3px; }\n        QToolButton#panelButton:hover { background: rgba(255, 255, 255, 26); }\n        QToolButton#panelButton:checked { background: rgba(255, 255, 255, 13); }\n        QLabel#placeholder { color: #5a5a5a; font-style: italic; }\n        QLabel#sidebarTitle { color: #a0a0a0; background: #252526; padding: 2px 0; font-size: 11px; font-weight: 600; }\n        QStatusBar QLabel#statusTag { color: #8a8a8a; padding: 0 8px; }\n        QStatusBar QLabel#statusMessage { color: #c8c8c8; padding: 0 6px; }\n",
+  "appearance": {
+    "canvas": {
+      "background": "#0f172a",
+      "gridMinor": "#1e293b",
+      "gridMajor": "#334155"
+    },
+    "node": {
+      "background": "#1e293b",
+      "border": "#475569",
+      "title": "#e2e8f0",
+      "subtitle": "#94a3b8",
+      "selectedBackground": "#1e3a5f",
+      "selectedBorder": "#3b82f6",
+      "portOutline": "#1e293b",
+      "portText": "#e2e8f0",
+      "runningBorder": "#f59e0b",
+      "doneBorder": "#22c55e",
+      "errorBorder": "#f85149",
+      "breakpoint": "#ef4444",
+      "breakpointOutline": "#7f1d1d"
+    },
+    "text": {
+      "background": "#010409",
+      "text": "#c9d1d9",
+      "heading": "#c9d1d9",
+      "status": "#8b949e"
+    },
+    "editor": {
+      "background": "#1e1e1e",
+      "text": "#d4d4d4",
+      "gutterBackground": "#161b22",
+      "gutterText": "#484f58",
+      "currentLine": "#1e293b",
+      "keyword": "#7aa2f7",
+      "directive": "#bb9af7",
+      "string": "#9ece6a",
+      "number": "#e0af68",
+      "comment": "#6b7280"
+    },
+    "console": {
+      "background": "#010409",
+      "text": "#c9d1d9",
+      "selection": "#2a82da"
+    }
+  }
+}

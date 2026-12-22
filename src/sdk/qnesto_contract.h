@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace qnesto::sdk {
 
@@ -61,6 +62,12 @@ public:
 using WorkspaceFactory = std::function<QWidget*(const QJsonObject&)>;
 using WorkspaceCapture = std::function<QJsonObject()>;
 
+struct ThemeInfo {
+    QString id;
+    QString name;
+    bool dark = true;
+};
+
 class ShellInterface {
 public:
     virtual ~ShellInterface() = default;
@@ -70,7 +77,8 @@ public:
     virtual void addTopComponent(const QString& area, QWidget* widget, const QString& title, int caps = 0, const QString& viewId = {}, const QString& iconId = {}) = 0;
     virtual void closeTab(QWidget* widget) = 0;
     virtual QObject* themeObject() = 0;
-    virtual void setTheme(bool dark) = 0;
+    // Legacy slot kept for vtable compatibility; use applyTheme(id).
+    virtual void setTheme(bool dark) { Q_UNUSED(dark); }
     virtual MenuRegistry& menuRegistry() = 0;
     virtual DaemonRegistry& daemonRegistry() = 0;
     // Appended after the original surface API so existing plugin builds keep
@@ -107,6 +115,13 @@ public:
         Q_UNUSED(widget);
         Q_UNUSED(guard);
     }
+    // JSON-defined global themes. The active theme supplies the shell palette,
+    // stylesheet and the default appearance sections used by plugins.
+    virtual QJsonObject themeAppearance() const { return QJsonObject{}; }
+    virtual QString currentThemeId() const { return QString(); }
+    virtual std::vector<ThemeInfo> themeList() const { return {}; }
+    virtual bool applyTheme(const QString& id) { Q_UNUSED(id); return false; }
+    virtual QString themesDirectory() const { return QString(); }
 };
 
 class HostContext {

@@ -45,12 +45,16 @@ QString cssColor(const QColor& color) {
 
 QColor graphTextColor(const Graph* graph, const char* key,
                       const QColor& fallback) {
-    if (!graph) return fallback;
-    const QJsonObject style = graph->style.value(QStringLiteral("text")).toObject();
-    const QJsonValue value = style.value(QString::fromLatin1(key));
-    if (!value.isString()) return fallback;
-    const QColor color(value.toString());
-    return color.isValid() ? color : fallback;
+    if (graph) {
+        const QJsonObject project =
+            graph->style.value(QStringLiteral("text")).toObject();
+        const QJsonValue value = project.value(QString::fromLatin1(key));
+        if (value.isString()) {
+            const QColor color(value.toString());
+            if (color.isValid()) return color;
+        }
+    }
+    return econograph::theme::appearanceColor("text", key, fallback);
 }
 }
 
@@ -243,13 +247,19 @@ void LiveTextView::applyRefreshInterval(int milliseconds) {
     updateStatus();
 }
 
+void LiveTextView::refreshAppearance() {
+    applyAppearance();
+}
+
 void LiveTextView::applyAppearance() {
     if (!text_ || applyingAppearance_) return;
     applyingAppearance_ = true;
     Graph* graph = source_ ? source_->graph() : nullptr;
-    const QJsonObject style = graph
+    const QJsonObject projectStyle = graph
         ? graph->style.value(QStringLiteral("text")).toObject()
         : QJsonObject{};
+    const QJsonObject style =
+        econograph::theme::mergedAppearance("text", projectStyle);
     const QPalette pal = text_->palette();
     const QColor background = graphTextColor(
         graph, "background", econograph::theme::logBackground(pal));

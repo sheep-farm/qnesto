@@ -229,15 +229,17 @@ etc.) shares the bold directive highlight; text inside strings and comments
 keeps the string or comment color. The Console tab edits the project Console
 tab background, text selection and font family/size.
 
-Defaults follow the active White/Dark theme and the system fixed font until
-overridden. **Reset Defaults** restores the theme-aware canvas/text/editor/console
-colors, the system fixed font and the built-in node palette. Per-node
-overrides remain under `style.node` on the node, while project-level
-appearance lives under `style.canvas`, `style.node`, `style.text`,
-`style.editor` and `style.console` in the project JSON. They survive
-save/restore, apply immediately to open `@TEXT` panels, script editors and
-project Console tabs, trigger the normal modified marker/Auto Save, and do not
-overwrite the plot style overrides under `style.ports`.
+Defaults come from the active global JSON theme (`View → Theme`), using its
+`appearance.canvas`, `appearance.node`, `appearance.text`,
+`appearance.editor` and `appearance.console` sections and falling back to the
+palette and system fixed font. **Reset Defaults** returns to those global
+theme defaults. Per-node overrides remain under `style.node` on the node,
+while project-local appearance overrides live under `style.canvas`,
+`style.node`, `style.text`, `style.editor` and `style.console` in the project
+JSON. They survive save/restore, apply immediately to open `@TEXT` panels,
+script editors and project Console tabs (including when the global theme
+changes), trigger the normal modified marker/Auto Save, and do not overwrite
+the plot style overrides under `style.ports`.
 
 ---
 

@@ -9178,6 +9178,75 @@ void runConsoleAppearanceTest() {
           "Console appearance persists in the project JSON");
 }
 
+void runGlobalThemeAppearanceTest() {
+    using namespace econograph;
+    econograph::theme::setGlobalAppearance(QJsonObject{
+        {QStringLiteral("canvas"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#0a0b0c")}}},
+        {QStringLiteral("node"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#aa1122")}}},
+        {QStringLiteral("text"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#161718")},
+                     {QStringLiteral("text"), QStringLiteral("#e5e6e7")},
+                     {QStringLiteral("fontSize"), 15}}},
+        {QStringLiteral("editor"),
+         QJsonObject{{QStringLiteral("directive"), QStringLiteral("#223344")},
+                     {QStringLiteral("fontSize"), 16}}},
+        {QStringLiteral("console"),
+         QJsonObject{{QStringLiteral("background"), QStringLiteral("#191a1b")},
+                     {QStringLiteral("text"), QStringLiteral("#f0f1f2")}}}});
+
+    auto* graph = new Graph;
+    const int id = graph->addNode(80, 80, NodeType::Dedicated);
+    Node* node = graph->find(id);
+    node->nIn = 0;
+    node->nOut = 1;
+    node->outputs.assign(1, PortValue{});
+    node->outputs[0].kind = PortKind::Text;
+    node->outputs[0].hasValue = true;
+    node->outputs[0].text = QStringLiteral("Summary");
+    GraphCanvas canvas(graph);
+    canvas.resize(420, 300);
+    const QImage image = canvas.grab().toImage();
+    check(!image.isNull() &&
+              image.pixelColor(6, 6) == QColor(QStringLiteral("#0a0b0c")),
+          "global theme canvas colors apply without project overrides");
+
+    LiveTextView view(&canvas, id, 0, QStringLiteral("Summary"), false);
+    auto* textEdit = view.findChild<QPlainTextEdit*>(
+        QStringLiteral("econographTextView"));
+    check(textEdit && textEdit->font().pointSize() == 15 &&
+              textEdit->styleSheet().contains(QStringLiteral("#161718")),
+          "global theme Text output colors/font apply without project overrides");
+
+    CodeEditor editor;
+    editor.applyAppearance(QJsonObject{});
+    editor.setPlainText(QStringLiteral("@OUT[y,1] = 1"));
+    QCoreApplication::processEvents();
+    const QTextBlock block = editor.document()->firstBlock();
+    QString directiveColor;
+    if (block.isValid() && block.layout()) {
+        for (const QTextLayout::FormatRange& range : block.layout()->formats()) {
+            if (range.start == 0 && range.length >= 4)
+                directiveColor = range.format.foreground().color().name();
+        }
+    }
+    check(editor.font().pointSize() == 16 &&
+              directiveColor == QStringLiteral("#223344"),
+          "global theme editor highlights/font apply without project overrides");
+
+    const QJsonObject consoleStyle =
+        econograph::theme::mergedAppearance("console", QJsonObject{});
+    QPlainTextEdit log;
+    log.setStyleSheet(econograph::theme::consoleStyleSheet(log.palette(),
+                                                           consoleStyle));
+    check(log.styleSheet().contains(QStringLiteral("#191a1b")) &&
+              log.styleSheet().contains(QStringLiteral("#f0f1f2")),
+          "global theme Console colors apply without project overrides");
+
+    econograph::theme::setGlobalAppearance(QJsonObject{});
+}
+
 void runGraphModificationTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -9224,6 +9293,7 @@ public:
         runTextViewAppearanceTest();
         runCodeEditorAppearanceTest();
         runConsoleAppearanceTest();
+        runGlobalThemeAppearanceTest();
         runSelectiveMaterializationTest();
         runGraphModificationTest();
         runCanvasChainTest();

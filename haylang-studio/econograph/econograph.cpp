@@ -270,9 +270,11 @@ struct EconographController {
         if (!page) return;
         auto* log = page->findChild<QPlainTextEdit*>();
         if (!log) return;
-        const QJsonObject style = graph
+        const QJsonObject projectStyle = graph
             ? graph->style.value(QStringLiteral("console")).toObject()
             : QJsonObject{};
+        const QJsonObject style =
+            econograph::theme::mergedAppearance("console", projectStyle);
         log->setFont(econograph::theme::consoleFont(style));
         log->setStyleSheet(
             econograph::theme::consoleStyleSheet(log->palette(), style));
@@ -283,13 +285,23 @@ struct EconographController {
     }
 
     void applyTheme() {
-        for (QWidget* top : QApplication::topLevelWidgets()) {
-            if (!top) continue;
-            for (QWidget* page : top->findChildren<QWidget*>()) {
-                if (!page->property("econographLog").toBool()) continue;
+        for (QWidget* widget : QApplication::allWidgets()) {
+            if (!widget) continue;
+            if (widget->property("econographLog").toBool()) {
                 auto* canvas = qobject_cast<econograph::GraphCanvas*>(
-                    page->property("econographCanvas").value<QObject*>());
-                applyConsoleAppearance(page, canvas ? canvas->graph() : nullptr);
+                    widget->property("econographCanvas").value<QObject*>());
+                applyConsoleAppearance(widget, canvas ? canvas->graph() : nullptr);
+            } else if (auto* editor = dynamic_cast<CodeEditor*>(widget)) {
+                auto* canvas = qobject_cast<econograph::GraphCanvas*>(
+                    widget->property("econographCanvas").value<QObject*>());
+                const QJsonObject style = canvas && canvas->graph()
+                    ? canvas->graph()->style.value(QStringLiteral("editor")).toObject()
+                    : QJsonObject{};
+                editor->applyAppearance(style);
+            } else if (auto* textView = dynamic_cast<econograph::LiveTextView*>(widget)) {
+                textView->refreshAppearance();
+            } else if (auto* canvas = qobject_cast<econograph::GraphCanvas*>(widget)) {
+                canvas->refreshAppearance();
             }
         }
     }
@@ -1811,6 +1823,7 @@ public:
     void initialize(HostContext* host) override {
         controller_.host = host;
         if (host && host->shell()) {
+            econograph::theme::setGlobalAppearance(host->shell()->themeAppearance());
 #if QNESTO_HAS_REFLECTION
             host->shell()->menuRegistry().registrar(controller_);
 #else
@@ -1886,7 +1899,7 @@ public:
             });
             QObject::connect(host->shell()->window(), SIGNAL(tabClosed(QWidget*)), this, SLOT(onTabClosed(QWidget*)));
             if (QObject* theme = host->shell()->themeObject())
-                QObject::connect(theme, SIGNAL(darkChanged()), this,
+                QObject::connect(theme, SIGNAL(themeChanged()), this,
                                  SLOT(onThemeChanged()));
             host->ensure_channel("editor.commands");
             auto saveRelay = std::make_shared<SaveCommandRelay>(&controller_);
@@ -1895,7 +1908,12 @@ public:
     }
     QList<QObject*> extensions() override { return {}; }
 public slots:
-    void onThemeChanged() { controller_.applyTheme(); }
+    void onThemeChanged() {
+        if (controller_.host && controller_.host->shell())
+            econograph::theme::setGlobalAppearance(
+                controller_.host->shell()->themeAppearance());
+        controller_.applyTheme();
+    }
     void onTabClosed(QWidget* w) {
         // The shell detaches a tab but does not own its widget. Everything
         // econograph put in the tab area is deleted here (deferred, because

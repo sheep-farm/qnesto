@@ -176,22 +176,43 @@ and the editor debugger panel.
 
 ## Themes
 
-QNEsto ships two application themes: **Dark** (default) and **White** (light).
-The check menu lives at **View → Theme → White / Dark**: the active theme
-carries a check mark, and the choice is applied immediately to every open
-window and persisted in `QSettings("QNEsto", "QNesto")` under
-`appearance/theme` (`"dark"` or `"white"`). Startup reads that key before
-building the first window.
+QNEsto application themes are user-authored JSON files. The bundled
+`themes/default.json` is the fallback theme; user themes are discovered in:
 
-The shell switches the Fusion palette and flat stylesheet (menus, tabs,
-buttons, editors, status bar, placeholders), and `ShellInterface::themeObject()`
-broadcasts `darkChanged` so plugins (including QML panels) follow the active
-mode. The editor gutters/current-line highlight and the Econograph canvas
-background/grid also adapt to the palette, and plots render with the active
-surface mode. Econograph's Graph log, live graph/DataFrame labels and
-Hayashi syntax palettes have light variants too, switching live when the
-theme changes. `ShellInterface::setTheme(bool dark)`
-is the programmatic entry point used by the menu actions.
+```text
+~/.config/QNEsto/themes/*.json      (primary, writable)
+<install>/share/qnesto/themes/*.json
+$XDG_DATA_HOME/qnesto/themes/*.json
+```
+
+`View → Theme` is a dynamic checkable list of every valid JSON theme plus
+**Open Themes Folder...**. The selected theme id (the JSON filename without
+`.json`) is applied immediately to every window and persisted in
+`QSettings("QNEsto", "QNesto")` under `appearance/themeId`.
+
+A theme JSON object supports:
+
+- `name` — display name in the menu;
+- `dark` — boolean surface mode (inferred from the palette when omitted);
+- `palette` — Fusion palette roles: `window`, `windowText`, `base`,
+  `alternateBase`, `toolTipBase`, `toolTipText`, `text`, `button`,
+  `buttonText`, `brightText`, `link`, `highlight`, `highlightedText`,
+  `placeholderText`, `disabledText`, `disabledWindowText`,
+  `disabledButtonText`;
+- `stylesheet` — optional Qt style sheet (may reference `palette(...)` roles);
+- `appearance` — optional default appearance sections consumed by plugins:
+  `canvas`, `node`, `text`, `editor`, `console` (the same keys used by
+  Econograph's **Canvas Colors...** dialog).
+
+The shell switches Fusion palette and stylesheet, and
+`ShellInterface::themeAppearance()`, `themeList()`, `currentThemeId()`,
+`applyTheme(id)` and `themesDirectory()` expose the theme system to plugins.
+`themeObject()` broadcasts `themeChanged` (and `darkChanged` when the surface
+mode changes) so open panels, Econograph script editors, `@TEXT` views,
+Consoles and canvases update live. A project's `style` sections
+(`canvas/node/text/editor/console`) remain local overrides layered over the
+active global theme; when a project does not override a key it follows the
+theme. See `themes/README.md` for the complete schema and an example.
 
 ## Workspace persistence
 

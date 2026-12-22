@@ -73,9 +73,12 @@ QColor styleColor(const QJsonObject& style, const char* key,
 
 QColor projectNodeDefaultColor(const Graph* graph, const char* key,
                                 const QColor& builtin) {
-    if (!graph) return builtin;
-    return styleColor(graph->style.value(QStringLiteral("node")).toObject(),
-                      key, builtin);
+    QColor project;
+    if (graph)
+        project = styleColor(graph->style.value(QStringLiteral("node")).toObject(),
+                             key, QColor());
+    if (project.isValid()) return project;
+    return econograph::theme::appearanceColor("node", key, builtin);
 }
 
 QColor nodeStyleColor(const Graph* graph, const Node* node, const char* key,
@@ -91,9 +94,12 @@ QColor nodeStyleColor(const Graph* graph, const Node* node, const char* key,
 
 QColor canvasStyleColor(const Graph* graph, const char* key,
                         const QColor& fallback) {
-    if (!graph) return fallback;
-    return styleColor(graph->style.value(QStringLiteral("canvas")).toObject(),
-                      key, fallback);
+    QColor project;
+    if (graph)
+        project = styleColor(graph->style.value(QStringLiteral("canvas")).toObject(),
+                             key, QColor());
+    if (project.isValid()) return project;
+    return econograph::theme::appearanceColor("canvas", key, fallback);
 }
 
 QColor canvasDefaultColor(bool dark, const char* key) {
@@ -273,8 +279,11 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     auto* canvasForm = new QFormLayout(canvasPage);
     QVector<ColorDialogRow> canvasRows;
     for (const CanvasColorField& field : canvasColorFields()) {
-        const QColor fallback = canvasDefaultColor(dark, field.key);
-        const QColor color = canvasStyleColor(graph, field.key, fallback);
+        const QColor fallback = econograph::theme::appearanceColor(
+            "canvas", field.key, canvasDefaultColor(dark, field.key));
+        const QColor color = styleColor(
+            graph->style.value(QStringLiteral("canvas")).toObject(),
+            field.key, fallback);
         addColorDialogRow(&dialog, canvasForm, &canvasRows,
                           QString::fromLatin1(field.key),
                           QString::fromLatin1(field.label), fallback, color);
@@ -285,8 +294,11 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     auto* nodesForm = new QFormLayout(nodesPage);
     QVector<ColorDialogRow> nodeRows;
     for (const NodeColorField& field : nodeColorFields()) {
-        const QColor fallback(field.fallback);
-        const QColor color = projectNodeDefaultColor(graph, field.key, fallback);
+        const QColor fallback = econograph::theme::appearanceColor(
+            "node", field.key, QColor(field.fallback));
+        const QColor color = styleColor(
+            graph->style.value(QStringLiteral("node")).toObject(),
+            field.key, fallback);
         addColorDialogRow(&dialog, nodesForm, &nodeRows,
                           QString::fromLatin1(field.key),
                           QString::fromLatin1(field.label), fallback, color);
@@ -310,24 +322,30 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     const QJsonObject textStyle =
         graph->style.value(QStringLiteral("text")).toObject();
     for (const TextColorField& field : textFields) {
-        const QColor color = styleColor(textStyle, field.key, field.fallback);
+        const QColor fallback = econograph::theme::appearanceColor(
+            "text", field.key, field.fallback);
+        const QColor color = styleColor(textStyle, field.key, fallback);
         addColorDialogRow(&dialog, textForm, &textRows,
                           QString::fromLatin1(field.key),
-                          QString::fromLatin1(field.label), field.fallback, color);
+                          QString::fromLatin1(field.label), fallback, color);
     }
+    const QString textThemeFamily = econograph::theme::appearanceString(
+        "text", "fontFamily", fallbackFamily);
+    const int textThemeSize = econograph::theme::appearanceInt(
+        "text", "fontSize", fallbackSize);
     auto* familyBox = new QFontComboBox(textPage);
     familyBox->setAccessibleName(QStringLiteral("Text output font family"));
     const QString currentFamily = textStyle.value(QStringLiteral("fontFamily"))
-                                      .toString(fallbackFamily);
-    familyBox->setCurrentFont(QFont(currentFamily.isEmpty() ? fallbackFamily
+                                      .toString(textThemeFamily);
+    familyBox->setCurrentFont(QFont(currentFamily.isEmpty() ? textThemeFamily
                                                             : currentFamily));
     auto* sizeBox = new QSpinBox(textPage);
     sizeBox->setRange(6, 72);
     sizeBox->setSuffix(QStringLiteral(" pt"));
     sizeBox->setAccessibleName(QStringLiteral("Text output font size"));
     const int currentSize = textStyle.value(QStringLiteral("fontSize"))
-                                .toInt(fallbackSize);
-    sizeBox->setValue(currentSize > 0 ? currentSize : fallbackSize);
+                                .toInt(textThemeSize);
+    sizeBox->setValue(currentSize > 0 ? currentSize : textThemeSize);
     textForm->addRow(QStringLiteral("Font family:"), familyBox);
     textForm->addRow(QStringLiteral("Font size:"), sizeBox);
     tabs->addTab(textPage, QStringLiteral("Text Output"));
@@ -363,26 +381,32 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     const QJsonObject editorStyle =
         graph->style.value(QStringLiteral("editor")).toObject();
     for (const EditorColorField& field : editorFields) {
-        const QColor color = styleColor(editorStyle, field.key, field.fallback);
+        const QColor fallback = econograph::theme::appearanceColor(
+            "editor", field.key, field.fallback);
+        const QColor color = styleColor(editorStyle, field.key, fallback);
         addColorDialogRow(&dialog, editorForm, &editorRows,
                           QString::fromLatin1(field.key),
-                          QString::fromLatin1(field.label), field.fallback, color);
+                          QString::fromLatin1(field.label), fallback, color);
     }
+    const QString editorThemeFamily = econograph::theme::appearanceString(
+        "editor", "fontFamily", fallbackFamily);
+    const int editorThemeSize = econograph::theme::appearanceInt(
+        "editor", "fontSize", fallbackSize);
     auto* editorFamilyBox = new QFontComboBox(editorPage);
     editorFamilyBox->setAccessibleName(QStringLiteral("Code editor font family"));
     const QString currentEditorFamily =
-        editorStyle.value(QStringLiteral("fontFamily")).toString(fallbackFamily);
+        editorStyle.value(QStringLiteral("fontFamily")).toString(editorThemeFamily);
     editorFamilyBox->setCurrentFont(
-        QFont(currentEditorFamily.isEmpty() ? fallbackFamily
+        QFont(currentEditorFamily.isEmpty() ? editorThemeFamily
                                             : currentEditorFamily));
     auto* editorSizeBox = new QSpinBox(editorPage);
     editorSizeBox->setRange(6, 72);
     editorSizeBox->setSuffix(QStringLiteral(" pt"));
     editorSizeBox->setAccessibleName(QStringLiteral("Code editor font size"));
     const int currentEditorSize =
-        editorStyle.value(QStringLiteral("fontSize")).toInt(fallbackSize);
+        editorStyle.value(QStringLiteral("fontSize")).toInt(editorThemeSize);
     editorSizeBox->setValue(currentEditorSize > 0 ? currentEditorSize
-                                                  : fallbackSize);
+                                                  : editorThemeSize);
     editorForm->addRow(QStringLiteral("Font family:"), editorFamilyBox);
     editorForm->addRow(QStringLiteral("Font size:"), editorSizeBox);
     tabs->addTab(editorPage, QStringLiteral("Code Editor"));
@@ -403,26 +427,32 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
     const QJsonObject consoleStyle =
         graph->style.value(QStringLiteral("console")).toObject();
     for (const ConsoleColorField& field : consoleFields) {
-        const QColor color = styleColor(consoleStyle, field.key, field.fallback);
+        const QColor fallback = econograph::theme::appearanceColor(
+            "console", field.key, field.fallback);
+        const QColor color = styleColor(consoleStyle, field.key, fallback);
         addColorDialogRow(&dialog, consoleForm, &consoleRows,
                           QString::fromLatin1(field.key),
-                          QString::fromLatin1(field.label), field.fallback, color);
+                          QString::fromLatin1(field.label), fallback, color);
     }
+    const QString consoleThemeFamily = econograph::theme::appearanceString(
+        "console", "fontFamily", fallbackFamily);
+    const int consoleThemeSize = econograph::theme::appearanceInt(
+        "console", "fontSize", fallbackSize);
     auto* consoleFamilyBox = new QFontComboBox(consolePage);
     consoleFamilyBox->setAccessibleName(QStringLiteral("Console font family"));
     const QString currentConsoleFamily =
-        consoleStyle.value(QStringLiteral("fontFamily")).toString(fallbackFamily);
+        consoleStyle.value(QStringLiteral("fontFamily")).toString(consoleThemeFamily);
     consoleFamilyBox->setCurrentFont(
-        QFont(currentConsoleFamily.isEmpty() ? fallbackFamily
+        QFont(currentConsoleFamily.isEmpty() ? consoleThemeFamily
                                              : currentConsoleFamily));
     auto* consoleSizeBox = new QSpinBox(consolePage);
     consoleSizeBox->setRange(6, 72);
     consoleSizeBox->setSuffix(QStringLiteral(" pt"));
     consoleSizeBox->setAccessibleName(QStringLiteral("Console font size"));
     const int currentConsoleSize =
-        consoleStyle.value(QStringLiteral("fontSize")).toInt(fallbackSize);
+        consoleStyle.value(QStringLiteral("fontSize")).toInt(consoleThemeSize);
     consoleSizeBox->setValue(currentConsoleSize > 0 ? currentConsoleSize
-                                                    : fallbackSize);
+                                                    : consoleThemeSize);
     consoleForm->addRow(QStringLiteral("Font family:"), consoleFamilyBox);
     consoleForm->addRow(QStringLiteral("Font size:"), consoleSizeBox);
     tabs->addTab(consolePage, QStringLiteral("Console"));
@@ -442,7 +472,8 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
                      [&canvasRows, &nodeRows, &textRows, &editorRows,
                       &consoleRows, familyBox, sizeBox, editorFamilyBox,
                       editorSizeBox, consoleFamilyBox, consoleSizeBox,
-                      fallbackFamily, fallbackSize]() {
+                      textThemeFamily, textThemeSize, editorThemeFamily,
+                      editorThemeSize, consoleThemeFamily, consoleThemeSize]() {
         for (ColorDialogRow& row : canvasRows) {
             row.color = row.fallback;
             paintColorButton(row.button, row.color);
@@ -463,12 +494,12 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
             row.color = row.fallback;
             paintColorButton(row.button, row.color);
         }
-        familyBox->setCurrentFont(QFont(fallbackFamily));
-        sizeBox->setValue(fallbackSize);
-        editorFamilyBox->setCurrentFont(QFont(fallbackFamily));
-        editorSizeBox->setValue(fallbackSize);
-        consoleFamilyBox->setCurrentFont(QFont(fallbackFamily));
-        consoleSizeBox->setValue(fallbackSize);
+        familyBox->setCurrentFont(QFont(textThemeFamily));
+        sizeBox->setValue(textThemeSize);
+        editorFamilyBox->setCurrentFont(QFont(editorThemeFamily));
+        editorSizeBox->setValue(editorThemeSize);
+        consoleFamilyBox->setCurrentFont(QFont(consoleThemeFamily));
+        consoleSizeBox->setValue(consoleThemeSize);
     });
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
                      &QDialog::accept);
@@ -510,11 +541,11 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
             outTextStyle[row.key] = colorToStyleValue(row.color);
     }
     const QString chosenFamily = familyBox->currentFont().family();
-    if (chosenFamily.isEmpty() || chosenFamily == fallbackFamily)
+    if (chosenFamily.isEmpty() || chosenFamily == textThemeFamily)
         outTextStyle.remove(QStringLiteral("fontFamily"));
     else
         outTextStyle[QStringLiteral("fontFamily")] = chosenFamily;
-    if (sizeBox->value() == fallbackSize)
+    if (sizeBox->value() == textThemeSize)
         outTextStyle.remove(QStringLiteral("fontSize"));
     else
         outTextStyle[QStringLiteral("fontSize")] = sizeBox->value();
@@ -531,11 +562,11 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
             outEditorStyle[row.key] = colorToStyleValue(row.color);
     }
     const QString chosenEditorFamily = editorFamilyBox->currentFont().family();
-    if (chosenEditorFamily.isEmpty() || chosenEditorFamily == fallbackFamily)
+    if (chosenEditorFamily.isEmpty() || chosenEditorFamily == editorThemeFamily)
         outEditorStyle.remove(QStringLiteral("fontFamily"));
     else
         outEditorStyle[QStringLiteral("fontFamily")] = chosenEditorFamily;
-    if (editorSizeBox->value() == fallbackSize)
+    if (editorSizeBox->value() == editorThemeSize)
         outEditorStyle.remove(QStringLiteral("fontSize"));
     else
         outEditorStyle[QStringLiteral("fontSize")] = editorSizeBox->value();
@@ -552,11 +583,11 @@ bool editCanvasColors(QWidget* parent, Graph* graph, const QPalette& palette) {
             outConsoleStyle[row.key] = colorToStyleValue(row.color);
     }
     const QString chosenConsoleFamily = consoleFamilyBox->currentFont().family();
-    if (chosenConsoleFamily.isEmpty() || chosenConsoleFamily == fallbackFamily)
+    if (chosenConsoleFamily.isEmpty() || chosenConsoleFamily == consoleThemeFamily)
         outConsoleStyle.remove(QStringLiteral("fontFamily"));
     else
         outConsoleStyle[QStringLiteral("fontFamily")] = chosenConsoleFamily;
-    if (consoleSizeBox->value() == fallbackSize)
+    if (consoleSizeBox->value() == consoleThemeSize)
         outConsoleStyle.remove(QStringLiteral("fontSize"));
     else
         outConsoleStyle[QStringLiteral("fontSize")] = consoleSizeBox->value();
@@ -1896,6 +1927,12 @@ void GraphCanvas::rebuildFromGraph() {
     }
     refreshSelectionOutputs(false);
     refreshExecutionHighlight();
+}
+
+void GraphCanvas::refreshAppearance() {
+    applyCanvasStyle();
+    if (scene_) scene_->update();
+    viewport()->update();
 }
 
 void GraphCanvas::addNode(NodeType type, float x, float y) {

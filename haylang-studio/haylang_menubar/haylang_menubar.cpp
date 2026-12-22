@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
+#include <QDesktopServices>
+#include <QDir>
 #include <QMainWindow>
 #include <QFileDialog>
 #include <QMessageBox>
@@ -6,6 +8,7 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <QUrl>
 
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_menu.h"
@@ -100,29 +103,6 @@ struct Controller {
     QNESTO_MENU("VIEW/THEME", "&Theme", "", 9, true)
     void themeMenu() {}
 
-    QNESTO_MENU("VIEW/THEME/WHITE", "White", "", 0)
-    void themeWhite() { setThemeChoice(false); }
-
-    QNESTO_MENU("VIEW/THEME/DARK", "Dark", "", 1)
-    void themeDark() { setThemeChoice(true); }
-
-    void setThemeChoice(bool dark) {
-        if (!host || !host->shell()) return;
-        host->shell()->setTheme(dark);
-        updateThemeMenu();
-    }
-
-    void updateThemeMenu() {
-        if (!host || !host->shell()) return;
-        QObject* theme = host->shell()->themeObject();
-        const bool dark = theme && theme->property("dark").toBool();
-        auto& registry = host->shell()->menuRegistry();
-        registry.setActionCheckable("VIEW/THEME/WHITE", true);
-        registry.setActionCheckable("VIEW/THEME/DARK", true);
-        registry.setActionChecked("VIEW/THEME/WHITE", !dark);
-        registry.setActionChecked("VIEW/THEME/DARK", dark);
-    }
-
 
     // Tools items (placeholders)
     QNESTO_MENU("TOOLS/OPTIONS", "&Options...", "", 0)
@@ -163,15 +143,52 @@ public:
 #else
             controller_.registerStatic(host);
 #endif
-            if (QObject* theme = host->shell()->themeObject()) {
-                QObject::connect(theme, SIGNAL(darkChanged()), this,
-                                 SLOT(updateThemeMenu()));
-            }
-            QTimer::singleShot(100, this, SLOT(updateThemeMenu()));
+            host->shell()->menuRegistry().setDynamicMenuProvider(
+                QStringLiteral("VIEW/THEME").toStdString(),
+                [this, host]() {
+                    std::vector<qnesto::sdk::DynamicMenuItem> items;
+                    if (!host || !host->shell()) return items;
+                    const QString current = host->shell()->currentThemeId();
+                    const auto themes = host->shell()->themeList();
+                    for (const auto& theme : themes) {
+                        qnesto::sdk::DynamicMenuItem item;
+                        item.label = theme.name;
+                        item.toolTip = theme.id;
+                        item.checkable = true;
+                        item.checked = theme.id == current;
+                        item.onClick = [host, id = theme.id]() {
+                            if (host && host->shell()) host->shell()->applyTheme(id);
+                        };
+                        items.push_back(std::move(item));
+                    }
+                    if (!themes.empty()) {
+                        qnesto::sdk::DynamicMenuItem separator;
+                        separator.separator = true;
+                        items.push_back(std::move(separator));
+                    } else {
+                        qnesto::sdk::DynamicMenuItem empty;
+                        empty.label = QStringLiteral("(No themes)");
+                        empty.enabled = false;
+                        items.push_back(std::move(empty));
+                        qnesto::sdk::DynamicMenuItem separator;
+                        separator.separator = true;
+                        items.push_back(std::move(separator));
+                    }
+                    qnesto::sdk::DynamicMenuItem folder;
+                    folder.label = QStringLiteral("Open Themes Folder...");
+                    folder.onClick = [host]() {
+                        if (!host || !host->shell()) return;
+                        const QString directory = host->shell()->themesDirectory();
+                        if (directory.isEmpty()) return;
+                        QDir().mkpath(directory);
+                        QDesktopServices::openUrl(
+                            QUrl::fromLocalFile(directory));
+                    };
+                    items.push_back(std::move(folder));
+                    return items;
+                });
         }
     }
-public slots:
-    void updateThemeMenu() { controller_.updateThemeMenu(); }
     QList<QObject*> extensions() override { return {}; }
 private:
     Controller controller_;

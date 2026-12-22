@@ -1495,7 +1495,8 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent)
     shell_ = this;
     plotBackends_.setExtensions(&plotExtensions_);
     themeObject_ = new ThemeObject(this);
-    themeObject_->setDark(load_app_theme_dark());
+    themeObject_->setThemeInfo(current_app_theme_id(), current_app_theme_name(),
+                               current_app_theme_dark());
     windows_.append(this);
     activeWindow_ = this;
     menuRegistry_.setContextHandler([this](QMainWindow* window) {
@@ -1921,12 +1922,42 @@ bool MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
     return true;
 }
 
-void MainApplicationWindow::setTheme(bool dark)
+QJsonObject MainApplicationWindow::themeAppearance() const
 {
-    apply_app_theme(dark);
-    save_app_theme_dark(dark);
-    if (themeObject_ && themeObject_->dark() != dark)
-        themeObject_->setDark(dark);
+    return current_app_theme_appearance();
+}
+
+QString MainApplicationWindow::currentThemeId() const
+{
+    return current_app_theme_id();
+}
+
+std::vector<sdk::ThemeInfo> MainApplicationWindow::themeList() const
+{
+    std::vector<sdk::ThemeInfo> result;
+    for (const AppThemeInfo& theme : app_themes()) {
+        sdk::ThemeInfo info;
+        info.id = theme.id;
+        info.name = theme.name;
+        info.dark = theme.dark;
+        result.push_back(std::move(info));
+    }
+    return result;
+}
+
+bool MainApplicationWindow::applyTheme(const QString& id)
+{
+    if (!apply_app_theme(id)) return false;
+    if (themeObject_)
+        themeObject_->setThemeInfo(current_app_theme_id(),
+                                   current_app_theme_name(),
+                                   current_app_theme_dark());
+    return true;
+}
+
+QString MainApplicationWindow::themesDirectory() const
+{
+    return app_themes_dir();
 }
 
 void MainApplicationWindow::closeEvent(QCloseEvent* event) {

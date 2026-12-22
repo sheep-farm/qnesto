@@ -62,6 +62,7 @@ public:
                  const QString& title, bool wrap = false,
                  QWidget* parent = nullptr);
     void applyRefreshInterval(int milliseconds);
+    void refreshAppearance();
 
 protected:
     void changeEvent(QEvent* event) override;

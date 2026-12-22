@@ -1,0 +1,56 @@
+# QNEsto Themes
+
+Themes are JSON files loaded by the shell and selected from **View → Theme**.
+The bundled `default.json` is the fallback. Put user themes in:
+
+```text
+~/.config/QNEsto/themes/<id>.json
+```
+
+The file name without `.json` is the theme id; use **Open Themes Folder...**
+in the Theme submenu to create/edit files there. The menu reloads the list
+whenever it opens.
+
+## Schema
+
+```json
+{
+  "name": "My Theme",
+  "dark": true,
+  "palette": {
+    "window": "#2b2b2b",
+    "windowText": "#d4d4d4",
+    "base": "#1e1e1e",
+    "alternateBase": "#2b2b2b",
+    "toolTipBase": "#2b2b2b",
+    "toolTipText": "#d4d4d4",
+    "text": "#d4d4d4",
+    "button": "#2b2b2b",
+    "buttonText": "#d4d4d4",
+    "brightText": "#ffffff",
+    "link": "#2a82da",
+    "highlight": "#2a82da",
+    "highlightedText": "#ffffff",
+    "placeholderText": "#8a8a8a",
+    "disabledText": "#8a8a8a",
+    "disabledWindowText": "#8a8a8a",
+    "disabledButtonText": "#8a8a8a"
+  },
+  "stylesheet": "QMenuBar { background: palette(window); border: none; }",
+  "appearance": {
+    "canvas": { "background": "#0f172a", "gridMinor": "#1e293b", "gridMajor": "#334155" },
+    "node": { "background": "#1e293b", "border": "#475569" },
+    "text": { "background": "#010409", "text": "#c9d1d9", "fontFamily": "Monospace", "fontSize": 11 },
+    "editor": { "background": "#1e1e1e", "text": "#d4d4d4", "directive": "#bb9af7", "fontSize": 12 },
+    "console": { "background": "#010409", "text": "#c9d1d9", "selection": "#2a82da", "fontSize": 11 }
+  }
+}
+```
+
+Every field is optional; missing palette roles use the Fusion standard
+palette, a missing stylesheet leaves Qt's Fusion look, and missing appearance
+keys fall back to the active palette/system fixed font. `appearance` sections
+use the same keys exposed by Econograph's **Canvas Colors...** dialog (the
+full list of node/editor colors is visible there and in `default.json`).
+Project-level `style.*` overrides in Econograph projects are layered over the
+active global theme.
