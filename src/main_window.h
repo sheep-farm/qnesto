@@ -157,6 +157,10 @@ public:
     void addTopComponent(const QString& area, QWidget* widget, const QString& title,
                          int caps = 0, const QString& viewId = {}, const QString& iconId = {});
     bool closeTabWidget(QWidget* widget);
+    bool closeCenterTab(CenterTabs* pane, int index);
+    bool closeBottomTab(int index);
+    bool closeTabPage(QTabWidget* tabs, QWidget* page);
+    void closeTabPages(QTabWidget* tabs, const QList<QPointer<QWidget>>& pages);
     void splitCenterDown();
     void splitCenterRight();
     void splitCenter(Qt::Orientation orientation);

@@ -447,18 +447,7 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
     bottomTabs_->setTabsClosable(true);
     bottomTabs_->tabBar()->installEventFilter(this);
     connect(bottomTabs_, &QTabWidget::tabCloseRequested, this, [this](int idx){
-        QWidget* w = bottomTabs_->widget(idx);
-        emit tabClosed(w);
-        bottomTabs_->removeTab(idx);
-        detachClosedTab(w);
-        if (bottomTabs_->count() == 0) {
-            // An explicit tab close hides the Console and disables automatic
-            // reopening until the user asks for it again.
-            consoleExplicitlyClosed_ = true;
-            rememberPanelSizes();
-            bottomTabs_->hide();
-        }
-        publishLayoutState();
+        closeBottomTab(idx);
     });
     bottomTabs_->hide();
     left->hide();
@@ -920,6 +909,8 @@ bool WorkspaceWindow::eventFilter(QObject* watched, QEvent* event)
             const int clicked = bar->tabAt(bar->mapFromGlobal(context->globalPos()));
             if (clicked >= 0) {
                 QMenu menu(bar);
+                QPointer<QTabWidget> tabsGuard(tabs);
+                QPointer<QWidget> clickedPage = tabs->widget(clicked);
                 bool any = false;
                 for (int i = 0; i < tabs->count(); ++i) {
                     if (i == clicked) continue;
@@ -941,21 +932,61 @@ bool WorkspaceWindow::eventFilter(QObject* watched, QEvent* event)
                     QAction* none = menu.addAction(QStringLiteral("No other tabs"));
                     none->setEnabled(false);
                 }
-                if (auto* pane = qobject_cast<CenterTabs*>(tabs)) {
-                    QWidget* page = tabs->widget(clicked);
+                CenterTabs* pane = qobject_cast<CenterTabs*>(tabs);
+                QPointer<CenterTabs> paneGuard(pane);
+                QAction* splitBelow = nullptr;
+                QAction* splitRight = nullptr;
+                QAction* moveAction = nullptr;
+                QAction* closeAction = nullptr;
+                QAction* closeRightAction = nullptr;
+                QAction* closeOthersAction = nullptr;
+                if (pane && tabs->count() > 1) {
                     menu.addSeparator();
-                    QAction* moveAction =
-                        menu.addAction(QStringLiteral("Move Tab to New Window"));
-                    QPointer<CenterTabs> paneGuard(pane);
-                    QPointer<QWidget> pageGuard(page);
-                    MainApplicationWindow* shellGuard = shell_;
-                    connect(moveAction, &QAction::triggered, this,
-                            [paneGuard, pageGuard, shellGuard]() {
-                        if (paneGuard && pageGuard && shellGuard)
-                            shellGuard->moveTabToNewWindow(pageGuard);
-                    });
+                    splitBelow = menu.addAction(QStringLiteral("Split Below"));
+                    splitBelow->setShortcut(QKeySequence(QStringLiteral("Ctrl+\\")));
+                    splitRight = menu.addAction(QStringLiteral("Split Right"));
+                    splitRight->setShortcut(
+                        QKeySequence(QStringLiteral("Ctrl+Shift+\\")));
                 }
-                menu.exec(context->globalPos());
+                if (pane) {
+                    menu.addSeparator();
+                    moveAction =
+                        menu.addAction(QStringLiteral("Move Tab to New Window"));
+                }
+                menu.addSeparator();
+                closeAction = menu.addAction(QStringLiteral("Close Tab"));
+                if (clicked < tabs->count() - 1)
+                    closeRightAction =
+                        menu.addAction(QStringLiteral("Close Tabs to the Right"));
+                if (tabs->count() > 1)
+                    closeOthersAction =
+                        menu.addAction(QStringLiteral("Close Other Tabs"));
+                QAction* chosen = menu.exec(context->globalPos());
+                if (!tabsGuard || !clickedPage) return true;
+                const int pageIndex = tabsGuard->indexOf(clickedPage);
+                if (chosen == splitBelow || chosen == splitRight) {
+                    if (paneGuard && pageIndex >= 0 && paneGuard->count() > 1) {
+                        paneGuard->setCurrentIndex(pageIndex);
+                        setActiveCenterPane(paneGuard);
+                        paneGuard->setFocus(Qt::OtherFocusReason);
+                        if (chosen == splitBelow) splitCenterDown();
+                        else splitCenterRight();
+                    }
+                } else if (chosen == moveAction && shell_) {
+                    shell_->moveTabToNewWindow(clickedPage);
+                } else if (chosen == closeAction && pageIndex >= 0) {
+                    closeTabPage(tabsGuard, clickedPage);
+                } else if (chosen == closeRightAction && pageIndex >= 0) {
+                    QList<QPointer<QWidget>> pages;
+                    for (int i = pageIndex + 1; i < tabsGuard->count(); ++i)
+                        pages.append(tabsGuard->widget(i));
+                    closeTabPages(tabsGuard, pages);
+                } else if (chosen == closeOthersAction && pageIndex >= 0) {
+                    QList<QPointer<QWidget>> pages;
+                    for (int i = 0; i < tabsGuard->count(); ++i)
+                        if (i != pageIndex) pages.append(tabsGuard->widget(i));
+                    closeTabPages(tabsGuard, pages);
+                }
                 return true;
             }
         }
@@ -1080,14 +1111,7 @@ CenterTabs* WorkspaceWindow::createCenterPane(QWidget* parent) {
         updateMenubarVisibility();
     });
     connect(pane, &QTabWidget::tabCloseRequested, this, [this, pane](int idx) {
-        QWidget* widget = pane->widget(idx);
-        if (!widget) return;
-        if (shell_ && !shell_->canCloseWidget(widget)) return;
-        if (widget->property("keepWindowOpenOnClose").toBool())
-            keepOpenAfterProjectClose_ = true;
-        emit tabClosed(widget);
-        pane->removeTab(idx);
-        detachClosedTab(widget);
+        closeCenterTab(pane, idx);
     });
     connect(pane, &QTabWidget::currentChanged, this, [this, pane](int) {
         // Synthetic notifications from the hub are only for plugin-level
@@ -1430,6 +1454,63 @@ void WorkspaceWindow::addBottomWidget(QWidget* w, const QString& title, int caps
     // The console starts hidden and is opened by the user via View > Toggle
     // Console; adding a plugin widget must not force it visible.
     publishLayoutState();
+}
+
+bool WorkspaceWindow::closeCenterTab(CenterTabs* pane, int index)
+{
+    if (!pane || index < 0 || index >= pane->count()) return false;
+    QWidget* widget = pane->widget(index);
+    if (!widget) return false;
+    if (shell_ && !shell_->canCloseWidget(widget)) return false;
+    if (widget->property("keepWindowOpenOnClose").toBool())
+        keepOpenAfterProjectClose_ = true;
+    emit tabClosed(widget);
+    pane->removeTab(index);
+    detachClosedTab(widget);
+    return true;
+}
+
+bool WorkspaceWindow::closeBottomTab(int index)
+{
+    if (!bottomTabs_ || index < 0 || index >= bottomTabs_->count())
+        return false;
+    QWidget* widget = bottomTabs_->widget(index);
+    if (!widget) return false;
+    if (shell_ && !shell_->canCloseWidget(widget)) return false;
+    emit tabClosed(widget);
+    bottomTabs_->removeTab(index);
+    detachClosedTab(widget);
+    if (bottomTabs_->count() == 0) {
+        // An explicit tab close hides the Console and disables automatic
+        // reopening until the user asks for it again.
+        consoleExplicitlyClosed_ = true;
+        rememberPanelSizes();
+        bottomTabs_->hide();
+    }
+    publishLayoutState();
+    return true;
+}
+
+bool WorkspaceWindow::closeTabPage(QTabWidget* tabs, QWidget* page)
+{
+    if (!tabs || !page) return false;
+    const int index = tabs->indexOf(page);
+    if (index < 0) return false;
+    if (auto* pane = qobject_cast<CenterTabs*>(tabs))
+        return closeCenterTab(pane, index);
+    if (tabs == bottomTabs_) return closeBottomTab(index);
+    return false;
+}
+
+void WorkspaceWindow::closeTabPages(QTabWidget* tabs,
+                                    const QList<QPointer<QWidget>>& pages)
+{
+    if (!tabs) return;
+    for (auto it = pages.crbegin(); it != pages.crend(); ++it) {
+        if (!*it) continue;
+        if (tabs->indexOf(it->data()) < 0) continue;
+        if (!closeTabPage(tabs, it->data())) break;
+    }
 }
 
 bool WorkspaceWindow::closeTabWidget(QWidget* widget) {

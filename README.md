@@ -113,8 +113,12 @@ restores the tree first.
 
 Right-clicking a tab opens a popup menu listing the other tabs in that tab
 area; choosing one switches to it (and focuses that center pane). This works
-for center panes as well as the bottom Console tab bar.
-For center tabs the menu also offers **Move Tab to New Window**.
+for center panes as well as the bottom Console tab bar. Context actions appear
+when they can apply: **Split Below** (`Ctrl+\`) and **Split Right**
+(`Ctrl+Shift+\`) for center tabs when the pane has another tab to keep,
+**Move Tab to New Window** for center tabs, and **Close Tab**, **Close Tabs to
+the Right** (when the clicked tab is not last) and **Close Other Tabs** (when
+another tab exists) for both center and bottom tabs.
 
 ## Multiple windows
 
