@@ -450,8 +450,8 @@ directive.
 The table keeps content-width columns capped at 320 px, never stretches the
 last column, and reports when a row limit truncates the projection. Chart
 views draw the numeric series with the default Auto style. Both keep the live
-header with title/status only; style and export controls are not exposed in
-the panel (exports are declared with `@EXPORT` or run through the daemon).
+header with the title only; status, style and export controls are not exposed
+in the panel (exports are declared with `@EXPORT` or run through the daemon).
 Refresh follows the global **Graph → Refresh** submenu like `@GRAPH` panels.
 
 ## Declarative text: `@TEXT`
@@ -528,12 +528,12 @@ require an `@GRAPH` on the target; incompatible combinations are reported as
 
 ### Live panels
 
-DataFrame, `@TEXT` and `@GRAPH` views are live. `@GRAPH` headers keep only
-title/status: there is no backend selector, refresh control, **Style** button
-or **Export** button. DataFrame headers also keep only title/status, with no
-style/export/refresh controls. Styling is programmatic in `@GRAPH` blocks and
-global JSON themes; file exports are declared with `@EXPORT` or run through
-`qnesto-daemon`. All live views follow the same global refresh policy.
+DataFrame, `@TEXT` and `@GRAPH` views are live. `@GRAPH` headers keep only the
+title: there is no status line, backend selector, refresh control, **Style**
+button or **Export** button. DataFrame headers also keep only the title, with
+no status/style/export/refresh controls. Styling is programmatic in `@GRAPH`
+blocks and global JSON themes; file exports are declared with `@EXPORT` or run
+through `qnesto-daemon`. All live views follow the same global refresh policy.
 
 The project option **Graph → Run on Open** is a checkable action saved in
 the project JSON as `"runOnOpen": true`. When such a project is opened
@@ -551,9 +551,8 @@ global and lives in **Graph → Refresh**, as a submenu with check marks:
 | `Every 1 / 2 / 5 / 10 / 30 / 60 seconds` | Each live panel requests a run of its project at that cadence |
 
 The policy is stored in `QSettings` under `live/refreshPolicyMs` and survives
-restarts. Selecting an interval applies it immediately to all open live views.
-The status line prefixes `Live Ns · ...` while a periodic policy is active and
-`Off · ...` otherwise.
+restarts. Selecting an interval applies it immediately to all open live views;
+panels do not display an Off/Live status line in their headers.
 
 Each run publishes a monotonic version through `ModelRuntime`. A view reads its
 output only when the version changes:

@@ -8568,8 +8568,9 @@ void runGraphSpecTest() {
               !view.findChild<QComboBox*>(QStringLiteral("econographGraphInterval")) &&
               !view.findChild<QPushButton*>(QStringLiteral("econographGraphRefresh")) &&
               !view.findChild<QPushButton*>(QStringLiteral("econographGraphStyle")) &&
-              !view.findChild<QPushButton*>(QStringLiteral("econographGraphExport")),
-          "the live graph panel has no style/export controls and uses the Graph menu refresh policy");
+              !view.findChild<QPushButton*>(QStringLiteral("econographGraphExport")) &&
+              !view.findChild<QLabel*>(QStringLiteral("econographGraphStatus")),
+          "the live graph panel has no style/export/status controls and uses the Graph menu refresh policy");
 }
 
 void runLiveViewTest() {
@@ -8613,19 +8614,20 @@ void runLiveViewTest() {
               !view.findChild<QComboBox*>(QStringLiteral("econographChartStyle")) &&
               !view.findChild<QPushButton*>(QStringLiteral("econographLiveRefresh")) &&
               !view.findChild<QPushButton*>(
-                  QStringLiteral("econographDataFrameExport")),
-          "dataframe header has no style/export controls and uses the Graph menu refresh policy");
+                  QStringLiteral("econographDataFrameExport")) &&
+              !view.findChild<QLabel*>(QStringLiteral("econographLiveStatus")),
+          "dataframe header has no style/export/status controls and uses the Graph menu refresh policy");
 
-    auto* status = view.findChild<QLabel*>(
-        QStringLiteral("econographLiveStatus"));
     canvas.liveRuntime()->refreshNow();
-    check(table && table->model() && table->model()->rowCount() == 3 &&
-              status && status->text().contains(QStringLiteral("Off")),
+    check(table && table->model() && table->model()->rowCount() == 3,
           "published versions update the dataframe view even with refresh Off");
     view.applyRefreshInterval(1000);
-    check(status && status->text().contains(QStringLiteral("Live 1s")),
+    QTimer* refreshTimer = view.findChild<QTimer*>();
+    check(refreshTimer && refreshTimer->isActive(),
           "global refresh policy applies to the dataframe view");
     view.applyRefreshInterval(0);
+    check(refreshTimer && !refreshTimer->isActive(),
+          "turning refresh policy off stops the dataframe view timer");
 
     LiveDataFrameView chartView(&canvas, source, 0,
                                 QStringLiteral("Live chart"), true);

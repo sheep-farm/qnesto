@@ -950,26 +950,12 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     heading_->setFont(headingFont);
     header->addWidget(heading_, 1);
 
-    status_ = new QLabel(this);
-    status_->setObjectName(QStringLiteral("econographGraphStatus"));
-    status_->setStyleSheet(
-        econograph::theme::statusLabelStyle(status_->palette()));
-    status_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-    status_->setMinimumWidth(90);
-    status_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    header->addWidget(status_);
-
     layout->addLayout(header);
 
     plot_ = new GrammarPlot(this);
     plot_->setSelectionCallback([this](const QList<int>& rows) {
         if (source_ && nodeId_ >= 0)
             source_->setSelection(nodeId_, port_, rows);
-        if (!status_) return;
-        if (rows.isEmpty())
-            updateStatus();
-        else
-            status_->setText(QStringLiteral("%1 selected").arg(rows.size()));
     });
     layout->addWidget(plot_, 1);
     if (source_) {
@@ -985,7 +971,6 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     timer_->setTimerType(Qt::CoarseTimer);
     connect(timer_, &QTimer::timeout, this, [this]() {
         if (runtime_) runtime_->refreshNow();
-        updateStatus();
     });
 
     runtime_ = source_ ? source_->liveRuntime() : nullptr;
@@ -995,15 +980,11 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
                     if (version <= lastVersion_) return;
                     lastVersion_ = version;
                     applyFrame();
-                    updateStatus();
                 });
-        connect(runtime_, &ModelRuntime::stateChanged, this,
-                [this]() { updateStatus(); });
         connect(runtime_, &QObject::destroyed, this, [this]() {
             runtime_ = nullptr;
             if (timer_) timer_->stop();
             plot_->setDataError(QStringLiteral("Source project closed"));
-            updateStatus();
         });
     }
     if (source_) {
@@ -1012,13 +993,11 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
             setProperty("econographCanvas", QVariant());
             if (timer_) timer_->stop();
             plot_->setDataError(QStringLiteral("Source project closed"));
-            updateStatus();
         });
         connect(source_, &GraphCanvas::outputMaterialized, this,
                 [this](int nodeId, int port) {
                     if (nodeId != nodeId_ || port != port_) return;
                     applyFrame();
-                    updateStatus();
                 });
     }
 
@@ -1026,18 +1005,11 @@ LiveGraphView::LiveGraphView(GraphCanvas* source, int nodeId, int port,
     setInterval(refreshInterval());
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
-    updateStatus();
 }
 
 void LiveGraphView::applyExternalSelection(const QList<int>& rows) {
     if (!plot_) return;
     plot_->setExternalSelection(rows);
-    if (status_) {
-        if (rows.isEmpty())
-            updateStatus();
-        else
-            status_->setText(QStringLiteral("%1 selected").arg(rows.size()));
-    }
 }
 
 QString LiveGraphView::graphTitle(const GraphSpec& spec) const {
@@ -1103,42 +1075,8 @@ void LiveGraphView::applyFrame() {
 void LiveGraphView::changeEvent(QEvent* event) {
     QWidget::changeEvent(event);
     if (event && event->type() == QEvent::PaletteChange) {
-        updateStatus();
         if (plot_) plot_->update();
     }
-}
-
-void LiveGraphView::updateStatus() {
-    if (!runtime_ || !source_) {
-        status_->setText(QStringLiteral("Source closed"));
-        status_->setStyleSheet(
-            econograph::theme::statusLabelStyle(status_->palette(), true));
-        return;
-    }
-    QString state;
-    const QString plotError = plot_ ? plot_->error() : QString();
-    if (!plotError.isEmpty()) {
-        state = QStringLiteral("Error \u00b7 %1").arg(plotError);
-    } else if (!runtime_->lastError().isEmpty()) {
-        state = QStringLiteral("Error \u00b7 %1").arg(runtime_->lastError());
-    } else if (runtime_->isRunning()) {
-        state = QStringLiteral("Refreshing\u2026");
-    } else if (runtime_->hasPublished()) {
-        state = QStringLiteral("v%1 \u00b7 %2")
-                    .arg(lastVersion_ <= 0 ? runtime_->version() : lastVersion_)
-                    .arg(runtime_->updatedAt().toString(QStringLiteral("HH:mm:ss")));
-    } else {
-        state = QStringLiteral("Snapshot");
-    }
-    if (intervalMs_ > 0)
-        state = QStringLiteral("Live %1s \u00b7 %2").arg(intervalMs_ / 1000).arg(state);
-    else
-        state = QStringLiteral("Off \u00b7 %1").arg(state);
-    status_->setText(state);
-    status_->setToolTip(state);
-    status_->setStyleSheet(econograph::theme::statusLabelStyle(
-        status_->palette(), !plotError.isEmpty() ||
-                                 !runtime_->lastError().isEmpty()));
 }
 
 void LiveGraphView::setInterval(int milliseconds) {
@@ -1148,7 +1086,6 @@ void LiveGraphView::setInterval(int milliseconds) {
         else timer_->stop();
     }
     if (intervalMs_ > 0 && runtime_) runtime_->refreshNow();
-    updateStatus();
 }
 
 int LiveGraphView::refreshInterval() {

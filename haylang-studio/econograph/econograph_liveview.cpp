@@ -393,14 +393,6 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     heading_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     header->addWidget(heading_, 1);
 
-    status_ = new QLabel(this);
-    status_->setObjectName(QStringLiteral("econographLiveStatus"));
-    status_->setStyleSheet(
-        econograph::theme::statusLabelStyle(status_->palette()));
-    status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    status_->setMinimumWidth(90);
-    header->addWidget(status_);
-
     layout->addLayout(header);
 
     if (chartMode_) {
@@ -432,7 +424,6 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
     timer_->setTimerType(Qt::CoarseTimer);
     connect(timer_, &QTimer::timeout, this, [this]() {
         if (runtime_) runtime_->refreshNow();
-        updateStatus();
     });
     g_liveDataFrameViews.append(this);
 
@@ -443,33 +434,26 @@ LiveDataFrameView::LiveDataFrameView(GraphCanvas* source, int nodeId, int port,
                     if (version <= lastVersion_) return;
                     lastVersion_ = version;
                     applyFrame();
-                    updateStatus();
                 });
-        connect(runtime_, &ModelRuntime::stateChanged, this,
-                [this]() { updateStatus(); });
         connect(runtime_, &QObject::destroyed, this, [this]() {
             runtime_ = nullptr;
-            updateStatus();
         });
     }
     if (source_) {
         connect(source_, &QObject::destroyed, this, [this]() {
             source_ = nullptr;
             setProperty("econographCanvas", QVariant());
-            updateStatus();
         });
         connect(source_, &GraphCanvas::outputMaterialized, this,
                 [this](int nodeId, int port) {
                     if (nodeId != nodeId_ || port != port_) return;
                     applyFrame();
-                    updateStatus();
                 });
     }
 
     applyRefreshInterval(LiveGraphView::refreshInterval());
     applyFrame();
     lastVersion_ = runtime_ ? runtime_->version() : 0;
-    updateStatus();
 }
 
 void LiveDataFrameView::changeEvent(QEvent* event) {
@@ -478,7 +462,6 @@ void LiveDataFrameView::changeEvent(QEvent* event) {
         if (note_)
             note_->setStyleSheet(
                 econograph::theme::statusLabelStyle(note_->palette()));
-        updateStatus();
     }
 }
 
@@ -542,44 +525,12 @@ void LiveDataFrameView::applyFrame() {
         note_->setText(QStringLiteral("Projection of the current model output"));
 }
 
-void LiveDataFrameView::updateStatus() {
-    if (!runtime_ || !source_) {
-        status_->setText(QStringLiteral("Source closed"));
-        status_->setStyleSheet(
-            econograph::theme::statusLabelStyle(status_->palette(), true));
-        return;
-    }
-    QString state;
-    if (!runtime_->lastError().isEmpty()) {
-        state = QStringLiteral("Error \u00b7 %1").arg(runtime_->lastError());
-    } else if (runtime_->isRunning()) {
-        state = QStringLiteral("Refreshing\u2026");
-    } else if (runtime_->hasPublished()) {
-        state = QStringLiteral("v%1 \u00b7 %2")
-                    .arg(lastVersion_ <= 0 ? runtime_->version() : lastVersion_)
-                    .arg(runtime_->updatedAt().toString(
-                        QStringLiteral("HH:mm:ss")));
-    } else {
-        state = QStringLiteral("Snapshot");
-    }
-    if (refreshIntervalMs_ > 0)
-        state = QStringLiteral("Live %1s \u00b7 %2")
-                    .arg(refreshIntervalMs_ / 1000).arg(state);
-    else
-        state = QStringLiteral("Off \u00b7 %1").arg(state);
-    status_->setText(state);
-    status_->setToolTip(state);
-    status_->setStyleSheet(econograph::theme::statusLabelStyle(
-        status_->palette(), !runtime_->lastError().isEmpty()));
-}
-
 void LiveDataFrameView::applyRefreshInterval(int milliseconds) {
     refreshIntervalMs_ = std::max(0, milliseconds);
     if (timer_) {
         if (refreshIntervalMs_ > 0) timer_->start(refreshIntervalMs_);
         else timer_->stop();
     }
-    updateStatus();
 }
 
 void applyLivePanelRefreshPolicy(int milliseconds) {

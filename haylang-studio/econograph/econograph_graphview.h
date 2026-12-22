@@ -143,7 +143,6 @@ protected:
 
 private:
     void applyFrame();
-    void updateStatus();
     void applyExternalSelection(const QList<int>& rows);
     void setInterval(int milliseconds);
     QString chosenBackend(const GraphSpec& spec) const;
@@ -157,7 +156,6 @@ private:
     int intervalMs_ = 0;
     quint64 lastVersion_ = 0;
     QLabel* heading_ = nullptr;
-    QLabel* status_ = nullptr;
     GrammarPlot* plot_ = nullptr;
 };
 

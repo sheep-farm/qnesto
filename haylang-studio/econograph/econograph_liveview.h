@@ -100,7 +100,6 @@ protected:
 
 private:
     void applyFrame();
-    void updateStatus();
 
     QPointer<GraphCanvas> source_;
     QPointer<ModelRuntime> runtime_;
@@ -114,7 +113,6 @@ private:
     quint64 lastVersion_ = 0;
 
     QLabel* heading_ = nullptr;
-    QLabel* status_ = nullptr;
     QLabel* note_ = nullptr;
     QTableView* table_ = nullptr;
     DataFrameTableModel* model_ = nullptr;
