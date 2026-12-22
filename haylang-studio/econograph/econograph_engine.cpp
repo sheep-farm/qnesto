@@ -8,11 +8,21 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QImage>
+#include <QImageWriter>
+#include <QPageSize>
+#include <QPainter>
+#include <QPdfWriter>
+#if !defined(Q_OS_WASM)
+#include <QSvgGenerator>
+#endif
 #include <QStringList>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
 #include <limits>
+
+#include "sdk/qnesto_plot.h"
 #include <map>
 #include <queue>
 #include <set>
@@ -1159,9 +1169,48 @@ std::string stripTextDirectives(std::string text) {
     return text;
 }
 
+bool scanExportDirective(const std::string& text, size_t from, size_t& begin,
+                         size_t& end, std::string& selector, std::string& error) {
+    begin = end = std::string::npos;
+    error.clear();
+    const size_t pos = findAtToken(text, from, "@EXPORT");
+    if (pos == std::string::npos) return false;
+    begin = pos;
+    size_t cursor = pos + 7;
+    while (cursor < text.size() &&
+           (text[cursor] == ' ' || text[cursor] == '\t'))
+        ++cursor;
+    if (cursor >= text.size() || text[cursor] != '(') {
+        end = cursor;
+        error = "@EXPORT needs a target and a path, e.g. @EXPORT(fit, \"out.csv\")";
+        return true;
+    }
+    const size_t close = findClosing(text, cursor);
+    if (close == std::string::npos) {
+        end = text.size();
+        error = "@EXPORT arguments are not closed";
+        return true;
+    }
+    selector = trimCopy(text.substr(cursor + 1, close - cursor - 1));
+    end = close + 1;
+    return true;
+}
+
+std::string stripExportDirectives(std::string text) {
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, error;
+    while (scanExportDirective(text, from, begin, end, selector, error)) {
+        if (begin == std::string::npos) break;
+        if (end <= begin) end = begin + 7;
+        stripMetadataBlockRange(text, begin, end, from);
+    }
+    return text;
+}
+
 std::string stripMetadataDirectives(std::string text) {
-    return stripTextDirectives(
-        stripDataFrameDirectives(stripGraphBlocks(std::move(text))));
+    return stripExportDirectives(stripTextDirectives(
+        stripDataFrameDirectives(stripGraphBlocks(std::move(text)))));
 }
 
 struct GraphConstant {
@@ -3605,6 +3654,103 @@ void parseGraphSpecs(Node& node, const std::string& source) {
     }
 }
 
+void parseExportSpecs(Node& node, const std::string& source,
+                      const std::map<std::string, GraphConstant>& constants) {
+    node.exports.clear();
+    node.exportError.clear();
+    auto fail = [&node](const QString& message) {
+        if (node.exportError.isEmpty()) node.exportError = message;
+    };
+    size_t from = 0;
+    size_t begin = 0, end = 0;
+    std::string selector, scanError;
+    while (scanExportDirective(source, from, begin, end, selector, scanError)) {
+        if (begin == std::string::npos) break;
+        if (!scanError.empty()) {
+            fail(QString::fromStdString(scanError));
+            break;
+        }
+        from = end;
+        const std::vector<std::string> args = splitArguments(selector);
+        if (args.size() != 2) {
+            fail(QStringLiteral(
+                "@EXPORT expects @EXPORT(target, \"path/name.ext\")"));
+            continue;
+        }
+        const QString target = QString::fromStdString(trimCopy(args[0]));
+        QString valueError;
+        const QJsonValue pathValue =
+            parseGraphValue(substituteGraphConstants(args[1], constants),
+                            &valueError);
+        if (!valueError.isEmpty()) {
+            fail(QStringLiteral("@EXPORT %1").arg(valueError));
+            continue;
+        }
+        if (!pathValue.isString()) {
+            fail(QStringLiteral(
+                "@EXPORT path must be a string literal or $const"));
+            continue;
+        }
+        const QString path = pathValue.toString().trimmed();
+        if (path.isEmpty()) {
+            fail(QStringLiteral("@EXPORT path must not be empty"));
+            continue;
+        }
+        QString portError;
+        const int port = resolveOutputPort(node, trimCopy(args[0]), "@EXPORT",
+                                           &portError);
+        if (port < 0) {
+            fail(portError);
+            continue;
+        }
+        ExportSpec spec;
+        spec.port = port;
+        spec.path = path;
+        spec.format = QFileInfo(path).suffix().toLower();
+        static const QStringList formats{
+            QStringLiteral("csv"), QStringLiteral("tsv"), QStringLiteral("json"),
+            QStringLiteral("txt"), QStringLiteral("md"), QStringLiteral("png"),
+            QStringLiteral("svg"), QStringLiteral("pdf")};
+        if (!formats.contains(spec.format)) {
+            spec.error = QStringLiteral(
+                "@EXPORT unsupported extension '.%1' (use csv, tsv, json, txt, md, png, svg or pdf)")
+                .arg(spec.format);
+        } else {
+            const PortTypeKind declared =
+                port < (int)node.outTypes.size()
+                    ? node.outTypes[port].kind : PortTypeKind::Any;
+            const bool imageFormat =
+                spec.format == QLatin1String("png") ||
+                spec.format == QLatin1String("svg") ||
+                spec.format == QLatin1String("pdf");
+            if ((spec.format == QLatin1String("csv") ||
+                 spec.format == QLatin1String("tsv")) &&
+                declared != PortTypeKind::Any &&
+                declared != PortTypeKind::DataFrame) {
+                spec.error = QStringLiteral(
+                    "@EXPORT .%1 requires a DataFrame output ('%2')")
+                    .arg(spec.format, target);
+            } else if (imageFormat) {
+                if (declared != PortTypeKind::Any &&
+                    declared != PortTypeKind::DataFrame) {
+                    spec.error = QStringLiteral(
+                        "@EXPORT .%1 requires a DataFrame output ('%2')")
+                        .arg(spec.format, target);
+                } else if (port >= (int)node.outGraphs.size() ||
+                           !node.outGraphs[port].present) {
+                    spec.error = QStringLiteral(
+                        "@EXPORT .%1 requires an @GRAPH block for output '%2'")
+                        .arg(spec.format, target);
+                } else {
+                    spec.graph = true;
+                }
+            }
+        }
+        if (!spec.error.isEmpty()) fail(spec.error);
+        node.exports.push_back(std::move(spec));
+    }
+}
+
 QJsonObject graphAesJson(const GraphAes& aes) {
     QJsonObject out;
     if (!aes.x.empty()) out[QStringLiteral("x")] = QString::fromStdString(aes.x);
@@ -3671,6 +3817,141 @@ QString graphDescription(const QJsonObject& spec) {
                            : parts.join(QStringLiteral(". "));
 }
 
+
+bool exportGraphImage(const GraphSpec& spec, const PortValue& value,
+                      qnesto::sdk::PlotBackendInterface* backend,
+                      const QSize& defaultSize, bool dark,
+                      const QString& path, QString* error) {
+    if (!backend) {
+        if (error) *error = QStringLiteral("plot backend is not loaded");
+        return false;
+    }
+    if (!value.hasValue || value.kind != PortKind::DataFrame) {
+        if (error) *error = QStringLiteral("graph export needs a DataFrame output");
+        return false;
+    }
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix != QLatin1String("png") && suffix != QLatin1String("svg") &&
+        suffix != QLatin1String("pdf")) {
+        if (error) *error = QStringLiteral("graph export needs .png, .svg or .pdf");
+        return false;
+    }
+    const int requestedWidth = spec.exportWidth > 0
+        ? spec.exportWidth : defaultSize.width();
+    const int requestedHeight = spec.exportHeight > 0
+        ? spec.exportHeight : defaultSize.height();
+    const QSize size(std::max(80, requestedWidth),
+                     std::max(60, requestedHeight));
+    const QString directory = QFileInfo(path).absolutePath();
+    if (!directory.isEmpty() && !QDir().mkpath(directory)) {
+        if (error) *error = QStringLiteral("cannot create directory %1").arg(directory);
+        return false;
+    }
+    const QJsonObject specJson = spec.toJson();
+    const QJsonObject data = portValueEnvelope(value);
+    const QString title = spec.labs.value(QStringLiteral("title")).toString();
+    if (suffix == QLatin1String("png")) {
+        QString renderError;
+        QImage image = backend->render(specJson, data, size, dark, &renderError);
+        if (image.isNull()) {
+            if (error)
+                *error = renderError.isEmpty()
+                    ? QStringLiteral("plot backend could not render the graph")
+                    : renderError;
+            return false;
+        }
+        if (image.size() != size)
+            image = image.scaled(size, Qt::IgnoreAspectRatio,
+                                 Qt::SmoothTransformation);
+        QImageWriter writer(path);
+        writer.setText(QStringLiteral("Title"),
+                       title.isEmpty() ? QStringLiteral("Graph") : title);
+        writer.setText(QStringLiteral("Description"), graphDescription(specJson));
+        if (!writer.write(image)) {
+            if (error)
+                *error = writer.errorString().isEmpty()
+                    ? QStringLiteral("could not write the PNG")
+                    : writer.errorString();
+            return false;
+        }
+        return true;
+    }
+#if !defined(Q_OS_WASM)
+    if (suffix == QLatin1String("svg")) {
+        auto* vector = dynamic_cast<qnesto::sdk::VectorPlotBackendInterface*>(
+            backend);
+        if (!vector) {
+            if (error) *error = QStringLiteral("backend does not support vector export");
+            return false;
+        }
+        QSvgGenerator generator;
+        generator.setFileName(path);
+        generator.setSize(size);
+        generator.setViewBox(QRect(0, 0, size.width(), size.height()));
+        generator.setTitle(title.isEmpty() ? QStringLiteral("Graph") : title);
+        generator.setDescription(graphDescription(specJson));
+        QPainter painter;
+        if (!painter.begin(&generator)) {
+            if (error) *error = QStringLiteral("could not open the SVG file");
+            return false;
+        }
+        QString vectorError;
+        const bool ok = vector->renderTo(&painter, specJson, data, size, dark,
+                                         &vectorError);
+        painter.end();
+        if (!ok) {
+            QFile::remove(path);
+            if (error) *error = vectorError;
+            return false;
+        }
+        return true;
+    }
+#endif
+    auto* vector = dynamic_cast<qnesto::sdk::VectorPlotBackendInterface*>(backend);
+    if (vector) {
+        QPdfWriter writer(path);
+        writer.setResolution(96);
+        writer.setPageSize(QPageSize(QSizeF(size) * 0.75, QPageSize::Point,
+                                     QString()));
+        writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
+        writer.setTitle(graphDescription(specJson));
+        writer.setCreator(QStringLiteral("QNEsto Econograph"));
+        QPainter painter;
+        if (painter.begin(&writer)) {
+            QString vectorError;
+            const bool ok = vector->renderTo(&painter, specJson, data, size,
+                                             dark, &vectorError);
+            painter.end();
+            if (ok) return true;
+            if (error) *error = vectorError;
+        }
+        QFile::remove(path);
+    }
+    QString renderError;
+    const QImage raster = backend->render(specJson, data, size, dark, &renderError);
+    if (raster.isNull()) {
+        if (error)
+            *error = renderError.isEmpty()
+                ? QStringLiteral("plot backend could not render the graph")
+                : renderError;
+        return false;
+    }
+    QPdfWriter writer(path);
+    writer.setResolution(96);
+    writer.setPageSize(QPageSize(QSizeF(size) * 0.75, QPageSize::Point,
+                                 QString()));
+    writer.setPageMargins(QMarginsF(0, 0, 0, 0), QPageLayout::Point);
+    writer.setTitle(graphDescription(specJson));
+    writer.setCreator(QStringLiteral("QNEsto Econograph"));
+    QPainter painter;
+    if (!painter.begin(&writer)) {
+        if (error) *error = QStringLiteral("could not open the PDF file");
+        return false;
+    }
+    painter.drawImage(QPointF(0, 0), raster);
+    painter.end();
+    return true;
+}
 
 QJsonObject GraphSpec::toJson() const {
     QJsonObject out;
@@ -4807,6 +5088,7 @@ void Graph::setupHayScriptNode(Node& node) {
     }
 
     parseGraphSpecs(node, source);
+    parseExportSpecs(node, source, extractGraphConstants(source));
 
     // Scripts are executed asynchronously by the canvas, never inside step().
     node.execute = nullptr;

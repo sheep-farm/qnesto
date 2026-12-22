@@ -19,6 +19,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPluginLoader>
 #include <QTextStream>
 #include <QTimer>
 
@@ -33,8 +34,10 @@
 #include "daemon_project.h"
 #include "daemon_render.h"
 #include "daemon_server.h"
+#include "sdk/qnesto_plot.h"
 
 using namespace econograph;
+using qnesto::sdk::PlotBackendInterface;
 
 namespace {
 
@@ -96,6 +99,51 @@ QString safeName(const QString& text) {
     while (name.startsWith(QLatin1Char('_'))) name.remove(0, 1);
     while (name.endsWith(QLatin1Char('_'))) name.chop(1);
     return name.isEmpty() ? QStringLiteral("output") : name;
+}
+
+class ExportBackendHolder {
+public:
+    ~ExportBackendHolder() { delete loader; }
+    PlotBackendInterface* get() {
+        if (loader) return backend;
+        const QString path = findBackendPlugin({});
+        if (path.isEmpty()) {
+            error = QStringLiteral("plot backend not found");
+            return nullptr;
+        }
+        loader = new QPluginLoader(path);
+        QObject* instance = loader->instance();
+        backend = qobject_cast<PlotBackendInterface*>(instance);
+        if (!backend) {
+            error = loader->errorString();
+            delete loader;
+            loader = nullptr;
+        }
+        return backend;
+    }
+    QString error;
+    QPluginLoader* loader = nullptr;
+    PlotBackendInterface* backend = nullptr;
+};
+
+void configureGraphExports(GraphRunner* runner) {
+    if (!runner) return;
+    auto holder = std::make_shared<ExportBackendHolder>();
+    runner->setGraphExportRenderer(
+        [holder](const GraphSpec& spec, const PortValue& value,
+                 const QString& path, QString* error) {
+            PlotBackendInterface* backend = holder->get();
+            if (!backend) {
+                if (error)
+                    *error = holder->error.isEmpty()
+                        ? QStringLiteral("plot backend not found")
+                        : holder->error;
+                return false;
+            }
+            const bool dark = spec.theme == QLatin1String("dark");
+            return exportGraphImage(spec, value, backend, QSize(960, 640),
+                                    dark, path, error);
+        });
 }
 
 } // namespace
@@ -216,6 +264,7 @@ int main(int argc, char* argv[]) {
                          serveError.toUtf8().constData());
             return 2;
         }
+        configureGraphExports(serveProject.runner());
         DaemonServer server(&serveProject);
         const QString socketName = parser.value(socketOption).isEmpty()
             ? QStringLiteral("qnesto-%1").arg(QCoreApplication::applicationPid())
@@ -246,6 +295,7 @@ int main(int argc, char* argv[]) {
         return 2;
     }
     GraphRunner* runner = project.runner();
+    configureGraphExports(runner);
     const bool quiet = parser.isSet(quietOption);
     const bool asJson = parser.isSet(jsonOption);
     const bool writeFiles = parser.isSet(outOption);

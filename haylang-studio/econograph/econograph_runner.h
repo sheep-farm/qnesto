@@ -45,6 +45,12 @@ public:
     // lightweight {kind, summary} descriptor. Disabled by default so headless
     // runs and legacy callers still receive every output.
     void setObservedOutputs(const QSet<quint64>& outputs, bool selective);
+    using GraphExportRenderer = std::function<bool(
+        const GraphSpec&, const PortValue&, const QString& path, QString* error)>;
+    // Optional callback that renders an @GRAPH image for @EXPORT (*.png/svg/pdf).
+    void setGraphExportRenderer(GraphExportRenderer renderer) {
+        graphExportRenderer_ = std::move(renderer);
+    }
     // Fetches a rich output from the Hay session after a selective run.
     void materializeOutput(int nodeId, int port,
                            std::function<void(bool, const QString&)> callback = {});
@@ -110,6 +116,7 @@ private:
     void finishByMacro();
     void traceNode(const Node& node, bool outputs);
     bool traceWanted(const Node& node, bool output, int index);
+    void runNodeExports(Node& node, const QString& title);
     void launchScript(Node& node);
     void launchScriptWithServer(Node& node, const QString& title);
     void finishServerScript(int nodeId, const QString& title,
@@ -119,6 +126,7 @@ private:
                               const QStringList& summaryNames, quint64 token);
 
     Graph* graph_ = nullptr;
+    GraphExportRenderer graphExportRenderer_;
     QSet<quint64> observedOutputs_;
     bool selectiveOutputs_ = false;
     std::vector<int> order_;

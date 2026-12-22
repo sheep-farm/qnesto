@@ -8858,6 +8858,120 @@ void runLoadedProjectTest() {
     check(matches, "loaded project matches its expected outputs");
 }
 
+void runExportDirectiveTest() {
+    using namespace econograph;
+    // Parsing: extension maps to the target type and attached @GRAPH.
+    Graph parsed;
+    Node node;
+    node.type = NodeType::Script;
+    node.script =
+        "input df x y\n"
+        "1 2\n"
+        "2 4\n"
+        "end\n"
+        "@OUT[fit,1,DataFrame] = df\n"
+        "@OUT[summary,2,Text] = \"hello\"\n"
+        "@GRAPH(fit) {\n"
+        "  aes(x = x, y = y)\n"
+        "  geom_line()\n"
+        "}\n"
+        "@EXPORT(fit, \"out/data.csv\")\n"
+        "@EXPORT(fit, \"out/data.json\")\n"
+        "@EXPORT(summary, \"out/summary.txt\")\n"
+        "@EXPORT(fit, \"out/chart.png\")\n";
+    parsed.setupHayScriptNode(node);
+    check(node.exportError.isEmpty() && node.exports.size() == 4 &&
+              node.exports[0].format == "csv" && !node.exports[0].graph &&
+              node.exports[1].format == "json" &&
+              node.exports[2].format == "txt" &&
+              node.exports[3].format == "png" && node.exports[3].graph,
+          "@EXPORT parses context-sensitive data, text and graph exports");
+    check(parsed.scriptProgram(node).find("@EXPORT") == std::string::npos,
+          "@EXPORT is stripped before Hayashi runs");
+
+    Node mismatch;
+    mismatch.type = NodeType::Script;
+    mismatch.script =
+        "@OUT[summary,1,Text] = \"hello\"\n"
+        "@EXPORT(summary, \"out.csv\")\n";
+    parsed.setupHayScriptNode(mismatch);
+    check(!mismatch.exportError.isEmpty() &&
+              mismatch.exportError.contains("DataFrame"),
+          "@EXPORT rejects .csv on a non-DataFrame output");
+
+    Node noGraph;
+    noGraph.type = NodeType::Script;
+    noGraph.script =
+        "@OUT[fit,1,DataFrame] = 1\n"
+        "@EXPORT(fit, \"out.png\")\n";
+    parsed.setupHayScriptNode(noGraph);
+    check(!noGraph.exportError.isEmpty() &&
+              noGraph.exportError.contains("@GRAPH"),
+          "@EXPORT rejects graph images without an @GRAPH spec");
+
+    // Runtime: local run writes CSV/TSV/JSON/TXT and renders the @GRAPH PNG.
+    QTemporaryDir outDir;
+    auto* graph = new Graph;
+    graph->macroBaseDir = outDir.path();
+    const int id = graph->addNode(0, 0, NodeType::Script);
+    Node* exportNode = graph->find(id);
+    exportNode->title = "Exporter";
+    exportNode->script =
+        "input df x y\n"
+        "1 2\n"
+        "2 4\n"
+        "end\n"
+        "@OUT[fit,1,DataFrame] = df\n"
+        "@OUT[summary,2,Text] = \"hello export\"\n"
+        "@GRAPH(fit, export_size = [320, 200]) {\n"
+        "  aes(x = x, y = y)\n"
+        "  geom_line()\n"
+        "}\n"
+        "@EXPORT(fit, \"numbers.csv\")\n"
+        "@EXPORT(fit, \"numbers.tsv\")\n"
+        "@EXPORT(fit, \"numbers.json\")\n"
+        "@EXPORT(summary, \"summary.txt\")\n"
+        "@EXPORT(fit, \"chart.png\")\n";
+    graph->setupHayScriptNode(*exportNode);
+
+    GraphCanvas canvas(graph);
+    canvas.setHost(testHost);
+    QEventLoop loop;
+    QTimer guard;
+    guard.setSingleShot(true);
+    QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+    QObject::connect(&canvas, &GraphCanvas::debugFinished, &loop, &QEventLoop::quit);
+    guard.start(25000);
+    canvas.startRun();
+    loop.exec();
+
+    const QString csvPath = QDir(outDir.path()).filePath("numbers.csv");
+    const QString tsvPath = QDir(outDir.path()).filePath("numbers.tsv");
+    const QString jsonPath = QDir(outDir.path()).filePath("numbers.json");
+    const QString txtPath = QDir(outDir.path()).filePath("summary.txt");
+    const QString pngPath = QDir(outDir.path()).filePath("chart.png");
+    QFile csv(csvPath);
+    QFile json(jsonPath);
+    QFile txt(txtPath);
+    const bool csvOk = csv.open(QIODevice::ReadOnly);
+    const bool jsonOk = json.open(QIODevice::ReadOnly);
+    const bool txtOk = txt.open(QIODevice::ReadOnly);
+    check(csvOk && csv.readAll().contains("1,2") &&
+              QFileInfo::exists(tsvPath),
+          "@EXPORT writes DataFrame CSV and TSV files");
+    check(jsonOk && json.readAll().contains("\"kind\": \"dataframe\""),
+          "@EXPORT writes the structured JSON envelope");
+    check(txtOk && txt.readAll().trimmed() == "hello export",
+          "@EXPORT writes full Text output as txt");
+    const QImage chart(pngPath);
+    check(chart.size() == QSize(320, 200),
+          "@EXPORT renders the attached @GRAPH at export_size");
+    if (exportNode) {
+        check(exportNode->scriptError.empty(),
+              "@EXPORT run completes without script errors");
+    }
+}
+
 void runCanvasShowTest() {
     using namespace econograph;
     auto* graph = new Graph;
@@ -9275,6 +9389,7 @@ public:
         runLiveRuntimeTest();
         runLiveViewTest();
         runGraphSpecTest();
+        runExportDirectiveTest();
         runUserMacroTest();
         runTypeErrorStopsRunTest();
         runCanvasShowTest();

@@ -5,11 +5,14 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
 #include <QStandardPaths>
 #include <QTemporaryFile>
+#include <QTextStream>
 
 #if !defined(Q_OS_WASM)
 #include <QProcess>
@@ -21,6 +24,104 @@
 #include <vector>
 
 namespace econograph {
+
+namespace {
+
+QString exportField(const QString& value, QChar delimiter) {
+    if (!value.contains(delimiter) && !value.contains(QLatin1Char('"')) &&
+        !value.contains(QLatin1Char('\n')) && !value.contains(QLatin1Char('\r')))
+        return value;
+    QString escaped = value;
+    escaped.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    return QLatin1Char('"') + escaped + QLatin1Char('"');
+}
+
+bool writeDataFrameDelimited(const PortValue& value, const QString& path,
+                             QChar delimiter, QString* error) {
+    if (value.kind != PortKind::DataFrame) {
+        if (error) *error = QStringLiteral("requires a DataFrame output");
+        return false;
+    }
+    if (!value.materialized || value.rich.isEmpty()) {
+        if (error) *error = QStringLiteral("DataFrame output was not materialized");
+        return false;
+    }
+    const QJsonArray columns =
+        value.rich.value(QStringLiteral("columns")).toArray();
+    if (columns.isEmpty()) {
+        if (error) *error = QStringLiteral("DataFrame has no columns");
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    QTextStream out(&file);
+    QStringList names;
+    QVector<QJsonArray> values;
+    int rows = 0;
+    for (const QJsonValue& entry : columns) {
+        const QJsonObject column = entry.toObject();
+        names << exportField(column.value(QStringLiteral("name")).toString(),
+                             delimiter);
+        const QJsonArray columnValues =
+            column.value(QStringLiteral("values")).toArray();
+        values << columnValues;
+        rows = std::max(rows, int(columnValues.size()));
+    }
+    out << names.join(delimiter) << '\n';
+    for (int row = 0; row < rows; ++row) {
+        QStringList fields;
+        for (const QJsonArray& column : values) {
+            const QString text = row < column.size()
+                ? column.at(row).toVariant().toString() : QString();
+            fields << exportField(text, delimiter);
+        }
+        out << fields.join(delimiter) << '\n';
+    }
+    if (out.status() != QTextStream::Ok) {
+        if (error) *error = QStringLiteral("could not write %1").arg(path);
+        return false;
+    }
+    return true;
+}
+
+QString resolveExportPath(const Graph* graph, const QString& rawPath) {
+    if (!QDir::isRelativePath(rawPath)) return QDir::cleanPath(rawPath);
+    const QString base = graph && !graph->macroBaseDir.isEmpty()
+        ? graph->macroBaseDir : QDir::currentPath();
+    return QDir::cleanPath(QDir(base).filePath(rawPath));
+}
+
+QString exportTextContent(const PortValue& value) {
+    if (value.kind == PortKind::Text) return value.text;
+    return portValueText(value);
+}
+
+bool writeTextFile(const QString& path, const QString& content, QString* error) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    const QByteArray bytes = content.toUtf8();
+    if (content.isEmpty() || bytes.endsWith('\n')) {
+        if (!file.write(content.toUtf8()) && file.error() != QFile::NoError) {
+            if (error) *error = file.errorString();
+            return false;
+        }
+    } else {
+        const QByteArray withNewline = bytes + '\n';
+        if (!file.write(withNewline) && file.error() != QFile::NoError) {
+            if (error) *error = file.errorString();
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 GraphRunner::GraphRunner(Graph* graph, QObject* parent)
     : QObject(parent), graph_(graph) {}
@@ -424,8 +525,103 @@ void GraphRunner::completeStep(int nodeId, const QString& title) {
     emit stepped();
 }
 
+void GraphRunner::runNodeExports(Node& node, const QString& title) {
+    if (!node.exportError.isEmpty())
+        emit logMessage(QStringLiteral("[%1] export error: %2")
+                            .arg(title, node.exportError));
+    for (const ExportSpec& spec : node.exports) {
+        if (!spec.error.isEmpty()) {
+            emit logMessage(QStringLiteral("[%1] export error: %2")
+                                .arg(title, spec.error));
+            continue;
+        }
+        if (spec.port < 0 || spec.port >= (int)node.outputs.size()) {
+            emit logMessage(QStringLiteral("[%1] export error: %2: invalid output")
+                                .arg(title, spec.path));
+            continue;
+        }
+        const PortValue& value = node.outputs[spec.port];
+        if (!value.hasValue) {
+            emit logMessage(QStringLiteral("[%1] export error: %2: output has no value")
+                                .arg(title, spec.path));
+            continue;
+        }
+        const QString path = resolveExportPath(graph_, spec.path);
+        const QString directory = QFileInfo(path).absolutePath();
+        if (!directory.isEmpty() && !QDir().mkpath(directory)) {
+            emit logMessage(QStringLiteral("[%1] export error: %2: cannot create directory %3")
+                                .arg(title, path, directory));
+            continue;
+        }
+        QString error;
+        bool ok = false;
+        if (spec.graph) {
+            if (!graphExportRenderer_) {
+                error = QStringLiteral("plot backend is not available");
+            } else if (spec.port >= (int)node.outGraphs.size() ||
+                       !node.outGraphs[spec.port].present) {
+                error = QStringLiteral("@GRAPH spec is missing for this output");
+            } else {
+                ok = graphExportRenderer_(node.outGraphs[spec.port], value,
+                                          path, &error);
+            }
+        } else if (spec.format == QLatin1String("csv") ||
+                   spec.format == QLatin1String("tsv")) {
+            if (value.kind != PortKind::DataFrame) {
+                error = QStringLiteral(".%1 export requires a DataFrame output")
+                            .arg(spec.format);
+            } else {
+                ok = writeDataFrameDelimited(
+                    value, path,
+                    spec.format == QLatin1String("tsv") ? QLatin1Char('\t')
+                                                         : QLatin1Char(','),
+                    &error);
+            }
+        } else if (spec.format == QLatin1String("json")) {
+            if (value.kind == PortKind::DataFrame && value.rich.isEmpty()) {
+                error = QStringLiteral("DataFrame output was not materialized");
+            } else {
+                QFile file(path);
+                if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                    error = file.errorString();
+                } else {
+                    const QByteArray bytes =
+                        QJsonDocument(portValueEnvelope(value)).toJson(
+                            QJsonDocument::Indented);
+                    if (file.write(bytes) != bytes.size()) {
+                        error = file.errorString().isEmpty()
+                            ? QStringLiteral("could not write %1").arg(path)
+                            : file.errorString();
+                    } else {
+                        ok = true;
+                    }
+                }
+            }
+        } else if (spec.format == QLatin1String("txt") ||
+                   spec.format == QLatin1String("md")) {
+            ok = writeTextFile(path, exportTextContent(value), &error);
+        } else {
+            error = QStringLiteral("unsupported export extension '.%1'")
+                        .arg(spec.format);
+        }
+        if (!ok) {
+            emit logMessage(QStringLiteral("[%1] export error: %2: %3")
+                                .arg(title, path,
+                                     error.isEmpty()
+                                         ? QStringLiteral("export failed")
+                                         : error));
+        } else {
+            emit logMessage(QStringLiteral("[%1] exported %2")
+                                .arg(title, path));
+        }
+    }
+}
+
 void GraphRunner::finishNodeRun(int nodeId, const QString& title) {
     if (!sessionActive_) return;
+    Node* finished = graph_ ? graph_->find(nodeId) : nullptr;
+    if (finished && finished->scriptError.empty())
+        runNodeExports(*finished, title);
     completeStep(nodeId, title);
     if (macroStop_) {
         finishByMacro();
@@ -691,7 +887,15 @@ void GraphRunner::launchScriptWithServer(Node& node, const QString& title) {
     for (int i = 0; i < node.nOut; ++i) {
         const QString name = QString::fromStdString(outputPrefix) +
                              QString::number(i + 1);
-        if (!selective || observedOutputs_.contains(outputKey(nodeId, i))) {
+        bool exportTarget = false;
+        for (const ExportSpec& spec : node.exports) {
+            if (spec.port == i && spec.error.isEmpty()) {
+                exportTarget = true;
+                break;
+            }
+        }
+        if (!selective || exportTarget ||
+            observedOutputs_.contains(outputKey(nodeId, i))) {
             outputs << name;
         } else {
             summaryNames << name;

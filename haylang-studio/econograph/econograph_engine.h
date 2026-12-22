@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 #pragma once
 
+#include <QSize>
 #include <QString>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -15,6 +16,10 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+namespace qnesto::sdk {
+class PlotBackendInterface;
+}
 
 namespace econograph {
 
@@ -82,6 +87,15 @@ QJsonObject listEnvelope(const PortValue& value);
 // Human-readable rendering of a port value (empty when it has no value).
 QString portValueText(const PortValue& value);
 
+// Declarative file export attached to an output by an @EXPORT directive.
+struct ExportSpec {
+    int port = -1;            // zero-based output port
+    QString path;             // path as written (relative paths use the project dir)
+    QString format;           // lower-case extension: csv/tsv/json/txt/md/png/svg/pdf
+    bool graph = false;       // image export through the output's @GRAPH spec
+    QString error;            // semantic/parse error for this export
+};
+
 // Declarative graph attached to a DataFrame output by an @GRAPH block.
 // The script text remains the source of truth; this structure is derived by
 // setupHayScriptNode() and consumed by the grammar renderer.
@@ -144,6 +158,14 @@ struct GraphSpec {
 
     QJsonObject toJson() const;
 };
+
+// Renders a DataFrame output with its attached @GRAPH to PNG, SVG or PDF.
+// Export dimensions come from @GRAPH export_size when present, else
+// defaultSize. Used by @EXPORT from both the interactive canvas and the daemon.
+bool exportGraphImage(const GraphSpec& spec, const PortValue& value,
+                      qnesto::sdk::PlotBackendInterface* backend,
+                      const QSize& defaultSize, bool dark,
+                      const QString& path, QString* error = nullptr);
 
 // Merge persisted style overrides (labs/theme/layer params) into a spec.
 GraphSpec applyStyleOverrides(const GraphSpec& spec, const QJsonObject& style);
@@ -213,6 +235,8 @@ struct Node {
     QString dataFrameError;                   // bad @DATAFRAME selector/block
     std::vector<TextViewSpec> textViews;      // @TEXT views
     QString textError;                        // bad @TEXT selector/block
+    std::vector<ExportSpec> exports;          // @EXPORT file outputs
+    QString exportError;                      // bad @EXPORT directive
     bool traceAll = false;                    // @TRACE without a filter
     std::vector<std::string> traceTokens;     // @TRACE(in1, out2, ...)
     bool hasSeed = false;                     // @SEED(n)

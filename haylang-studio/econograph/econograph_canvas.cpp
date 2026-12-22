@@ -795,6 +795,29 @@ GraphCanvas::GraphCanvas(Graph* graph, QWidget* parent)
 
     savedState_ = graph_ ? graph_->toJson() : QJsonObject{};
     runner_ = new GraphRunner(graph_, this);
+    runner_->setGraphExportRenderer(
+        [this](const GraphSpec& spec, const PortValue& value,
+               const QString& path, QString* error) {
+            if (!host_ || !host_->shell()) {
+                if (error) *error = QStringLiteral("plot backend is not available");
+                return false;
+            }
+            auto& registry = host_->shell()->plotBackends();
+            qnesto::sdk::PlotBackendInterface* backend = nullptr;
+            if (!spec.backend.isEmpty())
+                backend = registry.find(spec.backend);
+            if (!backend && !registry.backends().isEmpty())
+                backend = registry.backends().first();
+            if (!backend) {
+                if (error)
+                    *error = QStringLiteral("plot backend is not available");
+                return false;
+            }
+            const bool dark = spec.theme == QLatin1String("dark") ||
+                palette().color(QPalette::Window).lightness() < 128;
+            return exportGraphImage(spec, value, backend, QSize(960, 640),
+                                    dark, path, error);
+        });
     connect(runner_, &GraphRunner::stepped, this, &GraphCanvas::stepped);
     connect(runner_, &GraphRunner::logMessage, this, &GraphCanvas::logMessage);
     connect(runner_, &GraphRunner::runStateChanged, this, &GraphCanvas::runStateChanged);
@@ -865,8 +888,12 @@ void GraphCanvas::refreshExecutionHighlight() {
 
 void GraphCanvas::updateNodeItem(int nodeId) {
     Node* node = graph_ ? graph_->find(nodeId) : nullptr;
-    const QString tooltip = node ? QString::fromStdString(node->scriptError)
-                                 : QString();
+    QStringList tips;
+    if (node && !node->scriptError.empty())
+        tips << QString::fromStdString(node->scriptError);
+    if (node && !node->exportError.isEmpty())
+        tips << node->exportError;
+    const QString tooltip = tips.join(QLatin1Char('\n'));
     for (QGraphicsItem* item : scene_->items())
         if (auto* ni = dynamic_cast<NodeItem*>(item))
             if (ni->nodeId() == nodeId) {

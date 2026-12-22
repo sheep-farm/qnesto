@@ -254,6 +254,7 @@ modified marker/Auto Save, and do not overwrite the plot style overrides under
 | `@ASSERT(cond, "message")` | Stop with an assertion failure |
 | `@SEED(n)` | Seed this node's random generator |
 | `@GRAPH(output[, options]) { ... }` | Declare a graph for an output |
+| `@EXPORT(target, "path/name.ext")` | Export an output to a file after a successful run |
 | `@MACRO[name](params) { ... }` | Define a textual user macro in the script |
 | `@LOAD_MACRO("file"[, ...])` | Load `@MACRO` definitions from file(s) |
 | `@[name](args)` | Expand a user-defined macro |
@@ -488,6 +489,41 @@ workspace state (`econograph.text`). They update with each published
 `ModelRuntime` version (for example after **Graph → Refresh** reruns), follow
 the active White/Dark theme, and let the user select/copy the summary with the
 normal text-editing shortcuts.
+
+## Declarative file exports: `@EXPORT`
+
+`@EXPORT(target, "path/name.ext")` exports an output when its node finishes a
+successful run. It is studio metadata like `@GRAPH`, `@DATAFRAME` and `@TEXT`:
+Econograph parses it, strips it before Hayashi executes, and lets the extension
+and output type decide the writer. Multiple `@EXPORT` lines can target the
+same output (for example CSV plus PNG).
+
+```hay
+@OUT[fit, 1, DataFrame] = fit
+@OUT[summary, 2, Text] = str(model)
+@GRAPH(fit, export_size = [1600, 900]) { ... }
+
+@EXPORT(fit, "exports/fit.csv")
+@EXPORT(fit, "exports/fit.json")
+@EXPORT(summary, "exports/summary.txt")
+@EXPORT(fit, "exports/fit.png")       // uses the @GRAPH block above
+```
+
+| Extension | Target | Result |
+| --- | --- | --- |
+| `.csv`, `.tsv` | `DataFrame` | Table with header row |
+| `.json` | Any output | Pretty-printed canonical port envelope |
+| `.txt`, `.md` | Any output | Full `Text` content, otherwise the port summary/text |
+| `.png`, `.svg`, `.pdf` | `DataFrame` with `@GRAPH` on that port | Rendered graph (uses `@GRAPH export_size`, else 960×640) |
+
+Relative paths resolve against the project file directory (or the working
+directory for an untitled project); missing parent directories are created.
+Exports run in the interactive canvas and in both `qnesto-daemon run` and
+`serve`; selective materialization keeps export targets materialized. Export
+errors are reported in the Console log and node tooltip without failing the
+node's computation. `.csv`/`.tsv` require a DataFrame and graph-image exports
+require an `@GRAPH` on the target; incompatible combinations are reported as
+`@EXPORT` metadata errors.
 
 ### Live panels
 
