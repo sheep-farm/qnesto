@@ -385,7 +385,9 @@ Every line printed by that project's scripts reaches its Console tab under
 the node title: `print`, `summarize`, `display`, warnings and errors. Logs
 from different projects never mix. Internal `ECONO_*` lines are filtered.
 The first log line of a run opens the Console in the project's own window
-automatically (and the user can close it while the run continues). The
+automatically until the user explicitly closes it. Closing the Console tab (or
+toggling the Console off) keeps future log output from reopening it; it only
+returns on an explicit `View → Toggle Console`, with its log preserved. The
 Console is only available in windows that contain at least one project tab;
 editor-only windows never show it and hide the menu bar as well. Closing a
 project also closes its Console tab; restoring a workspace restores each

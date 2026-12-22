@@ -146,6 +146,10 @@ public:
 
     bool consoleVisible() const;
     void setConsoleVisible(bool visible);
+    void showConsoleExplicitly();
+    void hideConsoleExplicitly();
+    void toggleConsoleExplicitly();
+    void showConsoleAutomatically();
     bool hasProjectTab() const;
     void publishLayoutState();
 
@@ -220,6 +224,7 @@ private:
     QTimer* panelSizeSaveTimer_ = nullptr;
     int savedBottomHeight_ = 0;
     bool keepOpenAfterProjectClose_ = false;
+    bool consoleExplicitlyClosed_ = false;
 };
 
 // Shell controller + primary workspace window. All ShellInterface calls target
@@ -239,6 +244,8 @@ public:
     void addBottomWidgetFor(QWidget* anchor, QWidget* w, const QString& title,
                             int caps = 0) override;
     void showConsoleFor(QWidget* anchor) override;
+    void addConsoleRevealHandler(std::function<void()> handler) override;
+    void notifyConsoleShownExplicitly();
     void addTopComponent(const QString& area, QWidget* widget, const QString& title,
                          int caps = 0, const QString& viewId = {}, const QString& iconId = {}) override;
     void closeTab(QWidget* widget) override;
@@ -308,6 +315,7 @@ private:
     bool menusBuilt_ = false;
     sdk::Connection consoleIntentConn_;
     sdk::Connection variablesIntentConn_;
+    QVector<std::function<void()>> consoleRevealHandlers_;
     sdk::MenuRegistry menuRegistry_;
     sdk::DaemonRegistry daemonRegistry_;
     sdk::PlotBackendRegistry plotBackends_;

@@ -450,7 +450,14 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
         QWidget* w = bottomTabs_->widget(idx);
         emit tabClosed(w);
         bottomTabs_->removeTab(idx);
-        if (bottomTabs_->count() == 0) { rememberPanelSizes(); bottomTabs_->hide(); }
+        detachClosedTab(w);
+        if (bottomTabs_->count() == 0) {
+            // An explicit tab close hides the Console and disables automatic
+            // reopening until the user asks for it again.
+            consoleExplicitlyClosed_ = true;
+            rememberPanelSizes();
+            bottomTabs_->hide();
+        }
         publishLayoutState();
     });
     bottomTabs_->hide();
@@ -618,6 +625,7 @@ QJsonObject WorkspaceWindow::captureWindowState() const
     const QJsonObject console = capturePanelTabs(bottomTabs_);
     if (!console.isEmpty()) root[QStringLiteral("consoleTabs")] = console;
     root[QStringLiteral("consoleVisible")] = consoleVisible();
+    root[QStringLiteral("consoleExplicitlyClosed")] = consoleExplicitlyClosed_;
 
     return root;
 }
@@ -896,6 +904,8 @@ void WorkspaceWindow::restoreWindowState(const QJsonObject& root)
         restoreCurrentTab(tabs, plans, saved.value(QStringLiteral("current")).toInt(0));
     };
     restorePanel(bottomTabs_, root.value(QStringLiteral("consoleTabs")).toObject());
+    consoleExplicitlyClosed_ =
+        root.value(QStringLiteral("consoleExplicitlyClosed")).toBool();
     setConsoleVisible(root.value(QStringLiteral("consoleVisible")).toBool());
     refreshWindowTitle();
 }
@@ -997,6 +1007,35 @@ void WorkspaceWindow::setConsoleVisible(bool visible)
         bottomTabs_->hide();
     }
     publishLayoutState();
+}
+
+void WorkspaceWindow::showConsoleExplicitly()
+{
+    consoleExplicitlyClosed_ = false;
+    // Let plugins reattach explicitly closed Console tabs before showing the
+    // panel so it never opens empty for a frame.
+    if (shell_) shell_->notifyConsoleShownExplicitly();
+    setConsoleVisible(true);
+}
+
+void WorkspaceWindow::hideConsoleExplicitly()
+{
+    consoleExplicitlyClosed_ = true;
+    setConsoleVisible(false);
+}
+
+void WorkspaceWindow::toggleConsoleExplicitly()
+{
+    if (consoleVisible()) hideConsoleExplicitly();
+    else showConsoleExplicitly();
+}
+
+void WorkspaceWindow::showConsoleAutomatically()
+{
+    // Automatic log output may open the Console only while the user has not
+    // explicitly closed it.
+    if (consoleExplicitlyClosed_) return;
+    setConsoleVisible(true);
 }
 
 void WorkspaceWindow::updateConsoleAvailability()
@@ -1513,9 +1552,9 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent)
                 const std::string cmd = qnesto::shell::field(payload, "cmd");
                 WorkspaceWindow* window = targetWindow();
                 if (!window) return;
-                if (cmd == "toggle") window->setConsoleVisible(!window->consoleVisible());
-                else if (cmd == "show") window->setConsoleVisible(true);
-                else if (cmd == "hide") window->setConsoleVisible(false);
+                if (cmd == "toggle") window->toggleConsoleExplicitly();
+                else if (cmd == "show") window->showConsoleExplicitly();
+                else if (cmd == "hide") window->hideConsoleExplicitly();
             });
         consoleIntentConn_ =
             bus->subscribe(qnesto::shell::kConsole, consoleSub);
@@ -1608,7 +1647,17 @@ void MainApplicationWindow::addBottomWidgetFor(QWidget* anchor, QWidget* w,
 
 void MainApplicationWindow::showConsoleFor(QWidget* anchor) {
     if (WorkspaceWindow* window = windowForAnchor(anchor))
-        window->setConsoleVisible(true);
+        window->showConsoleAutomatically();
+}
+
+void MainApplicationWindow::addConsoleRevealHandler(std::function<void()> handler) {
+    if (handler) consoleRevealHandlers_.append(std::move(handler));
+}
+
+void MainApplicationWindow::notifyConsoleShownExplicitly() {
+    for (const auto& handler : consoleRevealHandlers_) {
+        if (handler) handler();
+    }
 }
 
 void MainApplicationWindow::addTopComponent(const QString& area, QWidget* widget,

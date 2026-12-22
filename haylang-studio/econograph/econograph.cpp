@@ -526,6 +526,62 @@ struct EconographController {
         return page;
     }
 
+    bool consolePageAttached(QWidget* page) const {
+        if (!page) return false;
+        for (QTabWidget* owner : allTabWidgets()) {
+            if (owner && owner->indexOf(page) >= 0) return true;
+        }
+        return false;
+    }
+
+    // Reattaches a project's Console tab after an explicit View > Toggle
+    // Console request. Automatic log output never calls this while the user
+    // has explicitly closed the Console.
+    void restoreProjectConsole(econograph::GraphCanvas* canvas) {
+        if (!canvas || !host || !host->shell()) return;
+        QWidget* page = ensureProjectConsole(canvas);
+        if (!page) return;
+        if (!consolePageAttached(page)) {
+            const QString title =
+                projectLabel(canvas) + QStringLiteral(" (Console)");
+            host->shell()->addBottomWidgetFor(canvas, page, title, 1 | 2);
+            for (QTabWidget* owner : allTabWidgets()) {
+                const int idx = owner ? owner->indexOf(page) : -1;
+                if (idx >= 0) {
+                    owner->setCurrentWidget(page);
+                    break;
+                }
+            }
+        }
+        applyConsoleAppearance(page);
+    }
+
+    econograph::GraphCanvas* activeProjectCanvasForConsole() const {
+        if (!host || !host->shell()) return nullptr;
+        QWidget* center = host->shell()->center();
+        auto* tabs = qobject_cast<QTabWidget*>(center);
+        QWidget* current = tabs ? tabs->currentWidget() : nullptr;
+        if (auto* canvas = qobject_cast<econograph::GraphCanvas*>(current))
+            return canvas;
+        if (current) {
+            auto* canvas = qobject_cast<econograph::GraphCanvas*>(
+                current->property("econographCanvas").value<QObject*>());
+            if (canvas) return canvas;
+        }
+        if (QWidget* window = host->shell()->window()) {
+            for (econograph::GraphCanvas* canvas :
+                 window->findChildren<econograph::GraphCanvas*>()) {
+                if (canvas) return canvas;
+            }
+        }
+        return nullptr;
+    }
+
+    void restoreActiveProjectConsole() {
+        if (econograph::GraphCanvas* canvas = activeProjectCanvasForConsole())
+            restoreProjectConsole(canvas);
+    }
+
     void updateProjectConsoleTitle(econograph::GraphCanvas* canvas) {
         if (!canvas || !host || !host->shell()) return;
         const QString projectId = projectIdFor(canvas);
@@ -606,8 +662,26 @@ struct EconographController {
                     related.append(page);
             }
         }
-        for (const QPointer<QWidget>& page : related)
-            if (page) host->shell()->closeTab(page);
+        // A Console tab the user explicitly closed is detached from every tab
+        // widget but kept alive for explicit reopening; include it here too.
+        if (QWidget* hiddenLog = graphLogPageForProject(projectId)) {
+            bool alreadyListed = false;
+            for (const QPointer<QWidget>& page : related) {
+                if (page == hiddenLog) { alreadyListed = true; break; }
+            }
+            if (!alreadyListed) related.append(hiddenLog);
+        }
+        for (const QPointer<QWidget>& page : related) {
+            if (!page) continue;
+            const bool logPage = page->property("econographLog").toBool();
+            if (consolePageAttached(page.data())) {
+                if (logPage)
+                    page->setProperty("econographDiscardLogOnClose", true);
+                host->shell()->closeTab(page);
+            } else if (logPage) {
+                page->deleteLater();
+            }
+        }
     }
 
     void updateProjectTabTitle(econograph::GraphCanvas* canvas) {
@@ -1881,6 +1955,9 @@ public:
             host->ensure_channel("editor.commands");
             auto saveRelay = std::make_shared<SaveCommandRelay>(&controller_);
             saveConn_ = host->bus()->subscribe("editor.commands", saveRelay);
+            host->shell()->addConsoleRevealHandler([this]() {
+                controller_.restoreActiveProjectConsole();
+            });
         }
     }
     QList<QObject*> extensions() override { return {}; }
@@ -1921,7 +1998,11 @@ public slots:
             if (source) source->refreshObservedOutputs();
             w->deleteLater();
         } else if (w && w->property("econographLog").toBool()) {
-            w->deleteLater();
+            // A user-closed Console tab stays alive (detached and hidden) so an
+            // explicit Console toggle can restore it with its log intact.
+            // Closing the owning project discards it instead.
+            if (w->property("econographDiscardLogOnClose").toBool())
+                w->deleteLater();
         } else if (w && w->property("econographCanvas").isValid()) {
             w->deleteLater();   // script editor owned by a project canvas
         }

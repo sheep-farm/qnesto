@@ -163,12 +163,15 @@ state connected to the original center tab widget is forwarded
 automatically.
 
 `View → Toggle Console` controls the bottom console; it starts hidden and
-stays hidden until toggled, even when plugins add pages to it. Workspace windows with a project tab carry the full menu bar and may show the
-Console. Windows holding only editor or other non-project tabs hide the menu
-bar and ignore `Toggle Console`; the Console also hides automatically when the
-last project leaves a window. Empty windows kept open after closing a project
-retain the menu bar so another project can be picked from File. Each project
-owns its own Console tab in its window. The menu action publishes
+stays hidden until toggled, even when plugins add pages to it. When the user
+explicitly closes the Console (closing its tab or toggling it off), automatic
+log output never reopens it: it only returns on an explicit `Toggle Console`
+action. Workspace windows with a project tab carry the full menu bar and may
+show the Console. Windows holding only editor or other non-project tabs hide
+the menu bar and ignore `Toggle Console`; the Console also hides automatically
+when the last project leaves a window. Empty windows kept open after closing
+a project retain the menu bar so another project can be picked from File.
+Each project owns its own Console tab in its window. The menu action publishes
 `cmd=toggle` intents on `app.console` (also accepting `cmd=show|hide`), and the
 shell broadcasts the resulting visibility state on the same channel. The
 right-hand Debug sidebar was removed together with the Graph Debug inspector
@@ -231,8 +234,10 @@ QNEsto persists the current workspace across restarts in
   split tree (nested horizontal/vertical splits and their sizes), every
   pane's open tabs in order, the current tab of each pane, and the active
   pane;
-- the bottom Console tabs (order, current tab) and whether the panel is
-  visible (`consoleVisible`);
+- the bottom Console tabs (order, current tab), whether the panel is
+  visible (`consoleVisible`), and whether it was explicitly closed
+  (`consoleExplicitlyClosed`, which keeps automatic log output from reopening
+  it);
 - `activeWindow` indexes the window that had focus;
 - panel sizes remain in the existing `layout/*` settings keys.
 

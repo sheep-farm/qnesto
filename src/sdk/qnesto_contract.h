@@ -123,6 +123,13 @@ public:
     virtual bool applyTheme(const QString& id) { Q_UNUSED(id); return false; }
     virtual QString themesDirectory() const { return QString(); }
     virtual void editTheme() {}
+    // Register a callback invoked when the user explicitly shows the Console
+    // (View > Toggle Console or `cmd=show` / opening `cmd=toggle`). Plugins
+    // whose Console tab the user closed can reattach it here; automatic log
+    // output uses showConsoleFor() and never invokes this hook.
+    virtual void addConsoleRevealHandler(std::function<void()> handler) {
+        Q_UNUSED(handler);
+    }
 };
 
 class HostContext {
