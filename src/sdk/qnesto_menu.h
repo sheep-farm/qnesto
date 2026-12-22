@@ -137,6 +137,8 @@ public:
         if (!w) return;
         auto& map = windowActions_[w];
         map.clear();
+        auto& menus = windowMenus_[w];
+        menus.clear();
         MenuNode tree = root_;
         tree.sort();
         QMenuBar* bar = w->menuBar();
@@ -146,8 +148,9 @@ public:
             const bool dynamic = top.children.empty() && isDynamicMenu(topId);
             if (!top.children.empty() || dynamic) {
                 QMenu* menu = bar->addMenu(QString::fromStdString(top.label));
+                menus[topId] = menu;
                 connectContext(menu, w);
-                if (!top.children.empty()) build(menu, top.children, w, map);
+                if (!top.children.empty()) build(menu, top.children, w, map, menus);
                 if (dynamic) attachDynamicMenu(menu, topId, w);
             } else {
                 QAction* a = bar->addAction(QString::fromStdString(top.label));
@@ -170,6 +173,7 @@ public:
     void setActiveWindow(QMainWindow* w) { activeWindow_ = w; }
     void removeWindow(QMainWindow* w) {
         windowActions_.erase(w);
+        windowMenus_.erase(w);
         if (activeWindow_ == w) activeWindow_ = nullptr;
     }
     QAction* action(const std::string& id) const {
@@ -186,6 +190,31 @@ public:
             if (it != map.end()) out.push_back(it->second);
         }
         return out;
+    }
+    // Dynamic menu-bar visibility for the active window. Plugins call these
+    // from their updateMenuState handlers so the bar only offers commands
+    // that apply to the focused tab (for example Graph is hidden while a
+    // pure .hay editor tab is active).
+    void setActionVisible(const std::string& id, bool visible) {
+        auto window = windowActions_.find(activeWindow_);
+        if (window == windowActions_.end()) return;
+        auto it = window->second.find(id);
+        if (it != window->second.end() && it->second)
+            it->second->setVisible(visible);
+    }
+    void setMenuVisible(const std::string& id, bool visible) {
+        auto window = windowMenus_.find(activeWindow_);
+        if (window == windowMenus_.end()) return;
+        auto it = window->second.find(id);
+        if (it != window->second.end() && it->second)
+            it->second->menuAction()->setVisible(visible);
+    }
+    bool isMenuVisible(const std::string& id) const {
+        auto window = windowMenus_.find(activeWindow_);
+        if (window == windowMenus_.end()) return false;
+        auto it = window->second.find(id);
+        return it != window->second.end() && it->second &&
+               it->second->menuAction()->isVisible();
     }
     // Persistent check state applied to every current and future window menu.
     void setActionCheckable(const std::string& id, bool checkable) {
@@ -213,6 +242,7 @@ private:
     }
     MenuNode root_{.id="ROOT", .label="Root"};
     std::map<QMainWindow*, std::map<std::string, QAction*>> windowActions_;
+    std::map<QMainWindow*, std::map<std::string, QMenu*>> windowMenus_;
     std::map<std::string, bool> checkable_;
     std::map<std::string, bool> checked_;
     std::map<std::string, std::function<std::vector<DynamicMenuItem>()>>
@@ -281,7 +311,8 @@ private:
         });
     }
     void build(QMenu* parent, const std::vector<MenuNode>& nodes,
-               QMainWindow* window, std::map<std::string, QAction*>& map) {
+               QMainWindow* window, std::map<std::string, QAction*>& map,
+               std::map<std::string, QMenu*>& menus) {
         bool lastSep = true;
         for (size_t i = 0; i < nodes.size(); ++i) {
             const auto& n = nodes[i];
@@ -290,8 +321,9 @@ private:
             const bool dynamic = n.children.empty() && isDynamicMenu(actionId);
             if (!n.children.empty() || dynamic) {
                 QMenu* sub = parent->addMenu(QString::fromStdString(n.label));
+                menus[actionId] = sub;
                 connectContext(sub, window);
-                if (!n.children.empty()) build(sub, n.children, window, map);
+                if (!n.children.empty()) build(sub, n.children, window, map, menus);
                 if (dynamic) attachDynamicMenu(sub, actionId, window);
             } else {
                 QAction* a = parent->addAction(QString::fromStdString(n.label));

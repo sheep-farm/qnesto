@@ -186,6 +186,11 @@ across runs and reapplied when a plugin brings the panels back.
 continue to use the same calls; plugin-level menu state connected to the
 original center tab widget is forwarded automatically.
 
+The menu bar is dynamic: it stays visible for Node Graph projects and for
+pure `.hay` editor tabs, and shows only menus that apply to the focused tab
+(for example `Graph` is hidden on a `.hay` document while `Run` is hidden on
+a Node Graph project).
+
 `View → Toggle Console` controls the bottom console; it starts hidden and
 stays hidden until toggled, even when plugins add pages to it. When the user
 explicitly closes the Console (closing its tab or toggling it off), automatic

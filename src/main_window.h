@@ -153,6 +153,7 @@ public:
     void toggleConsoleExplicitly();
     void showConsoleAutomatically();
     bool hasProjectTab() const;
+    bool hasDocumentTab() const;
     void publishLayoutState();
 
     void addBottomWidget(QWidget* w, const QString& title, int caps = 0);

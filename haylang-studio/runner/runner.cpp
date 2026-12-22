@@ -102,6 +102,7 @@ struct RunnerController {
                        ((!currentFile.isEmpty() && QFileInfo::exists(currentFile)) ||
                         editorFocused);
         auto* reg = &host->shell()->menuRegistry();
+        reg->setMenuVisible("RUN", !graphFocused);
         const char* items[] = {"RUN/RUN", "RUN/STOP"};
         for (const char* id : items) {
             if (auto* a = reg->action(id)) a->setEnabled(hasFile);

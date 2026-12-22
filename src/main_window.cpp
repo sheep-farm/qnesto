@@ -533,6 +533,27 @@ bool WorkspaceWindow::hasProjectTab() const
     return false;
 }
 
+bool WorkspaceWindow::hasDocumentTab() const
+{
+    if (centerTabCount() == 0) return true;
+    for (CenterTabs* pane : centerPanes_) {
+        if (!pane) continue;
+        for (int i = 0; i < pane->count(); ++i) {
+            QWidget* page = pane->widget(i);
+            if (!page) continue;
+            if (page->property("projectTab").toBool() ||
+                page->property("hayEditor").toBool() ||
+                page->property("econographCanvas").isValid() ||
+                page->property("hayDataFrameView").toBool())
+                return true;
+            if (shell_ && !shell_->workspaceStateFor(page)
+                              .value(QStringLiteral("type")).toString().isEmpty())
+                return true;
+        }
+    }
+    return false;
+}
+
 QJsonObject WorkspaceWindow::captureWindowState() const
 {
     if (!centerArea_) return {};
@@ -1132,10 +1153,10 @@ void WorkspaceWindow::updateConsoleAvailability()
 void WorkspaceWindow::updateMenubarVisibility()
 {
     if (!menuBar()) return;
-    // Project windows (and empty workspace windows kept open to choose the
-    // next project) carry the full menu bar. A window holding only tabs of
-    // other elements is not a project workspace and shows no menu bar.
-    const bool show = hasProjectTab() || centerTabCount() == 0;
+    // Project windows, pure Hayashi editor tabs and empty workspace windows
+    // keep the menu bar available; plugins then hide menus that do not apply
+    // to the focused tab (for example Graph on a .hay document).
+    const bool show = hasDocumentTab();
     if (menuBar()->isVisible() != show)
         menuBar()->setVisible(show);
 }

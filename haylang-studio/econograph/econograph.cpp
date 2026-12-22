@@ -892,6 +892,9 @@ struct EconographController {
         bool hasProject = activeCanvas() != nullptr;
         bool onCanvas = qobject_cast<econograph::GraphCanvas*>(current) != nullptr;
         auto* reg = &host->shell()->menuRegistry();
+        // Graph commands belong to Node Graph projects; a pure Hayashi tab
+        // keeps the menu bar focused on its own commands.
+        reg->setMenuVisible("GRAPH", hasProject);
         // File commands apply to the project shown (canvas or its script tab).
         const char* fileItems[] = {"FILE/SAVE_PROJECT", "FILE/SAVE_PROJECT_AS",
                                    "FILE/EXPORT_HAY", "FILE/CLOSE_PROJECT"};
