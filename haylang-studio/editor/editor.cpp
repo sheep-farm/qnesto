@@ -57,6 +57,7 @@
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_menu.h"
 #include "hay_dap_client.h"
+#include "../common/code_editor.h"
 #include "../common/data_chart.h"
 #include "sdk/qnesto_plugin.h"
 #include "sdk/qnesto_shell.h"
@@ -74,336 +75,6 @@ constexpr char kEditorSaved[] = "editor.saved";
 constexpr char kEditorSource[] = "editor.source";
 constexpr char kDocumentsFocus[] = "documents.focus";
 constexpr char kDocumentsEvents[] = "documents.events";
-}
-
-// ===========================================================================
-// Highlighter
-// ===========================================================================
-
-class HayashiHighlighter : public QSyntaxHighlighter {
-public:
-    explicit HayashiHighlighter(QTextDocument* doc) : QSyntaxHighlighter(doc) {
-        applyTheme(QApplication::palette());
-    }
-
-    void applyTheme(const QPalette& palette) {
-        const bool dark = palette.color(QPalette::Base).lightness() < 128;
-        const QColor keyword = dark ? QColor("#7aa2f7") : QColor("#1d4ed8");
-        const QColor macro = dark ? QColor("#bb9af7") : QColor("#7e22ce");
-        const QColor comment = dark ? QColor("#6b7280") : QColor("#6e7781");
-        const QColor string = dark ? QColor("#9ece6a") : QColor("#15803d");
-        const QColor number = dark ? QColor("#e0af68") : QColor("#b45309");
-        rules_.clear();
-
-        Rule rule;
-        rule.pattern = QRegularExpression(QStringLiteral(
-            "\\b(load|save|sample|keep|drop|reg|ols|ivreg|2sls|gmm|"
-            "logit|probit|arma|arima|let|print|plot|summary|test)\\b"));
-        rule.format.setForeground(keyword);
-        rules_.append(rule);
-
-        rule.pattern = QRegularExpression(QStringLiteral(
-            "@(?:[A-Za-z_][A-Za-z0-9_]*|\\[[A-Za-z_][A-Za-z0-9_]*\\])"));
-        rule.format = QTextCharFormat();
-        rule.format.setForeground(macro);
-        rule.format.setFontWeight(QFont::Bold);
-        rules_.append(rule);
-
-        rule.pattern = QRegularExpression(QStringLiteral("#[^\\n]*"));
-        rule.format = QTextCharFormat();
-        rule.format.setForeground(comment);
-        rule.format.setFontItalic(true);
-        rules_.append(rule);
-
-        rule.pattern = QRegularExpression(QStringLiteral("\"[^\"]*\""));
-        rule.format = QTextCharFormat();
-        rule.format.setForeground(string);
-        rules_.append(rule);
-
-        rule.pattern = QRegularExpression(QStringLiteral("\\b[0-9]+(\\.[0-9]+)?\\b"));
-        rule.format = QTextCharFormat();
-        rule.format.setForeground(number);
-        rules_.append(rule);
-        rehighlight();
-    }
-
-protected:
-    void highlightBlock(const QString& text) override {
-        for (const auto& rule : rules_) {
-            auto it = rule.pattern.globalMatch(text);
-            while (it.hasNext()) {
-                const auto match = it.next();
-                setFormat(match.capturedStart(0), match.capturedLength(0), rule.format);
-            }
-        }
-        // Reserve a small inline gap before a quoted hex color so the
-        // painted swatch never covers the preceding character.
-        static const QRegularExpression colorString(QStringLiteral(
-            "\"#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\""));
-        auto colors = colorString.globalMatch(text);
-        while (colors.hasNext()) {
-            const auto match = colors.next();
-            const int start = match.capturedStart(0);
-            if (start <= 0) continue;
-            if (text.at(start - 1).isSpace()) continue;
-            QTextCharFormat gap;
-            gap.setFontLetterSpacingType(QFont::AbsoluteSpacing);
-            gap.setFontLetterSpacing(10);
-            setFormat(start - 1, 1, gap);
-        }
-    }
-
-private:
-    struct Rule {
-        QRegularExpression pattern;
-        QTextCharFormat format;
-    };
-    QVector<Rule> rules_;
-};
-
-// ===========================================================================
-// CodeEditor: QPlainTextEdit + line-number gutter + current-line mark
-// ===========================================================================
-
-class CodeEditor : public QPlainTextEdit {
-public:
-    explicit CodeEditor(QWidget* parent = nullptr);
-
-    int gutterWidth() const;
-    void paintGutter(QPaintEvent* event, QWidget* area);
-
-    void toggleBreakpoint(int line);
-    QList<int> breakpoints() const { return breakpoints_.values(); }
-    void setDebugLine(int line);
-    void clearDebugLine();
-    QSet<int> breakpointSet() const { return breakpoints_; }
-    void setBreakpoints(const QSet<int>& points);
-    std::function<void()> onBreakpointsChanged;
-
-protected:
-    void changeEvent(QEvent* event) override;
-    void resizeEvent(QResizeEvent* event) override;
-    void paintEvent(QPaintEvent* event) override;
-
-private:
-    void updateGutterWidth();
-    void updateGutter(const QRect& rect, int dy);
-    void markCurrentLine();
-
-    class GutterArea* gutter_;
-    QSet<int> breakpoints_;
-    int debugLine_ = -1;
-};
-
-class GutterArea : public QWidget {
-public:
-    explicit GutterArea(CodeEditor* editor)
-        : QWidget(editor), editor_(editor) {
-        setFixedWidth(editor->gutterWidth());
-    }
-
-protected:
-    void paintEvent(QPaintEvent* event) override {
-        editor_->paintGutter(event, this);
-    }
-    void mousePressEvent(QMouseEvent* event) override {
-        if (!editor_ || event->button() != Qt::LeftButton) {
-            QWidget::mousePressEvent(event);
-            return;
-        }
-        const int line = editor_->cursorForPosition(
-            QPoint(0, event->pos().y())).blockNumber() + 1;
-        editor_->toggleBreakpoint(line);
-    }
-
-private:
-    CodeEditor* editor_;
-};
-
-CodeEditor::CodeEditor(QWidget* parent) : QPlainTextEdit(parent) {
-    setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    setFrameStyle(QFrame::NoFrame);
-    setLineWrapMode(QPlainTextEdit::NoWrap);
-
-    gutter_ = new GutterArea(this);
-
-    connect(this, &QPlainTextEdit::blockCountChanged, this,
-            [this] { updateGutterWidth(); });
-    connect(this, &QPlainTextEdit::updateRequest, this,
-            [this](const QRect& rect, int dy) { updateGutter(rect, dy); });
-    connect(this, &QPlainTextEdit::cursorPositionChanged, this,
-            [this] { markCurrentLine(); });
-
-    updateGutterWidth();
-    markCurrentLine();
-}
-
-int CodeEditor::gutterWidth() const {
-    int digits = 1;
-    for (int max = qMax(1, blockCount()); max >= 10; max /= 10)
-        ++digits;
-    return 32 + fontMetrics().horizontalAdvance(QLatin1Char('9')) * digits;
-}
-
-void CodeEditor::paintGutter(QPaintEvent* event, QWidget* area) {
-    QPainter painter(area);
-    const bool dark = palette().color(QPalette::Base).lightness() < 128;
-    painter.fillRect(event->rect(), dark ? QColor("#1a1b26") : QColor("#eef0f3"));
-
-    QTextBlock block = firstVisibleBlock();
-    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
-    int bottom = top + qRound(blockBoundingRect(block).height());
-
-    const int current = textCursor().blockNumber();
-    while (block.isValid() && top <= event->rect().bottom()) {
-        if (block.isVisible() && bottom >= event->rect().top()) {
-            const int n = block.blockNumber();
-            const bool stopped = (n + 1 == debugLine_);
-            painter.setPen(stopped ? (dark ? QColor("#3fb950") : QColor("#1a7f37"))
-                                   : (n == current ? (dark ? QColor("#c0caf5") : QColor("#1f2328"))
-                                                   : (dark ? QColor("#4b5263") : QColor("#8a8f98"))));
-            painter.drawText(0, top, area->width() - 7, fontMetrics().height(),
-                             Qt::AlignRight, QString::number(n + 1));
-            const qreal midY = top + fontMetrics().height() / 2.0;
-            if (breakpoints_.contains(n + 1)) {
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(QColor("#f85149"));
-                painter.drawEllipse(QPointF(7, midY), 4, 4);
-            }
-            if (stopped) {
-                // Green "you are here" arrow, mirroring the editor marker.
-                QPolygonF arrow;
-                arrow << QPointF(13, midY - 4.5) << QPointF(13, midY + 4.5)
-                      << QPointF(21, midY);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(QColor("#3fb950"));
-                painter.drawPolygon(arrow);
-            }
-        }
-        block = block.next();
-        top = bottom;
-        bottom = top + qRound(blockBoundingRect(block).height());
-    }
-}
-
-void CodeEditor::changeEvent(QEvent* event) {
-    QPlainTextEdit::changeEvent(event);
-    if (event && event->type() == QEvent::PaletteChange) {
-        markCurrentLine();
-        if (gutter_) gutter_->update();
-        viewport()->update();
-    }
-}
-
-void CodeEditor::resizeEvent(QResizeEvent* event) {
-    QPlainTextEdit::resizeEvent(event);
-    const QRect cr = contentsRect();
-    gutter_->setGeometry(cr.left(), cr.top(), gutterWidth(), cr.height());
-}
-
-void CodeEditor::paintEvent(QPaintEvent* event) {
-    QPlainTextEdit::paintEvent(event);
-    static const QRegularExpression quoted(QStringLiteral("\"([^\"]*)\""));
-    static const QRegularExpression hex(
-        QStringLiteral("^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$"));
-    QPainter painter(viewport());
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    const QRect viewportRect = viewport()->rect();
-    QTextBlock block = firstVisibleBlock();
-    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
-    while (block.isValid() && top <= viewportRect.bottom()) {
-        const int bottom = top + qRound(blockBoundingRect(block).height());
-        if (block.isVisible() && bottom >= viewportRect.top()) {
-            const QString text = block.text();
-            auto it = quoted.globalMatch(text);
-            while (it.hasNext()) {
-                const auto match = it.next();
-                const QString colorText = match.captured(1);
-                if (!hex.match(colorText).hasMatch()) continue;
-                const QColor color(colorText);
-                if (!color.isValid()) continue;
-                QTextCursor cursor(block);
-                cursor.setPosition(block.position() + match.capturedStart(0));
-                const QRect rect = cursorRect(cursor);
-                const int spaceWidth = fontMetrics().horizontalAdvance(QLatin1Char(' '));
-                const int side = std::clamp(spaceWidth - 3, 5, 6);
-                const int x = rect.left() - side - 2;
-                const int y = rect.top() + (rect.height() - side) / 2;
-                const QRectF swatch(x, y, side, side);
-                if (x < 0 || !viewportRect.contains(swatch.toRect())) continue;
-                const bool dark =
-                    palette().color(QPalette::Base).lightness() < 128;
-                painter.setPen(QPen(dark ? QColor(255, 255, 255, 90)
-                                         : QColor(0, 0, 0, 70), 1));
-                painter.setBrush(color);
-                painter.drawRoundedRect(swatch, 1.5, 1.5);
-            }
-        }
-        block = block.next();
-        top = bottom;
-    }
-}
-
-void CodeEditor::updateGutterWidth() {
-    setViewportMargins(gutterWidth(), 0, 0, 0);
-    gutter_->setFixedWidth(gutterWidth());
-}
-
-void CodeEditor::updateGutter(const QRect& rect, int dy) {
-    if (dy)
-        gutter_->scroll(0, dy);
-    else
-        gutter_->update(0, rect.y(), gutter_->width(), rect.height());
-    if (rect.contains(viewport()->rect()))
-        updateGutterWidth();
-}
-
-void CodeEditor::toggleBreakpoint(int line) {
-    if (line <= 0) return;
-    if (breakpoints_.contains(line)) breakpoints_.remove(line);
-    else breakpoints_.insert(line);
-    if (gutter_) gutter_->update();
-    if (onBreakpointsChanged) onBreakpointsChanged();
-}
-
-void CodeEditor::setBreakpoints(const QSet<int>& points) {
-    breakpoints_ = points;
-    if (gutter_) gutter_->update();
-}
-
-void CodeEditor::setDebugLine(int line) {
-    debugLine_ = line;
-    if (line > 0) {
-        QTextCursor cursor(document()->findBlockByNumber(line - 1));
-        setTextCursor(cursor);
-        centerCursor();
-    }
-    markCurrentLine();
-}
-
-void CodeEditor::clearDebugLine() {
-    debugLine_ = -1;
-    markCurrentLine();
-}
-
-void CodeEditor::markCurrentLine() {
-    QList<QTextEdit::ExtraSelection> selections;
-    QTextEdit::ExtraSelection line;
-    line.format.setBackground(palette().color(QPalette::Base).lightness() < 128
-                                  ? QColor("#24283b") : QColor("#eef2ff"));
-    line.format.setProperty(QTextFormat::FullWidthSelection, true);
-    line.cursor = textCursor();
-    line.cursor.clearSelection();
-    selections.append(line);
-    if (debugLine_ > 0) {
-        QTextEdit::ExtraSelection stopped;
-        stopped.format.setBackground(QColor(250, 204, 21, 80));
-        stopped.format.setProperty(QTextFormat::FullWidthSelection, true);
-        stopped.cursor = QTextCursor(document()->findBlockByNumber(debugLine_ - 1));
-        stopped.cursor.clearSelection();
-        selections.append(stopped);
-    }
-    setExtraSelections(selections);
 }
 
 // ===========================================================================
@@ -441,9 +112,9 @@ public:
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         editor_ = new CodeEditor(this);
+        editor_->applyAppearance();
         layout->addWidget(editor_);
 
-        highlighter_ = new HayashiHighlighter(editor_->document());
         editor_->onBreakpointsChanged = [this]() {
             const QString key = breakpointKey();
             if (!key.isEmpty()) breakpointStore()[key] = editor_->breakpointSet();
@@ -577,8 +248,7 @@ protected:
     void changeEvent(QEvent* event) override {
         QWidget::changeEvent(event);
         if (event && event->type() == QEvent::PaletteChange) {
-            if (highlighter_) highlighter_->applyTheme(editor_->palette());
-            if (editor_) editor_->update();
+            if (editor_) editor_->applyAppearance();
         }
     }
 
@@ -621,7 +291,6 @@ private:
     HostContext* host_;
     QString current_file_;
     CodeEditor* editor_;
-    HayashiHighlighter* highlighter_;
     Connection command_connection_;
 };
 
@@ -1534,6 +1203,16 @@ public:
     }
 
 public slots:
+    void onThemeChanged() {
+        if (!host_ || !host_->shell()) return;
+        qnesto::code_editor::setEditorAppearance(
+            host_->shell()->themeAppearance()
+                .value(QStringLiteral("editor")).toObject());
+        for (QWidget* widget : QApplication::allWidgets()) {
+            if (auto* editor = dynamic_cast<CodeEditor*>(widget))
+                editor->applyAppearance();
+        }
+    }
     void handleTabClosed(QWidget* widget) {
 #ifndef Q_MOC_RUN
         if (controller_) controller_->handleTabClosed(widget);
@@ -1591,6 +1270,11 @@ public:
         if (!host)
             return;
         host_ = host;
+        if (host->shell()) {
+            qnesto::code_editor::setEditorAppearance(
+                host->shell()->themeAppearance()
+                    .value(QStringLiteral("editor")).toObject());
+        }
 #ifndef Q_MOC_RUN
         controller_ = new EditorFileController;
         controller_->host = host;
@@ -1603,6 +1287,9 @@ public:
 #endif
         host->ensure_channel("app.open");
         if (host->shell()) {
+            if (QObject* theme = host->shell()->themeObject())
+                QObject::connect(theme, SIGNAL(themeChanged()), this,
+                                 SLOT(onThemeChanged()));
             host->shell()->registerWorkspaceFactory(
                 QStringLiteral("editor.file"),
                 [host](const QJsonObject& state) -> QWidget* {

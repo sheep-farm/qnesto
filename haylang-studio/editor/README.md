@@ -8,7 +8,9 @@ only.
 
 | File | Role |
 | --- | --- |
-| `editor.cpp` | `EditorWidget` (tab), `CodeEditor` (gutter + breakpoint dots), controller, menus, debug panel |
+| `editor.cpp` | `EditorWidget` (tab), controller, menus, debug panel |
+| `../common/code_editor.h` | Shared `CodeEditor` + Hayashi highlighter (gutter, breakpoints, debug line, hex swatches) also used by Econograph script tabs |
+| `../common/editor_appearance.h` | Per-module active JSON theme `editor` appearance bridge |
 | `hay_dap_client.h/.cpp` | Debug Adapter Protocol client for `hay dap <script>` |
 | `editor.pro` | Plugin build (Qt Widgets) |
 
@@ -29,6 +31,14 @@ The editor saves the document and launches `hay dap <file>`; the Hayashi
 debug adapter is a child process speaking DAP over stdin/stdout. Open `.hay`
 and `.mhay` files from **File → Open...** (the file dialog lists Hayashi
 scripts first), or switch back to node graphs for Econograph projects.
+
+The editor uses the same shared `CodeEditor`/Hayashi highlighter as the
+Econograph script tabs. Colors and font come from the active global JSON
+theme's `editor` section (`background`, `text`, `gutterBackground`,
+`gutterText`, `currentLine`, `keyword`, `directive`, `string`, `number`,
+`comment`, `fontFamily`, `fontSize`) and update live when **View → Theme**
+changes. Breakpoint dots, the stopped-line arrow and debug-line highlight sit
+on top of that theme.
 
 The `hay` executable is looked up in this order:
 

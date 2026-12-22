@@ -14,6 +14,8 @@
 #include <QPalette>
 #include <QString>
 
+#include "../common/editor_appearance.h"
+
 namespace econograph::theme {
 
 inline bool dark(const QPalette& palette) {
@@ -150,6 +152,8 @@ inline QJsonObject& globalAppearance() {
 
 inline void setGlobalAppearance(const QJsonObject& appearance) {
     globalAppearance() = appearance;
+    qnesto::code_editor::setEditorAppearance(
+        appearance.value(QStringLiteral("editor")).toObject());
 }
 
 inline QJsonObject appearanceSection(const char* section) {

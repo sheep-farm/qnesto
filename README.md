@@ -83,10 +83,12 @@ presentation/orchestration layers is recorded in
 
 ## Pure Hayashi scripts and debugger
 
-The `editor` plugin handles standalone `.hay` / `.mhay` files: Hayashi syntax
-highlighting, inline hex color swatches, save/dirty tracking and workspace
-restore. The `runner` plugin runs the focused script with `hay` (`Ctrl+F5`,
-output in the bottom Log pane) and stops it with `Ctrl+Shift+F5`.
+The `editor` plugin handles standalone `.hay` / `.mhay` files: it shares the
+same `CodeEditor`/Hayashi highlighter as Econograph script tabs, so the active
+JSON theme's `editor` section controls colors and font live. It also provides
+inline hex color swatches, save/dirty tracking and workspace restore. The
+`runner` plugin runs the focused script with `hay` (`Ctrl+F5`, output in the
+bottom Log pane) and stops it with `Ctrl+Shift+F5`.
 
 For real debugging, **Debug → Start/Continue Debugging** (`F5`) saves the file
 and launches `hay dap <file>` through the editor's Debug Adapter Protocol
