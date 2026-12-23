@@ -414,11 +414,11 @@ from different projects never mix. Internal `ECONO_*` lines are filtered.
 The first log line of a run opens the Console in the project's own window
 automatically until the user explicitly closes it. Closing the Console tab (or
 toggling the Console off) keeps future log output from reopening it; it only
-returns on an explicit `View → Toggle Console`, with its log preserved. The
-Console is only available in windows that contain at least one project tab;
-editor-only windows keep the menu bar for their `.hay` commands (with
-`Graph` hidden) but not the Console. Closing a project also closes its
-Console tab; restoring a workspace restores each project's Console text.
+returns on an explicit `View → Toggle Console`, with its log preserved. A
+Console is available in windows that contain a project tab or a pure `.hay`
+editor tab (with the Graph menu hidden on `.hay` documents); closing a project
+closes its Console tab while a `.hay` tab keeps its own debug Console.
+Restoring a workspace restores each project's Console text.
 
 `@TRACE` has two forms:
 

@@ -513,7 +513,7 @@ WorkspaceWindow::WorkspaceWindow(MainApplicationWindow* shell, QWidget* parent)
 
 bool WorkspaceWindow::consoleVisible() const
 {
-    return bottomTabs_ && !bottomTabs_->isHidden() && hasProjectTab();
+    return bottomTabs_ && !bottomTabs_->isHidden() && hasDocumentTab();
 }
 
 bool WorkspaceWindow::sidebarVisible() const
@@ -535,7 +535,6 @@ bool WorkspaceWindow::hasProjectTab() const
 
 bool WorkspaceWindow::hasDocumentTab() const
 {
-    if (centerTabCount() == 0) return true;
     for (CenterTabs* pane : centerPanes_) {
         if (!pane) continue;
         for (int i = 0; i < pane->count(); ++i) {
@@ -1094,7 +1093,7 @@ void WorkspaceWindow::setSidebarVisible(bool visible)
 void WorkspaceWindow::setConsoleVisible(bool visible)
 {
     if (!bottomTabs_) return;
-    if (visible && !hasProjectTab()) {
+    if (visible && !hasDocumentTab()) {
         updateConsoleAvailability();
         return;
     }
@@ -1142,7 +1141,7 @@ void WorkspaceWindow::showConsoleAutomatically()
 
 void WorkspaceWindow::updateConsoleAvailability()
 {
-    if (!bottomTabs_ || hasProjectTab()) return;
+    if (!bottomTabs_ || hasDocumentTab()) return;
     if (!bottomTabs_->isHidden()) {
         rememberPanelSizes();
         bottomTabs_->hide();
@@ -1156,7 +1155,7 @@ void WorkspaceWindow::updateMenubarVisibility()
     // Project windows, pure Hayashi editor tabs and empty workspace windows
     // keep the menu bar available; plugins then hide menus that do not apply
     // to the focused tab (for example Graph on a .hay document).
-    const bool show = hasDocumentTab();
+    const bool show = centerTabCount() == 0 || hasDocumentTab();
     if (menuBar()->isVisible() != show)
         menuBar()->setVisible(show);
 }

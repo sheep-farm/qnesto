@@ -15,6 +15,7 @@
 #include <QIcon>
 #include <QIODevice>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QLabel>
 #include <QMenu>
 #include <QLineEdit>
@@ -22,6 +23,7 @@
 #include <QMouseEvent>
 #include <QObject>
 #include <QPainter>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPolygonF>
@@ -344,6 +346,74 @@ bool EditorWidget::saveDocumentAs(const QString& target) {
 #ifndef Q_MOC_RUN
 namespace {
 
+class DebugConsolePage : public QWidget {
+public:
+    explicit DebugConsolePage(QWidget* parent = nullptr) : QWidget(parent) {
+        setObjectName(QStringLiteral("hayDebugConsole"));
+        setProperty("hayDebugConsole", true);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        output_ = new QPlainTextEdit(this);
+        output_->setReadOnly(true);
+        output_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        layout->addWidget(output_);
+    }
+
+    void append(const QString& text) {
+        if (text.isEmpty()) return;
+        QTextCursor cursor(output_->document());
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertText(text);
+        output_->ensureCursorVisible();
+    }
+
+    void applyTheme(const QJsonObject& style, const QPalette& palette) {
+        const bool dark = palette.color(QPalette::Base).lightness() < 128;
+        auto colorOf = [&](const char* key, const QColor& fallback) {
+            const QJsonValue value =
+                style.value(QString::fromLatin1(key));
+            if (value.isString()) {
+                const QColor color(value.toString());
+                if (color.isValid()) return color;
+            }
+            return fallback;
+        };
+        auto cssColor = [](const QColor& color) {
+            if (color.alpha() == 255) return color.name(QColor::HexRgb);
+            return QStringLiteral("rgba(%1,%2,%3,%4)")
+                .arg(color.red()).arg(color.green()).arg(color.blue())
+                .arg(color.alpha());
+        };
+        const QColor background = colorOf(
+            "background", dark ? QColor("#010409") : palette.color(QPalette::Base));
+        const QColor text = colorOf(
+            "text", dark ? QColor("#c9d1d9") : palette.color(QPalette::Text));
+        const QColor selection =
+            colorOf("selection", palette.color(QPalette::Highlight));
+        const QFont fixed =
+            QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        QString family =
+            style.value(QStringLiteral("fontFamily")).toString(fixed.family());
+        if (family.isEmpty()) family = fixed.family();
+        int pointSize = style.value(QStringLiteral("fontSize")).toInt(0);
+        if (pointSize <= 0)
+            pointSize = fixed.pointSize() > 0 ? fixed.pointSize() : 10;
+        QFont font(family);
+        font.setStyleHint(QFont::Monospace);
+        font.setPointSize(pointSize);
+        output_->setFont(font);
+        output_->setStyleSheet(
+            QStringLiteral("QPlainTextEdit { background: %1; color: %2; "
+                           "border: none; selection-background-color: %3; }")
+                .arg(cssColor(background), cssColor(text), cssColor(selection)));
+    }
+
+    QPlainTextEdit* output() const { return output_; }
+
+private:
+    QPlainTextEdit* output_ = nullptr;
+};
+
 struct EditorFileController {
     HostContext* host = nullptr;
     std::function<void()> onStateChanged;
@@ -438,13 +508,111 @@ struct EditorFileController {
     std::unique_ptr<HayDebugSession> debug_;
     QPointer<EditorWidget> debugEditor_;
     QMetaObject::Connection debugEditorDestroyed_;
+    QPointer<DebugConsolePage> debugConsole_;
+    QString debugConsoleTitle_ = QStringLiteral("Hayashi (Console)");
+
+    bool debugConsoleTab(QTabWidget** owner = nullptr) const {
+        if (!debugConsole_) return false;
+        for (QWidget* top : QApplication::topLevelWidgets()) {
+            if (!top) continue;
+            for (QTabWidget* tabs : top->findChildren<QTabWidget*>()) {
+                if (tabs && tabs->indexOf(debugConsole_) >= 0) {
+                    if (owner) *owner = tabs;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    void focusDebugConsoleTab() {
+        QTabWidget* owner = nullptr;
+        if (debugConsoleTab(&owner) && owner)
+            owner->setCurrentWidget(debugConsole_);
+    }
+
+    void applyDebugConsoleTheme() {
+        if (!host || !host->shell() || !debugConsole_) return;
+        const QJsonObject style = host->shell()->themeAppearance()
+                                      .value(QStringLiteral("console"))
+                                      .toObject();
+        QPalette palette = debugConsole_->palette();
+        if (QWidget* window = host->shell()->window())
+            palette = window->palette();
+        debugConsole_->applyTheme(style, palette);
+    }
+
+    DebugConsolePage* ensureDebugConsole(EditorWidget* anchor) {
+        if (!host || !host->shell()) return nullptr;
+        bool created = false;
+        if (!debugConsole_) {
+            debugConsole_ = new DebugConsolePage;
+            created = true;
+        }
+        applyDebugConsoleTheme();
+        if (created) {
+            QWidget* target = anchor ? static_cast<QWidget*>(anchor)
+                                     : static_cast<QWidget*>(host->shell()->window());
+            if (target)
+                host->shell()->addBottomWidgetFor(
+                    target, debugConsole_, debugConsoleTitle_, 1 | 2);
+            else
+                host->shell()->addBottomWidget(
+                    debugConsole_, debugConsoleTitle_, 1 | 2);
+        }
+        return debugConsole_;
+    }
+
+    void appendDebugConsole(const QString& text) {
+        if (!host || !host->shell() || text.isEmpty()) return;
+        EditorWidget* anchor = debugEditor_ ? debugEditor_.data()
+                                            : activeEditorWidget();
+        DebugConsolePage* page = ensureDebugConsole(anchor);
+        if (!page) return;
+        page->append(text);
+        focusDebugConsoleTab();
+        QWidget* target = anchor ? static_cast<QWidget*>(anchor)
+                                 : static_cast<QWidget*>(host->shell()->window());
+        if (target) host->shell()->showConsoleFor(target);
+    }
+
+    // Reattaches the Console tab after an explicit View > Toggle Console
+    // request. Automatic debug output never does this after an explicit close.
+    void restoreDebugConsole() {
+        if (!host || !host->shell() || !debugConsole_) return;
+        if (!debugConsoleTab()) {
+            EditorWidget* anchor = activeEditorWidget();
+            QWidget* target = anchor ? static_cast<QWidget*>(anchor)
+                                     : static_cast<QWidget*>(host->shell()->window());
+            if (target)
+                host->shell()->addBottomWidgetFor(
+                    target, debugConsole_, debugConsoleTitle_, 1 | 2);
+            else
+                host->shell()->addBottomWidget(
+                    debugConsole_, debugConsoleTitle_, 1 | 2);
+        }
+        applyDebugConsoleTheme();
+        focusDebugConsoleTab();
+    }
 
     void initDebug() {
         debug_ = std::make_unique<HayDebugSession>(host);
         debug_->onStateChanged = [this]() {
             if (onStateChanged) onStateChanged();
         };
-        debug_->onTerminated = [this]() { finishDebugSessionUi(); };
+        debug_->onOutput = [this](const QString&, const QString& text) {
+            appendDebugConsole(text);
+        };
+        debug_->onFailed = [this](const QString& message) {
+            appendDebugConsole(QStringLiteral("Debug error: %1\n").arg(message));
+        };
+        debug_->onStopped = [this]() {
+            appendDebugConsole(QStringLiteral("Debug session stopped\n"));
+        };
+        debug_->onTerminated = [this]() {
+            appendDebugConsole(QStringLiteral("Debug session finished\n"));
+            finishDebugSessionUi();
+        };
     }
 
     void shutdown() {
@@ -454,6 +622,7 @@ struct EditorFileController {
         }
         if (debug_) debug_->shutdown();
         debugEditor_ = nullptr;
+        debugConsole_ = nullptr;
         onStateChanged = nullptr;
     }
 
@@ -497,7 +666,10 @@ struct EditorFileController {
         if (!editor->saveDocument()) return;
         stopDebugSession();
         debugEditor_ = editor;
-        debug_->onTerminated = [this]() { finishDebugSessionUi(); };
+        debug_->onTerminated = [this]() {
+            appendDebugConsole(QStringLiteral("Debug session finished\n"));
+            finishDebugSessionUi();
+        };
         editor->onBreakpointsChanged = [this]() { syncBreakpoints(); };
 
         // FILE/Close deletes the view without going through the tab-close
@@ -513,6 +685,12 @@ struct EditorFileController {
                 finishDebugSessionUi();
             });
 
+        if (DebugConsolePage* console = ensureDebugConsole(editor)) {
+            console->append(QStringLiteral("Debugging %1\n")
+                                .arg(editor->documentPath()));
+            focusDebugConsoleTab();
+            if (host && host->shell()) host->shell()->showConsoleFor(editor);
+        }
         const bool started = debug_->start(editor->documentPath(),
                                            editor->codeEditor(),
                                            editor->breakpoints());
@@ -549,6 +727,7 @@ struct EditorFileController {
 
     void handleTabClosed(QWidget* widget) {
         if (!widget) return;
+        if (debugConsole_ && widget == (QWidget*)debugConsole_) return;
         if (debug_ && debug_->handleTabClosed(widget)) return;
         if (debug_ && debug_->panelWidget() == widget) stopDebugSession();
         if (debugEditor_ && widget == (QWidget*)debugEditor_)
@@ -644,6 +823,9 @@ public slots:
             if (auto* editor = dynamic_cast<CodeEditor*>(widget))
                 editor->applyAppearance();
         }
+#ifndef Q_MOC_RUN
+        if (controller_) controller_->applyDebugConsoleTheme();
+#endif
     }
     void handleTabClosed(QWidget* widget) {
 #ifndef Q_MOC_RUN
@@ -720,6 +902,11 @@ public:
 #endif
         host->ensure_channel("app.open");
         if (host->shell()) {
+            host->shell()->addConsoleRevealHandler([this]() {
+#ifndef Q_MOC_RUN
+                if (controller_) controller_->restoreDebugConsole();
+#endif
+            });
             if (QObject* theme = host->shell()->themeObject())
                 QObject::connect(theme, SIGNAL(themeChanged()), this,
                                  SLOT(onThemeChanged()));

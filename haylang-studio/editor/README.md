@@ -41,6 +41,13 @@ theme's `editor` section (`background`, `text`, `gutterBackground`,
 changes. Breakpoint dots, the stopped-line arrow and debug-line highlight sit
 on top of that theme.
 
+Debugging also opens a bottom **Console** tab named `Hayashi (Console)`. It
+shows the script path when the session starts, every stdout/stderr chunk from
+the DAP adapter (including script `print` output and runtime errors) and the
+session end/stop/error status, styled from the theme's `console` section.
+If the user closes the Console tab, automatic debug output no longer reopens
+it; `View → Toggle Console` reattaches the same tab with its text preserved.
+
 The `hay` executable is looked up in this order:
 
 1. `$HAY` (if it points to an existing file)
@@ -93,8 +100,8 @@ deliberately minimal for now:
   snapshot taken while paused; each column is capped at 100 values by the
   debug adapter.
 
-The call stack list and the script console were removed on purpose; they
-will come back once the minimal panel feels right.
+The call stack list is not shown; script output and errors are shown in the
+bottom **Hayashi (Console)** tab instead.
 
 An untitled document is saved (Save As) before debugging, because the
 adapter needs a file path.
