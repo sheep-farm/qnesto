@@ -18,6 +18,7 @@ SOURCES += \
     $$LOOM/src/channel.cpp \
     $$LOOM/src/ordered_channel.cpp \
     src/app_theme.cpp \
+    src/execution_coordinator.cpp \
     src/theme_editor.cpp \
     src/icons.cpp \
     src/main.cpp \
@@ -37,6 +38,7 @@ HEADERS += \
     $$LOOM/include/loomchannel/subscriber.hpp \
     src/main_window.h \
     src/app_theme.h \
+    src/execution_coordinator.h \
     src/theme_editor.h \
     src/host/host_api.h \
     src/host/plugin_loader.h \

@@ -152,7 +152,6 @@ public:
     void stepOnce();      // one node (same as stepRun)
     void startRun();      // F5: run all remaining nodes, ignoring breakpoints
     void startDebug();    // Ctrl+F5: run until a breakpoint or the end
-    void debugScriptNode(int nodeId); // debug one script node with hay dap
     void cancelScriptDebug();
     void startDirtyRun(); // F6: run only dirty nodes and their descendants
     void stepRun();       // F10: execute exactly one node
@@ -160,6 +159,7 @@ public:
     void resetRun();
     bool isRunning() const;
     bool hasSession() const;
+    bool isDebugging() const;
     int lastExecutedNode() const { return runner_ ? runner_->lastExecutedNode() : -1; }
     int executingNode() const { return runner_ ? runner_->executingNode() : -1; }
     int pausedNode() const { return runner_ ? runner_->pausedNode() : -1; }
@@ -278,6 +278,7 @@ private:
     bool daemonAwaitingRun_ = false;
     bool remoteRunning_ = false;
     bool remoteSession_ = false;
+    bool remoteDebug_ = false;
     int remoteLast_ = -1;
     quint64 daemonVersion_ = 0;
 #endif

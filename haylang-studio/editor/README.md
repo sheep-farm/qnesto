@@ -27,9 +27,10 @@ Untitled documents open the Save As dialog.
 
 ## Debugging Hayashi scripts
 
-Open a `.hay` file in this editor, set breakpoints, then start debugging.
-The editor saves the document and launches `hay dap <file>`; the Hayashi
-debug adapter is a child process speaking DAP over stdin/stdout. Open `.hay`
+Open a `.hay` file in this editor and press `F5` to run it normally or set
+breakpoints and press `Ctrl+F5` to debug. The editor saves the document and
+launches `hay dap <file>` for debugging; the Hayashi debug adapter is a child
+process speaking DAP over stdin/stdout. Open `.hay`
 and `.mhay` files from **File → Open...** (the file dialog lists Hayashi
 scripts first), or switch back to node graphs for Econograph projects.
 
@@ -41,12 +42,13 @@ theme's `editor` section (`background`, `text`, `gutterBackground`,
 changes. Breakpoint dots, the stopped-line arrow and debug-line highlight sit
 on top of that theme.
 
-Debugging also opens a bottom **Console** tab named `Hayashi (Console)`. It
-shows the script path when the session starts, every stdout/stderr chunk from
-the DAP adapter (including script `print` output and runtime errors) and the
-session end/stop/error status, styled from the theme's `console` section.
-If the user closes the Console tab, automatic debug output no longer reopens
-it; `View → Toggle Console` reattaches the same tab with its text preserved.
+Running or debugging also opens a bottom **Console** tab named
+`Hayashi (Console)`. It shows the command or script path at start, every
+stdout/stderr chunk (including script `print` output, process output and DAP
+runtime errors) and the exit/session end/stop/error status, styled from the
+theme's `console` section. If the user closes the Console tab, automatic
+output no longer reopens it; `View → Toggle Console` reattaches the same tab
+with its text preserved.
 
 The `hay` executable is looked up in this order:
 
@@ -58,14 +60,17 @@ The `hay` executable is looked up in this order:
 
 | Action | Shortcut |
 | --- | --- |
-| Start / Continue | `F5` |
+| Run normally | `F5` |
+| Start / Continue debugging | `Ctrl+F5` |
 | Toggle breakpoint (cursor line) | `F9` |
 | Step over | `F10` |
 | Step into | `Ctrl+F11` (F11 is Full Screen) |
 | Step out | `Shift+F11` |
-| Stop | `Shift+F5` |
-| Run without debug (runner plugin) | `Ctrl+F5` |
-| Stop console run (runner plugin) | `Ctrl+Shift+F5` |
+| Stop run or debug session | `Shift+F5` |
+
+The same unified **Run**/**Debug** actions apply to Econograph script-node
+tabs; there the Run action runs the whole graph and the Debug action is the
+graph debug session (with line breakpoints pausing inside the script).
 
 A breakpoint is also toggled by clicking the gutter. Breakpoints are
 line-based, survive closing and reopening a document, and are re-sent

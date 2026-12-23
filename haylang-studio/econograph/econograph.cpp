@@ -104,7 +104,7 @@ struct NodeScriptDebugHandle : public econograph::ScriptDebugHandle {
     std::function<void()> cancelCallback;
 };
 
-struct EconographController {
+struct EconographController : public qnesto::sdk::RunDebugTarget {
     HostContext* host = nullptr;
 
     // Clipboard for copy/paste within same project
@@ -932,9 +932,13 @@ struct EconographController {
         debug_->onFailed = [this](const QString& message) {
             debugLastError_ = message;
         };
+        if (host->shell()->execution())
+            host->shell()->execution()->registerTarget(this);
     }
 
     void shutdown() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->unregisterTarget(this);
         for (econograph::GraphCanvas* canvas : allProjectCanvases())
             if (canvas) canvas->cancelScriptDebug();
         if (debug_) debug_->shutdown();
@@ -990,44 +994,6 @@ struct EconographController {
             clearNodeDebugState();
             updateMenuState();
         }
-    }
-
-    void debugScriptStart() {
-        auto* editor = activeScriptEditor();
-        if (!editor) return;
-        auto* canvas = qobject_cast<econograph::GraphCanvas*>(
-            editor->property("econographCanvas").value<QObject*>());
-        const int nodeId = editor->property("econographNodeId").toInt();
-        if (!canvas || !canvas->graph()) return;
-        econograph::Node* node = canvas->graph()->find(nodeId);
-        if (!node || node->type != econograph::NodeType::Script) return;
-        if (debug_ && debug_->isActive()) {
-            if (debugEditor_ == editor && debugCanvas_ == canvas &&
-                debugNodeId_ == nodeId) {
-                if (!debug_->isPaused()) return;
-                debug_->continueExecution();
-                updateMenuState();
-                return;
-            }
-            stopNodeDebugSession();
-        }
-        if (node->script.empty()) return;
-        canvas->setScriptBreakpoints(nodeId, editor->breakpoints());
-        if (canvas->isRunning() || canvas->hasSession()) canvas->stopRun();
-        canvas->debugScriptNode(nodeId);
-        updateMenuState();
-    }
-
-    void nodeDebugStep(void (HayDebugSession::*command)()) {
-        if (!debug_ || !debug_->isPaused()) return;
-        (debug_.get()->*command)();
-        updateMenuState();
-    }
-
-    void toggleScriptBreakpointAtCursor() {
-        auto* editor = activeScriptEditor();
-        if (!editor) return;
-        editor->toggleBreakpoint(editor->textCursor().blockNumber() + 1);
     }
 
     bool handleDebugTabClosed(QWidget* widget) {
@@ -1135,6 +1101,143 @@ struct EconographController {
         });
     }
 
+    // --------------------------------------------------- RunDebugTarget
+    econograph::GraphCanvas* canvasForTab(QWidget* activeTab) const {
+        if (!activeTab) return nullptr;
+        if (activeTab->property("graphCanvas").toBool())
+            return qobject_cast<econograph::GraphCanvas*>(activeTab);
+        if (activeTab->property("econographScriptEditor").toBool()) {
+            auto* canvas = qobject_cast<econograph::GraphCanvas*>(
+                activeTab->property("econographCanvas").value<QObject*>());
+            if (canvas && canvas->graph()) return canvas;
+        }
+        return nullptr;
+    }
+
+    bool owns(QWidget* activeTab) const override {
+        return canvasForTab(activeTab) != nullptr;
+    }
+
+    qnesto::sdk::RunDebugState state(QWidget* activeTab) const override {
+        qnesto::sdk::RunDebugState st;
+        econograph::GraphCanvas* canvas = canvasForTab(activeTab);
+        if (!canvas || !canvas->graph()) return st;
+        st.available = true;
+        const bool dapActive = debug_ && debug_->isActive();
+        const bool dapPaused = dapActive && debug_->isPaused();
+        const bool busy = canvas->isRunning();
+        const bool session = canvas->hasSession();
+        if (dapActive) {
+            st.debug = true;
+            st.phase = dapPaused ? qnesto::sdk::RunDebugPhase::Paused
+                                 : qnesto::sdk::RunDebugPhase::Running;
+        } else if (session || busy) {
+            st.debug = canvas->isDebugging();
+            st.phase = busy ? qnesto::sdk::RunDebugPhase::Running
+                            : qnesto::sdk::RunDebugPhase::Paused;
+        } else {
+            st.phase = qnesto::sdk::RunDebugPhase::Idle;
+        }
+        const bool debugRunning =
+            st.debug && st.phase == qnesto::sdk::RunDebugPhase::Running;
+        st.canRun = true;
+        st.canStop = session || busy || dapActive;
+        st.canDebug = !debugRunning;
+        st.canStepOver = st.phase == qnesto::sdk::RunDebugPhase::Paused;
+        st.canStepInto = dapPaused;
+        st.canStepOut = dapPaused;
+        bool selectedNode = false;
+        if (canvas->scene()) {
+            for (QGraphicsItem* item : canvas->scene()->selectedItems())
+                if (dynamic_cast<econograph::NodeItem*>(item)) {
+                    selectedNode = true;
+                    break;
+                }
+        }
+        const bool onScriptEditor =
+            activeTab && activeTab->property("econographScriptEditor").toBool();
+        st.canBreakpoint = (onScriptEditor || selectedNode) && !debugRunning;
+        return st;
+    }
+
+    void run(QWidget* activeTab) override {
+        econograph::GraphCanvas* canvas = canvasForTab(activeTab);
+        if (!canvas) return;
+        if (canvas->isRunning() || canvas->hasSession()) canvas->stopRun();
+        canvas->startRun();
+        updateMenuState();
+    }
+
+    void debug(QWidget* activeTab) override {
+        econograph::GraphCanvas* canvas = canvasForTab(activeTab);
+        if (!canvas) return;
+        if (debug_ && debug_->isActive()) {
+            if (debug_->isPaused()) debug_->continueExecution();
+            updateMenuState();
+            return;
+        }
+        if (canvas->hasSession() && !canvas->isRunning()) {
+            if (canvas->isDebugging()) canvas->startDebug();
+            else canvas->stopRun();
+            updateMenuState();
+            return;
+        }
+        if (canvas->isRunning()) canvas->stopRun();
+        canvas->startDebug();
+        updateMenuState();
+    }
+
+    void stop(QWidget* activeTab) override {
+        econograph::GraphCanvas* canvas = canvasForTab(activeTab);
+        if (!canvas) return;
+        canvas->stopRun();
+        updateMenuState();
+    }
+
+    void stepOver(QWidget* activeTab) override {
+        if (debug_ && debug_->isPaused()) {
+            debug_->next();
+            updateMenuState();
+            return;
+        }
+        econograph::GraphCanvas* canvas = canvasForTab(activeTab);
+        if (canvas && canvas->hasSession() && !canvas->isRunning()) {
+            canvas->stepRun();
+            updateMenuState();
+        }
+    }
+
+    void stepInto(QWidget* activeTab) override {
+        Q_UNUSED(activeTab);
+        if (debug_ && debug_->isPaused()) {
+            debug_->stepIn();
+            updateMenuState();
+        }
+    }
+
+    void stepOut(QWidget* activeTab) override {
+        Q_UNUSED(activeTab);
+        if (debug_ && debug_->isPaused()) {
+            debug_->stepOut();
+            updateMenuState();
+        }
+    }
+
+    void toggleBreakpoint(QWidget* activeTab) override {
+        if (!activeTab) return;
+        if (activeTab->property("econographScriptEditor").toBool()) {
+            if (auto* editor = dynamic_cast<CodeEditor*>(activeTab))
+                editor->toggleBreakpoint(editor->textCursor().blockNumber() + 1);
+        } else if (auto* canvas = canvasForTab(activeTab)) {
+            std::vector<int> ids;
+            for (QGraphicsItem* item : canvas->scene()->selectedItems())
+                if (auto* ni = dynamic_cast<econograph::NodeItem*>(item))
+                    ids.push_back(ni->nodeId());
+            for (int id : ids) canvas->toggleBreakpoint(id);
+        }
+        updateMenuState();
+    }
+
     void updateMenuState() {
         if (!host || !host->shell()) return;
         auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
@@ -1166,30 +1269,19 @@ struct EconographController {
         auto* canvas = activeCanvas();
         const bool busy = canvas && canvas->isRunning();
         const bool paused = canvas && canvas->hasSession() && !busy;
-        if (auto* a = reg->action("GRAPH/RUN")) a->setEnabled(onCanvas && !busy);
         if (auto* a = reg->action("GRAPH/RUN_DIRTY"))
             a->setEnabled(onCanvas && !busy && !paused && canvas &&
                           canvas->hasDirtyNodes());
-        if (auto* a = reg->action("GRAPH/DEBUG")) a->setEnabled(onCanvas && !busy);
-        if (auto* a = reg->action("GRAPH/STEP")) a->setEnabled(onCanvas && !busy);
-        if (auto* a = reg->action("GRAPH/STOP"))
-            a->setEnabled(onCanvas && (busy || paused));
-        bool hasSelectedNode = false;
         bool hasSelection = false;
         if (canvas) {
             for (QGraphicsItem* item : canvas->scene()->selectedItems()) {
-                if (dynamic_cast<econograph::NodeItem*>(item)) {
-                    hasSelectedNode = true;
+                if (dynamic_cast<econograph::NodeItem*>(item) ||
+                    dynamic_cast<econograph::WireItem*>(item))
                     hasSelection = true;
-                } else if (dynamic_cast<econograph::WireItem*>(item)) {
-                    hasSelection = true;
-                }
             }
         }
         if (auto* a = reg->action("GRAPH/DELETE"))
             a->setEnabled(onCanvas && hasSelection);
-        if (auto* a = reg->action("GRAPH/BREAKPOINT"))
-            a->setEnabled(onCanvas && hasSelectedNode);
         if (auto* a = reg->action("GRAPH/RUN_ON_OPEN")) {
             a->setCheckable(true);
             a->setEnabled(hasProject);
@@ -1214,43 +1306,8 @@ struct EconographController {
             }
         }
 
-        // Node script debugging only applies to a script editor tab (or while
-        // a script debug session is paused in the background).
-        CodeEditor* scriptEditor = activeScriptEditor();
-        econograph::GraphCanvas* scriptCanvas = nullptr;
-        econograph::Node* scriptNode = nullptr;
-        int scriptNodeId = -1;
-        if (scriptEditor) {
-            scriptCanvas = qobject_cast<econograph::GraphCanvas*>(
-                scriptEditor->property("econographCanvas").value<QObject*>());
-            scriptNodeId = scriptEditor->property("econographNodeId").toInt();
-            if (scriptCanvas && scriptCanvas->graph())
-                scriptNode = scriptCanvas->graph()->find(scriptNodeId);
-        }
-        const bool nodeDebugActive = debug_ && debug_->isActive();
-        const bool nodeDebugPaused = nodeDebugActive && debug_->isPaused();
-        const bool nodeDebugRunning = nodeDebugActive && !nodeDebugPaused;
-        const bool onDebugNode = scriptEditor && debug_ &&
-            debugEditor_ == scriptEditor && debugCanvas_ == scriptCanvas &&
-            debugNodeId_ == scriptNodeId;
-        const bool canNodeDebug = scriptEditor && scriptCanvas && scriptNode &&
-            scriptNode->type == econograph::NodeType::Script &&
-            !scriptNode->script.empty() &&
-            (!scriptCanvas->isRunning() || onDebugNode);
-        reg->setMenuVisible("DEBUG/SCRIPT",
-                            scriptEditor != nullptr || nodeDebugActive);
-        if (auto* a = reg->action("DEBUG/SCRIPT/START"))
-            a->setEnabled(canNodeDebug && !nodeDebugRunning);
-        if (auto* a = reg->action("DEBUG/SCRIPT/STOP"))
-            a->setEnabled(onDebugNode && nodeDebugActive);
-        if (auto* a = reg->action("DEBUG/SCRIPT/NEXT"))
-            a->setEnabled(onDebugNode && nodeDebugPaused);
-        if (auto* a = reg->action("DEBUG/SCRIPT/STEP_IN"))
-            a->setEnabled(onDebugNode && nodeDebugPaused);
-        if (auto* a = reg->action("DEBUG/SCRIPT/STEP_OUT"))
-            a->setEnabled(onDebugNode && nodeDebugPaused);
-        if (auto* a = reg->action("DEBUG/SCRIPT/BREAKPOINT"))
-            a->setEnabled(canNodeDebug && !nodeDebugRunning);
+        if (host->shell()->execution())
+            host->shell()->execution()->notifyStateChanged();
     }
 
     void setRefreshPolicy(int milliseconds) {
@@ -1654,47 +1711,15 @@ public:
     QNESTO_MENU("GRAPH/REFRESH/60S", "Every 60 seconds", "", 6)
     void refresh60s() { setRefreshPolicy(60000); }
 
-    QNESTO_MENU("GRAPH/RUN", "Run &All (Rebuild)", "F5", 20, true)
-    void runGraph() {
-        if (auto* canvas = activeCanvas()) canvas->startRun();
-    }
-
     QNESTO_MENU("GRAPH/RUN_DIRTY", "Run &Changed", "F6", 20)
     void runDirtyGraph() {
         if (auto* canvas = activeCanvas()) canvas->startDirtyRun();
         updateMenuState();
     }
 
-    QNESTO_MENU("GRAPH/DEBUG", "&Debug Graph", "Ctrl+F5", 21)
-    void debugGraph() {
-        if (auto* canvas = activeCanvas()) canvas->startDebug();
-    }
-
-    QNESTO_MENU("GRAPH/STEP", "S&tep Node", "F10", 22)
-    void stepGraph() {
-        if (auto* canvas = activeCanvas()) canvas->stepRun();
-    }
-
-    QNESTO_MENU("GRAPH/STOP", "&Stop Graph", "Shift+F5", 23)
-    void stopGraph() {
-        if (auto* canvas = activeCanvas()) canvas->stopRun();
-    }
-
     QNESTO_MENU("GRAPH/RESET", "&Reset Graph", "Ctrl+Shift+F5", 24)
     void resetGraph() {
         if (auto* canvas = activeCanvas()) canvas->resetRun();
-        updateMenuState();
-    }
-
-    QNESTO_MENU("GRAPH/BREAKPOINT", "Toggle &Breakpoint", "F9", 25, true)
-    void toggleBreakpoint() {
-        auto* canvas = activeCanvas();
-        if (!canvas) return;
-        std::vector<int> ids;
-        for (QGraphicsItem* item : canvas->scene()->selectedItems())
-            if (auto* ni = dynamic_cast<econograph::NodeItem*>(item))
-                ids.push_back(ni->nodeId());
-        for (int id : ids) canvas->toggleBreakpoint(id);
         updateMenuState();
     }
 
@@ -2152,27 +2177,6 @@ public:
             if (auto* ni = dynamic_cast<econograph::NodeItem*>(item))
                 ni->setSelected(std::find(selected.begin(), selected.end(), ni->nodeId()) != selected.end());
     }
-
-    QNESTO_MENU("DEBUG/SCRIPT", "&Node Script", "", 6, true)
-    void nodeScriptDebugMenu() {}
-
-    QNESTO_MENU("DEBUG/SCRIPT/START", "Start/&Continue Script Debugging", "F5", 0, false, false, false)
-    void nodeScriptDebugStart() { debugScriptStart(); }
-
-    QNESTO_MENU("DEBUG/SCRIPT/STOP", "&Stop Script Debugging", "Shift+F5", 1, false, false, false)
-    void nodeScriptDebugStop() { stopNodeDebugSession(); }
-
-    QNESTO_MENU("DEBUG/SCRIPT/NEXT", "Step &Over", "F10", 2, false, false, false)
-    void nodeScriptDebugNext() { nodeDebugStep(&HayDebugSession::next); }
-
-    QNESTO_MENU("DEBUG/SCRIPT/STEP_IN", "Step &Into", "Ctrl+F11", 3, false, false, false)
-    void nodeScriptDebugStepIn() { nodeDebugStep(&HayDebugSession::stepIn); }
-
-    QNESTO_MENU("DEBUG/SCRIPT/STEP_OUT", "Step O&ut", "Shift+F11", 4, false, false, false)
-    void nodeScriptDebugStepOut() { nodeDebugStep(&HayDebugSession::stepOut); }
-
-    QNESTO_MENU("DEBUG/SCRIPT/BREAKPOINT", "Toggle &Breakpoint", "F9", 5, false, false, true)
-    void nodeScriptDebugBreakpoint() { toggleScriptBreakpointAtCursor(); }
 
 #if !QNESTO_HAS_REFLECTION
     void registerStatic(HostContext* host) {

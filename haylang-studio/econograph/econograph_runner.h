@@ -71,9 +71,9 @@ public:
     void toggleBreakpoint(int nodeId);
 
     // Optional DAP hook for Node scripts. It is called for script nodes with
-    // line breakpoints during a debug run, and for debugScriptNode(). The
-    // callback returns an empty function when debugging is not handled (the
-    // runner then falls back to the normal Hayashi execution path).
+    // line breakpoints during a debug run. The callback returns an empty
+    // function when debugging is not handled (the runner then falls back to
+    // the normal Hayashi execution path).
     using ScriptDebugDone = std::function<void(const QString& stdoutText,
                                                const QString& error)>;
     using ScriptDebugLauncher = std::function<std::shared_ptr<ScriptDebugHandle>(
@@ -83,11 +83,10 @@ public:
         scriptDebugLauncher_ = std::move(launcher);
     }
 
-    // Runs one script node under the debugger without touching upstream
-    // outputs. Used by the script editor "Debug Script" action.
-    void debugScriptNode(int nodeId);
+    // Cancels any DAP script session nested inside the current debug run.
     void cancelScriptDebug();
     bool scriptDebugging() const { return scriptDebugHandle_ != nullptr; }
+    bool isDebugging() const { return debugSession_; }
 
     // Execution controls mirror the old GraphCanvas API.
     void startRun();      // F5: run all remaining nodes
@@ -194,7 +193,7 @@ private:
     ScriptDebugLauncher scriptDebugLauncher_;
     std::shared_ptr<ScriptDebugHandle> scriptDebugHandle_;
     quint64 scriptDebugToken_ = 0;
-    int scriptDebugForcedNode_ = -1;
+    bool debugSession_ = false;
 };
 
 } // namespace econograph

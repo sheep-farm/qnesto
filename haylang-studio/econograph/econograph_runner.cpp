@@ -351,6 +351,7 @@ void GraphRunner::startDirtyRun() {
     lastExecuted_ = -1;
     executing_ = -1;
     pausedNode_ = -1;
+    debugSession_ = false;
     runAll_ = true;
     stopAtBreakpoints_ = false;
     feedbackGraph_ = false;
@@ -366,6 +367,7 @@ void GraphRunner::startRun() {
     if (!graph_ || running_) return;
     if (!sessionActive_) beginSession();
     if (!sessionActive_) return;
+    debugSession_ = false;
     runAll_ = true;
     stopAtBreakpoints_ = false;   // F5 runs to the end
     pausedNode_ = -1;
@@ -376,6 +378,7 @@ void GraphRunner::startDebug() {
     if (!graph_ || running_) return;
     if (!sessionActive_) beginSession();
     if (!sessionActive_) return;
+    debugSession_ = true;
     runAll_ = true;
     stopAtBreakpoints_ = true;    // Ctrl+F5 stops at breakpoints
     advance();
@@ -407,38 +410,6 @@ void GraphRunner::toggleBreakpoint(int nodeId) {
     emit nodeStateChanged(nodeId);
 }
 
-void GraphRunner::debugScriptNode(int nodeId) {
-    if (!graph_ || running_) return;
-    Node* node = graph_->find(nodeId);
-    if (!node || node->type != NodeType::Script || node->script.empty()) return;
-    if (!scriptDebugLauncher_) return;
-    if (sessionActive_) stopRun();
-
-    order_ = {nodeId};
-    orderIndex_ = 0;
-    stepCount_ = 0;
-    iterationStep_ = 0;
-    iteration_ = 1;
-    iterationsDone_ = 0;
-    converged_ = false;
-    lastExecuted_ = -1;
-    executing_ = -1;
-    pausedNode_ = -1;
-    feedbackGraph_ = false;
-    runAll_ = true;
-    stopAtBreakpoints_ = true;
-    previousOutputs_ = graph_->snapshotOutputs();
-    sessionActive_ = true;
-    scriptDebugForcedNode_ = nodeId;
-    const QString title = node->title.empty()
-        ? QStringLiteral("script")
-        : QString::fromStdString(node->title);
-    emit logMessage(QStringLiteral("debug: debugging %1").arg(title));
-    emit iterationStarted(iteration_);
-    emit stepped();
-    advance();
-}
-
 void GraphRunner::cancelScriptDebug() {
     ++scriptDebugToken_;
     if (scriptDebugHandle_) {
@@ -446,7 +417,6 @@ void GraphRunner::cancelScriptDebug() {
         scriptDebugHandle_.reset();
         handle->cancel();
     }
-    scriptDebugForcedNode_ = -1;
 }
 
 void GraphRunner::pauseExecution() {
@@ -507,8 +477,7 @@ void GraphRunner::advance() {
             : QString::fromStdString(node->title);
 
         // A breakpoint pauses before the node runs; resuming executes it.
-        if (stopAtBreakpoints_ && node->breakpoint && pausedNode_ != nodeId &&
-            scriptDebugForcedNode_ != nodeId) {
+        if (stopAtBreakpoints_ && node->breakpoint && pausedNode_ != nodeId) {
             pausedNode_ = nodeId;
             executing_ = nodeId;
             running_ = false;
@@ -712,7 +681,7 @@ void GraphRunner::finishSession() {
     pauseAfterNode_ = false;
     macroStop_ = false;
     macroAssert_ = false;
-    scriptDebugForcedNode_ = -1;
+    debugSession_ = false;
     emit executionStateChanged();
     if (hadSession) {
         if (feedbackGraph_)
@@ -732,6 +701,7 @@ void GraphRunner::stopRun() {
     running_ = false;
     runAll_ = false;
     stopAtBreakpoints_ = false;
+    debugSession_ = false;
     sessionActive_ = false;
     executing_ = -1;
     pausedNode_ = -1;
@@ -855,7 +825,7 @@ void GraphRunner::finishByMacro() {
     macroStopTitle_.clear();
     macroStopReason_.clear();
     pauseAfterNode_ = false;
-    scriptDebugForcedNode_ = -1;
+    debugSession_ = false;
 
     sessionActive_ = false;
     runAll_ = false;
@@ -1173,9 +1143,8 @@ void GraphRunner::launchScript(Node& node) {
         ? QStringLiteral("script")
         : QString::fromStdString(node.title);
 
-    const bool debugScript = scriptDebugLauncher_ &&
-        (scriptDebugForcedNode_ == nodeId ||
-         (stopAtBreakpoints_ && !node.debugBreakpoints.empty()));
+    const bool debugScript = scriptDebugLauncher_ && stopAtBreakpoints_ &&
+        !node.debugBreakpoints.empty();
     if (debugScript) {
         const quint64 token = ++scriptDebugToken_;
         auto done = [this, nodeId, title, token](const QString& stdoutText,

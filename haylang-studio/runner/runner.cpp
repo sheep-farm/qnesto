@@ -88,31 +88,8 @@ struct RunnerController {
         updateMenuState();
     }
 
-    void updateMenuState() {
-        if (!host || !host->shell()) return;
-        auto* tabs = qobject_cast<QTabWidget*>(host->shell()->center());
-        bool hasEditors = (tabs && tabs->count() > 0);
-        // Graph projects (and their script tabs) run themselves; F5 belongs
-        // to the graph there.
-        QWidget* current = tabs ? tabs->currentWidget() : nullptr;
-        bool graphFocused = current && (current->property("graphCanvas").toBool() ||
-                                        current->property("econographCanvas").isValid());
-        bool editorFocused = current && current->property("hayEditor").toBool();
-        bool hasFile = hasEditors && !graphFocused &&
-                       ((!currentFile.isEmpty() && QFileInfo::exists(currentFile)) ||
-                        editorFocused);
-        auto* reg = &host->shell()->menuRegistry();
-        reg->setMenuVisible("RUN", !graphFocused);
-        const char* items[] = {"RUN/RUN", "RUN/STOP"};
-        for (const char* id : items) {
-            if (auto* a = reg->action(id)) a->setEnabled(hasFile);
-        }
-    }
+    void updateMenuState() {}
 
-    QNESTO_MENU("RUN", "&Run", "", 4)
-    void menuRun() {}
-
-    QNESTO_MENU("RUN/RUN", "Run current file (no debug)", "Ctrl+F5", 0, false, false, false)
     void run() {
         if (!host) return;
 #if defined(Q_OS_WASM)
@@ -194,7 +171,6 @@ struct RunnerController {
 #endif
     }
 
-    QNESTO_MENU("RUN/STOP", "Stop console run", "Ctrl+Shift+F5", 1, false, false, false)
     void stopRun() {
 #if !defined(Q_OS_WASM)
         if (process && process->state() != QProcess::NotRunning) {

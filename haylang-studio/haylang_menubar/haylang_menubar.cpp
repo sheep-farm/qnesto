@@ -36,8 +36,84 @@ struct Controller {
     QNESTO_MENU("TOOLS", "&Tools", "", 3)
     void menuTools() {}
 
-    QNESTO_MENU("HELP", "&Help", "", 5)
+    QNESTO_MENU("HELP", "&Help", "", 6)
     void menuHelp() {}
+
+    QNESTO_MENU("RUN", "&Run", "", 4)
+    void menuRun() {}
+
+    QNESTO_MENU("DEBUG", "&Debug", "", 5)
+    void menuDebug() {}
+
+    QNESTO_MENU("RUN/RUN", "&Run", "F5", 0, false, false, false)
+    void run() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->run();
+    }
+
+    QNESTO_MENU("RUN/STOP", "&Stop", "Shift+F5", 1, false, false, false)
+    void stop() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->stop();
+    }
+
+    QNESTO_MENU("DEBUG/START", "Start/&Continue Debugging", "Ctrl+F5", 0, false, false, false)
+    void debugStart() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->debug();
+    }
+
+    QNESTO_MENU("DEBUG/STOP", "Stop De&bugging", "", 1, false, false, false)
+    void debugStop() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->stop();
+    }
+
+    QNESTO_MENU("DEBUG/NEXT", "Step &Over", "F10", 2, false, false, false)
+    void debugNext() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->stepOver();
+    }
+
+    QNESTO_MENU("DEBUG/STEP_IN", "Step &Into", "Ctrl+F11", 3, false, false, false)
+    void debugStepIn() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->stepInto();
+    }
+
+    QNESTO_MENU("DEBUG/STEP_OUT", "Step O&ut", "Shift+F11", 4, false, false, false)
+    void debugStepOut() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->stepOut();
+    }
+
+    QNESTO_MENU("DEBUG/BREAKPOINT", "Toggle &Breakpoint", "F9", 5, false, false, true)
+    void debugToggleBreakpoint() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->toggleBreakpoint();
+    }
+
+    void updateMenuState() {
+        if (!host || !host->shell()) return;
+        auto* reg = &host->shell()->menuRegistry();
+        auto* execution = host->shell()->execution();
+        const qnesto::sdk::RunDebugState state =
+            execution ? execution->state() : qnesto::sdk::RunDebugState{};
+        reg->setMenuVisible("RUN", state.available);
+        reg->setMenuVisible("DEBUG", state.available);
+        if (auto* a = reg->action("RUN/RUN")) a->setEnabled(state.canRun);
+        if (auto* a = reg->action("RUN/STOP")) a->setEnabled(state.canStop);
+        if (auto* a = reg->action("DEBUG/START")) a->setEnabled(state.canDebug);
+        if (auto* a = reg->action("DEBUG/STOP")) a->setEnabled(state.canStop);
+        if (auto* a = reg->action("DEBUG/NEXT"))
+            a->setEnabled(state.canStepOver);
+        if (auto* a = reg->action("DEBUG/STEP_IN"))
+            a->setEnabled(state.canStepInto);
+        if (auto* a = reg->action("DEBUG/STEP_OUT"))
+            a->setEnabled(state.canStepOut);
+        if (auto* a = reg->action("DEBUG/BREAKPOINT"))
+            a->setEnabled(state.canBreakpoint);
+    }
 
     // File items
     QNESTO_MENU("FILE/CLOSE", "&Close Tab", "Ctrl+W", 4)
@@ -150,6 +226,14 @@ public:
 #else
             controller_.registerStatic(host);
 #endif
+            if (auto* execution = host->shell()->execution()) {
+                execution->addStateListener([this]() {
+                    controller_.updateMenuState();
+                });
+            }
+            QTimer::singleShot(100, [this]() {
+                controller_.updateMenuState();
+            });
             host->shell()->menuRegistry().setDynamicMenuProvider(
                 QStringLiteral("VIEW/THEME").toStdString(),
                 [this, host]() {

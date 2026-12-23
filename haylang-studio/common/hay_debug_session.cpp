@@ -369,6 +369,7 @@ bool HayDebugSession::start(const QString& programPath, CodeEditor* editor,
     });
     QObject::connect(dap_, &HayDapClient::output, page_,
                      [this](const QString& category, const QString& text) {
+        if (finishing_) return;
         if (onOutput) onOutput(category, text);
     });
     QObject::connect(dap_, &HayDapClient::terminated, page_, [this]() {

@@ -11,6 +11,10 @@
 
 class QProcess;
 
+// Locates the `hay` executable using the shared lookup order ($HAY, PATH,
+// ~/.local/bin/hay). Returns an empty string when not found or on wasm.
+QString hayExecutablePath();
+
 // Minimal Debug Adapter Protocol client for `hay dap <script>`.
 //
 // Hayashi's adapter answers initialize/launch/setBreakpoints/stackTrace/

@@ -86,34 +86,38 @@ presentation/orchestration layers is recorded in
 The `editor` plugin handles standalone `.hay` / `.mhay` files: it shares the
 same `CodeEditor`/Hayashi highlighter as Econograph script tabs, so the active
 JSON theme's `editor` section controls colors and font live. It also provides
-inline hex color swatches, save/dirty tracking and workspace restore. The
-`runner` plugin runs the focused script with `hay` (`Ctrl+F5`, output in the
-bottom Log pane) and stops it with `Ctrl+Shift+F5`.
+inline hex color swatches, save/dirty tracking and workspace restore.
 
-For real debugging, **Debug → Start/Continue Debugging** (`F5`) saves the file
-and launches `hay dap <file>` through the shared Debug Adapter Protocol
-session. The right-hand **Sidebar** (shown with `View → Toggle Sidebar`) holds
-the **Debug** panel: Continue/Stop/Step Over/Step Into/Step Out controls,
-clickable gutter breakpoints (`F9`), a debug-line highlight, lazy Locals and
-Globals variables, expression evaluation, and DataFrame/Graph snapshot views
-for DataFrame variables. Shortcuts: `F10` step over, `Ctrl+F11` step into,
-`Shift+F11` step out, `Shift+F5` stop. See
+Run, Debug and their state machine are unified at the shell level for every
+valid execution context: a Node Graph canvas or script-node editor tab is a
+graph context, and a pure `.hay` document is a script context. The menus,
+shortcuts and enabled states all reflect that one state:
+
+- **Run** (`F5`) always runs normally: a `.hay` script with `hay`, or the
+  whole graph from the canvas **or from a script-node editor tab**.
+- **Debug** (`Ctrl+F5`) starts debugging, or continues when paused. In a
+  graph context it is one graph debug session covering node breakpoints and
+  script-node line breakpoints; when a script node with line breakpoints is
+  reached, its editor opens and the session pauses there. In a `.hay` context
+  it launches `hay dap <file>`.
+- **Stop** (`Shift+F5`) stops whichever run/debug session is active. Running
+  while a debug session is paused stops the debug session and starts a normal
+  run. **Step Over** is `F10` (node or script line), **Step Into** `Ctrl+F11`,
+  **Step Out** `Shift+F11`, and **Toggle Breakpoint** `F9` (node on the canvas
+  or line in the script editor). Run/Debug menus are hidden on tabs that are
+  neither a graph nor a code document.
+
+The right-hand **Sidebar** (shown with `View → Toggle Sidebar`) holds the
+shared **Debug** panel: Continue/Stop/Step Over/Step Into/Step Out controls,
+lazy Locals and Globals variables, expression evaluation, and DataFrame/Graph
+snapshot views for DataFrame variables. See
 [`haylang-studio/editor/README.md`](haylang-studio/editor/README.md).
 
-Debugging a `.hay` script also opens the bottom **Console** tab
-`Hayashi (Console)`: it shows the debug session start, script stdout/stderr
-from the debug adapter and the session end, and follows the active JSON
-theme's `console` appearance. Closing it explicitly keeps automatic debug
-output from reopening it until `View → Toggle Console` is used again.
-
-The same debugger is available for Econograph **script nodes**. Open a node's
-script editor tab, set gutter breakpoints, and use **Debug → Node Script** or
-the same shortcuts (`F5` start/continue, `F9` breakpoint, `F10` step over,
-`Ctrl+F11` step into, `Shift+F11` step out, `Shift+F5` stop). The plugin
-generates the node's bound Hayashi program in a temporary file, maps debugger
-lines back to the editor, and passes `@IN` values from the graph. Line
-breakpoints also pause **Debug Graph** (`Ctrl+F5`) inside the script node;
-when the session ends, the node outputs are applied and the graph continues.
+Running or debugging a `.hay` script streams output to the bottom
+**Hayashi (Console)** tab: command invocation, stdout/stderr, process exit or
+debug session status, styled from the active JSON theme's `console` section.
+Closing it explicitly keeps automatic output from reopening it until
+`View → Toggle Console` is used again.
 
 ## Center split
 
@@ -203,8 +207,8 @@ original center tab widget is forwarded automatically.
 
 The menu bar is dynamic: it stays visible for Node Graph projects and for
 pure `.hay` editor tabs, and shows only menus that apply to the focused tab
-(for example `Graph` is hidden on a `.hay` document while `Run` is hidden on
-a Node Graph project).
+(`Graph` is hidden on a `.hay` document; `Run` and `Debug` follow the unified
+execution context and are hidden on tabs that are neither graph nor code).
 
 `View → Toggle Console` controls the bottom console; it starts hidden and
 stays hidden until toggled, even when plugins add pages to it. When the user

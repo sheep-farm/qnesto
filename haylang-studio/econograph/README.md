@@ -350,42 +350,38 @@ keeps that policy in their own macro file and lets the macro emit ordinary
 
 | Action | Shortcut | Behavior |
 | --- | --- | --- |
-| Run All (Rebuild) | `F5` | Clears outputs and executes the whole graph |
+| Run | `F5` | Clears outputs and executes the whole graph normally |
 | Run Changed | `F6` | Executes only dirty nodes and descendants |
-| Debug Graph | `Ctrl+F5` | Executes everything and stops at breakpoints |
-| Step Node | `F10` | Executes one node |
-| Stop Graph | `Shift+F5` | Stops the session |
-| Toggle Breakpoint | `F9` | Breakpoint on the selected node |
+| Debug / Continue | `Ctrl+F5` | Starts debugging, or continues when paused |
+| Step Over | `F10` | Executes one node when paused on the canvas; steps a line in a paused script |
+| Step Into | `Ctrl+F11` | Steps into a paused script line |
+| Step Out | `Shift+F11` | Steps out of a paused script frame |
+| Stop | `Shift+F5` | Stops the active run or debug session |
+| Toggle Breakpoint | `F9` | Node breakpoint on the canvas; line breakpoint in a script editor |
 | Reset Graph | `Ctrl+Shift+F5` | Clears values, errors and highlights; keeps structure |
 
-A breakpoint pauses **before** the node runs. `@PAUSE` pauses **after** the
-node and only in a debug run. A paused session can be resumed with `F5`; `F6`
-stops it before starting an incremental run.
+A node breakpoint pauses **before** the node runs. `@PAUSE` pauses **after**
+the node and only in a debug run. A paused node debug session is resumed with
+`Ctrl+F5` (Debug/Continue); `F5` always stops any active session and runs the
+graph normally.
 
-### Debugging script nodes with DAP
+### Unified Run/Debug and script-node DAP
 
-A script node's editor tab supports line-level debugging through `hay dap`.
-Click the gutter (or press `F9` on the cursor line) to set breakpoints inside
-the script, then use **Debug → Node Script** (the same shortcuts as the pure
-Hayashi editor):
+Run and Debug are driven by one shell-level state machine and the unified
+**Run** and **Debug** menus. A script-node editor tab belongs to its graph
+context: **Run** (`F5`) executes the whole graph, exactly as if the canvas
+were focused, and **Debug** (`Ctrl+F5`) is the same graph debug session
+including node and line breakpoints. The old separate "Node Script" debug
+mode no longer exists.
 
-| Action | Shortcut |
-| --- | --- |
-| Start / Continue script debugging | `F5` |
-| Toggle breakpoint at cursor | `F9` |
-| Step over | `F10` |
-| Step into | `Ctrl+F11` |
-| Step out | `Shift+F11` |
-| Stop script debugging | `Shift+F5` |
-
-The plugin binds `@IN` / `@INLIST` values from the graph, writes a temporary
-Hayashi program with a source-line map, and displays the shared **Debug**
-sidebar panel (Locals/Globals, lazy expansion, Evaluate, DataFrame/Graph
-snapshots). When the session ends, `@OUT` values are applied to the node.
-During **Debug Graph** (`Ctrl+F5`), a script node with line breakpoints runs
-under the DAP debugger and pauses in its script editor; resuming finishes the
-node and continues the graph. Line breakpoints force the local runner for
-that debug run, while normal runs and debug runs without script line
+A script line breakpoint (click the gutter or press `F9` in the script
+editor) pauses a **Debug** run through `hay dap`. The plugin binds
+`@IN` / `@INLIST` values from the graph, writes a temporary Hayashi program
+with a source-line map, opens/focuses the script editor and displays the
+shared **Debug** sidebar panel (Locals/Globals, lazy expansion, Evaluate,
+DataFrame/Graph snapshots). When the session ends, `@OUT` values are applied
+to the node and the graph continues. Line breakpoints force the local runner
+for that debug run, while normal runs and debug runs without script line
 breakpoints keep using the background daemon when a project is saved.
 
 ### Incremental runs

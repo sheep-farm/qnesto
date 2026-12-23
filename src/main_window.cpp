@@ -33,6 +33,7 @@
 #include <QTimer>
 
 #include "app_theme.h"
+#include "execution_coordinator.h"
 #include "theme_editor.h"
 #include "host/host_api.h"
 #include "sdk/qnesto_shell.h"
@@ -1224,6 +1225,7 @@ void WorkspaceWindow::notifyCenterHub() {
     forwardingCenterChange_ = true;
     centerTabs_->notifyCurrentChanged();
     forwardingCenterChange_ = false;
+    if (shell_) shell_->notifyExecutionStateChanged();
 }
 
 void WorkspaceWindow::setActiveCenterPane(CenterTabs* pane) {
@@ -1747,6 +1749,10 @@ MainApplicationWindow::MainApplicationWindow(QWidget* parent)
                                current_app_theme_dark());
     windows_.append(this);
     activeWindow_ = this;
+    execution_ = std::make_unique<ExecutionCoordinatorImpl>([this]() -> QWidget* {
+        auto* tabs = qobject_cast<QTabWidget*>(center());
+        return tabs ? tabs->currentWidget() : nullptr;
+    });
     menuRegistry_.setContextHandler([this](QMainWindow* window) {
         if (auto* workspace = qobject_cast<WorkspaceWindow*>(window))
             activateWorkspaceWindow(workspace, true);
@@ -2213,6 +2219,16 @@ bool MainApplicationWindow::onWindowClosing(WorkspaceWindow* window) {
     // from the workspace registry. Keeping it registered until destruction
     // also preserves the snapshot when the application closes all windows.
     return true;
+}
+
+sdk::RunDebugCoordinator* MainApplicationWindow::execution()
+{
+    return execution_.get();
+}
+
+void MainApplicationWindow::notifyExecutionStateChanged()
+{
+    if (execution_) execution_->notifyStateChanged();
 }
 
 QJsonObject MainApplicationWindow::themeAppearance() const

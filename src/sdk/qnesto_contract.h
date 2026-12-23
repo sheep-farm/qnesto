@@ -68,6 +68,57 @@ struct ThemeInfo {
     bool dark = true;
 };
 
+// Unified execution/debug state machine. Plugins register a target for the
+// center tabs they own; the shell dispatches Run/Debug/Stop/Step/Breakpoint
+// to the target of the active tab and exposes one state snapshot to the
+// unified menus.
+enum class RunDebugPhase { Idle, Running, Paused };
+
+struct RunDebugState {
+    bool available = false;
+    RunDebugPhase phase = RunDebugPhase::Idle;
+    bool debug = false;        // the active session is a debug session
+    bool canRun = false;       // Run is always allowed while available
+    bool canDebug = false;     // Start, or Continue while paused
+    bool canStop = false;
+    bool canStepOver = false;  // node step on canvas, line step in a script
+    bool canStepInto = false;
+    bool canStepOut = false;
+    bool canBreakpoint = false;
+};
+
+class RunDebugTarget {
+public:
+    virtual ~RunDebugTarget() = default;
+    // True when this target owns execution for the given center tab.
+    virtual bool owns(QWidget* activeTab) const = 0;
+    virtual RunDebugState state(QWidget* activeTab) const = 0;
+    virtual void run(QWidget* activeTab) = 0;
+    virtual void debug(QWidget* activeTab) = 0;
+    virtual void stop(QWidget* activeTab) = 0;
+    virtual void stepOver(QWidget* activeTab) = 0;
+    virtual void stepInto(QWidget* activeTab) {}
+    virtual void stepOut(QWidget* activeTab) {}
+    virtual void toggleBreakpoint(QWidget* activeTab) = 0;
+};
+
+class RunDebugCoordinator {
+public:
+    virtual ~RunDebugCoordinator() = default;
+    virtual void registerTarget(RunDebugTarget* target) = 0;
+    virtual void unregisterTarget(RunDebugTarget* target) = 0;
+    virtual RunDebugState state() const = 0;
+    virtual bool run() = 0;
+    virtual bool debug() = 0;
+    virtual bool stop() = 0;
+    virtual bool stepOver() = 0;
+    virtual bool stepInto() = 0;
+    virtual bool stepOut() = 0;
+    virtual bool toggleBreakpoint() = 0;
+    virtual void notifyStateChanged() = 0;
+    virtual void addStateListener(std::function<void()> listener) = 0;
+};
+
 class ShellInterface {
 public:
     virtual ~ShellInterface() = default;
@@ -135,6 +186,9 @@ public:
     virtual void addRightWidget(QWidget* w, const QString& title, int caps = 0) {
         Q_UNUSED(w); Q_UNUSED(title); Q_UNUSED(caps);
     }
+    // Unified Run/Debug coordinator. Plugins register their tab target here;
+    // the unified menus and shortcuts are driven only by this state machine.
+    virtual RunDebugCoordinator* execution() { return nullptr; }
 };
 
 class HostContext {

@@ -280,6 +280,7 @@ public:
     sdk::PlotExtensionRegistry& plotExtensions() override { return plotExtensions_; }
     sdk::DaemonRegistry& daemonRegistry() override { return daemonRegistry_; }
     QObject* themeObject() override { return themeObject_; }
+    sdk::RunDebugCoordinator* execution() override;
     QJsonObject themeAppearance() const override;
     QString currentThemeId() const override;
     std::vector<sdk::ThemeInfo> themeList() const override;
@@ -290,6 +291,7 @@ public:
     void add_plugin_top_component(sdk::TopComponentInterface* ext, QWidget* widget);
     void buildMenus();
     void showWindows();
+    void notifyExecutionStateChanged();
     void saveWorkspaceState();
     void restoreWorkspaceState();
 
@@ -331,6 +333,7 @@ private:
     sdk::Connection variablesIntentConn_;
     QVector<std::function<void()>> consoleRevealHandlers_;
     sdk::MenuRegistry menuRegistry_;
+    std::unique_ptr<sdk::RunDebugCoordinator> execution_;
     sdk::DaemonRegistry daemonRegistry_;
     sdk::PlotBackendRegistry plotBackends_;
     sdk::PlotExtensionRegistry plotExtensions_;

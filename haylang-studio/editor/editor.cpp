@@ -26,6 +26,9 @@
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPointer>
+#if !defined(Q_OS_WASM)
+#include <QProcess>
+#endif
 #include <QPolygonF>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -58,6 +61,7 @@
 
 #include "sdk/qnesto_contract.h"
 #include "sdk/qnesto_menu.h"
+#include "../common/hay_dap_client.h"
 #include "../common/hay_debug_session.h"
 #include "../common/code_editor.h"
 #include "sdk/qnesto_plugin.h"
@@ -414,9 +418,12 @@ private:
     QPlainTextEdit* output_ = nullptr;
 };
 
-struct EditorFileController {
+struct EditorFileController : public qnesto::sdk::RunDebugTarget {
     HostContext* host = nullptr;
     std::function<void()> onStateChanged;
+#if !defined(Q_OS_WASM)
+    QPointer<QProcess> runProcess_;
+#endif
 
     QNESTO_MENU("FILE/NEW", "&New", "Ctrl+N", 0)
     void newFile() {
@@ -595,11 +602,15 @@ struct EditorFileController {
         focusDebugConsoleTab();
     }
 
+    void notifyExecutionState() {
+        if (onStateChanged) onStateChanged();
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->notifyStateChanged();
+    }
+
     void initDebug() {
         debug_ = std::make_unique<HayDebugSession>(host);
-        debug_->onStateChanged = [this]() {
-            if (onStateChanged) onStateChanged();
-        };
+        debug_->onStateChanged = [this]() { notifyExecutionState(); };
         debug_->onOutput = [this](const QString&, const QString& text) {
             appendDebugConsole(text);
         };
@@ -608,14 +619,21 @@ struct EditorFileController {
         };
         debug_->onStopped = [this]() {
             appendDebugConsole(QStringLiteral("Debug session stopped\n"));
+            notifyExecutionState();
         };
         debug_->onTerminated = [this]() {
             appendDebugConsole(QStringLiteral("Debug session finished\n"));
             finishDebugSessionUi();
+            notifyExecutionState();
         };
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->registerTarget(this);
     }
 
     void shutdown() {
+        if (host && host->shell() && host->shell()->execution())
+            host->shell()->execution()->unregisterTarget(this);
+        stopRunProcess(false);
         if (debugEditorDestroyed_) {
             QObject::disconnect(debugEditorDestroyed_);
             debugEditorDestroyed_ = {};
@@ -624,6 +642,92 @@ struct EditorFileController {
         debugEditor_ = nullptr;
         debugConsole_ = nullptr;
         onStateChanged = nullptr;
+    }
+
+    EditorWidget* editorWidgetFor(QWidget* activeTab) const {
+        if (!activeTab || !activeTab->property("hayEditor").toBool())
+            return nullptr;
+        return dynamic_cast<EditorWidget*>(activeTab);
+    }
+
+    void stopRunProcess(bool log = true) {
+#if !defined(Q_OS_WASM)
+        if (!runProcess_) return;
+        QProcess* proc = runProcess_;
+        runProcess_ = nullptr;
+        QObject::disconnect(proc, nullptr, nullptr, nullptr);
+        if (proc->state() != QProcess::NotRunning) {
+            proc->terminate();
+            if (!proc->waitForFinished(1000)) proc->kill();
+        }
+        proc->deleteLater();
+        if (log) appendDebugConsole(QStringLiteral("Run stopped\n"));
+#else
+        Q_UNUSED(log);
+#endif
+    }
+
+    void runHayScript(EditorWidget* editor) {
+        if (!editor) return;
+        const QString path = editor->documentPath();
+        const QString title = path.isEmpty()
+            ? QStringLiteral("untitled script")
+            : QFileInfo(path).fileName();
+        if (DebugConsolePage* console = ensureDebugConsole(editor)) {
+            console->append(QStringLiteral("$ hay %1\n").arg(title));
+            focusDebugConsoleTab();
+            if (host && host->shell()) host->shell()->showConsoleFor(editor);
+        }
+#if defined(Q_OS_WASM)
+        appendDebugConsole(QStringLiteral(
+            "Run is not available in the browser; use a graph canvas\n"));
+#else
+        if (!editor->saveDocument()) return;
+        const QString savedPath = editor->documentPath();
+        if (savedPath.isEmpty()) {
+            appendDebugConsole(QStringLiteral("No script file in focus\n"));
+            return;
+        }
+        const QString program = hayExecutablePath();
+        if (program.isEmpty()) {
+            appendDebugConsole(QStringLiteral("hay executable not found in PATH\n"));
+            return;
+        }
+        auto* proc = new QProcess;
+        runProcess_ = proc;
+        proc->setWorkingDirectory(QFileInfo(savedPath).absolutePath());
+        QObject::connect(proc, &QProcess::readyReadStandardOutput, proc,
+                         [this, proc]() {
+            if (runProcess_.data() != proc) return;
+            appendDebugConsole(QString::fromUtf8(proc->readAllStandardOutput()));
+        });
+        QObject::connect(proc, &QProcess::readyReadStandardError, proc,
+                         [this, proc]() {
+            if (runProcess_.data() != proc) return;
+            appendDebugConsole(QString::fromUtf8(proc->readAllStandardError()));
+        });
+        QObject::connect(
+            proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            proc, [this, proc](int code, QProcess::ExitStatus) {
+                if (runProcess_.data() != proc) return;
+                runProcess_ = nullptr;
+                appendDebugConsole(
+                    QStringLiteral("Process finished (exit code %1)\n").arg(code));
+                proc->deleteLater();
+                notifyExecutionState();
+            });
+        QObject::connect(proc, &QProcess::errorOccurred, proc,
+                         [this, proc](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart) return;
+            if (runProcess_.data() != proc) return;
+            runProcess_ = nullptr;
+            appendDebugConsole(QStringLiteral("Failed to start hay\n"));
+            proc->deleteLater();
+            notifyExecutionState();
+        });
+        proc->start(program, QStringList{savedPath});
+        notifyExecutionState();
+#endif
     }
 
     EditorWidget* activeEditorWidget() {
@@ -652,8 +756,8 @@ struct EditorFileController {
         detachDebugEditor();
     }
 
-    void editorDebugStart() {
-        auto* editor = activeEditorWidget();
+    void editorDebugStart(EditorWidget* targetEditor = nullptr) {
+        auto* editor = targetEditor ? targetEditor : activeEditorWidget();
         if (!editor || !debug_) return;
         if (debug_->isActive()) {
             if (debugEditor_ == editor) {
@@ -669,6 +773,7 @@ struct EditorFileController {
         debug_->onTerminated = [this]() {
             appendDebugConsole(QStringLiteral("Debug session finished\n"));
             finishDebugSessionUi();
+            notifyExecutionState();
         };
         editor->onBreakpointsChanged = [this]() { syncBreakpoints(); };
 
@@ -695,18 +800,21 @@ struct EditorFileController {
                                            editor->codeEditor(),
                                            editor->breakpoints());
         if (!started) finishDebugSessionUi();
+        notifyExecutionState();
     }
 
     void continueDebug() {
         if (!debug_ || !debug_->isPaused()) return;
         syncBreakpoints();
         debug_->continueExecution();
+        notifyExecutionState();
     }
 
     void stepDebug(void (HayDebugSession::*command)()) {
         if (!debug_ || !debug_->isPaused()) return;
         syncBreakpoints();
         (debug_.get()->*command)();
+        notifyExecutionState();
     }
 
     void stopDebugSession() {
@@ -717,12 +825,14 @@ struct EditorFileController {
         if (debugEditor_) debugEditor_->onBreakpointsChanged = nullptr;
         debugEditor_ = nullptr;
         if (debug_) debug_->stop();
+        notifyExecutionState();
     }
 
     void toggleBreakpointAtCursor() {
         auto* editor = activeEditorWidget();
         if (!editor) return;
         editor->toggleBreakpoint(editor->currentLine());
+        notifyExecutionState();
     }
 
     void handleTabClosed(QWidget* widget) {
@@ -738,54 +848,93 @@ struct EditorFileController {
             widget->deleteLater();
     }
 
-    QNESTO_MENU("DEBUG", "&Debug", "", 4)
-    void debugMenu() {}
+    // --------------------------------------------------- RunDebugTarget
+    bool owns(QWidget* activeTab) const override {
+        return editorWidgetFor(activeTab) != nullptr;
+    }
 
-    QNESTO_MENU("DEBUG/START", "Start/&Continue Debugging", "F5", 0, false, false, true)
-    void debugStart() { editorDebugStart(); }
-
-    QNESTO_MENU("DEBUG/STOP", "&Stop Debugging", "Shift+F5", 1, false, false, false)
-    void debugStop() { stopDebugSession(); }
-
-    QNESTO_MENU("DEBUG/NEXT", "Step &Over", "F10", 2, false, false, false)
-    void debugNext() { stepDebug(&HayDebugSession::next); }
-
-    QNESTO_MENU("DEBUG/STEP_IN", "Step &Into", "Ctrl+F11", 3, false, false, false)
-    void debugStepIn() { stepDebug(&HayDebugSession::stepIn); }
-
-    QNESTO_MENU("DEBUG/STEP_OUT", "Step O&ut", "Shift+F11", 4, false, false, false)
-    void debugStepOut() { stepDebug(&HayDebugSession::stepOut); }
-
-    QNESTO_MENU("DEBUG/BREAKPOINT", "Toggle &Breakpoint", "F9", 5, false, false, true)
-    void debugToggleBreakpoint() { toggleBreakpointAtCursor(); }
-
-    void updateDebugMenuState(QWidget* current, bool isOwnDocument) {
-        if (!host || !host->shell()) return;
-        auto* reg = &host->shell()->menuRegistry();
-        const bool onDebugEditor = debugEditor_ &&
-            (QWidget*)debugEditor_ == current;
+    qnesto::sdk::RunDebugState state(QWidget* activeTab) const override {
+        qnesto::sdk::RunDebugState st;
+        if (!editorWidgetFor(activeTab)) return st;
+        st.available = true;
         const bool debugActive = debug_ && debug_->isActive();
-        const bool debugRunning = debugActive && !debug_->isPaused();
-        const bool pausedHere = onDebugEditor && debugActive &&
-                                debug_->isPaused();
-        auto* editor = activeEditorWidget();
-        // Untitled scripts may be debugged too: Start saves them first.
-        const QString path = editor ? editor->documentPath() : QString();
-        const bool hayDocument = isOwnDocument && editor &&
-            (path.isEmpty() ||
-             path.endsWith(QStringLiteral(".hay"), Qt::CaseInsensitive));
-        // While the script is running only Stop remains usable: Start is a
-        // no-op, steps need a paused process, and breakpoints are edited when
-        // the run is not in flight.
-        if (auto* a = reg->action("DEBUG/START"))
-            a->setEnabled(hayDocument && !debugRunning);
-        if (auto* a = reg->action("DEBUG/STOP"))
-            a->setEnabled(onDebugEditor && debugActive);
-        if (auto* a = reg->action("DEBUG/NEXT")) a->setEnabled(pausedHere);
-        if (auto* a = reg->action("DEBUG/STEP_IN")) a->setEnabled(pausedHere);
-        if (auto* a = reg->action("DEBUG/STEP_OUT")) a->setEnabled(pausedHere);
-        if (auto* a = reg->action("DEBUG/BREAKPOINT"))
-            a->setEnabled(hayDocument && !debugRunning);
+        const bool debugPaused = debugActive && debug_->isPaused();
+        bool runActive = false;
+#if !defined(Q_OS_WASM)
+        runActive = runProcess_ &&
+            runProcess_->state() != QProcess::NotRunning;
+#endif
+        if (debugActive) {
+            st.phase = debugPaused ? qnesto::sdk::RunDebugPhase::Paused
+                                   : qnesto::sdk::RunDebugPhase::Running;
+            st.debug = true;
+        } else if (runActive) {
+            st.phase = qnesto::sdk::RunDebugPhase::Running;
+            st.debug = false;
+        } else {
+            st.phase = qnesto::sdk::RunDebugPhase::Idle;
+        }
+        const bool debugRunning = debugActive && !debugPaused;
+        st.canRun = true;
+        st.canStop = debugActive || runActive;
+        st.canDebug = !debugRunning;
+        st.canStepOver = debugPaused;
+        st.canStepInto = debugPaused;
+        st.canStepOut = debugPaused;
+        st.canBreakpoint = !debugRunning;
+        return st;
+    }
+
+    void run(QWidget* activeTab) override {
+        EditorWidget* editor = editorWidgetFor(activeTab);
+        if (!editor) return;
+        stopRunProcess();
+        stopDebugSession();
+        runHayScript(editor);
+        notifyExecutionState();
+    }
+
+    void debug(QWidget* activeTab) override {
+        EditorWidget* editor = editorWidgetFor(activeTab);
+        if (!editor) return;
+        stopRunProcess();
+        if (debug_ && debug_->isActive() && debugEditor_ == editor) {
+            if (!debug_->isPaused()) return;
+            continueDebug();
+            return;
+        }
+        if (debug_ && debug_->isActive()) stopDebugSession();
+        editorDebugStart(editor);
+        notifyExecutionState();
+    }
+
+    void stop(QWidget* activeTab) override {
+        Q_UNUSED(activeTab);
+        stopRunProcess();
+        stopDebugSession();
+        notifyExecutionState();
+    }
+
+    void stepOver(QWidget* activeTab) override {
+        Q_UNUSED(activeTab);
+        stepDebug(&HayDebugSession::next);
+    }
+
+    void stepInto(QWidget* activeTab) override {
+        Q_UNUSED(activeTab);
+        stepDebug(&HayDebugSession::stepIn);
+    }
+
+    void stepOut(QWidget* activeTab) override {
+        Q_UNUSED(activeTab);
+        stepDebug(&HayDebugSession::stepOut);
+    }
+
+    void toggleBreakpoint(QWidget* activeTab) override {
+        EditorWidget* editor = editorWidgetFor(activeTab);
+        if (!editor) return;
+        editor->toggleBreakpoint(editor->currentLine());
+        notifyExecutionState();
     }
 };
 }
@@ -859,7 +1008,6 @@ public slots:
         for (const char* id : fileItems) {
             if (auto* a = reg->action(id)) a->setEnabled(isOwnDocument);
         }
-        if (controller_) controller_->updateDebugMenuState(current, isOwnDocument);
         const char* viewItems[] = {"VIEW/ZOOMIN", "VIEW/ZOOMOUT", "VIEW/ZOOMRESET"};
         for (const char* id : viewItems) {
             if (auto* a = reg->action(id)) a->setEnabled(hasTabs);

@@ -8,6 +8,8 @@
 // unavailable, so the editor UI still compiles and behaves gracefully.
 #include <QJsonObject>
 
+QString hayExecutablePath() { return {}; }
+
 HayDapClient::HayDapClient(QObject* parent) : QObject(parent) {}
 HayDapClient::~HayDapClient() = default;
 
@@ -54,7 +56,7 @@ HayDapClient::~HayDapClient() {
     stop();
 }
 
-QString HayDapClient::locateHay() const {
+QString hayExecutablePath() {
     const QString fromEnv = qEnvironmentVariable("HAY");
     if (!fromEnv.isEmpty() && QFileInfo::exists(fromEnv)) return fromEnv;
     const QString found = QStandardPaths::findExecutable("hay");
@@ -62,6 +64,10 @@ QString HayDapClient::locateHay() const {
     const QString local = QDir::homePath() + "/.local/bin/hay";
     if (QFileInfo::exists(local)) return local;
     return {};
+}
+
+QString HayDapClient::locateHay() const {
+    return hayExecutablePath();
 }
 
 bool HayDapClient::start(const QString& program, const QList<int>& breakpoints,

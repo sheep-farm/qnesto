@@ -924,6 +924,14 @@ bool GraphCanvas::hasSession() const {
     return runner_ && runner_->hasSession();
 }
 
+bool GraphCanvas::isDebugging() const {
+#if !defined(Q_OS_WASM)
+    if (localRunnerActive()) return runner_ && runner_->isDebugging();
+    if (daemon_ || daemonStarting_) return remoteDebug_;
+#endif
+    return runner_ && runner_->isDebugging();
+}
+
 void GraphCanvas::dispatchLocal(DaemonOp op) {
     if (!runner_) return;
     runner_->setObservedOutputs(observedOutputKeys(),
@@ -962,12 +970,17 @@ void GraphCanvas::startDaemonOrLocal(DaemonOp op) {
     dispatchLocal(op);
 }
 
-void GraphCanvas::startRun() { startDaemonOrLocal(DaemonOp::Run); }
+void GraphCanvas::startRun() {
+    remoteDebug_ = false;
+    startDaemonOrLocal(DaemonOp::Run);
+}
 void GraphCanvas::startDebug() {
+    remoteDebug_ = true;
 #if !defined(Q_OS_WASM)
     // Line breakpoints inside script nodes require the local runner (the
     // daemon does not host hay dap sessions).
     if (graphHasScriptBreakpoints()) {
+        remoteDebug_ = false;
         if (daemon_ && daemon_->isConnected() && (remoteRunning_ || remoteSession_)) {
             daemon_->stop();
             remoteRunning_ = false;
@@ -984,29 +997,24 @@ void GraphCanvas::cancelScriptDebug() {
     if (runner_) runner_->cancelScriptDebug();
 }
 
-void GraphCanvas::debugScriptNode(int nodeId) {
-    if (!runner_) return;
-#if !defined(Q_OS_WASM)
-    if (daemon_ && daemon_->isConnected() && (remoteRunning_ || remoteSession_)) {
-        daemon_->stop();
-        remoteRunning_ = false;
-        remoteSession_ = false;
-        emit runStateChanged(false);
-    }
-#endif
-    runner_->debugScriptNode(nodeId);
+void GraphCanvas::startDirtyRun() {
+    remoteDebug_ = false;
+    startDaemonOrLocal(DaemonOp::DirtyRun);
 }
-void GraphCanvas::startDirtyRun() { startDaemonOrLocal(DaemonOp::DirtyRun); }
 void GraphCanvas::stepRun() { startDaemonOrLocal(DaemonOp::Step); }
 void GraphCanvas::stepOnce() { startDaemonOrLocal(DaemonOp::Step); }
 void GraphCanvas::stopRun() {
+    remoteDebug_ = false;
     if (localRunnerActive()) {
         dispatchLocal(DaemonOp::Stop);
         return;
     }
     startDaemonOrLocal(DaemonOp::Stop);
 }
-void GraphCanvas::resetRun() { startDaemonOrLocal(DaemonOp::Reset); }
+void GraphCanvas::resetRun() {
+    remoteDebug_ = false;
+    startDaemonOrLocal(DaemonOp::Reset);
+}
 
 void GraphCanvas::setScriptDebugLauncher(
     GraphRunner::ScriptDebugLauncher launcher) {
@@ -1571,6 +1579,7 @@ void GraphCanvas::daemonFailed(const QString& reason) {
     daemonWatchDirty_ = true;
     remoteRunning_ = false;
     remoteSession_ = false;
+    remoteDebug_ = false;
     if (daemonProcess_) {
         daemonProcess_->disconnect(this);
         if (daemonProcess_->state() != QProcess::NotRunning)
@@ -1607,6 +1616,7 @@ void GraphCanvas::daemonRunState(bool running, bool session) {
     if (running) daemonAwaitingRun_ = false;
     remoteRunning_ = running;
     remoteSession_ = session;
+    if (!running && !session) remoteDebug_ = false;
     if (running) daemonGraphStale_ = false;
     emit runStateChanged(running);
 #endif
